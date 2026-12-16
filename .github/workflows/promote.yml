@@ -1,0 +1,135 @@
+name: Automated release promotion
+
+on:
+  push:
+    branches: [dev]
+  workflow_run:
+    workflows:
+      - "Rust foundation"
+      - "Spellwake application and release"
+      - "Application API"
+      - "Domain health checks"
+      - "Public boundary and RLS guard"
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      direction:
+        description: "Promotion direction"
+        type: choice
+        required: true
+        default: dev-to-staging
+        options:
+          - dev-to-staging
+          - staging-to-main
+
+permissions:
+  contents: read
+
+jobs:
+  promote-dev-to-staging:
+    name: Open or update dev -> staging promotion PR
+    if: >-
+      github.repository == 'Spellwake/spellwake' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+       (github.event_name == 'workflow_dispatch' && inputs.direction == 'dev-to-staging'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: promote-dev-to-staging
+      cancel-in-progress: true
+    steps:
+      - name: Check promotion credentials
+        id: creds
+        env:
+          HAS_APP: ${{ secrets.PROMOTE_APP_ID != '' && secrets.PROMOTE_APP_PRIVATE_KEY != '' }}
+          HAS_PAT: ${{ secrets.PROMOTE_TOKEN != '' }}
+        run: |
+          echo "has_app=$HAS_APP" >> "$GITHUB_OUTPUT"
+          echo "has_pat=$HAS_PAT" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_APP" != "true" ] && [ "$HAS_PAT" != "true" ]; then
+            {
+              echo "## Automated Promotion Not Configured"
+              echo ""
+              echo "Configure either a GitHub App (\`PROMOTE_APP_ID\` + \`PROMOTE_APP_PRIVATE_KEY\`) or a fine-grained PAT (\`PROMOTE_TOKEN\`) scoped to \`Spellwake/spellwake\` (\`Contents: RW\`, \`Pull requests: RW\`, \`Workflows: RW\`) so automated promotion PRs trigger CI checks."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.creds.outputs.has_app == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PROMOTE_APP_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.creds.outputs.has_app == 'true' || steps.creds.outputs.has_pat == 'true'
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.PROMOTE_TOKEN }}
+          fetch-depth: 1
+
+      - name: Create or update promote/dev-to-staging PR (manual merge only)
+        if: steps.creds.outputs.has_app == 'true' || steps.creds.outputs.has_pat == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PROMOTE_TOKEN }}
+        run: |
+          git config user.name "spellwake-release-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ci_promote.py dev-to-staging
+
+  promote-staging-to-main:
+    name: Open or update staging -> main promotion PR (auto-merge on green)
+    if: >-
+      github.repository == 'Spellwake/spellwake' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'staging' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && inputs.direction == 'staging-to-main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: promote-staging-to-main
+      cancel-in-progress: false
+    steps:
+      - name: Check promotion credentials
+        id: creds
+        env:
+          HAS_APP: ${{ secrets.PROMOTE_APP_ID != '' && secrets.PROMOTE_APP_PRIVATE_KEY != '' }}
+          HAS_PAT: ${{ secrets.PROMOTE_TOKEN != '' }}
+        run: |
+          echo "has_app=$HAS_APP" >> "$GITHUB_OUTPUT"
+          echo "has_pat=$HAS_PAT" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_APP" != "true" ] && [ "$HAS_PAT" != "true" ]; then
+            {
+              echo "## Automated Promotion Not Configured"
+              echo ""
+              echo "Configure either a GitHub App (\`PROMOTE_APP_ID\` + \`PROMOTE_APP_PRIVATE_KEY\`) or a fine-grained PAT (\`PROMOTE_TOKEN\`) scoped to \`Spellwake/spellwake\` (\`Contents: RW\`, \`Pull requests: RW\`, \`Workflows: RW\`) so automated promotion PRs trigger CI checks."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.creds.outputs.has_app == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PROMOTE_APP_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.creds.outputs.has_app == 'true' || steps.creds.outputs.has_pat == 'true'
+        with:
+          ref: ${{ github.sha }}
+          token: ${{ steps.app-token.outputs.token || secrets.PROMOTE_TOKEN }}
+          fetch-depth: 1
+
+      - name: Create or update promote/staging-to-main PR with squash auto-merge
+        if: steps.creds.outputs.has_app == 'true' || steps.creds.outputs.has_pat == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PROMOTE_TOKEN }}
+          EXPECTED_STAGING_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
+        run: |
+          git config user.name "spellwake-release-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ci_promote.py staging-to-main --auto-merge
