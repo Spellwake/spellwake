@@ -11,7 +11,8 @@ FROM scratch AS prebuilt-release
 
 # Shared minimal runtime base matching GitHub Actions ubuntu-24.04 glibc ABI.
 # Compatible with both CI-built ubuntu-24.04 binaries (glibc 2.39) and local Bookworm builds (glibc 2.36).
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-base
+# Pulled via mirror.gcr.io with the pinned digest to avoid Docker Hub anonymous pull limits on CI runners.
+FROM mirror.gcr.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-base
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && curl -fsSL "https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz" -o /tmp/codex.tgz \
