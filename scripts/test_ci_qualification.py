@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import ci_domains as domains
 import ci_runner_retry as retry
+import ci_scope as scope
 import ci_staging as staging
 
 
@@ -172,3 +173,83 @@ class RetryTests(unittest.TestCase):
         self.assertTrue(self.eligible())
         self.tip = "moved"
         self.assertFalse(self.eligible())
+
+
+class ScopeTests(unittest.TestCase):
+    def test_staging_main_and_dispatch_always_run_full_qualification(self):
+        for env in (
+            dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="staging"),
+            dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="main"),
+            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/staging"),
+            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main"),
+            dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/dev"),
+        ):
+            res = scope.compute_scope(env, changed_files=["README.md"])
+            self.assertTrue(res["full"], env)
+            self.assertTrue(res["rust_workspace"])
+            self.assertTrue(res["rust_reference"])
+            self.assertTrue(res["rust_release_build"])
+            self.assertTrue(res["api_contracts"])
+            self.assertTrue(res["api_application"])
+            self.assertTrue(res["api_linux_release"])
+            self.assertTrue(res["web_validate"])
+            self.assertTrue(res["desktop_packages"])
+            self.assertTrue(res["mobile_emulators"])
+            self.assertFalse(res["tauri_native_check"])
+
+    def test_dev_pr_isolates_frontend_backend_engine_and_tauri_changes(self):
+        dev_pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="dev")
+
+        # Frontend-only PR skips Rust, API, desktop installers, and emulators.
+        ui = scope.compute_scope(dev_pr, changed_files=["apps/play/src/App.tsx"])
+        self.assertFalse(ui["full"])
+        self.assertTrue(ui["web_validate"])
+        self.assertFalse(ui["rust_workspace"])
+        self.assertFalse(ui["api_application"])
+        self.assertFalse(ui["api_contracts"])
+        self.assertFalse(ui["tauri_native_check"])
+        self.assertFalse(ui["desktop_packages"])
+        self.assertFalse(ui["mobile_emulators"])
+
+        # Engine-only PR runs Rust workspace + API tests, skips web, release builds, and ARM64 replay.
+        engine = scope.compute_scope(dev_pr, changed_files=["crates/engine/src/lib.rs"])
+        self.assertTrue(engine["rust_workspace"])
+        self.assertFalse(engine["rust_reference"])
+        self.assertFalse(engine["rust_release_build"])
+        self.assertTrue(engine["api_application"])
+        self.assertFalse(engine["api_linux_release"])
+        self.assertFalse(engine["web_validate"])
+        self.assertFalse(engine["desktop_packages"])
+
+        # Tauri host PR triggers lightweight Linux native check + web validate, not 4-OS bundling.
+        native = scope.compute_scope(dev_pr, changed_files=["src-tauri/src/main.rs"])
+        self.assertTrue(native["tauri_native_check"])
+        self.assertTrue(native["web_validate"])
+        self.assertFalse(native["desktop_packages"])
+        self.assertFalse(native["rust_workspace"])
+
+        # TypeScript automation script PR triggers web_validate (which runs play:test -> automation-sync.test.ts).
+        ts_script = scope.compute_scope(dev_pr, changed_files=["scripts/check-wotc-schema-drift.ts"])
+        self.assertTrue(ts_script["web_validate"])
+        self.assertFalse(ts_script["rust_workspace"])
+        self.assertFalse(ts_script["api_application"])
+
+        # Reference tools PR enables reference replay on dev PR too.
+        ref = scope.compute_scope(dev_pr, changed_files=["crates/reference_tools/src/lib.rs"])
+        self.assertTrue(ref["rust_workspace"])
+        self.assertTrue(ref["rust_reference"])
+
+    def test_dev_pr_fails_closed_when_git_diff_unavailable(self):
+        dev_pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="dev")
+        res = scope.compute_scope(dev_pr, changed_files=None)
+        self.assertFalse(res["full"])
+        self.assertTrue(res["rust_workspace"])
+        self.assertTrue(res["rust_reference"])
+        self.assertTrue(res["api_contracts"])
+        self.assertTrue(res["api_application"])
+        self.assertTrue(res["web_validate"])
+        self.assertTrue(res["tauri_native_check"])
+        self.assertFalse(res["desktop_packages"])
+        self.assertFalse(res["mobile_emulators"])
+        self.assertFalse(res["api_linux_release"])
+        self.assertFalse(res["rust_release_build"])
