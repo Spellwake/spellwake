@@ -261,19 +261,34 @@ impl StripeService {
         Ok(())
     }
     pub fn reconcile(&self, id: Uuid) -> Result<Value, ServiceError> {
-        let client = StripeClient::new(self.config.clone())?;
+        self.reconcile_in_mode(id)?.ok_or(ServiceError::Contract)
+    }
+
+    // A shared work queue may contain purchases from a previous environment.
+    // Leave them untouched for their own worker, including unfinished creations.
+    fn reconcile_in_mode(&self, id: Uuid) -> Result<Option<Value>, ServiceError> {
         let mut ticket = self.ticket(id)?;
+        if ticket.terms.live != self.config.live {
+            return Ok(None);
+        }
+        if ticket
+            .checkout_ref
+            .as_deref()
+            .is_some_and(|session| !self.config.accepts_checkout(session))
+        {
+            return Err(ServiceError::Contract);
+        }
+        let client = StripeClient::new(self.config.clone())?;
         if ticket.state == "creating" && ticket.checkout_ref.is_none() {
             if let Some(found) = client.find_checkout(&ticket)? {
                 self.acknowledge(&ticket, &found)?;
-                ticket = self.ticket(id)?;
             } else {
                 self.create_with(&client, id)?;
-                ticket = self.ticket(id)?;
             }
+            ticket = self.ticket(id)?;
         }
         let Some(checkout_id) = ticket.checkout_ref.as_deref() else {
-            return Ok(json!({"state":"unresolved"}));
+            return Ok(Some(json!({"state":"unresolved"})));
         };
         let mut checkout = client.checkout(checkout_id)?;
         client.match_checkout(&checkout, &ticket)?;
@@ -521,7 +536,7 @@ impl StripeService {
             // notification pending until a fresh current read can commit.
             return Err(ServiceError::Contract);
         }
-        Ok(json!({"observationId":capture.id,"effect":result}))
+        Ok(Some(json!({"observationId":capture.id,"effect":result})))
     }
     pub fn ingest(
         &self,
@@ -677,9 +692,11 @@ impl StripeService {
             });
         };
         let result = match kind {
-            "purchase" => self.reconcile(id).map(|_| ()),
+            "purchase" => self
+                .reconcile_in_mode(id)
+                .map(|observed| observed.is_some()),
             "event" => self.process_notification(id),
-            "evidence" => self.expire_evidence(id),
+            "evidence" => self.expire_evidence(id).map(|()| true),
             _ => return Err(ServiceError::Contract),
         };
         if self.config.stopped.load(Ordering::Acquire) {
@@ -690,7 +707,7 @@ impl StripeService {
         }
         Ok(crate::stripe_workflow::StripeBatch {
             cursor: Some(id),
-            completed: u8::from(result.is_ok()),
+            completed: u8::from(result.unwrap_or(false)),
             tail: false,
         })
     }
@@ -730,14 +747,17 @@ impl StripeService {
         }
         Ok(())
     }
-    fn process_notification(&self, id: Uuid) -> Result<(), ServiceError> {
+    fn process_notification(&self, id: Uuid) -> Result<bool, ServiceError> {
         let Some(row) = self.backend.rpc_optional_object::<Notification>(
             "read_stripe_notification",
             &json!({"p_event":id}),
         )?
         else {
-            return Ok(());
+            return Ok(true);
         };
+        if row.capture.live != self.config.live {
+            return Ok(false);
+        }
         let event_type = &row.event_type;
         if let Some((kind, _, _)) = StripeEventKind::classify(event_type) {
             let target = row
@@ -757,7 +777,7 @@ impl StripeService {
         } else {
             self.ignore_notification(id)?;
         }
-        Ok(())
+        Ok(true)
     }
     fn expire_evidence(&self, id: Uuid) -> Result<(), ServiceError> {
         let Some(row) = self
