@@ -3574,7 +3574,7 @@ struct ExtractedTriggerHeaderConds {
     self_dies_had_counters: bool,
     dies_or_leaves_had_counters: bool,
     leaves_without_dying: bool,
-    not_put_by_this_ability: bool,
+    entry_origin: Option<CastEntryKind>,
     dealt_damage_by_source_filter: Option<v2::ObjectFilter>,
     spell_cast_keywords: Vec<v2::KeywordKind>,
     spell_or_ability_has_x_in_cost: bool,
@@ -3976,17 +3976,26 @@ fn extract_trigger_header_conds(
                 }
             )
         });
-    let not_put_by_this_ability = if all_enters_battlefield {
+    let entry_origin = if all_enters_battlefield {
         let (hit, next_rem) = extract_conjunct(rem, &|c| {
             matches!(
                 c,
-                v2::ConditionExpr::Flag(v2::ConditionFlag::NotPutOntoBattlefieldWithThisAbility)
+                v2::ConditionExpr::Flag(
+                    v2::ConditionFlag::NotPutOntoBattlefieldWithThisAbility
+                        | v2::ConditionFlag::ItEmerged
+                )
             )
         });
         rem = next_rem;
-        hit.is_some()
+        match hit {
+            Some(v2::ConditionExpr::Flag(v2::ConditionFlag::ItEmerged)) => {
+                Some(CastEntryKind::Emerged)
+            }
+            Some(_) => Some(CastEntryKind::NotPutByThisAbility),
+            None => None,
+        }
     } else {
-        false
+        None
     };
 
     ExtractedTriggerHeaderConds {
@@ -4001,7 +4010,7 @@ fn extract_trigger_header_conds(
         self_dies_had_counters,
         dies_or_leaves_had_counters,
         leaves_without_dying,
-        not_put_by_this_ability,
+        entry_origin,
         dealt_damage_by_source_filter,
         spell_cast_keywords,
         spell_or_ability_has_x_in_cost,
@@ -5853,10 +5862,9 @@ fn lower_zone_change_trigger(
     }
     let leaves_without_dying = extracted.leaves_without_dying;
     let had_counters = extracted.dies_or_leaves_had_counters;
-    let not_put_by_this_ability = extracted.not_put_by_this_ability;
     if !leaves_without_dying
         && !had_counters
-        && !not_put_by_this_ability
+        && extracted.entry_origin.is_none()
         && from.is_none()
         && exclude_from.is_none()
         && to == Some(v2::ZoneKind::Stack)
@@ -5931,14 +5939,14 @@ fn lower_zone_change_trigger(
                 Some(v2::ZoneKind::Hand) => spellwake_engine::program::TriggerFromZone::NotHand,
                 _ => lower_trigger_from_zone(from_opt)?,
             };
-            let cast_origin = match (infer_cast_entry_kind(subject)?, not_put_by_this_ability) {
-                (None, true) => Some(CastEntryKind::NotPutByThisAbility),
-                (Some(_), true) => {
+            let cast_origin = match (infer_cast_entry_kind(subject)?, extracted.entry_origin) {
+                (None, origin) => origin,
+                (Some(_), Some(_)) => {
                     return Err(LoweringError::Unsupported(
                         "v2:trigger-cast-origin-conflict",
                     ));
                 }
-                (other, false) => other,
+                (other, None) => other,
             };
             let specs = filters
                 .into_iter()

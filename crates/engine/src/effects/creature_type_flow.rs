@@ -495,124 +495,148 @@ impl EffectWindow {
                 else {
                     return 0;
                 };
-                let excluded = BTreeSet::new();
-                let mut count = 0usize;
-                for member in binding.causes.members() {
-                    match &member.related {
-                        crate::occurrence::TriggerRelated::DeclaredSubtypeAttackers(ids)
-                        | crate::occurrence::TriggerRelated::AttackGroup {
-                            creatures: ids, ..
-                        } => {
-                            for &id in ids {
-                                if let Some(live) = evaluated.get(id)
-                                    && self.matches_object_filter(
-                                        filter,
-                                        live,
-                                        controller,
-                                        ability_source,
-                                        &excluded,
-                                        evaluated,
-                                    )
-                                {
-                                    count += 1;
-                                }
-                            }
-                        }
-                        crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
-                            let left_bf = before.object.zone() == ObjectZone::Battlefield
-                                && after.object.zone() != ObjectZone::Battlefield;
-                            let matched = if left_bf {
-                                filter.matches_appearance(&binding.source, controller, before)
-                            } else if let Some(live) = evaluated.get(after.object.id()) {
-                                self.matches_object_filter(
-                                    filter,
-                                    live,
-                                    controller,
-                                    ability_source,
-                                    &excluded,
-                                    evaluated,
-                                )
-                            } else {
-                                filter.matches_appearance(&binding.source, controller, after)
-                            };
-                            if matched {
-                                count += 1;
-                            }
-                        }
-                        crate::occurrence::TriggerRelated::TokenCreated { after, .. } => {
-                            let matched = if let Some(live) = evaluated.get(after.object.id()) {
-                                self.matches_object_filter(
-                                    filter,
-                                    live,
-                                    controller,
-                                    ability_source,
-                                    &excluded,
-                                    evaluated,
-                                )
-                            } else {
-                                filter.matches_appearance(&binding.source, controller, after)
-                            };
-                            if matched {
-                                count += 1;
-                            }
-                        }
-                        crate::occurrence::TriggerRelated::Discard { before, after, .. } => {
-                            let matched = if let Some(live) = evaluated.get(after.object.id()) {
-                                self.matches_object_filter(
-                                    filter,
-                                    live,
-                                    controller,
-                                    ability_source,
-                                    &excluded,
-                                    evaluated,
-                                )
-                            } else {
-                                filter.matches_appearance(&binding.source, controller, before)
-                            };
-                            if matched {
-                                count += 1;
-                            }
-                        }
-                        crate::occurrence::TriggerRelated::SpellCast(cast) => {
-                            let matched = if let Some(live) =
-                                evaluated.get(cast.spell().object.id())
-                            {
-                                self.matches_object_filter(
-                                    filter,
-                                    live,
-                                    controller,
-                                    ability_source,
-                                    &excluded,
-                                    evaluated,
-                                )
-                            } else {
-                                filter.matches_appearance(&binding.source, controller, cast.spell())
-                            };
-                            if matched {
-                                count += 1;
-                            }
-                        }
-                        _ => {
-                            if let Some(id) = member.subject_object_id()
-                                && let Some(live) = evaluated.get(id)
-                                && self.matches_object_filter(
-                                    filter,
-                                    live,
-                                    controller,
-                                    ability_source,
-                                    &excluded,
-                                    evaluated,
-                                )
-                            {
-                                count += 1;
-                            }
-                        }
-                    }
-                }
-                count
+                self.count_matching_trigger_subjects(
+                    &binding.causes,
+                    Some(&binding.source),
+                    filter,
+                    controller,
+                    ability_source,
+                    evaluated,
+                )
             }
             _ => 0,
         }
+    }
+
+    /// Shared evaluator for `ValueZone::TriggerSubjects` used identically at both trigger
+    /// announcement time (`multi_target.rs` / `check_flow.rs`) and resolution time.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn count_matching_trigger_subjects(
+        &self,
+        causes: &crate::occurrence::TriggerCauseSet,
+        source_appearance: Option<&crate::occurrence::SupportedAppearance>,
+        filter: crate::program::ObjectFilter,
+        controller: SeatId,
+        ability_source: Option<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> usize {
+        let excluded = BTreeSet::new();
+        let mut count = 0usize;
+        for member in causes.members() {
+            match &member.related {
+                crate::occurrence::TriggerRelated::DeclaredSubtypeAttackers(ids)
+                | crate::occurrence::TriggerRelated::AttackGroup { creatures: ids, .. } => {
+                    for &id in ids {
+                        if let Some(live) = evaluated.get(id)
+                            && self.matches_object_filter(
+                                filter,
+                                live,
+                                controller,
+                                ability_source,
+                                &excluded,
+                                evaluated,
+                            )
+                        {
+                            count += 1;
+                        }
+                    }
+                }
+                crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
+                    let left_bf = before.object.zone() == ObjectZone::Battlefield
+                        && after.object.zone() != ObjectZone::Battlefield;
+                    let matched = if left_bf {
+                        source_appearance
+                            .is_some_and(|src| filter.matches_appearance(src, controller, before))
+                    } else if let Some(live) = evaluated.get(after.object.id()) {
+                        self.matches_object_filter(
+                            filter,
+                            live,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            evaluated,
+                        )
+                    } else {
+                        source_appearance
+                            .is_some_and(|src| filter.matches_appearance(src, controller, after))
+                    };
+                    if matched {
+                        count += 1;
+                    }
+                }
+                crate::occurrence::TriggerRelated::TokenCreated { after, .. } => {
+                    let matched = if let Some(live) = evaluated.get(after.object.id()) {
+                        self.matches_object_filter(
+                            filter,
+                            live,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            evaluated,
+                        )
+                    } else {
+                        source_appearance
+                            .is_some_and(|src| filter.matches_appearance(src, controller, after))
+                    };
+                    if matched {
+                        count += 1;
+                    }
+                }
+                crate::occurrence::TriggerRelated::Discard { before, after, .. } => {
+                    let matched = if let Some(live) = evaluated.get(after.object.id()) {
+                        self.matches_object_filter(
+                            filter,
+                            live,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            evaluated,
+                        )
+                    } else {
+                        source_appearance
+                            .is_some_and(|src| filter.matches_appearance(src, controller, before))
+                    };
+                    if matched {
+                        count += 1;
+                    }
+                }
+                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                    let matched = if let Some(live) = evaluated.get(cast.spell().object.id()) {
+                        self.matches_object_filter(
+                            filter,
+                            live,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            evaluated,
+                        )
+                    } else {
+                        source_appearance.is_some_and(|src| {
+                            filter.matches_appearance(src, controller, cast.spell())
+                        })
+                    };
+                    if matched {
+                        count += 1;
+                    }
+                }
+                _ => {
+                    if let Some(id) = member.subject_object_id()
+                        && let Some(live) = evaluated.get(id)
+                        && self.matches_object_filter(
+                            filter,
+                            live,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            evaluated,
+                        )
+                    {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count
     }
 
     /// Collect matching object stats from a resolution-only [`ValueZone`] (`Bound`, `LastMoved`, `TriggerSubjects`).
@@ -1316,11 +1340,14 @@ impl EffectWindow {
                         .count();
                     return Ok(RulesInteger::from_usize(count));
                 }
-                let matched = matches!(
-                    self.payloads.get(&active_cursor.entry),
-                    Some(StackPayload::Instructions(payload))
-                        if payload.revealed_cost_card.as_ref().is_some_and(|revealed| {
-                            evaluated.get(revealed.object).is_some_and(|view| {
+                if let Some(StackPayload::Instructions(payload)) =
+                    self.payloads.get(&active_cursor.entry)
+                {
+                    if !payload.sacrificed_cost_lkis.is_empty() {
+                        let count = payload
+                            .sacrificed_cost_lkis
+                            .iter()
+                            .filter(|view| {
                                 self.matches_object_filter(
                                     **filter,
                                     view,
@@ -1330,9 +1357,62 @@ impl EffectWindow {
                                     &evaluated,
                                 )
                             })
+                            .count();
+                        return Ok(RulesInteger::from_usize(count));
+                    }
+                    if !payload.tapped_cost_objects.is_empty() {
+                        let count = payload
+                            .tapped_cost_objects
+                            .iter()
+                            .filter(|&&id| {
+                                evaluated.get(id).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        **filter,
+                                        view,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                            })
+                            .count();
+                        return Ok(RulesInteger::from_usize(count));
+                    }
+                    if !payload.exiled_cost_objects.is_empty() {
+                        let count = payload
+                            .exiled_cost_objects
+                            .iter()
+                            .filter(|&&id| {
+                                evaluated.get(id).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        **filter,
+                                        view,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                            })
+                            .count();
+                        return Ok(RulesInteger::from_usize(count));
+                    }
+                    let matched = payload.revealed_cost_card.as_ref().is_some_and(|revealed| {
+                        evaluated.get(revealed.object).is_some_and(|view| {
+                            self.matches_object_filter(
+                                **filter,
+                                view,
+                                controller,
+                                ability_source,
+                                &excluded,
+                                &evaluated,
+                            )
                         })
-                );
-                Ok(RulesInteger::from(i64::from(matched)))
+                    });
+                    return Ok(RulesInteger::from(i64::from(matched)));
+                }
+                Ok(0.into())
             }
             ValueExpr::DistinctManaValuesInGraveyard(role) => {
                 let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -2885,8 +2965,8 @@ impl EffectWindow {
                     };
                     match bound.choice().target {
                         TargetRef::Object(id) => self
-                            .copiable_program(id)
-                            .map(Program::mana_value)
+                            .permanent_mana_value(id)
+                            .or_else(|| self.copiable_program(id).map(Program::mana_value))
                             .or_else(|| {
                                 cursor
                                     .or_else(|| self.resolution_cursor())
@@ -3123,8 +3203,8 @@ impl EffectWindow {
                     let id = after.object.id();
                     if *stat == ObjectStatKind::ManaValue {
                         return Ok(self
-                            .copiable_program(id)
-                            .map(Program::mana_value)
+                            .permanent_mana_value(id)
+                            .or_else(|| self.copiable_program(id).map(Program::mana_value))
                             .unwrap_or_else(|| 0.into()));
                     }
                     if *stat == ObjectStatKind::ColorCount {
@@ -8338,9 +8418,26 @@ impl EffectWindow {
         cursor: Option<&ResolutionCursor>,
         ability_source: Option<ObjectId>,
     ) -> Result<RulesInteger, EffectError> {
+        let per_seat_values =
+            self.resolve_turn_event_per_seat_values(controller, query, cursor, ability_source)?;
+        Ok(
+            crate::characteristics::world_eval::aggregate_turn_event_values(
+                per_seat_values,
+                query.aggregate,
+            ),
+        )
+    }
+
+    pub(in crate::effects) fn resolve_turn_event_per_seat_values(
+        &self,
+        controller: SeatId,
+        query: &crate::program::TurnEventQuery,
+        cursor: Option<&ResolutionCursor>,
+        ability_source: Option<ObjectId>,
+    ) -> Result<Vec<RulesInteger>, EffectError> {
         use crate::characteristics::world_eval::{
-            aggregate_turn_event_values, matches_cast_spell_record, matches_turn_damage_record,
-            matches_zone_move_record, object_satisfies_entry_provenance,
+            matches_cast_spell_record, matches_turn_damage_record, matches_zone_move_record,
+            object_satisfies_entry_provenance,
         };
         use crate::program::{
             AffectedPlayers, MatchObjectRef, ResolvingPlayer, SourceZoneFilter, TurnEventMetric,
@@ -9465,9 +9562,6 @@ impl EffectWindow {
             };
             per_seat_values.push(val);
         }
-        Ok(aggregate_turn_event_values(
-            per_seat_values,
-            query.aggregate,
-        ))
+        Ok(per_seat_values)
     }
 }

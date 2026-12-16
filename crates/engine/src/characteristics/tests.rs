@@ -2007,6 +2007,39 @@ fn wave14_selector_background_owner_and_modified_cr700_9_are_exact() {
 }
 
 #[test]
+#[ignore = "requires source-qualified creature vocabulary"]
+fn asymmetric_counter_deltas_apply_once_per_counter_to_each_stat() {
+    use crate::effects::CounterKind;
+    let vocab = vocabulary();
+    let mut fixture = Fixture::new(
+        vocab.clone(),
+        vec![(
+            "bear",
+            ObjectDestination::Battlefield { controller: P0 },
+            w14_creature(&vocab, 3, 4, &["Bear"]),
+        )],
+        &["bear"],
+    );
+    let id = fixture.object("bear");
+    for (label, count, power, toughness) in
+        [("+1/+2", 2, 5, 8), ("+1/-1", 1, 4, 3), ("+0/+1", 1, 3, 5)]
+    {
+        let kind = CounterKind::from_oracle_label(label).unwrap();
+        assert_eq!(kind.oracle_label(), label);
+        fixture.state.named_counters.clear();
+        fixture
+            .state
+            .named_counters
+            .entry(kind)
+            .or_default()
+            .insert(id, count.into());
+        let evaluated = evaluate(fixture.world()).unwrap();
+        let stats = evaluated.get(id).unwrap().power_toughness.as_ref().unwrap();
+        assert_eq!(stats.derived, pair(power, toughness));
+    }
+}
+
+#[test]
 fn wave14_counter_zero_removal_and_named_counter_distinctions_are_exact() {
     let vocab = vocabulary();
     let mut fixture = Fixture::new(

@@ -74,6 +74,8 @@ pub enum CastEntryKind {
     Evoked,
     /// Entered the battlefield without being put onto the battlefield by this triggered ability (CR 603.4, Kodama of the East Tree).
     NotPutByThisAbility,
+    /// The entering spell's emerge cost was paid.
+    Emerged,
 }
 
 /// Matching mode for a battlefield-to-graveyard trigger.

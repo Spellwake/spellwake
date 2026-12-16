@@ -100,6 +100,7 @@ export function StageZoomOverlay({
   onStep,
   portal = true,
   portalTarget,
+  belowCard,
   children,
 }: {
   isOpen: boolean;
@@ -113,6 +114,8 @@ export function StageZoomOverlay({
   portal?: boolean;
   /** Optional custom portal container (e.g. an enclosing top-layer `<dialog>`). Defaults to `document.body`. */
   portalTarget?: Element | null | undefined;
+  /** Additional controls in the same scrollable column as the face. */
+  belowCard?: ReactNode;
   children: ReactNode;
 }): ReactElement | null {
   const reduce = !useAllowsControlMotion();
@@ -184,6 +187,7 @@ export function StageZoomOverlay({
       {isOpen && (
         <motion.div
           className={s.overlay}
+          data-stacked={belowCard ? "" : undefined}
           role={portal && !useTopLayer ? "dialog" : undefined}
           aria-modal={portal && !useTopLayer ? true : undefined}
           aria-label={ariaLabel}
@@ -232,6 +236,7 @@ export function StageZoomOverlay({
           >
             {children}
           </motion.div>
+          {belowCard}
         </motion.div>
       )}
     </AnimatePresence>

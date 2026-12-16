@@ -3,6 +3,9 @@
 *
 !Cargo.toml
 !rust-toolchain.toml
+!src-tauri/
+src-tauri/*
+!src-tauri/tauri.conf.json
 !crates/
 !crates/contracts/**
 !crates/engine/**

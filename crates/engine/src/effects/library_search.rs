@@ -347,6 +347,24 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         let mut journal = RulesJournal::default();
+        // CR 701.23b: Searching a library happens once per search even for bind-only destinations.
+        let searcher = self.current_searcher().unwrap_or(actor);
+        let search_before = next.rules_snapshot(None)?;
+        next.emit_from(
+            EventCause::Instruction {
+                entry: bound.entry(),
+                instruction: bound.instruction(),
+            },
+            &search_before,
+            None,
+            &mut journal,
+            |_, _, _| {
+                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                    player: searcher,
+                    action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                }])
+            },
+        )?;
         let shuffled = if should_shuffle {
             let shuffle_before = next.rules_snapshot(None)?;
             let shuffle_owner = bound.search_exile_owner().unwrap_or(actor);
@@ -1221,6 +1239,24 @@ impl EffectWindow {
                 },
             )?;
         }
+        // CR 701.23b: Searching a library still occurs once even under Opposition Agent replacement.
+        let searcher = self.current_searcher().unwrap_or(owner);
+        let search_before = next.rules_snapshot(None)?;
+        next.emit_from(
+            EventCause::Instruction {
+                entry: bound.entry(),
+                instruction: bound.instruction(),
+            },
+            &search_before,
+            None,
+            &mut journal,
+            |_, _, _| {
+                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                    player: searcher,
+                    action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                }])
+            },
+        )?;
         let shuffled = if shuffle {
             let shuffle_before = next.rules_snapshot(None)?;
             let (window, next_entropy, shuffle_rec) = next.window.search_shuffle(owner, entropy)?;
@@ -1343,6 +1379,23 @@ impl EffectWindow {
                 let mut next = self.clone();
                 next.revision = revision;
                 let mut journal = RulesJournal::default();
+                // CR 701.23b: Searching a library happens once per search even for library-top destinations.
+                let search_before = next.rules_snapshot(None)?;
+                next.emit_from(
+                    EventCause::Instruction {
+                        entry: bound.entry(),
+                        instruction: bound.instruction(),
+                    },
+                    &search_before,
+                    None,
+                    &mut journal,
+                    |_, _, _| {
+                        Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                            player: searcher,
+                            action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                        }])
+                    },
+                )?;
                 let shuffled = if filter.shuffle {
                     let shuffle_before = next.rules_snapshot(None)?;
                     let shuffle_owner = bound.search_exile_owner().unwrap_or(actor);
@@ -1540,6 +1593,24 @@ impl EffectWindow {
                 },
             )?;
         }
+        // CR 701.23b: Searching a library happens once per search even if 0 cards are found.
+        let searcher = self.current_searcher().unwrap_or(actor);
+        let search_before = next.rules_snapshot(None)?;
+        next.emit_from(
+            EventCause::Instruction {
+                entry: bound.entry(),
+                instruction: bound.instruction(),
+            },
+            &search_before,
+            None,
+            &mut journal,
+            |_, _, _| {
+                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                    player: searcher,
+                    action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                }])
+            },
+        )?;
         let should_shuffle = matches!(
             self.current_instruction()?,
             Instruction::SearchLibrary { filter } if filter.shuffle
@@ -1865,6 +1936,24 @@ impl EffectWindow {
                 next.revision = revision;
                 let mut journal = RulesJournal::default();
                 let owner = bound.search_exile_owner().unwrap_or(actor);
+                // CR 701.23b: Searching a library happens once per search even for library-top multi-search.
+                let searcher = self.current_searcher().unwrap_or(actor);
+                let search_before = next.rules_snapshot(None)?;
+                next.emit_from(
+                    EventCause::Instruction {
+                        entry: bound.entry(),
+                        instruction: bound.instruction(),
+                    },
+                    &search_before,
+                    None,
+                    &mut journal,
+                    |_, _, _| {
+                        Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                            player: searcher,
+                            action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                        }])
+                    },
+                )?;
                 let shuffled = if filter.shuffle {
                     let shuffle_before = next.rules_snapshot(None)?;
                     let (window, next_entropy, shuffle) =
@@ -2815,6 +2904,24 @@ impl EffectWindow {
                 )?;
             }
         }
+        // CR 701.23b: Searching a library happens once per search even if 0 or 2+ cards are found.
+        let searcher = self.current_searcher().unwrap_or(actor);
+        let search_before = self.rules_snapshot(None)?;
+        self.emit_from(
+            EventCause::Instruction {
+                entry: bound.entry(),
+                instruction: bound.instruction(),
+            },
+            &search_before,
+            None,
+            journal,
+            |_, _, _| {
+                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                    player: searcher,
+                    action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                }])
+            },
+        )?;
         let should_shuffle = matches!(
             self.current_instruction()?,
             Instruction::SearchLibrary { filter } if filter.shuffle

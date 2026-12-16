@@ -4,11 +4,6 @@
   "title": "Wave 8 KIC Triggers: Mirrorwing 115.9c vs Specimen 115.9a, Mirrorhall+Grub+Cauldron, Rishkar+Helix, Flagstones/Sefris, Quandrix+Witherbloom 601.2h",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -46,7 +41,7 @@
   },
   "provenance": {
     "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #16 Gcis4A-DOFQ-01, #23/#24 gNGnZFve2KY-01/02, #49 0MD2ckQeiJg-01, #13 00dGTTQEdbM-01 & #95 g9RJ26lwvcg-02, #41 Pfl9krC-Xs8-02).",
-    "scope_notes": "Covers the specified initial states and checkpoints for mirrorwing-dragon-115-9c-triggers-on-seeds-of-strength-while-hydroelectric-specimen-115-9a-cannot, mirrorhall-mimic-copies-grub-legend-rule-etb-and-soul-cauldron-transform-loop, rishkars-expertise-casts-spellweaver-helix-imprints-resolved-expertise-and-slime, flagstones-under-rip-no-graveyard-trigger, sefris-no-lookback-vs-blood-artist-on-simultaneous-wrath, sacrificing-quandrix-and-witherbloom-in-601-2h-cascade-lost-affinity-locked."
+    "scope_notes": "Covers 6 live GameState triggers-and-timing scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "casting.601-2f-affinity-locked-vs-601-2i-cascade-lost",
@@ -415,7 +410,7 @@
       ],
       "invariants": [
         {
-          "id": "mirrorwing-dragon-115-9c-triggers-on-seeds-of-strength-while-hydroelectric-specimen-115-9a-cannot",
+          "id": "mirrorwing-dragon-115-9c-triggers-on-seeds-of-strength-while-hydroelectric-specimen-115-9a-cannot-cr-outcome",
           "rules": [
             "115.9a",
             "115.9c"
@@ -657,7 +652,7 @@
       ],
       "invariants": [
         {
-          "id": "mirrorhall-mimic-copies-grub-legend-rule-etb-and-soul-cauldron-transform-loop",
+          "id": "mirrorhall-mimic-copies-grub-legend-rule-etb-and-soul-cauldron-transform-loop-cr-outcome",
           "rules": [
             "704.5j",
             "701.28a",
@@ -943,7 +938,7 @@
       ],
       "invariants": [
         {
-          "id": "rishkars-expertise-casts-spellweaver-helix-imprints-resolved-expertise-and-slime",
+          "id": "rishkars-expertise-casts-spellweaver-helix-imprints-resolved-expertise-and-slime-cr-outcome",
           "rules": [
             "608.2n",
             "603.3b",
@@ -1067,7 +1062,7 @@
       ],
       "invariants": [
         {
-          "id": "flagstones-under-rip-no-graveyard-trigger",
+          "id": "flagstones-under-rip-no-graveyard-trigger-cr-outcome",
           "rules": [
             "614.6"
           ],
@@ -1199,7 +1194,7 @@
       ],
       "invariants": [
         {
-          "id": "sefris-no-lookback-vs-blood-artist-on-simultaneous-wrath",
+          "id": "sefris-no-lookback-vs-blood-artist-on-simultaneous-wrath-cr-outcome",
           "rules": [
             "603.10a"
           ],
@@ -1312,7 +1307,7 @@
       ],
       "invariants": [
         {
-          "id": "sacrificing-quandrix-and-witherbloom-in-601-2h-cascade-lost-affinity-locked",
+          "id": "sacrificing-quandrix-and-witherbloom-in-601-2h-cascade-lost-affinity-locked-cr-outcome",
           "rules": [
             "601.2f",
             "601.2h",
@@ -1323,5 +1318,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

@@ -150,7 +150,7 @@ function targetLabel(
   const entry = stack[index];
   if (!entry) return "Stack item";
   const card = entry.sourceObject && objects.get(entry.sourceObject);
-  return [card ? objectName(card) : entry.label, seatNames.get(entry.controllerSeatId),
+  return [card ? objectName(card) : entry.label, entry.oracleText, seatNames.get(entry.controllerSeatId),
     `#${stack.length - index}`].filter(Boolean).join(" · ");
 }
 
@@ -888,7 +888,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
         // automatically if the server rejects.
         const isMana = ab.kind === "mana";
         if (ab.activation) setActivationPayment({ source: obj.handle, paySources: ab.activation.paySources ?? [] });
-        const tapSource = isMana && !obj.tapped && requiresSourceTap(obj, ab);
+        const tapSource = isMana && !obj.tapped && requiresSourceTap(ab);
         if (tapSource) {
           setPendingTappedHandles((prev) => {
             const next = new Set(prev);

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <!-- METADATA -->
+    <meta name="theme-color" content="#070d14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Spellwake" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="stylesheet" href="/src/pwa/install.css" />
+    <script type="module" src="/src/pwa/install.ts"></script>
+  </head>
+  <body>
+    <main>
+      <img src="/logo.svg" alt="" width="46" height="54" />
+      <h1>Install Spellwake</h1>
+      <p id="status" role="status">Add Spellwake to your Home Screen.</p>
+      <div id="instructions" hidden>
+        <section id="iphone" aria-label="iPhone"><!-- IPHONE --></section>
+        <section id="android" aria-label="Android"><!-- ANDROID --></section>
+      </div>
+      <button type="button" hidden>Install Spellwake</button>
+      <a href="/">Open in browser</a>
+    </main>
+  </body>
+</html>

@@ -82,7 +82,9 @@ export const page = style({
   color: t.ink.secondary,
   font: `500 ${t.type.lg}/1.6 ${t.font.face}`,
   "@media": {
-    [tablet]: { padding: "26px 4% 50px", "::after": { display: "none" } },
+    [tablet]: { padding: "26px 4%", "::after": { display: "none" } },
+    // Keep the credit clear of the scrolling rules on small screens.
+    [`${tablet}, screen and (max-height: 840px)`]: { marginBottom: "32PX" },
   },
 });
 globalStyle(`${page} :is(h1,h2,h3,p,ul,dl,dd)`, { margin: 0 });
@@ -126,7 +128,32 @@ export const backdrop = style({
       "radial-gradient(ellipse at 46% 44%,transparent 40%,rgba(12,10,17,.52) 100%)",
   },
 });
-globalStyle(`${backdrop} [data-ready]`, { zIndex: 1 });
+export const artistLink = style({
+  position: "relative",
+  color: "inherit",
+  textDecoration: "none",
+  ":focus-visible": focus,
+  "::before": {
+    content: '""',
+    position: "absolute",
+    inset: "100% 0 auto",
+    height: "1PX",
+    background: "currentColor",
+    transform: "scaleX(0)",
+    transformOrigin: "left",
+  },
+  "::after": {
+    content: '""',
+    position: "absolute",
+    inset: "-5.5PX -4PX -8PX",
+  },
+  selectors: {
+    "&:is(:hover, :focus-visible)::before": { transform: "scaleX(1)" },
+  },
+  "@media": {
+    [standardMotion]: { "::before": { transition: "transform 0.25s ease-out" } },
+  },
+});
 export const painting = style({
   position: "absolute",
   inset: 0,

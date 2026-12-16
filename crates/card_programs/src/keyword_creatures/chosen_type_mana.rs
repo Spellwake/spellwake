@@ -289,7 +289,10 @@ pub(super) fn compile(card: &InventoryCard, profile: Profile) -> Option<Program>
         return None;
     };
     permanent.entry_tap = Some(EntryTap::ChooseCreatureType);
-    Some(program)
+    Some(super::legacy_oracle::mana_lines(
+        program,
+        face.oracle_text.as_deref()?.lines().skip(1),
+    ))
 }
 
 /// Commander-only mana paid by tapping and sacrificing the artifact.

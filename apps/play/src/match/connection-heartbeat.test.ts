@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   canReopenStream,
   streamWatchdog,
+  waitToReconnect,
   HEARTBEAT_STALE_MS,
   evaluateConnectionHeartbeat,
 } from "./connection-heartbeat";
@@ -56,4 +57,57 @@ test("a silent stream expires once and cleanup cancels expiry", async () => {
   read.stop();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(calls).toBe(1);
+});
+
+test("a phone going offline drops its stale read immediately, only once", () => {
+  const network = new EventTarget();
+  let drops = 0;
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible", defaultView: network });
+  const read = streamWatchdog(() => drops++, HEARTBEAT_STALE_MS, page as Document);
+  network.dispatchEvent(new Event("offline"));
+  expect(drops).toBe(1);
+  network.dispatchEvent(new Event("offline"));
+  network.dispatchEvent(new Event("online"));
+  read.stop();
+  expect(drops).toBe(1);
+});
+
+test("the read loop wakes during backoff on a new connection or a route change", async () => {
+  const network = new EventTarget();
+  const controller = new AbortController();
+  const online = waitToReconnect(controller.signal, 60_000, network);
+  network.dispatchEvent(new Event("online"));
+  await online;
+  const leaving = waitToReconnect(controller.signal, 60_000, network);
+  controller.abort();
+  await leaving;
+  await waitToReconnect(controller.signal, 60_000, network);
+});
+
+test("returning to a suspended table expires only a stale stream, once", () => {
+  const clock = spyOn(Date, "now").mockReturnValue(1000);
+  const page = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+    defaultView: new EventTarget(),
+  });
+  let calls = 0;
+  const read = streamWatchdog(() => calls++, HEARTBEAT_STALE_MS, page as Document);
+  try {
+    clock.mockReturnValue(8000);
+    read.reset();
+    clock.mockReturnValue(19000);
+    page.defaultView.dispatchEvent(new Event("pageshow"));
+    expect(calls).toBe(0);
+    page.visibilityState = "hidden";
+    clock.mockReturnValue(30000);
+    page.defaultView.dispatchEvent(new Event("online"));
+    expect(calls).toBe(0);
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+    page.defaultView.dispatchEvent(new Event("online"));
+    expect(calls).toBe(1);
+  } finally {
+    clock.mockRestore();
+    read.stop();
+  }
 });

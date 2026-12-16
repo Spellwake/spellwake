@@ -11,6 +11,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parent()
         .and_then(|p| p.parent())
         .ok_or_else(|| io::Error::other("missing repository root"))?;
+    let release_path = root.join("src-tauri/tauri.conf.json");
+    println!("cargo:rerun-if-changed={}", release_path.display());
+    let release: serde_json::Value = serde_json::from_slice(&fs::read(release_path)?)?;
+    let version = release["version"]
+        .as_str()
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+        .ok_or_else(|| io::Error::other("invalid play release version"))?;
+    println!("cargo:rustc-env=SPELLWAKE_PLAY_VERSION={version}");
     let rustc =
         Command::new(env::var_os("RUSTC").ok_or_else(|| io::Error::other("missing actual rustc"))?)
             .arg("-vV")

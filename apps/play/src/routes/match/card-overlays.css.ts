@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
 import {
@@ -7,6 +7,7 @@ import {
   touch,
   TOUCH_TARGET,
 } from "../../components/shell/glass.css";
+import * as choice from "./decision-stage.css";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /* Direct Up-In-Your-Face Card Inspection (S1-07 Rev 2) ------------------- */
@@ -28,6 +29,149 @@ export const inspectBackdrop = style({
   selectors: {
     "&::backdrop": { background: "transparent" },
   },
+});
+
+// On a phone the face and controls share one scroll surface.
+export const stackDetails = "(max-width: 699px), (max-width: 960px) and (max-height: 520px)";
+export const inspectBelow = style({
+  display: "grid",
+  gap: t.space.sm,
+  flexShrink: 0,
+  width: "min(100%, 560PX)",
+  paddingTop: "14PX",
+  "@media": { "(max-height: 520px)": { paddingTop: "8PX", gap: t.space.xs } },
+});
+globalStyle(`${inspectBelow} > div`, {
+  position: "static",
+  transform: "none",
+  maxWidth: "100%",
+  width: "100%",
+  maxHeight: "none",
+  overflow: "visible",
+});
+export const inspectDetails = style({
+  position: "absolute",
+  zIndex: 1201,
+  left: "calc(50% + var(--card-width) * 0.56 + 18PX)",
+  right: "12PX",
+  top: "50%",
+  transform: "translateY(-50%)",
+  maxWidth: "360PX",
+  maxHeight: "88dvh",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+});
+export const inspectAbilities = style({
+  display: "grid",
+  gap: t.space.sm,
+  selectors: { "* + &": { marginTop: t.space.sm } },
+});
+globalStyle(`${inspectAbilities} ${choice.effect}`, {
+  font: `500 max(16PX, ${t.type.lg})/1.4 ${t.font.face}`,
+  padding: `${t.space.sm} ${t.space.md}`,
+  minHeight: TOUCH_TARGET,
+});
+export const cardDetails = style({
+  containerType: "inline-size",
+  padding: t.space.md,
+  border: `1px solid ${glassEdge}`,
+  borderRadius: t.radius.lg,
+  background: t.glass.panel,
+  color: t.ink.ivory,
+  font: `500 max(15PX, ${t.type.md})/1.25 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  textAlign: "left",
+  "@media": {
+    "(max-width: 800px), (max-height: 520px)": { padding: t.space.sm },
+    "(max-height: 520px) and (orientation: landscape)": {
+      selectors: {
+        [`${inspectBelow} &`]: { display: "flex", alignItems: "center", gap: t.space.sm },
+      },
+    },
+  },
+});
+export const reading = style({
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: t.space.sm,
+  fontSize: `max(13PX, ${t.type.sm})`,
+  "@media": {
+    "(max-height: 520px) and (orientation: landscape)": {
+      selectors: { [`${inspectBelow} &`]: { flexDirection: "column", gap: t.space.xs, flexShrink: 0 } },
+    },
+  },
+  color: t.ink.secondary,
+});
+globalStyle(`${reading} strong`, {
+  fontSize: t.type.xl,
+  color: t.ink.ivory,
+});
+export const legend = style({
+  flex: 1,
+  minWidth: 0,
+  "@media": {
+    "(max-height: 520px) and (orientation: landscape)": {
+      selectors: {
+        [`${inspectBelow} ${reading} + &`]: {
+          marginTop: 0, paddingTop: 0, borderTop: "none",
+          borderLeft: `1px solid ${glassEdge}`, paddingLeft: t.space.sm,
+        },
+      },
+    },
+  },
+  selectors: {
+    [`${reading} + &`]: {
+      marginTop: t.space.sm,
+      paddingTop: t.space.sm,
+      borderTop: `1px solid ${glassEdge}`,
+    },
+  },
+});
+export const legendTitle = style({
+  margin: 0,
+  color: t.ink.secondary,
+  font: `500 max(13PX, ${t.type.sm})/1.25 ${t.font.face}`,
+});
+export const legendList = style({
+  listStyle: "none",
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(138PX, 100%), 1fr))",
+  selectors: {
+    [`${inspectBelow} &`]: {
+      gridTemplateColumns: "repeat(auto-fit, minmax(min(126PX, 100%), 1fr))",
+      gap: t.space.xs,
+    },
+  },
+  margin: 0,
+  marginTop: t.space.sm,
+  padding: 0,
+  gap: t.space.sm,
+  "@media": {
+    "(max-height: 520px) and (orientation: landscape)": {
+      selectors: { [`${inspectBelow} &`]: {
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(96PX, 100%), 1fr))",
+      } },
+    },
+  },
+});
+export const legendItem = style({
+  selectors: { [`${inspectBelow} &`]: { gap: t.space.xs } },
+  display: "flex",
+  alignItems: "center",
+  minWidth: 0,
+  gap: t.space.sm,
+});
+globalStyle(`${legendItem} > [aria-hidden]`, {
+  display: "flex",
+  justifyContent: "center",
+  minWidth: "2.25em",
+  flexShrink: 0,
+});
+export const legendName = style({
+  overflowWrap: "anywhere",
+  selectors: { "&::first-letter": { textTransform: "uppercase" } },
 });
 
 export const inspectCardImg = style({

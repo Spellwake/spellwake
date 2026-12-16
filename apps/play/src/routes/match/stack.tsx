@@ -86,13 +86,6 @@ const nameOf = (object: PlayerObject | undefined): string | null =>
     ? object.identity.characteristics.name
     : null;
 
-/** A spell is its own card on the stack; anything else is an ability of its source. */
-function abilityType(label: string): string {
-  if (/trigger/i.test(label)) return "Triggered ability";
-  if (/activat/i.test(label)) return "Activated ability";
-  return "Ability";
-}
-
 /**
  * Which stack item is being read, and what that marks on the table: the
  * player or card it targets. Reading never casts, retargets or passes.
@@ -460,7 +453,7 @@ export function MatchStack({
     };
     const isSpell =
       entry.handle === PENDING ||
-      (entry.sourceObject !== null && spells.has(entry.sourceObject));
+      (!entry.oracleText && entry.sourceObject !== null && spells.has(entry.sourceObject));
     if (isSpell && face && name) {
       return {
         ...base,
@@ -481,10 +474,7 @@ export function MatchStack({
         frameAccent,
       };
     }
-    const typeLabel = abilityType(entry.label);
-    const abilityText = known?.characteristics.rulesText.split("\n").filter((line) =>
-      typeLabel === "Activated ability" ? line.includes(":") && !/\badd\b/i.test(line)
-        : /^(?:when|whenever|at)\b/i.test(line));
+    const typeLabel = entry.label;
     return {
       ...base,
       kind: "ability",
@@ -494,8 +484,7 @@ export function MatchStack({
       ...(face ? { artUrl: face, artSourceKind: "full_card" as const } : {}),
       frameAccent,
       typeLabel: !name && controllerName ? controllerName : typeLabel,
-      effect: !name ? "" : entry.label !== typeLabel ? entry.label :
-        abilityText?.length === 1 ? abilityText[0]! : "",
+      effect: entry.oracleText ?? "",
     };
   });
 

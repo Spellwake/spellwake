@@ -5,8 +5,8 @@
   "category": "stack-and-priority",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:05Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -93,10 +93,10 @@
     "scope_notes": "Declarative rules benchmark covering Black Cat face-down exile casting of opponent's Mana Drain against Expropriate, Glamerdye rewriting Pyroblast on the stack so Swirl the Mists resolves for Aragorn's four triggers, Tomb of Horrors Adventurer expanding Zada's Spree copy count mid-stack, Complete the Circuit + Insidious Will self-copy Magecraft loops, and Prismari Storm Unsubstantiate/Electrodominance recycling."
   },
   "required_capabilities": [
-    "casting.opponent-exile-permission",
-    "copy.spell-targets",
-    "copy.storm",
-    "effects.stack-text-change"
+    "copy.spell-copy-magecraft-and-spree-707-10",
+    "layers.text-change-on-stack-spell-612-1",
+    "stack.exile-cast-counterspell-mana-drain",
+    "stack.storm-bounce-and-recast-recycling-702-40a"
   ],
   "cards": {
     "black_cat": {

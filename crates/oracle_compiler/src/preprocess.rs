@@ -130,9 +130,21 @@ const SELF_NOUNS: &[&str] = &[
 /// parentheses, so multi-line Saga or keyword reminder blocks do not leak orphan fragments.
 #[must_use]
 pub fn strip_reminder_multiline(text: &str) -> String {
+    strip_reminder_with_breaks(text, |_| {})
+}
+
+/// Report which physical newlines survive parenthesized reminder removal.
+pub(crate) fn strip_reminder_with_breaks(text: &str, mut on_break: impl FnMut(usize)) -> String {
+    let mut physical = 0;
     let mut out = String::with_capacity(text.len());
     let mut depth: u32 = 0;
     for ch in text.chars() {
+        if ch == '\n' {
+            if depth == 0 {
+                on_break(physical);
+            }
+            physical += 1;
+        }
         if ch == '(' {
             depth = depth.saturating_add(1);
         } else if ch == ')' && depth > 0 {

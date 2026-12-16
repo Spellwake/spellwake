@@ -6681,8 +6681,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 let Some(seat) = resolve_world_player(ctx, *player) else {
                     return 0.into();
                 };
-                let emblem_no_limit = ctx.state.emblems.values().any(|emblem| {
-                    match &emblem.definition {
+                let emblem_no_limit_ts = ctx
+                    .state
+                    .emblems
+                    .values()
+                    .filter(|emblem| match &emblem.definition {
                         crate::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn => {
                             emblem.controller == seat
                         }
@@ -6701,20 +6704,24 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             })
                         }
                         _ => false,
-                    }
-                });
+                    })
+                    .map(|emblem| emblem.timestamp)
+                    .max();
                 let mut best_setting: Option<(
                     crate::characteristics::CharacteristicTimestamp,
                     Option<usize>,
                 )> = None;
-                if emblem_no_limit
-                    || ctx.state.no_max_hand_size_players.contains(&seat)
-                    || ctx.state.temp_no_max_hand_size_players.contains(&seat)
+                for ts in [
+                    emblem_no_limit_ts,
+                    ctx.state.no_max_hand_size_players.get(&seat).copied(),
+                    ctx.state.temp_no_max_hand_size_players.get(&seat).copied(),
+                ]
+                .into_iter()
+                .flatten()
                 {
-                    best_setting = Some((
-                        crate::characteristics::CharacteristicTimestamp(u64::MAX),
-                        None,
-                    ));
+                    if best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts) {
+                        best_setting = Some((ts, None));
+                    }
                 }
                 let mut delta: i32 = ctx
                     .state
@@ -11109,7 +11116,7 @@ pub(crate) fn eval_tracked_player_stat(
 /// Count distinct source objects in `state.turn_damage_records` matching `source_filter`
 /// that dealt damage (combat-only when `combat_only`) this turn to the allowed recipient(s).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn count_matching_turn_damage_sources(
+pub(crate) fn matching_turn_damage_source_totals(
     state: &CharacteristicState,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     controller: SeatId,
@@ -11118,8 +11125,7 @@ pub(crate) fn count_matching_turn_damage_sources(
     allowed_players: Option<&BTreeSet<SeatId>>,
     allowed_objects: Option<&BTreeSet<ObjectId>>,
     combat_only: bool,
-    min_damage: u16,
-) -> usize {
+) -> BTreeMap<ObjectId, u32> {
     let mut totals_by_source: BTreeMap<ObjectId, u32> = BTreeMap::new();
     for rec in &state.turn_damage_records {
         if combat_only && !rec.combat {
@@ -11146,6 +11152,31 @@ pub(crate) fn count_matching_turn_damage_sources(
             *entry = entry.saturating_add(rec.amount);
         }
     }
+    totals_by_source
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn count_matching_turn_damage_sources(
+    state: &CharacteristicState,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    controller: SeatId,
+    source_obj: ObjectId,
+    source_filter: &ObjectFilter,
+    allowed_players: Option<&BTreeSet<SeatId>>,
+    allowed_objects: Option<&BTreeSet<ObjectId>>,
+    combat_only: bool,
+    min_damage: u16,
+) -> usize {
+    let totals_by_source = matching_turn_damage_source_totals(
+        state,
+        objects,
+        controller,
+        source_obj,
+        source_filter,
+        allowed_players,
+        allowed_objects,
+        combat_only,
+    );
     let threshold = u32::from(min_damage.max(1));
     totals_by_source
         .values()

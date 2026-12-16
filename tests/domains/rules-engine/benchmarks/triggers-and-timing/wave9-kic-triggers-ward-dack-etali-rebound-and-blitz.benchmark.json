@@ -4,11 +4,6 @@
   "title": "Wave 9 KIC Triggers & Timing: Roaming Throne + Ward & Retarget, Dack Fayden + Venser ETB Control, Etali + Relentless Assault in Combat, Simultaneous Lethal Suppresses Blood Artist, Return the Favor + Rebound, Phasing Out Blitz Creature, BoC Target Before Crew",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -46,7 +41,7 @@
   },
   "provenance": {
     "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #399/#400 I6Bv8AZoP1o-01/02, #333/#334 TsYV0FfBWEc-01/02, #311 zcpClfOlfk0-01, #272 0LodbscgYQE-01, #406 K5i9jHuvRyo-01, #382 6I9rCvBsfOE-02, #512 txyijRCeWa8-02).",
-    "scope_notes": "Covers the specified initial states and checkpoints for roaming-throne-ward-multiplication-and-retarget-triggers-new-ward, dack-fayden-keeps-etb-triggers-and-venser-targets-given-away-original, etali-casts-relentless-assault-during-combat-creates-zero-extra-phases, simultaneous-combat-lethal-sba-suppresses-eliminated-defenders-blood-artist, return-the-favor-copies-opponents-rebound-upkeep-trigger, phasing-out-blitz-creature-dodges-one-shot-end-step-sacrifice-permanently, beginning-of-combat-trigger-targets-chosen-before-priority-to-crew-vehicle."
+    "scope_notes": "Covers 7 live GameState triggers-and-timing scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "combat.etali-relentless-assault-in-combat-adds-zero-phases",
@@ -350,7 +345,7 @@
       ],
       "invariants": [
         {
-          "id": "roaming-throne-ward-multiplication-and-retarget-triggers-new-ward",
+          "id": "roaming-throne-ward-multiplication-and-retarget-triggers-new-ward-cr-outcome",
           "rules": [
             "702.21a",
             "603.2d",
@@ -426,8 +421,24 @@
         {
           "step": 2,
           "action": {
-            "kind": "resolve-all",
-            "description": "Resolve dack.",
+            "kind": "resolve-top",
+            "description": "Resolve Dack Fayden, Helping Hand spell so it enters the battlefield and stacks its ETB trigger.",
+            "actor": "game"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "description": "Resolve Dack's ETB trigger; Venser enters under P1's control, transfers to P2, and P1 stacks Venser's ETB choosing mode 2 targeting P2's Venser.",
+            "actor": "game"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "description": "Resolve Venser's first ETB trigger; P1 creates two Venser token copies and keeps one under the legend rule (stopping before the tokens' subsequent mandatory ETB loop).",
             "actor": "game"
           },
           "checkpoint": {
@@ -455,7 +466,7 @@
       ],
       "invariants": [
         {
-          "id": "dack-fayden-keeps-etb-triggers-and-venser-targets-given-away-original",
+          "id": "dack-fayden-keeps-etb-triggers-and-venser-targets-given-away-original-cr-outcome",
           "rules": [
             "603.2",
             "603.3a",
@@ -592,7 +603,7 @@
       ],
       "invariants": [
         {
-          "id": "etali-casts-relentless-assault-during-combat-creates-zero-extra-phases",
+          "id": "etali-casts-relentless-assault-during-combat-creates-zero-extra-phases-cr-outcome",
           "rules": [
             "500.8",
             "608.2g"
@@ -720,7 +731,7 @@
       ],
       "invariants": [
         {
-          "id": "simultaneous-combat-lethal-sba-suppresses-eliminated-defenders-blood-artist",
+          "id": "simultaneous-combat-lethal-sba-suppresses-eliminated-defenders-blood-artist-cr-outcome",
           "rules": [
             "510.2",
             "603.3",
@@ -906,7 +917,7 @@
       ],
       "invariants": [
         {
-          "id": "return-the-favor-copies-opponents-rebound-upkeep-trigger",
+          "id": "return-the-favor-copies-opponents-rebound-upkeep-trigger-cr-outcome",
           "rules": [
             "702.88a",
             "707.10",
@@ -1075,7 +1086,7 @@
       ],
       "invariants": [
         {
-          "id": "phasing-out-blitz-creature-dodges-one-shot-end-step-sacrifice-permanently",
+          "id": "phasing-out-blitz-creature-dodges-one-shot-end-step-sacrifice-permanently-cr-outcome",
           "rules": [
             "702.152a",
             "702.26b",
@@ -1165,7 +1176,7 @@
       ],
       "invariants": [
         {
-          "id": "beginning-of-combat-trigger-targets-chosen-before-priority-to-crew-vehicle",
+          "id": "beginning-of-combat-trigger-targets-chosen-before-priority-to-crew-vehicle-cr-outcome",
           "rules": [
             "507.2",
             "603.3d",
@@ -1175,5 +1186,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

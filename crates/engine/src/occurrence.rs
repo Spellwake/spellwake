@@ -1149,6 +1149,13 @@ pub enum RulesOccurrence {
         spell: bool,
         instant_or_sorcery: bool,
     },
+    /// Actual spell or ability on the stack targeted by another stack entry (CR 700.13).
+    StackEntryTargeted {
+        target_entry: StackEntryId,
+        target_controller: SeatId,
+        entry: StackEntryId,
+        controller: SeatId,
+    },
     /// An extra turn was scheduled for this player.
     AdditionalCombatCreated,
     ExtraTurnCreated {
@@ -1725,6 +1732,16 @@ pub struct ExecutionBindings {
     pub trigger: Option<TriggerBinding>,
 }
 impl WaitingInstance {
+    /// Read the source as it was when this trigger fired, even if it has left play.
+    pub fn oracle_text(&self) -> Option<&std::sync::Arc<str>> {
+        if self.granting_effect.is_some() || self.source.object.face_down().is_some() {
+            return None;
+        }
+        self.source.printed_text.activation_tables.oracle_text.get(
+            &crate::characteristics::PrintedAbilityKind::Triggered(self.definition),
+        )
+    }
+
     pub(crate) fn into_payload_parts(self) -> (ExecutableBody, TriggerBinding) {
         let binding = TriggerBinding {
             instance: self.id,
@@ -3228,6 +3245,27 @@ impl TriggerState {
     pub(crate) fn waiting(&self) -> &BTreeMap<TriggerInstanceId, WaitingInstance> {
         &self.waiting
     }
+    pub(crate) fn once_this_turn(
+        &self,
+    ) -> &BTreeMap<
+        (
+            ObjectId,
+            Option<crate::characteristics::EffectInstanceKey>,
+            TriggeredAbilityId,
+        ),
+        u8,
+    > {
+        &self.once_this_turn
+    }
+    pub(crate) fn once_ever(
+        &self,
+    ) -> &BTreeSet<(
+        ObjectId,
+        Option<crate::characteristics::EffectInstanceKey>,
+        TriggeredAbilityId,
+    )> {
+        &self.once_ever
+    }
     pub(crate) fn start_wave(mut self) -> Result<(Self, PlacementWaveId), TriggerError> {
         let next = self
             .next_wave
@@ -3792,6 +3830,7 @@ impl TriggerState {
                     &source,
                     controller,
                     occurrence,
+                    &event.occurrences,
                     &event.cause,
                     object,
                     ability_id,
@@ -4115,6 +4154,7 @@ impl TriggerState {
                             &delay.source,
                             delay.controller,
                             occurrence,
+                            &event.occurrences,
                             &event.cause,
                             match_source_id,
                             synth_ability.id,
@@ -5329,6 +5369,7 @@ impl TriggerState {
                         &synth,
                         emblem.controller,
                         row,
+                        &event.occurrences,
                         &event.cause,
                         synth_id,
                         ability.id,

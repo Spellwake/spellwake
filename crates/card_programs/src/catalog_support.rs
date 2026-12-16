@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 pub const SUPPORT_CACHE_SCHEMA_VERSION: u32 = 1;
 
 /// Rolling compiler revision tag embedded in cached entries; bump whenever lowering semantics change.
-pub const SUPPORT_COMPILER_REVISION: &str = "keyword-gameplay-current-v32-oracle-compiler-v2";
+pub const SUPPORT_COMPILER_REVISION: &str = "keyword-gameplay-current-v33-oracle-compiler-v2";
 
 /// Extend a base [`CreatureTypeVocabulary`] with [`spellwake_oracle_compiler::vocab::EXTRA_CREATURE_SUBTYPES`]
 /// (post-CR-20260925 Universes Beyond, PvE challenge, and official Un-set creature subtypes) so

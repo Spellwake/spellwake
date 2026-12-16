@@ -4742,6 +4742,14 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         RulesOccurrence::NotedWordGuessed { source, player } => {
             json!({"tag":"NotedWordGuessed","source":opaque(source),"player":player.0})
         }
+        RulesOccurrence::StackEntryTargeted {
+            target_entry,
+            target_controller,
+            entry,
+            controller,
+        } => {
+            json!({"tag":"StackEntryTargeted","target_entry":opaque(target_entry),"target_controller":target_controller.0,"entry":opaque(entry),"controller":controller.0})
+        }
     }
 }
 /// Common exact placement fields for journals and pending executor snapshots.

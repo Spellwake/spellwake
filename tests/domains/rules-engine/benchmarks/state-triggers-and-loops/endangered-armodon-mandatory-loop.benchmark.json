@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -46,7 +46,7 @@
       "name": "Endangered Armodon",
       "oracle_id": "68879437-bbe2-4e99-b17b-ddec30bfd3d0",
       "mana_cost": "{2}{G}{G}",
-      "type_line": "Creature \u2014 Elephant",
+      "type_line": "Creature — Elephant",
       "oracle_text": "When you control a creature with toughness 2 or less, sacrifice this creature.",
       "power": "4",
       "toughness": "5"
@@ -55,14 +55,14 @@
       "name": "Assault Suit",
       "oracle_id": "c3b6e114-7bc8-4890-97d9-edbeea1f425f",
       "mana_cost": "{4}",
-      "type_line": "Artifact \u2014 Equipment",
+      "type_line": "Artifact — Equipment",
       "oracle_text": "Equipped creature gets +2/+2, has haste, can't attack you or planeswalkers you control, and can't be sacrificed.\nAt the beginning of each opponent's upkeep, you may have that player gain control of equipped creature until end of turn. If you do, untap it.\nEquip {3}"
     },
     "grizzly_bears": {
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"

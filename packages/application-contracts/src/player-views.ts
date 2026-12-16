@@ -112,7 +112,18 @@ export const playerCastOfferSchema = z.strictObject({
   payment: playerPaymentSchema.optional(),
 });
 export type PlayerCastOffer = z.infer<typeof playerCastOfferSchema>;
+const abilityOracleText = playerDisplayTextSchema(8192).refine((v) => v.length > 0).optional();
 export const playerAbilityViewSchema = z.strictObject({
+  oracleText: abilityOracleText,
+  input: z.strictObject({
+    zones: z.array(playerZoneKindSchema).max(2).refine((zones) => new Set(zones).size === zones.length),
+    tapsSource: z.boolean(),
+    chosenX: z.boolean(),
+    loyaltyX: z.boolean(),
+    needsTarget: z.boolean(),
+    multipleTargets: z.boolean(),
+    selectedCost: z.boolean(),
+  }).optional(),
   activation: playerCastOfferSchema.optional(),
   manaColor: playerManaColorSchema.optional(),
   powerUpCost: z.strictObject({
@@ -471,6 +482,7 @@ export const playerTurnSchema = z.strictObject({
   step: playerStepSchema,
 });
 export const playerStackEntrySchema = z.strictObject({
+  oracleText: abilityOracleText,
   handle: playerHandleSchema,
   controllerSeatId: identifierSchema,
   sourceObject: playerHandleSchema.nullable(),

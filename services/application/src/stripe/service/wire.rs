@@ -72,6 +72,7 @@ pub(super) struct Notification {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NotificationCapture {
+    pub live: bool,
     pub target_id: Option<String>,
 }
 

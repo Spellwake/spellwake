@@ -5,8 +5,8 @@
   "category": "zones-and-special-actions",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner -- --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T13:55:42Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -302,7 +302,7 @@
       ],
       "invariants": [
         {
-          "id": "sunburst-pentad-prism-under-trinisphere-gets-three-charge-counters",
+          "id": "sunburst-pentad-prism-under-trinisphere-gets-three-charge-counters-cr-outcome",
           "rules": [
             "601.2f",
             "702.44a"
@@ -403,7 +403,7 @@
       ],
       "invariants": [
         {
-          "id": "sunburst-pentad-prism-fist-of-suns-and-doubling-season-ten-counters",
+          "id": "sunburst-pentad-prism-fist-of-suns-and-doubling-season-ten-counters-cr-outcome",
           "rules": [
             "614.1a",
             "702.44a"
@@ -516,7 +516,7 @@
       ],
       "invariants": [
         {
-          "id": "sunfall-incubate-with-doubling-season-creates-two-doubled-incubators",
+          "id": "sunfall-incubate-with-doubling-season-creates-two-doubled-incubators-cr-outcome",
           "rules": [
             "614.1a",
             "701.50a"
@@ -669,7 +669,7 @@
       ],
       "invariants": [
         {
-          "id": "channel-boseiju-legendary-discount-uncounterable-by-counterspell-stifled",
+          "id": "channel-boseiju-legendary-discount-uncounterable-by-counterspell-stifled-cr-outcome",
           "rules": [
             "602.2",
             "113.3b"
@@ -765,7 +765,7 @@
       ],
       "invariants": [
         {
-          "id": "plainscycling-finds-dual-land-and-ashiok-blocks-search",
+          "id": "plainscycling-finds-dual-land-and-ashiok-blocks-search-cr-outcome",
           "rules": [
             "701.19",
             "702.29e"
@@ -901,7 +901,7 @@
       ],
       "invariants": [
         {
-          "id": "chaotic-transformation-multi-target-exiles-artifact-and-creature-revealing-matching-types",
+          "id": "chaotic-transformation-multi-target-exiles-artifact-and-creature-revealing-matching-types-cr-outcome",
           "rules": [
             "608.2h"
           ],
@@ -1015,7 +1015,7 @@
       ],
       "invariants": [
         {
-          "id": "pithing-needle-blocks-channel-from-hand-as-non-mana-activated-ability",
+          "id": "pithing-needle-blocks-channel-from-hand-as-non-mana-activated-ability-cr-outcome",
           "rules": [
             "602.2"
           ],
@@ -1109,7 +1109,7 @@
       ],
       "invariants": [
         {
-          "id": "plainscycling-blocked-by-opponent-ashiok-dream-render",
+          "id": "plainscycling-blocked-by-opponent-ashiok-dream-render-cr-outcome",
           "rules": [
             "701.19",
             "702.29e"
@@ -1248,7 +1248,7 @@
       ],
       "invariants": [
         {
-          "id": "hideaway-windbrisk-heights-exiles-face-down-and-casts-free-after-three-attackers",
+          "id": "hideaway-windbrisk-heights-exiles-face-down-and-casts-free-after-three-attackers-cr-outcome",
           "rules": [
             "607.2a",
             "702.75a"

@@ -11,6 +11,7 @@ import {
   CircleAlert,
   CircleUserRound,
   Discord,
+  Download,
   Handshake,
   LogOut,
   MessageSquare,
@@ -25,6 +26,7 @@ import {
 } from "@spellwake/ui";
 import type { OwnIdentity } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
+import { useMobileInstall } from "../../pwa/useMobileInstall";
 import * as s from "./shell.css";
 
 const VIEW_PROFILE = "view-profile";
@@ -34,6 +36,7 @@ const REPORT_BUG = "report-bug";
 const DISCORD = "discord";
 const PATREON = "patreon";
 const SIGN_OUT = "sign-out";
+const INSTALL = "install";
 const LEAVE_TABLE = "leave-table";
 
 export const DISCORD_INVITE_URL = "https://discord.gg/KBquKDGFuA";
@@ -56,12 +59,14 @@ export function buildAccountCommands({
   username,
   canSignOut,
   canLeaveTable,
+  canInstall,
   commandNotifications,
   useNativeExternalLinks = false,
 }: {
   username: string | null;
   canSignOut?: boolean;
   canLeaveTable?: boolean;
+  canInstall?: boolean;
   commandNotifications?: Partial<Record<string, boolean>> | undefined;
   /** When true (Tauri desktop), external links invoke the native opener instead of anchor navigation. */
   useNativeExternalLinks?: boolean;
@@ -94,6 +99,9 @@ export function buildAccountCommands({
       leading: <Handshake />,
       ...(commandNotifications?.[POLICY] ? { hasNotification: true } : {}),
     },
+    ...(canInstall
+      ? [{ id: INSTALL, label: "Install Spellwake", leading: <Download /> }]
+      : []),
     {
       id: DISCORD,
       label: "Discord",
@@ -163,6 +171,7 @@ export function GlobalUtilityCluster({
   onLeaveTable?: (() => void) | null;
 }): ReactElement {
   const bindings = useContext(GlobalUtilities);
+  const install = useMobileInstall();
   if (!bindings)
     throw new Error("Global utilities require the application shell.");
   const {
@@ -184,6 +193,7 @@ export function GlobalUtilityCluster({
   return (
     <div className={s.headerActions}>
       {children}
+      {install?.instructions}
       <button
         ref={messagesRef}
         type="button"
@@ -212,11 +222,13 @@ export function GlobalUtilityCluster({
           username,
           canSignOut: onSignOut !== null,
           canLeaveTable: onLeaveTable !== null,
+          canInstall: !!install && !onLeaveTable,
           commandNotifications: accountCommandNotifications,
           useNativeExternalLinks,
         })}
         onCommand={(command) => {
           if (command === SIGN_OUT) onSignOut?.();
+          else if (command === INSTALL) install?.open();
           else if (command === LEAVE_TABLE) onLeaveTable?.();
           else if (command === VIEW_PROFILE) onViewProfile();
           else if (command === COSMETICS) onOpenCosmetics();

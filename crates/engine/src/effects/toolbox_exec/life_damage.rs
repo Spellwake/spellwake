@@ -22,6 +22,432 @@ use spellwake_contracts::RulesInteger;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl EffectWindow {
+    /// Authoritative fixed-recipient resolver shared by `execute_deal_damage` and
+    /// `MandatoryEventLoopTracker`'s empirical progress guard so recipient eligibility never
+    /// diverges from execution semantics.
+    pub(in crate::effects) fn resolve_fixed_damage_recipients(
+        &self,
+        entry: &StackEntry,
+        controller: SeatId,
+        effective_recipients: &DamageTargetQuery,
+        cursor: Option<&crate::effects::ResolutionCursor>,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Result<Option<Vec<DamageRecipient>>, EffectError> {
+        let legal_target = |t: &&crate::targets::BoundTarget| {
+            self.window.target_assessment().is_none_or(|assessment| {
+                assessment
+                    .get(t.choice().id)
+                    .is_some_and(|row| row.legality == crate::targets::TargetLegality::Legal)
+            })
+        };
+        let fixed_targets: Option<Vec<DamageRecipient>> = match effective_recipients {
+            DamageTargetQuery::Targets => {
+                let mut out = Vec::new();
+                let mode = cursor.and_then(|c| self.instruction_mode(c.entry, c.instruction));
+                for t in entry.targets().targets() {
+                    if !legal_target(&t) {
+                        continue;
+                    }
+                    if let Some(m) = mode
+                        && !m.targets().any(|(id, _)| id == t.choice().id)
+                    {
+                        continue;
+                    }
+                    match t.choice().target {
+                        TargetRef::Player(p) => out.push(DamageRecipient::Player(p)),
+                        TargetRef::Object(id) => {
+                            if let Some(r) = current.get(id).and_then(|v| v.damage_recipient()) {
+                                out.push(r);
+                            }
+                        }
+                        TargetRef::Stack(_) => {}
+                    }
+                }
+                Some(out)
+            }
+            DamageTargetQuery::BoundTargets(binding) => {
+                let mut out = Vec::new();
+                if let Some(cur) = cursor {
+                    match cur.env.get(*binding) {
+                        Some(crate::toolbox::ExecValue::Targets(targets)) => {
+                            for target in targets {
+                                match *target {
+                                    TargetRef::Player(p) => out.push(DamageRecipient::Player(p)),
+                                    TargetRef::Object(id) => {
+                                        if let Some(r) =
+                                            current.get(id).and_then(|v| v.damage_recipient())
+                                        {
+                                            out.push(r);
+                                        }
+                                    }
+                                    TargetRef::Stack(_) => {}
+                                }
+                            }
+                        }
+                        Some(crate::toolbox::ExecValue::Objects(ids)) => {
+                            for &id in ids {
+                                if let Some(r) = current.get(id).and_then(|v| v.damage_recipient())
+                                {
+                                    out.push(r);
+                                }
+                            }
+                        }
+                        Some(crate::toolbox::ExecValue::Players(seats)) => {
+                            for &seat in seats {
+                                out.push(DamageRecipient::Player(seat));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Some(out)
+            }
+            DamageTargetQuery::Objects(q) => {
+                let ids = self.eval_object_query_at(controller, Some(entry), q, cursor)?;
+                Some(
+                    ids.into_iter()
+                        .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient()))
+                        .collect(),
+                )
+            }
+            DamageTargetQuery::Players(p) => {
+                let seats = self.eval_player_selector_at(controller, Some(entry), p, cursor)?;
+                Some(seats.into_iter().map(DamageRecipient::Player).collect())
+            }
+            DamageTargetQuery::Both { objects, players } => {
+                let mut out: Vec<DamageRecipient> = self
+                    .eval_player_selector_at(controller, Some(entry), players, cursor)?
+                    .into_iter()
+                    .map(DamageRecipient::Player)
+                    .collect();
+                let ids = self.eval_object_query_at(controller, Some(entry), objects, cursor)?;
+                out.extend(
+                    ids.into_iter()
+                        .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient())),
+                );
+                Some(out)
+            }
+            DamageTargetQuery::Relative(rel) => match rel.as_ref() {
+                DamageRecipientsRef::Target => Some(
+                    self.instruction_target(entry)
+                        .ok()
+                        .filter(legal_target)
+                        .and_then(|t| match t.choice().target {
+                            TargetRef::Player(p) => Some(DamageRecipient::Player(p)),
+                            TargetRef::Object(id) => {
+                                current.get(id).and_then(|v| v.damage_recipient())
+                            }
+                            TargetRef::Stack(_) => None,
+                        })
+                        .into_iter()
+                        .collect(),
+                ),
+                DamageRecipientsRef::TargetController => Some(
+                    self.instruction_target(entry)
+                        .ok()
+                        .filter(legal_target)
+                        .and_then(|t| match t.choice().target {
+                            TargetRef::Object(id) => current
+                                .get(id)
+                                .and_then(|v| v.controller)
+                                .or_else(|| self.window.cards().get(id).map(GameObject::owner))
+                                .map(DamageRecipient::Player),
+                            TargetRef::Player(p) => Some(DamageRecipient::Player(p)),
+                            TargetRef::Stack(_) => None,
+                        })
+                        .into_iter()
+                        .collect(),
+                ),
+                DamageRecipientsRef::AbilitySource => Some(match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => current
+                        .get(source.id())
+                        .and_then(|v| v.damage_recipient())
+                        .into_iter()
+                        .collect(),
+                    _ => Vec::new(),
+                }),
+                DamageRecipientsRef::TriggeringObject => Some(
+                    self.execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .filter_map(|m| m.subject_object_id())
+                                .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient()))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ),
+                DamageRecipientsRef::TriggeringDamageRecipient => Some(
+                    self.execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .filter_map(|m| {
+                                    match &m.related {
+                                    crate::occurrence::TriggerRelated::DamageDealtToPermanent {
+                                        recipient,
+                                        ..
+                                    } => current.get(*recipient).and_then(|v| v.damage_recipient()),
+                                    crate::occurrence::TriggerRelated::CombatDamageToPlaneswalker {
+                                        planeswalker,
+                                        ..
+                                    } => current
+                                        .get(*planeswalker)
+                                        .and_then(|v| v.damage_recipient()),
+                                    crate::occurrence::TriggerRelated::CombatDamageToPlayer {
+                                        player,
+                                        ..
+                                    }
+                                    | crate::occurrence::TriggerRelated::DamageToOpponent {
+                                        player,
+                                        ..
+                                    }
+                                    | crate::occurrence::TriggerRelated::SubtypeCombatDamage {
+                                        player,
+                                        ..
+                                    } => Some(DamageRecipient::Player(*player)),
+                                    _ => None,
+                                }
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ),
+                DamageRecipientsRef::AttachedHost => Some(match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => {
+                        match self.attachment_host_for_ability(source.id()) {
+                            Some(TargetRef::Object(host)) => current
+                                .get(host)
+                                .and_then(|v| v.damage_recipient())
+                                .into_iter()
+                                .collect(),
+                            Some(TargetRef::Player(p)) => vec![DamageRecipient::Player(p)],
+                            _ => Vec::new(),
+                        }
+                    }
+                    _ => Vec::new(),
+                }),
+                DamageRecipientsRef::Group(group) => {
+                    Some(self.group_damage_recipients(*group, controller)?)
+                }
+                DamageRecipientsRef::LastMoved => Some(
+                    self.resolution_cursor()
+                        .map(|c| {
+                            let ids: Vec<ObjectId> = if !c.results.last_moved_objects.is_empty() {
+                                c.results.last_moved_objects.clone()
+                            } else {
+                                c.results.returned_target_permanent.into_iter().collect()
+                            };
+                            ids.into_iter()
+                                .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient()))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ),
+                DamageRecipientsRef::CreatedTokens => Some(
+                    self.resolution_cursor()
+                        .map(|c| {
+                            c.last_created_tokens
+                                .iter()
+                                .filter_map(|&id| {
+                                    current.get(id).and_then(|v| v.damage_recipient())
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ),
+                DamageRecipientsRef::OtherCreaturesAndEachPlayer
+                | DamageRecipientsRef::EachOtherPlayer
+                | DamageRecipientsRef::EachOtherOpponent
+                | DamageRecipientsRef::EachSourceToItself
+                | DamageRecipientsRef::EachSourceController => None,
+            },
+            DamageTargetQuery::AnnouncedTargets { .. }
+            | DamageTargetQuery::FromPower(_)
+            | DamageTargetQuery::CreaturePowerToOther { .. }
+            | DamageTargetQuery::TargetControllersCreatures { .. }
+            | DamageTargetQuery::OrderedTargets { .. }
+            | DamageTargetQuery::DivideThree
+            | DamageTargetQuery::Divided { .. }
+            | DamageTargetQuery::DividedEvenly { .. }
+            | DamageTargetQuery::DividedAmong { .. }
+            | DamageTargetQuery::Fight { .. }
+            | DamageTargetQuery::FightPairwise { .. }
+            | DamageTargetQuery::FromGrantingPermanent
+            | DamageTargetQuery::ExcessToController { .. } => unreachable!("handled above"),
+        };
+        Ok(fixed_targets)
+    }
+
+    /// Check whether a `DealDamage` recipient query has at least one legal, damageable recipient
+    /// matching `execute_deal_damage`'s exact eligibility rules.
+    pub(in crate::effects) fn damage_target_has_eligible_recipient(
+        &self,
+        entry: &StackEntry,
+        controller: SeatId,
+        source: &DamageSourceQuery,
+        recipients: &DamageTargetQuery,
+        cursor: Option<&crate::effects::ResolutionCursor>,
+    ) -> bool {
+        let Ok(current) = self.evaluated_characteristics() else {
+            return false;
+        };
+        let recipient_active = |r: &DamageRecipient| match *r {
+            DamageRecipient::Player(p) => self.window.participants().contains(&p),
+            DamageRecipient::Creature(_)
+            | DamageRecipient::Planeswalker(_)
+            | DamageRecipient::Battle(_) => true,
+        };
+        let legal_target_damageable = || -> bool {
+            let mode = cursor.and_then(|c| self.instruction_mode(c.entry, c.instruction));
+            entry.targets().targets().iter().any(|t| {
+                let legal = self.window.target_assessment().is_none_or(|assessment| {
+                    assessment
+                        .get(t.choice().id)
+                        .is_some_and(|row| row.legality == crate::targets::TargetLegality::Legal)
+                });
+                if !legal {
+                    return false;
+                }
+                if let Some(m) = mode
+                    && !m.targets().any(|(id, _)| id == t.choice().id)
+                {
+                    return false;
+                }
+                match t.choice().target {
+                    TargetRef::Player(p) => self.window.participants().contains(&p),
+                    TargetRef::Object(id) => {
+                        current.get(id).and_then(|v| v.damage_recipient()).is_some()
+                    }
+                    TargetRef::Stack(_) => false,
+                }
+            })
+        };
+        match recipients {
+            DamageTargetQuery::Targets
+            | DamageTargetQuery::BoundTargets(_)
+            | DamageTargetQuery::Objects(_)
+            | DamageTargetQuery::Players(_)
+            | DamageTargetQuery::Both { .. }
+            | DamageTargetQuery::Relative(_) => {
+                match self.resolve_fixed_damage_recipients(
+                    entry, controller, recipients, cursor, &current,
+                ) {
+                    Ok(Some(list)) => list.iter().any(recipient_active),
+                    Ok(None) => {
+                        // Per-source relative variants only deal damage under `DamageSourceQuery::Objects`.
+                        let DamageSourceQuery::Objects(src_q) = source else {
+                            return false;
+                        };
+                        let DamageTargetQuery::Relative(rel) = recipients else {
+                            return false;
+                        };
+                        let Ok(source_ids) =
+                            self.eval_object_query_at(controller, Some(entry), src_q, cursor)
+                        else {
+                            return false;
+                        };
+                        source_ids.into_iter().any(|src_id| {
+                            let src_view = current.get(src_id);
+                            let lki = self
+                                .resolution_cursor()
+                                .and_then(|c| c.results.target_lki.get(&src_id));
+                            let has_card =
+                                self.window.cards().get(src_id).is_some() || lki.is_some();
+                            if !has_card {
+                                return false;
+                            }
+                            let src_controller = src_view
+                                .and_then(|v| v.controller)
+                                .or_else(|| {
+                                    lki.and_then(|info| info.controller.or(Some(info.owner)))
+                                })
+                                .unwrap_or(controller);
+                            if !self.window.participants().contains(&src_controller) {
+                                return false;
+                            }
+                            match rel.as_ref() {
+                                DamageRecipientsRef::OtherCreaturesAndEachPlayer => {
+                                    !self.window.participants().is_empty()
+                                        || current.objects.values().any(|o| {
+                                            o.zone == ObjectZone::Battlefield
+                                                && o.is_creature()
+                                                && o.object != src_id
+                                        })
+                                }
+                                DamageRecipientsRef::EachOtherPlayer => self
+                                    .window
+                                    .participants()
+                                    .iter()
+                                    .any(|&p| p != src_controller),
+                                DamageRecipientsRef::EachOtherOpponent => {
+                                    self.opponents_of(src_controller).ok().is_some_and(|opps| {
+                                        opps.into_iter().any(|p| {
+                                            !crate::variants::are_teammates(
+                                                &self.seat_teams,
+                                                src_controller,
+                                                p,
+                                            )
+                                        })
+                                    })
+                                }
+                                DamageRecipientsRef::EachSourceToItself => {
+                                    src_view.and_then(|v| v.damage_recipient()).is_some()
+                                }
+                                DamageRecipientsRef::EachSourceController => true,
+                                _ => false,
+                            }
+                        })
+                    }
+                    Err(_) => false,
+                }
+            }
+            DamageTargetQuery::AnnouncedTargets { .. } | DamageTargetQuery::Divided { .. } => {
+                legal_target_damageable()
+            }
+            DamageTargetQuery::TargetControllersCreatures { include_target, .. } => {
+                let Ok(t) = self.instruction_target(entry) else {
+                    return false;
+                };
+                let legal = self.window.target_assessment().is_none_or(|assessment| {
+                    assessment
+                        .get(t.choice().id)
+                        .is_some_and(|row| row.legality == crate::targets::TargetLegality::Legal)
+                });
+                if !legal {
+                    return false;
+                }
+                self.target_controller_damage_recipients(t.choice().target, *include_target)
+                    .ok()
+                    .is_some_and(|list| list.iter().any(recipient_active))
+            }
+            DamageTargetQuery::FromGrantingPermanent => true,
+            DamageTargetQuery::ExcessToController { inner, .. } => {
+                self.damage_target_has_eligible_recipient(entry, controller, source, inner, cursor)
+            }
+            DamageTargetQuery::DividedEvenly { objects, .. }
+            | DamageTargetQuery::DividedAmong { objects, .. } => self
+                .eval_object_query_at(controller, Some(entry), objects, cursor)
+                .ok()
+                .is_some_and(|ids| {
+                    ids.into_iter()
+                        .any(|id| current.get(id).and_then(|v| v.damage_recipient()).is_some())
+                }),
+            DamageTargetQuery::Fight { .. }
+            | DamageTargetQuery::FightPairwise { .. }
+            | DamageTargetQuery::FromPower(_)
+            | DamageTargetQuery::CreaturePowerToOther { .. }
+            | DamageTargetQuery::OrderedTargets { .. }
+            | DamageTargetQuery::DivideThree => false,
+        }
+    }
+
     /// Execute `Instruction::AdjustLife`.
     pub(in crate::effects) fn execute_adjust_life(
         &mut self,
@@ -1235,270 +1661,13 @@ impl EffectWindow {
             _ => {}
         }
         let current = self.evaluated_characteristics()?;
-        let legal_target = |t: &&crate::targets::BoundTarget| {
-            self.window.target_assessment().is_none_or(|assessment| {
-                assessment
-                    .get(t.choice().id)
-                    .is_some_and(|row| row.legality == crate::targets::TargetLegality::Legal)
-            })
-        };
-
-        let fixed_targets: Option<Vec<DamageRecipient>> = match effective_recipients {
-            DamageTargetQuery::Targets => {
-                let mut out = Vec::new();
-                let mode = cursor_snap
-                    .as_ref()
-                    .and_then(|c| self.instruction_mode(c.entry, c.instruction));
-                for t in entry.targets().targets() {
-                    if !legal_target(&t) {
-                        continue;
-                    }
-                    if let Some(m) = mode
-                        && !m.targets().any(|(id, _)| id == t.choice().id)
-                    {
-                        continue;
-                    }
-                    match t.choice().target {
-                        TargetRef::Player(p) => out.push(DamageRecipient::Player(p)),
-                        TargetRef::Object(id) => {
-                            if let Some(r) = current.get(id).and_then(|v| v.damage_recipient()) {
-                                out.push(r);
-                            }
-                        }
-                        TargetRef::Stack(_) => {}
-                    }
-                }
-                Some(out)
-            }
-            DamageTargetQuery::BoundTargets(binding) => {
-                let mut out = Vec::new();
-                if let Some(cur) = cursor_snap.as_ref() {
-                    match cur.env.get(*binding) {
-                        Some(crate::toolbox::ExecValue::Targets(targets)) => {
-                            for target in targets {
-                                match *target {
-                                    TargetRef::Player(p) => out.push(DamageRecipient::Player(p)),
-                                    TargetRef::Object(id) => {
-                                        if let Some(r) =
-                                            current.get(id).and_then(|v| v.damage_recipient())
-                                        {
-                                            out.push(r);
-                                        }
-                                    }
-                                    TargetRef::Stack(_) => {}
-                                }
-                            }
-                        }
-                        Some(crate::toolbox::ExecValue::Objects(ids)) => {
-                            for &id in ids {
-                                if let Some(r) = current.get(id).and_then(|v| v.damage_recipient())
-                                {
-                                    out.push(r);
-                                }
-                            }
-                        }
-                        Some(crate::toolbox::ExecValue::Players(seats)) => {
-                            for &seat in seats {
-                                out.push(DamageRecipient::Player(seat));
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                Some(out)
-            }
-            DamageTargetQuery::Objects(q) => {
-                let ids =
-                    self.eval_object_query_at(controller, Some(entry), q, cursor_snap.as_ref())?;
-                Some(
-                    ids.into_iter()
-                        .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient()))
-                        .collect(),
-                )
-            }
-            DamageTargetQuery::Players(p) => {
-                let seats =
-                    self.eval_player_selector_at(controller, Some(entry), p, cursor_snap.as_ref())?;
-                Some(seats.into_iter().map(DamageRecipient::Player).collect())
-            }
-            DamageTargetQuery::Both { objects, players } => {
-                let mut out: Vec<DamageRecipient> = self
-                    .eval_player_selector_at(
-                        controller,
-                        Some(entry),
-                        players,
-                        cursor_snap.as_ref(),
-                    )?
-                    .into_iter()
-                    .map(DamageRecipient::Player)
-                    .collect();
-                let ids = self.eval_object_query_at(
-                    controller,
-                    Some(entry),
-                    objects,
-                    cursor_snap.as_ref(),
-                )?;
-                out.extend(
-                    ids.into_iter()
-                        .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient())),
-                );
-                Some(out)
-            }
-            DamageTargetQuery::Relative(rel) => match rel.as_ref() {
-                DamageRecipientsRef::Target => Some(
-                    self.instruction_target(entry)
-                        .ok()
-                        .filter(legal_target)
-                        .and_then(|t| match t.choice().target {
-                            TargetRef::Player(p) => Some(DamageRecipient::Player(p)),
-                            TargetRef::Object(id) => {
-                                current.get(id).and_then(|v| v.damage_recipient())
-                            }
-                            TargetRef::Stack(_) => None,
-                        })
-                        .into_iter()
-                        .collect(),
-                ),
-                DamageRecipientsRef::TargetController => Some(
-                    self.instruction_target(entry)
-                        .ok()
-                        .filter(legal_target)
-                        .and_then(|t| match t.choice().target {
-                            TargetRef::Object(id) => current
-                                .get(id)
-                                .and_then(|v| v.controller)
-                                .or_else(|| self.window.cards().get(id).map(GameObject::owner))
-                                .map(DamageRecipient::Player),
-                            TargetRef::Player(p) => Some(DamageRecipient::Player(p)),
-                            TargetRef::Stack(_) => None,
-                        })
-                        .into_iter()
-                        .collect(),
-                ),
-                DamageRecipientsRef::AbilitySource => Some(match entry.kind() {
-                    StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => current
-                        .get(source.id())
-                        .and_then(|v| v.damage_recipient())
-                        .into_iter()
-                        .collect(),
-                    _ => Vec::new(),
-                }),
-                DamageRecipientsRef::TriggeringObject => Some(
-                    self.execution_bindings(entry.id())
-                        .and_then(|b| b.trigger.as_ref())
-                        .map(|t| {
-                            t.causes
-                                .members()
-                                .iter()
-                                .filter_map(|m| m.subject_object_id())
-                                .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient()))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                ),
-                DamageRecipientsRef::TriggeringDamageRecipient => Some(
-                    self.execution_bindings(entry.id())
-                        .and_then(|b| b.trigger.as_ref())
-                        .map(|t| {
-                            t.causes
-                                .members()
-                                .iter()
-                                .filter_map(|m| {
-                                    match &m.related {
-                                    crate::occurrence::TriggerRelated::DamageDealtToPermanent {
-                                        recipient,
-                                        ..
-                                    } => current.get(*recipient).and_then(|v| v.damage_recipient()),
-                                    crate::occurrence::TriggerRelated::CombatDamageToPlaneswalker {
-                                        planeswalker,
-                                        ..
-                                    } => current
-                                        .get(*planeswalker)
-                                        .and_then(|v| v.damage_recipient()),
-                                    crate::occurrence::TriggerRelated::CombatDamageToPlayer {
-                                        player,
-                                        ..
-                                    }
-                                    | crate::occurrence::TriggerRelated::DamageToOpponent {
-                                        player,
-                                        ..
-                                    }
-                                    | crate::occurrence::TriggerRelated::SubtypeCombatDamage {
-                                        player,
-                                        ..
-                                    } => Some(DamageRecipient::Player(*player)),
-                                    _ => None,
-                                }
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                ),
-                DamageRecipientsRef::AttachedHost => Some(match entry.kind() {
-                    StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => {
-                        match self.attachment_host_for_ability(source.id()) {
-                            Some(TargetRef::Object(host)) => current
-                                .get(host)
-                                .and_then(|v| v.damage_recipient())
-                                .into_iter()
-                                .collect(),
-                            Some(TargetRef::Player(p)) => vec![DamageRecipient::Player(p)],
-                            _ => Vec::new(),
-                        }
-                    }
-                    _ => Vec::new(),
-                }),
-                DamageRecipientsRef::Group(group) => {
-                    Some(self.group_damage_recipients(*group, controller)?)
-                }
-                DamageRecipientsRef::LastMoved => Some(
-                    self.resolution_cursor()
-                        .map(|c| {
-                            let ids: Vec<ObjectId> = if !c.results.last_moved_objects.is_empty() {
-                                c.results.last_moved_objects.clone()
-                            } else {
-                                c.results.returned_target_permanent.into_iter().collect()
-                            };
-                            ids.into_iter()
-                                .filter_map(|id| current.get(id).and_then(|v| v.damage_recipient()))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                ),
-                DamageRecipientsRef::CreatedTokens => Some(
-                    self.resolution_cursor()
-                        .map(|c| {
-                            c.last_created_tokens
-                                .iter()
-                                .filter_map(|&id| {
-                                    current.get(id).and_then(|v| v.damage_recipient())
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                ),
-                DamageRecipientsRef::OtherCreaturesAndEachPlayer
-                | DamageRecipientsRef::EachOtherPlayer
-                | DamageRecipientsRef::EachOtherOpponent
-                | DamageRecipientsRef::EachSourceToItself
-                | DamageRecipientsRef::EachSourceController => None,
-            },
-            DamageTargetQuery::AnnouncedTargets { .. }
-            | DamageTargetQuery::FromPower(_)
-            | DamageTargetQuery::CreaturePowerToOther { .. }
-            | DamageTargetQuery::TargetControllersCreatures { .. }
-            | DamageTargetQuery::OrderedTargets { .. }
-            | DamageTargetQuery::DivideThree
-            | DamageTargetQuery::Divided { .. }
-            | DamageTargetQuery::DividedEvenly { .. }
-            | DamageTargetQuery::DividedAmong { .. }
-            | DamageTargetQuery::Fight { .. }
-            | DamageTargetQuery::FightPairwise { .. }
-            | DamageTargetQuery::FromGrantingPermanent
-            | DamageTargetQuery::ExcessToController { .. } => unreachable!("handled above"),
-        };
+        let fixed_targets = self.resolve_fixed_damage_recipients(
+            entry,
+            controller,
+            effective_recipients,
+            cursor_snap.as_ref(),
+            &current,
+        )?;
 
         let (fixed_amount, extra_half_remainder, extra_pi_units) = match &spec.amount {
             DamageAmountSpec::Expr(expr) => (

@@ -1521,6 +1521,8 @@ pub(crate) struct ActiveTemporaryRule {
     /// Damage source(s) chosen on resolution under CR 609.7a (propagated across stack->battlefield
     /// under CR 400.7c). When `Some`, damage rules apply only to these exact sources.
     pub(crate) chosen_damage_sources: Option<BTreeSet<crate::damage::DamageSourceId>>,
+    /// Creation timestamp for CR 613.11 ordering (e.g. max-hand-size effects).
+    pub(crate) timestamp: crate::characteristics::CharacteristicTimestamp,
 }
 
 /// Resolution facts captured when `Instruction::EmitReflexiveTrigger` fires so the resulting
@@ -1573,6 +1575,264 @@ struct DelayedExiledSpell {
     adventure: bool,
     face_down_copy: Option<crate::face_down::FaceDownKind>,
     payload: Option<StackPayload>,
+}
+
+/// Canonical ObjectId-independent object template for CR 104.4b / 732.4 loop detection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum CanonicalObjectTemplate {
+    Card(CardId),
+    Token(u64),
+}
+
+impl CanonicalObjectTemplate {
+    fn feed_hash(&self, hasher: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        match self {
+            Self::Card(cid) => {
+                0u8.hash(hasher);
+                cid.0.hash(hasher);
+            }
+            Self::Token(h) => {
+                1u8.hash(hasher);
+                h.hash(hasher);
+            }
+        }
+    }
+}
+
+/// Canonical ObjectId-independent trigger identity for CR 104.4b / 732.4 loop detection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CanonicalTriggerKey {
+    pub(crate) source_template: CanonicalObjectTemplate,
+    pub(crate) definition: crate::program::TriggeredAbilityId,
+    pub(crate) controller: SeatId,
+    pub(crate) is_state_trigger: bool,
+    pub(crate) has_frequency_cap: bool,
+    pub(crate) cause_hash: u64,
+}
+
+/// Empirical direction in which an observed runtime value must move to flip a guard or
+/// push a dynamic life/damage operation toward terminating a repeating loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProgressDirection {
+    /// Flips when the observed gap strictly increases (`after > before`).
+    Increase,
+    /// Flips when the observed gap strictly decreases (`after < before`).
+    Decrease,
+    /// Flips when the observed gap moves strictly closer to zero (`|after| < |before|`).
+    TowardZero,
+    /// Flips when the observed value changes at all (`after != before`).
+    AnyChange,
+}
+
+/// Runtime-observed empirical progress formula recorded when a `BranchCondition`, `intervening_if`,
+/// `AdjustLife`, or `DealDamage` instruction actually executes.
+///
+/// Soundness contract across a repeating Mode 2 window (`reps` consecutive occurrences of a
+/// period phase):
+/// - Purely **affine** comparisons (`Leaf`) and prime checks (`PrimeCheck`) certify non-termination
+///   ONLY when the observed series has a strictly constant step `delta` across all `reps`
+///   repetitions and cannot cross the flip boundary (`Increase`/`Decrease`/`TowardZero`/`AnyChange`,
+///   or composite GCD progression for `PrimeCheck`).
+/// - **Nonlinear** expressions (`UnaryMath::{DivConst, PowBase}` or non-literal `Mul`) record all
+///   evaluated leaf atom values (`Nonlinear { atoms }`): they certify non-termination ONLY when
+///   every input atom remained strictly identical across all `reps` repetitions; if any input atom
+///   changed, Mode 2 conservatively withholds auto-draw so delayed nonlinear thresholds (`floor`,
+///   quadratics, powers) can NEVER falsely draw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ObservedProgressGuard {
+    Empty,
+    Leaf {
+        dir: ProgressDirection,
+        value: RulesInteger,
+    },
+    /// Affine `lhs` of `Comparison::IsPrime` (the `rhs == 0` polarity is tracked separately as a
+    /// standard comparison guard combined via `Or`).
+    PrimeCheck {
+        value: RulesInteger,
+    },
+    /// Nonlinear expression (`UnaryMath` or non-literal `Mul`) with its runtime leaf atom values.
+    Nonlinear {
+        atoms: Vec<RulesInteger>,
+    },
+    Or(Vec<ObservedProgressGuard>),
+    /// Conjunctive guard preserving exact sub-predicate identity (`usize` index) so differing
+    /// false conjuncts / true disjuncts across repetitions are never conflated positionally.
+    And(Vec<(usize, ObservedProgressGuard)>),
+}
+
+impl ObservedProgressGuard {
+    fn abs_rules_int(v: &RulesInteger) -> RulesInteger {
+        let zero = RulesInteger::from(0);
+        if *v < zero { zero.minus(v) } else { v.clone() }
+    }
+
+    fn gcd_nonneg(a: &RulesInteger, b: &RulesInteger) -> Option<RulesInteger> {
+        let mut x = a.to_usize()?;
+        let mut y = b.to_usize()?;
+        while y != 0 {
+            let t = x % y;
+            x = y;
+            y = t;
+        }
+        Some(RulesInteger::from_usize(x))
+    }
+
+    /// Returns `true` if the series of guards observed at matching phase positions across a
+    /// repeating Mode 2 window (`len >= 2`) shows actual progress toward flipping/terminating OR
+    /// cannot be soundly certified as non-terminating.
+    pub(crate) fn series_made_progress(series: &[&Self]) -> bool {
+        let Some((first, rest)) = series.split_first() else {
+            return false;
+        };
+        if rest.is_empty() {
+            return false;
+        }
+        let zero = RulesInteger::from(0);
+        match first {
+            Self::Empty => rest.iter().any(|g| !matches!(g, Self::Empty)),
+            Self::Nonlinear { atoms: first_atoms } => rest.iter().any(|g| match g {
+                Self::Nonlinear { atoms } => atoms != first_atoms,
+                _ => true,
+            }),
+            Self::Leaf {
+                dir: first_dir,
+                value: first_val,
+            } => {
+                let mut vals: Vec<&RulesInteger> = Vec::with_capacity(series.len());
+                vals.push(first_val);
+                for g in rest {
+                    let Self::Leaf { dir, value } = g else {
+                        return true;
+                    };
+                    if dir != first_dir {
+                        return true;
+                    }
+                    vals.push(value);
+                }
+                let delta = vals[1].minus(vals[0]);
+                for pair in vals.windows(2).skip(1) {
+                    if pair[1].minus(pair[0]) != delta {
+                        // Non-constant step: cannot soundly certify affine non-termination.
+                        return true;
+                    }
+                }
+                let last = vals[vals.len() - 1];
+                match first_dir {
+                    ProgressDirection::Increase => delta > zero,
+                    ProgressDirection::Decrease => delta < zero,
+                    ProgressDirection::TowardZero => {
+                        (*last < zero && delta > zero) || (*last > zero && delta < zero)
+                    }
+                    ProgressDirection::AnyChange => delta != zero,
+                }
+            }
+            Self::PrimeCheck { value: first_val } => {
+                let mut vals: Vec<&RulesInteger> = Vec::with_capacity(series.len());
+                vals.push(first_val);
+                for g in rest {
+                    let Self::PrimeCheck { value } = g else {
+                        return true;
+                    };
+                    vals.push(value);
+                }
+                let delta = vals[1].minus(vals[0]);
+                for pair in vals.windows(2).skip(1) {
+                    if pair[1].minus(pair[0]) != delta {
+                        return true;
+                    }
+                }
+                if delta == zero {
+                    return false;
+                }
+                let one = RulesInteger::from(1);
+                let two = RulesInteger::from(2);
+                let last = vals[vals.len() - 1];
+                if *last <= one && delta < zero {
+                    // Already <= 1 and strictly decreasing: never prime again.
+                    return false;
+                }
+                if delta > zero {
+                    if *last > zero && last.to_usize().is_none() {
+                        // Past `is_prime_rules_int`'s `usize` domain and growing forever.
+                        return false;
+                    }
+                    if let Some(g) = Self::gcd_nonneg(&Self::abs_rules_int(last), &delta) {
+                        let g_is_prime = crate::program::Comparison::IsPrime.evaluate(&g, &zero);
+                        if g >= two && (!g_is_prime || *last > g) {
+                            // Every future term `last + t * delta` is either <= 1 or a composite
+                            // multiple of `g` (even when `last < 0` and `g` is composite, e.g. 4n).
+                            return false;
+                        }
+                    }
+                }
+                true
+            }
+            Self::Or(first_subs) => {
+                let len = first_subs.len();
+                if rest
+                    .iter()
+                    .any(|g| !matches!(g, Self::Or(subs) if subs.len() == len))
+                {
+                    return true;
+                }
+                (0..len).any(|idx| {
+                    let sub_series: Vec<&Self> = series
+                        .iter()
+                        .map(|g| match g {
+                            Self::Or(subs) => &subs[idx],
+                            _ => unreachable!(),
+                        })
+                        .collect();
+                    Self::series_made_progress(&sub_series)
+                })
+            }
+            Self::And(first_subs) => {
+                let len = first_subs.len();
+                if rest.iter().any(|g| match g {
+                    Self::And(subs) => {
+                        subs.len() != len
+                            || subs
+                                .iter()
+                                .zip(first_subs.iter())
+                                .any(|((id1, _), (id2, _))| id1 != id2)
+                    }
+                    _ => true,
+                }) {
+                    return true;
+                }
+                if len == 0 {
+                    return false;
+                }
+                (0..len).all(|idx| {
+                    let sub_series: Vec<&Self> = series
+                        .iter()
+                        .map(|g| match g {
+                            Self::And(subs) => &subs[idx].1,
+                            _ => unreachable!(),
+                        })
+                        .collect();
+                    Self::series_made_progress(&sub_series)
+                })
+            }
+        }
+    }
+}
+
+/// Snapshot of monotonic termination-progress quantities for CR 104.4b / 733.4 growing loop detection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TerminationProgressSnapshot {
+    pub(crate) life: Vec<(SeatId, RulesInteger)>,
+    pub(crate) poison: Vec<(SeatId, RulesInteger)>,
+    pub(crate) player_counters_hash: u64,
+    pub(crate) library_lens: Vec<(SeatId, usize)>,
+    pub(crate) hand_lens: Vec<(SeatId, usize)>,
+    pub(crate) nontoken_permanent_count: usize,
+    pub(crate) nontoken_counter_totals: Vec<(CardId, RulesInteger)>,
+    pub(crate) token_counter_total: RulesInteger,
+    pub(crate) nontoken_damage_totals: Vec<(CardId, RulesInteger)>,
+    pub(crate) trigger_cap_counts_total: u64,
+    pub(crate) stack_len: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1847,6 +2107,10 @@ pub struct EffectWindow {
     )>,
     completed_search_shuffle: Option<(EntropyTape, ShuffleRecord)>,
     cost_entropy: Option<EntropyTape>,
+    /// Runtime-recorded empirical progress guards from actually executed `BranchCondition` /
+    /// `AdjustLife` / `DealDamage` instructions per resolving `StackEntryId`, drained by
+    /// `GameState` into `MandatoryEventLoopTracker`.
+    executed_life_stop: BTreeMap<StackEntryId, Vec<ObservedProgressGuard>>,
     completed_land_play: Option<LandPlayRecord>,
     /// Seats that played a land during spell/ability resolution (CR 305.1 / CR 702.62a),
     /// drained by `GameState` to update `TurnScheduler::lands_played`.
@@ -2209,8 +2473,14 @@ struct InstructionPayload {
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
     /// All objects exiled to pay this spell or ability's exile cost (e.g. Coin of Fate, Primordial Mist).
     exiled_cost_objects: Vec<ObjectId>,
-    /// Post-move object incarnations of permanents sacrificed to pay this ability's sacrifice cost.
+    /// Post-move object incarnations of permanents sacrificed to pay this spell or ability's sacrifice cost.
     sacrificed_cost_objects: Vec<ObjectId>,
+    /// Last-known characteristics of all permanents sacrificed to pay this spell or ability's sacrifice cost
+    /// (preserves token/type LKI after SBAs cease sacrificed tokens in the graveyard, CR 608.2h).
+    sacrificed_cost_lkis: Vec<crate::characteristics::ObjectCharacteristics>,
+    /// Battlefield object incarnations of permanents tapped to pay this spell or ability's tap cost
+    /// (e.g. Swallow Whole: "put two +1/+1 counters on the creature tapped to pay this spell's additional cost").
+    tapped_cost_objects: Vec<ObjectId>,
     /// Last-known names of cards discarded to pay this ability's discard cost (e.g. Urza's Hot Tub).
     discarded_cost_names: Vec<spellwake_contracts::names::ObjectNames>,
     exiled_source_object: Option<ObjectId>,
@@ -2365,6 +2635,8 @@ impl StackPayload {
             exiled_cost_creature: None,
             exiled_cost_objects: Vec::new(),
             sacrificed_cost_objects: Vec::new(),
+            sacrificed_cost_lkis: Vec::new(),
+            tapped_cost_objects: Vec::new(),
             discarded_cost_names: Vec::new(),
             exiled_source_object: None,
             spliced_cards: Vec::new(),
@@ -3756,6 +4028,7 @@ impl EffectWindow {
             completed_deferred_receipts: None,
             completed_search_shuffle: None,
             cost_entropy: None,
+            executed_life_stop: BTreeMap::new(),
             completed_land_play: None,
             resolution_land_plays_consumed: Vec::new(),
             triggered_mana_chain_depth: 0,
@@ -5921,6 +6194,8 @@ impl EffectWindow {
                     discarded_cost_names: Vec::new(),
                     exiled_cost_objects: Vec::new(),
                     sacrificed_cost_objects: Vec::new(),
+                    sacrificed_cost_lkis: Vec::new(),
+                    tapped_cost_objects: Vec::new(),
                     exiled_source_object: None,
                     spliced_cards: Vec::new(),
                     exiled_cost_mana_value: None,
@@ -7010,16 +7285,30 @@ impl EffectWindow {
                             } => {
                                 cloned
                                     .temp_no_max_hand_size_players
-                                    .insert(active.controller);
+                                    .entry(active.controller)
+                                    .and_modify(|prev| {
+                                        if active.timestamp > *prev {
+                                            *prev = active.timestamp;
+                                        }
+                                    })
+                                    .or_insert(active.timestamp);
                             }
                             crate::characteristics::StaticContinuousAbility::DrawRule {
                                 rule:
                                     crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
                                 ..
                             } => {
-                                cloned
-                                    .temp_no_max_hand_size_players
-                                    .extend(participants.iter().copied());
+                                for &seat in participants {
+                                    cloned
+                                        .temp_no_max_hand_size_players
+                                        .entry(seat)
+                                        .and_modify(|prev| {
+                                            if active.timestamp > *prev {
+                                                *prev = active.timestamp;
+                                            }
+                                        })
+                                        .or_insert(active.timestamp);
+                                }
                             }
                             crate::characteristics::StaticContinuousAbility::Modifier {
                                 rule:
@@ -7363,11 +7652,3900 @@ impl EffectWindow {
         Ok(())
     }
 
-    /// Return `(source_object, definition_id)` if the currently resolving (or top of stack) entry
-    /// is a CR 603.8 state-triggered ability (`TriggerEvent::StateThreshold`).
-    pub(crate) fn top_state_trigger_key(
+    /// Canonical template identity for an object that survives CR 400.7 zone changes
+    /// (`Card(CardId)` for physical cards; deterministic template hash for tokens/copies).
+    pub(crate) fn canonical_object_template_for_obj(
         &self,
-    ) -> Option<(ObjectId, crate::program::TriggeredAbilityId)> {
+        obj: &GameObject,
+    ) -> CanonicalObjectTemplate {
+        use std::hash::{Hash, Hasher};
+        if let Some(card_id) = obj.card_id() {
+            return CanonicalObjectTemplate::Card(card_id);
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        if let Some(prog) = self
+            .copiable_program(obj.id())
+            .or_else(|| obj.front_program(&self.programs))
+        {
+            format!("{prog:?}").hash(&mut hasher);
+        } else {
+            format!("{:?}", obj.origin()).hash(&mut hasher);
+        }
+        CanonicalObjectTemplate::Token(hasher.finish())
+    }
+
+    /// Canonical template identity for a live object ID (or fallback hash if departed).
+    pub(crate) fn canonical_object_template(&self, id: ObjectId) -> CanonicalObjectTemplate {
+        use std::hash::{Hash, Hasher};
+        if let Some(obj) = self.window.cards().get(id) {
+            self.canonical_object_template_for_obj(obj)
+        } else {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            format!("{id:?}").hash(&mut hasher);
+            CanonicalObjectTemplate::Token(hasher.finish())
+        }
+    }
+
+    /// Canonical permanent tuple hash (ObjectId-independent) for Legend Rule isomorphism checks.
+    pub(crate) fn canonical_permanent_tuple_hash(&self, id: ObjectId) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let obj = self.window.cards().get(id)?;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.canonical_object_template_for_obj(obj)
+            .feed_hash(&mut hasher);
+        format!("{:?}", obj.zone()).hash(&mut hasher);
+        obj.owner().0.hash(&mut hasher);
+        obj.controller().map(|s| s.0).hash(&mut hasher);
+        obj.tapped().hash(&mut hasher);
+        if let Some(dmg) = self.damage.get(&id) {
+            format!("{dmg:?}").hash(&mut hasher);
+        }
+        let total_counters = self.permanent_total_counters(id);
+        format!("{total_counters:?}").hash(&mut hasher);
+        if let Some(ptc) = self.power_toughness_counters(id) {
+            format!("{ptc:?}").hash(&mut hasher);
+        }
+        let attachments_len = self
+            .characteristics
+            .attachments
+            .values()
+            .filter(|host| **host == TargetRef::Object(id))
+            .count();
+        attachments_len.hash(&mut hasher);
+        let mut linked: Vec<CanonicalObjectTemplate> = self
+            .linked_exiles_of(id)
+            .iter()
+            .map(|&ex| self.canonical_object_template(ex))
+            .collect();
+        linked.sort();
+        linked.len().hash(&mut hasher);
+        for t in &linked {
+            t.feed_hash(&mut hasher);
+        }
+        Some(hasher.finish())
+    }
+
+    /// Canonical hash of a trigger's cause set (ObjectId-independent) so triggers with
+    /// distinct causes/subjects/amounts are distinguished in both `TriggerOrder` and loop detection.
+    fn canonical_causes_hash(&self, causes: &crate::occurrence::TriggerCauseSet) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut member_hashes: Vec<u64> = causes
+            .members()
+            .iter()
+            .map(|m| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                m.related_player.map(|s| s.0).hash(&mut h);
+                if let Some(subj) = m.subject_object_id() {
+                    self.canonical_object_template(subj).feed_hash(&mut h);
+                }
+                std::mem::discriminant(&m.related).hash(&mut h);
+                format!("{:?}", m.event_count()).hash(&mut h);
+                match &m.related {
+                    crate::occurrence::TriggerRelated::LifeChanged(change) => {
+                        format!("{:?}:{:?}:{}", change.kind, change.amount, change.player.0)
+                            .hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::DamageToOpponent { amount, .. }
+                    | crate::occurrence::TriggerRelated::DamageDealtToPermanent {
+                        amount, ..
+                    }
+                    | crate::occurrence::TriggerRelated::DamageReceived { amount, .. }
+                    | crate::occurrence::TriggerRelated::AttachedCreatureDamaged {
+                        amount, ..
+                    }
+                    | crate::occurrence::TriggerRelated::CombatDamageToPlayer { amount, .. }
+                    | crate::occurrence::TriggerRelated::CombatDamageToPlaneswalker {
+                        amount,
+                        ..
+                    }
+                    | crate::occurrence::TriggerRelated::SubtypeCombatDamage { amount, .. }
+                    | crate::occurrence::TriggerRelated::ReflexiveDiscardDamage { amount } => {
+                        format!("{amount:?}").hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::CounterDelta { kind, delta, .. } => {
+                        format!("{kind:?}:{delta:?}").hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::AttackedWithTotalPower(total) => {
+                        format!("{total:?}").hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::DieRollResult(roll) => {
+                        roll.hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::SagaChapter { number } => {
+                        number.hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::FinalSagaChapter { mana_value, .. }
+                    | crate::occurrence::TriggerRelated::GraveyardReturnPaid { mana_value } => {
+                        format!("{mana_value:?}").hash(&mut h);
+                    }
+                    crate::occurrence::TriggerRelated::ReflexiveTrigger { chosen_x, .. } => {
+                        format!("{chosen_x:?}").hash(&mut h);
+                    }
+                    _ => {}
+                }
+                h.finish()
+            })
+            .collect();
+        member_hashes.sort_unstable();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        member_hashes.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Record a runtime-evaluated empirical progress guard for a resolving stack entry.
+    /// Guards are preserved in exact execution order without deduplication so matching period
+    /// phases align 1-to-1 when checking Mode 2 termination progress.
+    pub(in crate::effects) fn record_executed_life_stop(
+        &mut self,
+        entry: StackEntryId,
+        guard: ObservedProgressGuard,
+    ) {
+        self.executed_life_stop
+            .entry(entry)
+            .or_default()
+            .push(guard);
+    }
+
+    /// Drain all runtime-recorded empirical progress guards for `GameState::mandatory_event_loop`.
+    pub(crate) fn take_executed_life_stops(
+        &mut self,
+    ) -> BTreeMap<StackEntryId, Vec<ObservedProgressGuard>> {
+        std::mem::take(&mut self.executed_life_stop)
+    }
+
+    /// Inspect a [`ValueExpr`] along its active runtime path, tracking whether it is purely affine
+    /// (built only from atoms, `Literal`, `Add`, `Sub`, `Scale`, `Mul(Literal, _)`, and active
+    /// `Conditional` branches) and collecting runtime values of all leaf atoms for nonlinear
+    /// constancy certification.
+    #[allow(clippy::too_many_arguments)]
+    fn collect_expr_linearity(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        v: &crate::program::ValueExpr,
+        cursor: Option<&ResolutionCursor>,
+        source_id: Option<ObjectId>,
+        is_affine: &mut bool,
+        atoms: &mut Vec<RulesInteger>,
+    ) {
+        use crate::program::ValueExpr;
+        use crate::toolbox::ConditionExpr;
+        match v {
+            ValueExpr::Literal(_) => {}
+            ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+                self.collect_expr_linearity(
+                    controller, entry, a, cursor, source_id, is_affine, atoms,
+                );
+                self.collect_expr_linearity(
+                    controller, entry, b, cursor, source_id, is_affine, atoms,
+                );
+            }
+            ValueExpr::Scale { expr, .. } => {
+                self.collect_expr_linearity(
+                    controller, entry, expr, cursor, source_id, is_affine, atoms,
+                );
+            }
+            ValueExpr::Mul(a, b) => {
+                if matches!(a.as_ref(), ValueExpr::Literal(_)) {
+                    self.collect_expr_linearity(
+                        controller, entry, b, cursor, source_id, is_affine, atoms,
+                    );
+                } else if matches!(b.as_ref(), ValueExpr::Literal(_)) {
+                    self.collect_expr_linearity(
+                        controller, entry, a, cursor, source_id, is_affine, atoms,
+                    );
+                } else {
+                    *is_affine = false;
+                    self.collect_expr_linearity(
+                        controller, entry, a, cursor, source_id, is_affine, atoms,
+                    );
+                    self.collect_expr_linearity(
+                        controller, entry, b, cursor, source_id, is_affine, atoms,
+                    );
+                }
+            }
+            ValueExpr::UnaryMath { expr, .. } => {
+                *is_affine = false;
+                self.collect_expr_linearity(
+                    controller, entry, expr, cursor, source_id, is_affine, atoms,
+                );
+            }
+            ValueExpr::Conditional {
+                left,
+                comparison,
+                right,
+                then_value,
+                else_value,
+            } => {
+                let pred_cond = ConditionExpr::Compare {
+                    left: left.clone(),
+                    op: *comparison,
+                    right: right.clone(),
+                };
+                if let Ok(pred_true) =
+                    self.eval_condition_expr_at(controller, entry, &pred_cond, cursor)
+                {
+                    let active = if pred_true { then_value } else { else_value };
+                    self.collect_expr_linearity(
+                        controller, entry, active, cursor, source_id, is_affine, atoms,
+                    );
+                } else {
+                    *is_affine = false;
+                }
+            }
+            ValueExpr::TurnEvent(q)
+                if !matches!(q.aggregate, crate::program::TurnEventAggregate::Sum) =>
+            {
+                // Min / Max / CountAtLeast are piecewise-linear / threshold aggregates whose
+                // output can plateau while underlying per-seat inputs continue changing.
+                *is_affine = false;
+                if let Ok(per_seat) =
+                    self.resolve_turn_event_per_seat_values(controller, q, cursor, source_id)
+                {
+                    atoms.extend(per_seat);
+                } else if let Ok(val) = self
+                    .resolve_value_expr_with_entry(controller, v, cursor, source_id, None, entry)
+                {
+                    atoms.push(val);
+                }
+            }
+            ValueExpr::PlayerStat(stat) => {
+                use crate::program::{OpponentTurnStat, PlayerStatExpr};
+                match stat {
+                    PlayerStatExpr::OpponentMaxLife | PlayerStatExpr::OpponentMinLife => {
+                        *is_affine = false;
+                        for seat in self.opponents_of(controller).unwrap_or_default() {
+                            atoms.push(
+                                self.life
+                                    .get(seat)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0)),
+                            );
+                        }
+                    }
+                    PlayerStatExpr::MaxPlayerLifeLostThisTurn => {
+                        *is_affine = false;
+                        for &seat in self.window.participants() {
+                            atoms.push(
+                                self.characteristics
+                                    .life_lost_this_turn
+                                    .get(&seat)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0)),
+                            );
+                        }
+                    }
+                    PlayerStatExpr::OpponentMaxCounter(kind) => {
+                        *is_affine = false;
+                        for seat in self.opponents_of(controller).unwrap_or_default() {
+                            atoms.push(self.player_counters_of_kind(seat, *kind));
+                        }
+                    }
+                    PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::GainedLife) => {
+                        *is_affine = false;
+                        for seat in self.opponents_of(controller).unwrap_or_default() {
+                            atoms.push(
+                                self.characteristics
+                                    .life_gained_this_turn
+                                    .get(&seat)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0)),
+                            );
+                        }
+                    }
+                    PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::LostLife) => {
+                        *is_affine = false;
+                        for seat in self.opponents_of(controller).unwrap_or_default() {
+                            atoms.push(
+                                self.characteristics
+                                    .life_lost_this_turn
+                                    .get(&seat)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0)),
+                            );
+                        }
+                    }
+                    PlayerStatExpr::PlayerHasMostLife { .. } => {
+                        *is_affine = false;
+                        for &seat in self.window.participants() {
+                            atoms.push(
+                                self.life
+                                    .get(seat)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0)),
+                            );
+                        }
+                    }
+                    PlayerStatExpr::MinLibrarySize => {
+                        *is_affine = false;
+                        for &seat in self.window.participants() {
+                            atoms.push(RulesInteger::from_usize(
+                                self.window.cards().library(seat).len(),
+                            ));
+                        }
+                    }
+                    PlayerStatExpr::LargestHandSize => {
+                        *is_affine = false;
+                        for &seat in self.window.participants() {
+                            let h = self
+                                .window
+                                .cards()
+                                .iter()
+                                .filter(|o| o.zone() == ObjectZone::Hand(seat))
+                                .count();
+                            atoms.push(RulesInteger::from_usize(h));
+                        }
+                    }
+                    _ => {
+                        if let Ok(val) = self.resolve_value_expr_with_entry(
+                            controller, v, cursor, source_id, None, entry,
+                        ) {
+                            atoms.push(val);
+                        } else {
+                            *is_affine = false;
+                        }
+                    }
+                }
+            }
+            _ => {
+                if let Ok(val) = self
+                    .resolve_value_expr_with_entry(controller, v, cursor, source_id, None, entry)
+                {
+                    atoms.push(val);
+                } else {
+                    *is_affine = false;
+                }
+            }
+        }
+    }
+
+    /// Walk active `ValueExpr::Conditional` branches inside `v` and collect the empirical progress
+    /// guard for each predicate that was actually evaluated along the active branch.
+    fn collect_active_conditional_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        v: &crate::program::ValueExpr,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::program::ValueExpr;
+        use crate::toolbox::ConditionExpr;
+        match v {
+            ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
+                self.collect_active_conditional_guards(controller, entry, a, cursor, out);
+                self.collect_active_conditional_guards(controller, entry, b, cursor, out);
+            }
+            ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
+                self.collect_active_conditional_guards(controller, entry, expr, cursor, out);
+            }
+            ValueExpr::Conditional {
+                left,
+                comparison,
+                right,
+                then_value,
+                else_value,
+            } => {
+                let pred_cond = ConditionExpr::Compare {
+                    left: left.clone(),
+                    op: *comparison,
+                    right: right.clone(),
+                };
+                if let Ok(pred_true) =
+                    self.eval_condition_expr_at(controller, entry, &pred_cond, cursor)
+                {
+                    out.push(self.capture_comparison_progress(
+                        controller,
+                        entry,
+                        left,
+                        *comparison,
+                        right,
+                        !pred_true,
+                        cursor,
+                    ));
+                    let active = if pred_true { then_value } else { else_value };
+                    self.collect_active_conditional_guards(controller, entry, active, cursor, out);
+                }
+            }
+            ValueExpr::QueryCount(q) | ValueExpr::QueryAggregate { query: q, .. } => {
+                self.collect_object_query_guards(controller, entry, q, cursor, out);
+            }
+            ValueExpr::StateTrackInt(spec) => {
+                self.collect_state_track_scope_guards(controller, entry, &spec.scope, cursor, out);
+            }
+            ValueExpr::ChoiceHistoryCount {
+                chooser: Some(p), ..
+            } => {
+                self.collect_player_selector_guards(controller, entry, p, cursor, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn leaf_for_comparison_values(
+        lhs: &RulesInteger,
+        op: crate::program::Comparison,
+        rhs: &RulesInteger,
+        negated: bool,
+    ) -> ObservedProgressGuard {
+        use crate::program::Comparison;
+        let eff_op = if negated {
+            match op {
+                Comparison::Less => Comparison::GreaterOrEqual,
+                Comparison::LessOrEqual => Comparison::Greater,
+                Comparison::Greater => Comparison::LessOrEqual,
+                Comparison::GreaterOrEqual => Comparison::Less,
+                Comparison::Equal => Comparison::NotEqual,
+                Comparison::NotEqual => Comparison::Equal,
+                Comparison::IsPrime => Comparison::IsPrime,
+            }
+        } else {
+            op
+        };
+        match eff_op {
+            Comparison::Less | Comparison::LessOrEqual => ObservedProgressGuard::Leaf {
+                dir: ProgressDirection::Increase,
+                value: lhs.minus(rhs),
+            },
+            Comparison::Greater | Comparison::GreaterOrEqual => ObservedProgressGuard::Leaf {
+                dir: ProgressDirection::Decrease,
+                value: lhs.minus(rhs),
+            },
+            Comparison::NotEqual => ObservedProgressGuard::Leaf {
+                dir: ProgressDirection::TowardZero,
+                value: lhs.minus(rhs),
+            },
+            Comparison::Equal => ObservedProgressGuard::Leaf {
+                dir: ProgressDirection::AnyChange,
+                value: lhs.minus(rhs),
+            },
+            Comparison::IsPrime => ObservedProgressGuard::PrimeCheck { value: lhs.clone() },
+        }
+    }
+
+    /// Exact per-seat decomposition for top-level `TurnEvent(Min | Max) <op> rhs` (and swapped
+    /// `lhs <op> TurnEvent(Min | Max)`) when `<op>` is an order comparison (`<`, `<=`, `>`, `>=`)
+    /// and the other operand is purely affine. Eliminates Min/Max plateaus without losing
+    /// non-termination certification when a blocking seat stays constant (e.g. `Min(life_lost) >= 12`
+    /// while Bob loses 0).
+    #[allow(clippy::too_many_arguments)]
+    fn try_capture_turn_event_extremum_cmp(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        q: &crate::program::TurnEventQuery,
+        op: crate::program::Comparison,
+        other: &crate::program::ValueExpr,
+        negated: bool,
+        cursor: Option<&ResolutionCursor>,
+        source_id: Option<ObjectId>,
+    ) -> Option<ObservedProgressGuard> {
+        use crate::program::{Comparison, TurnEventAggregate};
+        if !matches!(
+            q.aggregate,
+            TurnEventAggregate::Min | TurnEventAggregate::Max
+        ) {
+            return None;
+        }
+        let eff_op = if negated {
+            match op {
+                Comparison::Less => Comparison::GreaterOrEqual,
+                Comparison::LessOrEqual => Comparison::Greater,
+                Comparison::Greater => Comparison::LessOrEqual,
+                Comparison::GreaterOrEqual => Comparison::Less,
+                Comparison::Equal | Comparison::NotEqual | Comparison::IsPrime => return None,
+            }
+        } else {
+            op
+        };
+        if !matches!(
+            eff_op,
+            Comparison::Less
+                | Comparison::LessOrEqual
+                | Comparison::Greater
+                | Comparison::GreaterOrEqual
+        ) {
+            return None;
+        }
+        let mut other_affine = true;
+        let mut other_atoms = Vec::new();
+        self.collect_expr_linearity(
+            controller,
+            entry,
+            other,
+            cursor,
+            source_id,
+            &mut other_affine,
+            &mut other_atoms,
+        );
+        if !other_affine {
+            return None;
+        }
+        let rhs = self
+            .resolve_value_expr_with_entry(controller, other, cursor, source_id, None, entry)
+            .ok()?;
+        let per_seat = self
+            .resolve_turn_event_per_seat_values(controller, q, cursor, source_id)
+            .ok()?;
+        if per_seat.is_empty() {
+            let zero = RulesInteger::from(0);
+            return Some(Self::leaf_for_comparison_values(&zero, eff_op, &rhs, false));
+        }
+        match (q.aggregate, eff_op) {
+            // `Min >= rhs` / `Min > rhs` holds iff ALL seats satisfy it -> flips if ANY seat drops.
+            (TurnEventAggregate::Min, Comparison::Greater | Comparison::GreaterOrEqual)
+            // `Max <= rhs` / `Max < rhs` holds iff ALL seats satisfy it -> flips if ANY seat rises.
+            | (TurnEventAggregate::Max, Comparison::Less | Comparison::LessOrEqual) => {
+                let guards = per_seat
+                    .iter()
+                    .map(|v| Self::leaf_for_comparison_values(v, eff_op, &rhs, false))
+                    .collect();
+                Some(ObservedProgressGuard::Or(guards))
+            }
+            // `Min <= rhs` / `Min < rhs` holds iff SOME seat satisfies it -> flips ONLY when EVERY
+            // currently-satisfying seat rises past `rhs`.
+            (TurnEventAggregate::Min, Comparison::Less | Comparison::LessOrEqual)
+            // `Max >= rhs` / `Max > rhs` holds iff SOME seat satisfies it -> flips ONLY when EVERY
+            // currently-satisfying seat drops past `rhs`.
+            | (TurnEventAggregate::Max, Comparison::Greater | Comparison::GreaterOrEqual) => {
+                let guards: Vec<(usize, ObservedProgressGuard)> = per_seat
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| eff_op.evaluate(v, &rhs))
+                    .map(|(i, v)| (i, Self::leaf_for_comparison_values(v, eff_op, &rhs, false)))
+                    .collect();
+                if guards.is_empty() {
+                    None
+                } else {
+                    Some(ObservedProgressGuard::And(guards))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Collect empirical progress guards for any dynamic predicates or extrema inside a
+    /// [`PlayerSelector`] (e.g. `Filtered { base, condition }`, `StatExtremum`, `Union`).
+    fn collect_player_selector_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        selector: &crate::toolbox::PlayerSelector,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::toolbox::{BindingId, ExecValue, PlayerExtremumStat, PlayerSelector};
+        match selector {
+            PlayerSelector::Filtered { base, condition } => {
+                self.collect_player_selector_guards(controller, entry, base, cursor, out);
+                if let Ok(candidates) =
+                    self.eval_player_selector_at(controller, entry, base, cursor)
+                {
+                    for seat in candidates {
+                        let mut bound = match cursor {
+                            Some(cur) => cur.clone(),
+                            None => ResolutionCursor::for_loop_player(seat),
+                        };
+                        bound
+                            .env
+                            .bind(BindingId::LOOP_PLAYER, ExecValue::Players(vec![seat]));
+                        bound.results.loop_player = Some(seat);
+                        if let Ok(holds) =
+                            self.eval_condition_expr_at(controller, entry, condition, Some(&bound))
+                        {
+                            out.push(self.condition_life_stop_directions(
+                                controller,
+                                entry,
+                                condition,
+                                !holds,
+                                Some(&bound),
+                            ));
+                        }
+                    }
+                }
+            }
+            PlayerSelector::StatExtremum { base, stat, .. } => {
+                self.collect_player_selector_guards(controller, entry, base, cursor, out);
+                if let Ok(candidates) =
+                    self.eval_player_selector_at(controller, entry, base, cursor)
+                    && candidates.len() >= 2
+                {
+                    let mut atoms = Vec::with_capacity(candidates.len());
+                    for seat in candidates {
+                        let val = match stat {
+                            PlayerExtremumStat::LifeTotal => self
+                                .life_total(seat)
+                                .cloned()
+                                .unwrap_or_else(|| RulesInteger::from(0)),
+                            PlayerExtremumStat::CardsInHand => RulesInteger::from_usize(
+                                self.window
+                                    .cards()
+                                    .iter()
+                                    .filter(|o| o.zone() == ObjectZone::Hand(seat))
+                                    .count(),
+                            ),
+                            _ => RulesInteger::from(0),
+                        };
+                        atoms.push(val);
+                    }
+                    out.push(ObservedProgressGuard::Nonlinear { atoms });
+                }
+            }
+            PlayerSelector::Union(sels) => {
+                for sel in sels {
+                    self.collect_player_selector_guards(controller, entry, sel, cursor, out);
+                }
+            }
+            PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
+            | PlayerSelector::WithDesignation { base, .. }
+            | PlayerSelector::SeatingNeighbor { base, .. }
+            | PlayerSelector::WithoutBound { base, .. }
+            | PlayerSelector::TeamMembersOf { base, .. }
+            | PlayerSelector::LastDamageSourceController {
+                recipient: base, ..
+            } => {
+                self.collect_player_selector_guards(controller, entry, base, cursor, out);
+            }
+            PlayerSelector::OwnersOf(q)
+            | PlayerSelector::ControllersOf(q)
+            | PlayerSelector::ExilersOf(q) => {
+                self.collect_object_query_guards(controller, entry, q, cursor, out);
+            }
+            PlayerSelector::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => {
+                self.collect_object_query_guards(controller, entry, attackers, cursor, out);
+                self.collect_object_query_guards(controller, entry, blockers, cursor, out);
+            }
+            PlayerSelector::Resolving(_)
+            | PlayerSelector::Fixed(_)
+            | PlayerSelector::Group(_)
+            | PlayerSelector::Bound(_)
+            | PlayerSelector::EachOtherOpponent
+            | PlayerSelector::AttackedByController
+            | PlayerSelector::SubgameWinners
+            | PlayerSelector::SubgameNonWinners
+            | PlayerSelector::VotersFor(_)
+            | PlayerSelector::TeamMembers { .. }
+            | PlayerSelector::TabletopUnGamePlayers => {}
+        }
+    }
+
+    /// Exhaustively collect nested progress guards from a [`QueryZone`].
+    fn collect_query_zone_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        zone: &crate::toolbox::QueryZone,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::toolbox::QueryZone;
+        match zone {
+            QueryZone::BattlefieldControlledBy(p)
+            | QueryZone::Hand(p)
+            | QueryZone::Library(p)
+            | QueryZone::Graveyard(p)
+            | QueryZone::ExileOwnedBy(p)
+            | QueryZone::OutsideTheGame(p) => {
+                self.collect_player_selector_guards(controller, entry, p, cursor, out);
+            }
+            QueryZone::Battlefield
+            | QueryZone::Exile
+            | QueryZone::Stack
+            | QueryZone::Command
+            | QueryZone::Ante
+            | QueryZone::HandContainingSource
+            | QueryZone::AllZones => {}
+        }
+    }
+
+    /// Collect an empirical progress guard for a dynamic query limit `expr` bounded by `avail`
+    /// (e.g. `Take { source, count }` or `QuerySlice::{Top, Bottom, AllButBottom, UntilMatch}`):
+    /// - `val <= 0`: empty slice -> progresses only if increasing past `0` (`Increase`).
+    /// - `val >= avail`: saturated slice -> progresses only if `val - avail` shrinks (`Decrease`).
+    /// - `0 < val < avail`: unsaturated slice -> any change alters the selected set (`AnyChange`).
+    #[allow(clippy::too_many_arguments)]
+    fn collect_dynamic_count_guard(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        expr: &crate::program::ValueExpr,
+        avail: Option<RulesInteger>,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        self.collect_active_conditional_guards(controller, entry, expr, cursor, out);
+        let source_id = self.entry_source_object(entry);
+        let mut is_affine = true;
+        let mut atoms = Vec::new();
+        self.collect_expr_linearity(
+            controller,
+            entry,
+            expr,
+            cursor,
+            source_id,
+            &mut is_affine,
+            &mut atoms,
+        );
+        if !is_affine {
+            out.push(ObservedProgressGuard::Nonlinear { atoms });
+        } else if let Ok(value) =
+            self.resolve_value_expr_with_entry(controller, expr, cursor, source_id, None, entry)
+        {
+            let zero = RulesInteger::from(0);
+            if value <= zero {
+                out.push(ObservedProgressGuard::Leaf {
+                    dir: ProgressDirection::Increase,
+                    value,
+                });
+            } else if let Some(cap) = avail
+                && value >= cap
+            {
+                out.push(ObservedProgressGuard::Leaf {
+                    dir: ProgressDirection::Decrease,
+                    value: value.minus(&cap),
+                });
+            } else {
+                out.push(ObservedProgressGuard::Leaf {
+                    dir: ProgressDirection::AnyChange,
+                    value,
+                });
+            }
+        }
+    }
+
+    /// Exhaustively collect nested progress guards from a [`QuerySlice`] with saturation cap `avail`.
+    fn collect_query_slice_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        zone: &crate::toolbox::QueryZone,
+        slice: &crate::toolbox::QuerySlice,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::toolbox::{ObjectQuery, QuerySlice};
+        if matches!(slice, QuerySlice::All) {
+            return;
+        }
+        let avail_len = self
+            .eval_object_query_at(
+                controller,
+                entry,
+                &ObjectQuery::zone(zone.clone(), crate::program::ObjectFilter::any()),
+                cursor,
+            )
+            .ok()
+            .map(|ids| RulesInteger::from_usize(ids.len()));
+        match slice {
+            QuerySlice::All => {}
+            QuerySlice::Top(expr) | QuerySlice::Bottom(expr) | QuerySlice::AllButBottom(expr) => {
+                self.collect_dynamic_count_guard(controller, entry, expr, avail_len, cursor, out);
+            }
+            QuerySlice::UntilTotalManaValue(expr) => {
+                let total_mv = self
+                    .eval_object_query_at(
+                        controller,
+                        entry,
+                        &ObjectQuery::zone(zone.clone(), crate::program::ObjectFilter::any()),
+                        cursor,
+                    )
+                    .ok()
+                    .and_then(|ids| {
+                        let evaluated = self.evaluated_characteristics().ok()?;
+                        let sum = ids.into_iter().fold(RulesInteger::from(0), |acc, id| {
+                            let mv = evaluated
+                                .get(id)
+                                .map(|o| o.defined.mana_value.clone())
+                                .unwrap_or_else(|| RulesInteger::from(0));
+                            acc.plus(&mv)
+                        });
+                        Some(sum)
+                    });
+                self.collect_dynamic_count_guard(controller, entry, expr, total_mv, cursor, out);
+            }
+            QuerySlice::UntilMatch {
+                filter: match_filter,
+                count,
+                include_non_matches,
+                max_cards,
+            } => {
+                let source_id = self.entry_source_object(entry);
+                let is_pos = |expr: &crate::program::ValueExpr| {
+                    self.resolve_value_expr_with_entry(
+                        controller, expr, cursor, source_id, None, entry,
+                    )
+                    .is_ok_and(|v| v.is_positive())
+                };
+                let count_pos = is_pos(count);
+                let mut count_g = Vec::new();
+                self.collect_dynamic_count_guard(
+                    controller,
+                    entry,
+                    count,
+                    avail_len.clone(),
+                    cursor,
+                    &mut count_g,
+                );
+                let max_pos = max_cards.as_deref().is_none_or(is_pos);
+                let mut max_g = Vec::new();
+                if let Some(max_expr) = max_cards {
+                    self.collect_dynamic_count_guard(
+                        controller, entry, max_expr, avail_len, cursor, &mut max_g,
+                    );
+                }
+                let relaxed_zone = self.relax_query_zone(controller, entry, zone, cursor);
+                let scan_slice = if Self::is_static_query_zone(zone)
+                    && let Some(max_expr) = max_cards.as_deref()
+                    && Self::is_static_value_expr(max_expr)
+                {
+                    QuerySlice::Top(Box::new(max_expr.clone()))
+                } else {
+                    QuerySlice::All
+                };
+                let relaxed_ids = self
+                    .eval_object_query_at(
+                        controller,
+                        entry,
+                        &ObjectQuery::ZoneScan {
+                            zone: relaxed_zone.clone(),
+                            filter: Box::new(crate::program::ObjectFilter::any()),
+                            slice: scan_slice.clone(),
+                        },
+                        cursor,
+                    )
+                    .unwrap_or_default();
+                let match_ok = *include_non_matches
+                    || self
+                        .eval_object_query_at(
+                            controller,
+                            entry,
+                            &ObjectQuery::ZoneScan {
+                                zone: relaxed_zone,
+                                filter: match_filter.clone(),
+                                slice: scan_slice,
+                            },
+                            cursor,
+                        )
+                        .ok()
+                        .is_some_and(|ids| !ids.is_empty());
+                let mut mf_g = Vec::new();
+                self.collect_object_filter_guards(
+                    controller,
+                    entry,
+                    &relaxed_ids,
+                    match_filter,
+                    cursor,
+                    &mut mf_g,
+                );
+                let combined = Self::combine_conjunctive_preconditions(vec![
+                    (0, count_pos, Self::combine_or_guards(count_g)),
+                    (1, max_pos, Self::combine_or_guards(max_g)),
+                    (2, match_ok, Self::combine_or_guards(mf_g)),
+                ]);
+                if !matches!(combined, ObservedProgressGuard::Empty) {
+                    out.push(combined);
+                }
+            }
+        }
+    }
+
+    /// Exhaustively collect nested progress guards from a [`StateTrackScope`].
+    fn collect_state_track_scope_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        scope: &crate::toolbox::StateTrackScope,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::toolbox::StateTrackScope;
+        match scope {
+            StateTrackScope::Global => {}
+            StateTrackScope::Player(p) => {
+                self.collect_player_selector_guards(controller, entry, p, cursor, out);
+            }
+            StateTrackScope::Object(q) => {
+                self.collect_object_query_guards(controller, entry, q, cursor, out);
+            }
+            StateTrackScope::ResolvingInstance { inner, .. } => {
+                self.collect_state_track_scope_guards(controller, entry, inner, cursor, out);
+            }
+        }
+    }
+
+    /// Push an empirical comparison progress guard for `lhs <op> rhs` (including `IsPrime`).
+    fn push_value_cmp_guard(
+        lhs: &RulesInteger,
+        op: crate::program::Comparison,
+        rhs: &RulesInteger,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::program::Comparison;
+        if op == Comparison::IsPrime {
+            let zero = RulesInteger::from(0);
+            out.push(ObservedProgressGuard::PrimeCheck { value: lhs.clone() });
+            out.push(Self::leaf_for_comparison_values(
+                rhs,
+                Comparison::Equal,
+                &zero,
+                *rhs != zero,
+            ));
+            return;
+        }
+        let holds = match op {
+            Comparison::Less => lhs < rhs,
+            Comparison::LessOrEqual => lhs <= rhs,
+            Comparison::Greater => lhs > rhs,
+            Comparison::GreaterOrEqual => lhs >= rhs,
+            Comparison::Equal => lhs == rhs,
+            Comparison::NotEqual => lhs != rhs,
+            Comparison::IsPrime => unreachable!(),
+        };
+        out.push(Self::leaf_for_comparison_values(lhs, op, rhs, !holds));
+    }
+
+    /// Collect empirical progress guards for life-dependent / dynamic-stat predicates inside an
+    /// [`ObjectFilter`] (`PowerFilter`, `ToughnessFilter`, `ManaValueFilter`, `DynamicStatBound`)
+    /// evaluated across the structurally reachable `candidate_ids`.
+    #[allow(clippy::too_many_arguments)]
+    fn collect_object_filter_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        candidate_ids: &[ObjectId],
+        filter: &crate::program::ObjectFilter,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::program::{
+            Comparison, DynamicBoundValue, FilterStatKind, ManaValueFilter, ObjectClause,
+            ObjectFilter, PowerFilter, ToughnessFilter,
+        };
+        if candidate_ids.is_empty() {
+            return;
+        }
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return;
+        };
+        let Some(ctx_source) = self
+            .entry_source_object(entry)
+            .or_else(|| candidate_ids.first().copied())
+        else {
+            return;
+        };
+        let ctx = crate::characteristics::WorldEvalCtx {
+            active_player: self.window.active_player(),
+            step: self.current_step,
+            participants: self.window.participants(),
+            life: Some(&self.life),
+            combat: self.combat.as_ref(),
+            cards: self.window.cards(),
+            programs: &self.programs,
+            state: &self.characteristics,
+            objects: &evaluated.objects,
+            source: ctx_source,
+            controller,
+            name_rules: &self.name_rules,
+            trigger_subject: None,
+            related_player: None,
+            defending_player: None,
+            mana: Some(&self.mana),
+        };
+        let mut inspect_clause = |clause: &ObjectClause| {
+            let has_stat_pred = clause.power != PowerFilter::Any
+                || clause.toughness != ToughnessFilter::Any
+                || matches!(clause.mana_value, ManaValueFilter::CompareAnchor { .. })
+                || clause.dynamic_stat_bound.is_some();
+            if !has_stat_pred {
+                return;
+            }
+            // Restrict to candidates that satisfy all static non-stat constraints of `clause`.
+            let relaxed_clause = Self::relax_object_clause(clause);
+            let matching_ids = self
+                .eval_object_query_at(
+                    controller,
+                    entry,
+                    &crate::toolbox::ObjectQuery::Filtered {
+                        source: Box::new(crate::toolbox::ObjectQuery::Fixed(
+                            candidate_ids.to_vec(),
+                        )),
+                        filter: Box::new(ObjectFilter::Clause(relaxed_clause)),
+                    },
+                    cursor,
+                )
+                .unwrap_or_default();
+            for id in matching_ids {
+                let Some(obj) = evaluated.get(id) else {
+                    continue;
+                };
+                match clause.power {
+                    PowerFilter::Any
+                    | PowerFilter::AtMostX
+                    | PowerFilter::EqualX
+                    | PowerFilter::AtLeastX
+                    | PowerFilter::AtMostControlledCreatureCount => {}
+                    PowerFilter::CompareAnchor { op, anchor } => {
+                        if let Some(pt) = &obj.power_toughness
+                            && let Some(rhs) =
+                                crate::characteristics::eval_dynamic_stat_anchor(&ctx, obj, anchor)
+                        {
+                            Self::push_value_cmp_guard(&pt.derived.power, op, &rhs, out);
+                        }
+                    }
+                    PowerFilter::AtLeast(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.derived.power,
+                                Comparison::GreaterOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::AtMost(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.derived.power,
+                                Comparison::LessOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::Equal(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.derived.power,
+                                Comparison::Equal,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::BaseAtLeast(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.base.power,
+                                Comparison::GreaterOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::BaseAtMost(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.base.power,
+                                Comparison::LessOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::BaseEqual(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.base.power,
+                                Comparison::Equal,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::PowerOrToughnessAtMost(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            let rhs = RulesInteger::from(i64::from(n));
+                            Self::push_value_cmp_guard(
+                                &pt.derived.power,
+                                Comparison::LessOrEqual,
+                                &rhs,
+                                out,
+                            );
+                            Self::push_value_cmp_guard(
+                                &pt.derived.toughness,
+                                Comparison::LessOrEqual,
+                                &rhs,
+                                out,
+                            );
+                        }
+                    }
+                    PowerFilter::TotalPtAtMost(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            let total = pt.derived.power.plus(&pt.derived.toughness);
+                            Self::push_value_cmp_guard(
+                                &total,
+                                Comparison::LessOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                }
+                match clause.toughness {
+                    ToughnessFilter::Any
+                    | ToughnessFilter::AtMostX
+                    | ToughnessFilter::EqualX
+                    | ToughnessFilter::AtLeastX => {}
+                    ToughnessFilter::CompareAnchor { op, anchor } => {
+                        if let Some(pt) = &obj.power_toughness
+                            && let Some(rhs) =
+                                crate::characteristics::eval_dynamic_stat_anchor(&ctx, obj, anchor)
+                        {
+                            Self::push_value_cmp_guard(&pt.derived.toughness, op, &rhs, out);
+                        }
+                    }
+                    ToughnessFilter::AtLeast(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.derived.toughness,
+                                Comparison::GreaterOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    ToughnessFilter::AtMost(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.derived.toughness,
+                                Comparison::LessOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    ToughnessFilter::Equal(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.derived.toughness,
+                                Comparison::Equal,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    ToughnessFilter::BaseAtLeast(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.base.toughness,
+                                Comparison::GreaterOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    ToughnessFilter::BaseAtMost(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.base.toughness,
+                                Comparison::LessOrEqual,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                    ToughnessFilter::BaseEqual(n) => {
+                        if let Some(pt) = &obj.power_toughness {
+                            Self::push_value_cmp_guard(
+                                &pt.base.toughness,
+                                Comparison::Equal,
+                                &RulesInteger::from(i64::from(n)),
+                                out,
+                            );
+                        }
+                    }
+                }
+                if let ManaValueFilter::CompareAnchor { op, anchor } = clause.mana_value
+                    && let Some(rhs) =
+                        crate::characteristics::eval_dynamic_stat_anchor(&ctx, obj, anchor)
+                {
+                    Self::push_value_cmp_guard(&obj.defined.mana_value, op, &rhs, out);
+                }
+                if let Some(bound) = clause.dynamic_stat_bound {
+                    let lhs = match bound.stat {
+                        FilterStatKind::Power => obj
+                            .power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone()),
+                        FilterStatKind::Toughness => obj
+                            .power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.toughness.clone()),
+                        FilterStatKind::ManaValue => Some(obj.defined.mana_value.clone()),
+                        FilterStatKind::TotalPowerAndToughness => obj
+                            .power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.plus(&pt.derived.toughness)),
+                        FilterStatKind::Const(k) => Some(RulesInteger::from(i64::from(k))),
+                        _ => None,
+                    };
+                    let rhs = match bound.value {
+                        DynamicBoundValue::Const(n) => Some(RulesInteger::from(i64::from(n))),
+                        DynamicBoundValue::OpponentsLifeLostThisTurn => {
+                            let mut total = RulesInteger::from(0);
+                            for seat in self.window.participants() {
+                                if *seat != controller {
+                                    total = total.plus(
+                                        self.characteristics
+                                            .life_lost_this_turn
+                                            .get(seat)
+                                            .unwrap_or(&RulesInteger::from(0)),
+                                    );
+                                }
+                            }
+                            Some(total)
+                        }
+                        _ => None,
+                    };
+                    if let (Some(l), Some(r)) = (lhs, rhs) {
+                        Self::push_value_cmp_guard(&l, bound.op, &r, out);
+                    }
+                }
+            }
+        };
+        match filter {
+            ObjectFilter::Clause(a) => inspect_clause(a),
+            ObjectFilter::Either(a, b) => {
+                inspect_clause(a);
+                inspect_clause(b);
+            }
+            ObjectFilter::AnyOf { clauses, len } => {
+                for c in clauses.iter().take(*len as usize) {
+                    inspect_clause(c);
+                }
+            }
+        }
+    }
+
+    /// Whether a [`QuerySlice`]'s own limit/match precondition (independent of whether the
+    /// underlying zone is currently non-empty) permits selecting at least one object.
+    fn query_slice_own_precondition_ok(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        zone: &crate::toolbox::QueryZone,
+        relaxed_zone: &crate::toolbox::QueryZone,
+        slice: &crate::toolbox::QuerySlice,
+        cursor: Option<&ResolutionCursor>,
+    ) -> bool {
+        use crate::toolbox::{ObjectQuery, QuerySlice};
+        let source_id = self.entry_source_object(entry);
+        let is_pos = |expr: &crate::program::ValueExpr| {
+            self.resolve_value_expr_with_entry(controller, expr, cursor, source_id, None, entry)
+                .is_ok_and(|v| v.is_positive())
+        };
+        match slice {
+            QuerySlice::All => true,
+            QuerySlice::AllButBottom(expr) => {
+                let drop_n = self
+                    .resolve_value_expr_with_entry(controller, expr, cursor, source_id, None, entry)
+                    .ok()
+                    .and_then(|v| v.to_usize())
+                    .unwrap_or(0);
+                let avail = self
+                    .eval_object_query_at(
+                        controller,
+                        entry,
+                        &ObjectQuery::zone(
+                            relaxed_zone.clone(),
+                            crate::program::ObjectFilter::any(),
+                        ),
+                        cursor,
+                    )
+                    .ok()
+                    .map_or(0usize, |ids| ids.len());
+                avail > drop_n
+            }
+            QuerySlice::Top(expr)
+            | QuerySlice::Bottom(expr)
+            | QuerySlice::UntilTotalManaValue(expr) => is_pos(expr),
+            QuerySlice::UntilMatch {
+                filter: match_filter,
+                count,
+                include_non_matches,
+                max_cards,
+            } => {
+                let scan_slice = if Self::is_static_query_zone(zone)
+                    && let Some(max_expr) = max_cards.as_deref()
+                    && Self::is_static_value_expr(max_expr)
+                {
+                    QuerySlice::Top(Box::new(max_expr.clone()))
+                } else {
+                    QuerySlice::All
+                };
+                is_pos(count)
+                    && max_cards.as_deref().is_none_or(is_pos)
+                    && (*include_non_matches
+                        || self
+                            .eval_object_query_at(
+                                controller,
+                                entry,
+                                &ObjectQuery::ZoneScan {
+                                    zone: relaxed_zone.clone(),
+                                    filter: match_filter.clone(),
+                                    slice: scan_slice,
+                                },
+                                cursor,
+                            )
+                            .ok()
+                            .is_some_and(|ids| !ids.is_empty()))
+            }
+        }
+    }
+
+    /// Exhaustively collect nested progress guards from an [`ObjectQuery`] (closing mutual
+    /// recursion across `ObjectQuery`, `QueryZone`, `QuerySlice`, `ObjectFilter`, `PlayerSelector`,
+    /// `ValueExpr`, and `StateTrackScope`), combining conjunctive query stages (`ZoneScan`,
+    /// `Filtered`, `Take`) with [`Self::combine_conjunctive_preconditions`].
+    fn collect_object_query_guards(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        query: &crate::toolbox::ObjectQuery,
+        cursor: Option<&ResolutionCursor>,
+        out: &mut Vec<ObservedProgressGuard>,
+    ) {
+        use crate::toolbox::ObjectQuery;
+        let source_id = self.entry_source_object(entry);
+        match query {
+            ObjectQuery::ZoneScan {
+                zone,
+                filter,
+                slice,
+            } => {
+                let mut z_guards = Vec::new();
+                self.collect_query_zone_guards(controller, entry, zone, cursor, &mut z_guards);
+                let zone_non_empty = self
+                    .eval_object_query_at(
+                        controller,
+                        entry,
+                        &ObjectQuery::zone(zone.clone(), crate::program::ObjectFilter::any()),
+                        cursor,
+                    )
+                    .ok()
+                    .is_some_and(|ids| !ids.is_empty());
+                let relaxed_zone = self.relax_query_zone(controller, entry, zone, cursor);
+                let relaxed_slice = self.relax_query_slice(controller, entry, zone, slice, cursor);
+                let (relaxed_zone_ids, filter_matches) = match relaxed_slice {
+                    None => (Vec::new(), false),
+                    Some(rs) => {
+                        let ids = self
+                            .eval_object_query_at(
+                                controller,
+                                entry,
+                                &ObjectQuery::ZoneScan {
+                                    zone: relaxed_zone.clone(),
+                                    filter: Box::new(crate::program::ObjectFilter::any()),
+                                    slice: rs.clone(),
+                                },
+                                cursor,
+                            )
+                            .unwrap_or_default();
+                        let matches = self
+                            .eval_object_query_at(
+                                controller,
+                                entry,
+                                &ObjectQuery::ZoneScan {
+                                    zone: relaxed_zone.clone(),
+                                    filter: filter.clone(),
+                                    slice: rs,
+                                },
+                                cursor,
+                            )
+                            .ok()
+                            .is_some_and(|m| !m.is_empty());
+                        (ids, matches)
+                    }
+                };
+                let mut f_guards = Vec::new();
+                self.collect_object_filter_guards(
+                    controller,
+                    entry,
+                    &relaxed_zone_ids,
+                    filter,
+                    cursor,
+                    &mut f_guards,
+                );
+                let slice_ok = self.query_slice_own_precondition_ok(
+                    controller,
+                    entry,
+                    zone,
+                    &relaxed_zone,
+                    slice,
+                    cursor,
+                );
+                let mut s_guards = Vec::new();
+                self.collect_query_slice_guards(
+                    controller,
+                    entry,
+                    zone,
+                    slice,
+                    cursor,
+                    &mut s_guards,
+                );
+                let combined = Self::combine_conjunctive_preconditions(vec![
+                    (0, zone_non_empty, Self::combine_or_guards(z_guards)),
+                    (1, filter_matches, Self::combine_or_guards(f_guards)),
+                    (2, slice_ok, Self::combine_or_guards(s_guards)),
+                ]);
+                if !matches!(combined, ObservedProgressGuard::Empty) {
+                    out.push(combined);
+                }
+            }
+            ObjectQuery::Filtered { source, filter } => {
+                let mut src_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    entry,
+                    source,
+                    cursor,
+                    &mut src_guards,
+                );
+                let src_non_empty = self
+                    .eval_object_query_at(controller, entry, source, cursor)
+                    .ok()
+                    .is_some_and(|ids| !ids.is_empty());
+                let relaxed_src = self.relax_object_query(controller, entry, source, cursor);
+                let relaxed_src_ids = self
+                    .eval_object_query_at(controller, entry, &relaxed_src, cursor)
+                    .unwrap_or_default();
+                let filter_matches = self
+                    .eval_object_query_at(
+                        controller,
+                        entry,
+                        &ObjectQuery::Filtered {
+                            source: Box::new(relaxed_src),
+                            filter: filter.clone(),
+                        },
+                        cursor,
+                    )
+                    .ok()
+                    .is_some_and(|ids| !ids.is_empty());
+                let mut f_guards = Vec::new();
+                self.collect_object_filter_guards(
+                    controller,
+                    entry,
+                    &relaxed_src_ids,
+                    filter,
+                    cursor,
+                    &mut f_guards,
+                );
+                let combined = Self::combine_conjunctive_preconditions(vec![
+                    (0, src_non_empty, Self::combine_or_guards(src_guards)),
+                    (1, filter_matches, Self::combine_or_guards(f_guards)),
+                ]);
+                if !matches!(combined, ObservedProgressGuard::Empty) {
+                    out.push(combined);
+                }
+            }
+            ObjectQuery::Take { source, count } => {
+                let mut src_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    entry,
+                    source,
+                    cursor,
+                    &mut src_guards,
+                );
+                let src_ids = self
+                    .eval_object_query_at(controller, entry, source, cursor)
+                    .unwrap_or_default();
+                let src_non_empty = !src_ids.is_empty();
+                let avail = Some(RulesInteger::from_usize(src_ids.len()));
+                let count_pos = self
+                    .resolve_value_expr_with_entry(
+                        controller, count, cursor, source_id, None, entry,
+                    )
+                    .is_ok_and(|v| v.is_positive());
+                let mut c_guards = Vec::new();
+                self.collect_dynamic_count_guard(
+                    controller,
+                    entry,
+                    count,
+                    avail,
+                    cursor,
+                    &mut c_guards,
+                );
+                let combined = Self::combine_conjunctive_preconditions(vec![
+                    (0, src_non_empty, Self::combine_or_guards(src_guards)),
+                    (1, count_pos, Self::combine_or_guards(c_guards)),
+                ]);
+                if !matches!(combined, ObservedProgressGuard::Empty) {
+                    out.push(combined);
+                }
+            }
+            ObjectQuery::RevealedByPlayer(p) => {
+                self.collect_player_selector_guards(controller, entry, p, cursor, out);
+            }
+            ObjectQuery::PermanentsControlledAtLoss { player, filter } => {
+                self.collect_player_selector_guards(controller, entry, player, cursor, out);
+                let relaxed_q = self.relax_object_query(controller, entry, query, cursor);
+                let ids = self
+                    .eval_object_query_at(controller, entry, &relaxed_q, cursor)
+                    .unwrap_or_default();
+                self.collect_object_filter_guards(controller, entry, &ids, filter, cursor, out);
+            }
+            ObjectQuery::TurnDamageSources {
+                source_filter,
+                controller: ctrl,
+            } => {
+                if let Some(p) = ctrl {
+                    self.collect_player_selector_guards(controller, entry, p, cursor, out);
+                }
+                let relaxed_q = self.relax_object_query(controller, entry, query, cursor);
+                let ids = self
+                    .eval_object_query_at(controller, entry, &relaxed_q, cursor)
+                    .unwrap_or_default();
+                self.collect_object_filter_guards(
+                    controller,
+                    entry,
+                    &ids,
+                    source_filter,
+                    cursor,
+                    out,
+                );
+            }
+            ObjectQuery::Tagged { zone, filter, .. } => {
+                if let Some(z) = zone {
+                    self.collect_query_zone_guards(controller, entry, z, cursor, out);
+                }
+                if let Some(f) = filter {
+                    let relaxed_q = self.relax_object_query(controller, entry, query, cursor);
+                    let ids = self
+                        .eval_object_query_at(controller, entry, &relaxed_q, cursor)
+                        .unwrap_or_default();
+                    self.collect_object_filter_guards(controller, entry, &ids, f, cursor, out);
+                }
+            }
+            ObjectQuery::BoundFiltered { binding, filter } => {
+                let ids = self
+                    .eval_object_query_at(controller, entry, &ObjectQuery::Bound(*binding), cursor)
+                    .unwrap_or_default();
+                self.collect_object_filter_guards(controller, entry, &ids, filter, cursor, out);
+            }
+            ObjectQuery::TriggeringSpellTargets { filter } => {
+                if let Some(f) = filter {
+                    let ids = self
+                        .eval_object_query_at(
+                            controller,
+                            entry,
+                            &ObjectQuery::TriggeringSpellTargets { filter: None },
+                            cursor,
+                        )
+                        .unwrap_or_default();
+                    self.collect_object_filter_guards(controller, entry, &ids, f, cursor, out);
+                }
+            }
+            ObjectQuery::StateTrackObjects { key, .. } => {
+                self.collect_state_track_scope_guards(controller, entry, &key.scope, cursor, out);
+            }
+            ObjectQuery::Union(qs) => {
+                for q in qs {
+                    self.collect_object_query_guards(controller, entry, q, cursor, out);
+                }
+            }
+            ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+                self.collect_object_query_guards(controller, entry, a, cursor, out);
+                self.collect_object_query_guards(controller, entry, b, cursor, out);
+            }
+            ObjectQuery::NameExtremum { source, among, .. } => {
+                self.collect_object_query_guards(controller, entry, source, cursor, out);
+                if let Some(a) = among {
+                    self.collect_object_query_guards(controller, entry, a, cursor, out);
+                }
+            }
+            ObjectQuery::Empty
+            | ObjectQuery::Fixed(_)
+            | ObjectQuery::Bound(_)
+            | ObjectQuery::Targets
+            | ObjectQuery::TargetsWithPairedPartner
+            | ObjectQuery::Source
+            | ObjectQuery::GrantingSource
+            | ObjectQuery::TriggerSubject
+            | ObjectQuery::AttachedHost
+            | ObjectQuery::LastMoved
+            | ObjectQuery::LastFought
+            | ObjectQuery::SacrificedCost
+            | ObjectQuery::TappedCost
+            | ObjectQuery::DestroyedThisWay
+            | ObjectQuery::CreatedTokens
+            | ObjectQuery::Revealed
+            | ObjectQuery::LinkedTarget { .. }
+            | ObjectQuery::LinkedExile { .. }
+            | ObjectQuery::EffectSubject(_) => {}
+        }
+    }
+
+    /// Evaluate a runtime comparison's empirical progress guard under the live `EffectWindow` and
+    /// `cursor`. Affine comparisons emit an exact directional gap (`Leaf`); top-level `Min`/`Max`
+    /// `TurnEvent` order comparisons expand exactly over per-seat inputs; nonlinear comparisons
+    /// emit `Nonlinear { atoms }` (progress unless all input atoms are constant); `IsPrime` tracks
+    /// BOTH `is_prime(left)` (`PrimeCheck` / `Nonlinear`) and `(right == 0)` polarity flipping.
+    #[allow(clippy::too_many_arguments)]
+    fn capture_comparison_progress(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        left: &crate::program::ValueExpr,
+        op: crate::program::Comparison,
+        right: &crate::program::ValueExpr,
+        negated: bool,
+        cursor: Option<&ResolutionCursor>,
+    ) -> ObservedProgressGuard {
+        use crate::program::{Comparison, ValueExpr};
+        let source_id = self.entry_source_object(entry);
+        let mut cond_guards = Vec::new();
+        self.collect_active_conditional_guards(controller, entry, left, cursor, &mut cond_guards);
+        self.collect_active_conditional_guards(controller, entry, right, cursor, &mut cond_guards);
+
+        if op == Comparison::IsPrime {
+            // `Comparison::IsPrime` evaluates `is_prime(left) == (right == 0)` (control.rs:33).
+            // It flips if EITHER `is_prime(left)` changes OR `(right == 0)` flips.
+            let mut l_affine = true;
+            let mut l_atoms = Vec::new();
+            self.collect_expr_linearity(
+                controller,
+                entry,
+                left,
+                cursor,
+                source_id,
+                &mut l_affine,
+                &mut l_atoms,
+            );
+            let lhs_guard = if !l_affine {
+                ObservedProgressGuard::Nonlinear { atoms: l_atoms }
+            } else if let Ok(l_val) =
+                self.resolve_value_expr_with_entry(controller, left, cursor, source_id, None, entry)
+            {
+                ObservedProgressGuard::PrimeCheck { value: l_val }
+            } else {
+                ObservedProgressGuard::Empty
+            };
+
+            let mut r_affine = true;
+            let mut r_atoms = Vec::new();
+            self.collect_expr_linearity(
+                controller,
+                entry,
+                right,
+                cursor,
+                source_id,
+                &mut r_affine,
+                &mut r_atoms,
+            );
+            let rhs_guard = if !r_affine {
+                ObservedProgressGuard::Nonlinear { atoms: r_atoms }
+            } else if let Ok(r_val) = self
+                .resolve_value_expr_with_entry(controller, right, cursor, source_id, None, entry)
+            {
+                let zero = RulesInteger::from(0);
+                Self::leaf_for_comparison_values(&r_val, Comparison::Equal, &zero, r_val != zero)
+            } else {
+                ObservedProgressGuard::Empty
+            };
+
+            let mut parts = Vec::with_capacity(2 + cond_guards.len());
+            parts.push(lhs_guard);
+            parts.push(rhs_guard);
+            parts.extend(cond_guards);
+            return ObservedProgressGuard::Or(parts);
+        }
+
+        if let ValueExpr::TurnEvent(q) = left
+            && let Some(ext_guard) = self.try_capture_turn_event_extremum_cmp(
+                controller, entry, q, op, right, negated, cursor, source_id,
+            )
+        {
+            return if cond_guards.is_empty() {
+                ext_guard
+            } else {
+                let mut parts = Vec::with_capacity(1 + cond_guards.len());
+                parts.push(ext_guard);
+                parts.extend(cond_guards);
+                ObservedProgressGuard::Or(parts)
+            };
+        }
+        if let ValueExpr::TurnEvent(q) = right {
+            let flipped = match op {
+                Comparison::Less => Some(Comparison::Greater),
+                Comparison::LessOrEqual => Some(Comparison::GreaterOrEqual),
+                Comparison::Greater => Some(Comparison::Less),
+                Comparison::GreaterOrEqual => Some(Comparison::LessOrEqual),
+                _ => None,
+            };
+            if let Some(fop) = flipped
+                && let Some(ext_guard) = self.try_capture_turn_event_extremum_cmp(
+                    controller, entry, q, fop, left, negated, cursor, source_id,
+                )
+            {
+                return if cond_guards.is_empty() {
+                    ext_guard
+                } else {
+                    let mut parts = Vec::with_capacity(1 + cond_guards.len());
+                    parts.push(ext_guard);
+                    parts.extend(cond_guards);
+                    ObservedProgressGuard::Or(parts)
+                };
+            }
+        }
+
+        let mut is_affine = true;
+        let mut atoms = Vec::new();
+        self.collect_expr_linearity(
+            controller,
+            entry,
+            left,
+            cursor,
+            source_id,
+            &mut is_affine,
+            &mut atoms,
+        );
+        self.collect_expr_linearity(
+            controller,
+            entry,
+            right,
+            cursor,
+            source_id,
+            &mut is_affine,
+            &mut atoms,
+        );
+
+        let outer = if !is_affine {
+            ObservedProgressGuard::Nonlinear { atoms }
+        } else {
+            let Ok(lhs) = self
+                .resolve_value_expr_with_entry(controller, left, cursor, source_id, None, entry)
+            else {
+                return ObservedProgressGuard::Empty;
+            };
+            let Ok(rhs) = self
+                .resolve_value_expr_with_entry(controller, right, cursor, source_id, None, entry)
+            else {
+                return ObservedProgressGuard::Empty;
+            };
+            Self::leaf_for_comparison_values(&lhs, op, &rhs, negated)
+        };
+        if cond_guards.is_empty() {
+            outer
+        } else {
+            let mut parts = Vec::with_capacity(1 + cond_guards.len());
+            parts.push(outer);
+            parts.extend(cond_guards);
+            ObservedProgressGuard::Or(parts)
+        }
+    }
+
+    /// Build the empirical [`ObservedProgressGuard`] formula for a [`ConditionExpr`] evaluated at
+    /// runtime under `cursor` (`!negated` = observed true, wanting `true -> false`;
+    /// `negated` = observed false, wanting `false -> true`).
+    pub(in crate::effects) fn condition_life_stop_directions(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        cond: &crate::toolbox::ConditionExpr,
+        negated: bool,
+        cursor: Option<&ResolutionCursor>,
+    ) -> ObservedProgressGuard {
+        use crate::program::Comparison;
+        use crate::toolbox::ConditionExpr;
+
+        match cond {
+            ConditionExpr::Compare { left, op, right } => self
+                .capture_comparison_progress(controller, entry, left, *op, right, negated, cursor),
+            ConditionExpr::Resolution(rc) => self.capture_comparison_progress(
+                controller,
+                entry,
+                &rc.left,
+                rc.comparison,
+                &rc.right,
+                negated,
+                cursor,
+            ),
+            ConditionExpr::AnyOpponentLostLifeAtLeast(min_loss) => {
+                let rhs = RulesInteger::from(i64::from(*min_loss));
+                let opp_losses: Vec<RulesInteger> = self
+                    .opponents_of(controller)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|seat| {
+                        self.characteristics
+                            .life_lost_this_turn
+                            .get(&seat)
+                            .cloned()
+                            .unwrap_or_else(|| RulesInteger::from(0))
+                    })
+                    .collect();
+                if opp_losses.is_empty() {
+                    ObservedProgressGuard::Empty
+                } else if negated {
+                    // Currently FALSE: ANY opponent reaching `min_loss` flips it.
+                    let guards = opp_losses
+                        .iter()
+                        .map(|v| {
+                            Self::leaf_for_comparison_values(
+                                v,
+                                Comparison::GreaterOrEqual,
+                                &rhs,
+                                true,
+                            )
+                        })
+                        .collect();
+                    ObservedProgressGuard::Or(guards)
+                } else {
+                    // Currently TRUE: EVERY currently-qualifying opponent would have to drop below `min_loss`.
+                    let guards: Vec<(usize, ObservedProgressGuard)> = opp_losses
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, v)| *v >= &rhs)
+                        .map(|(i, v)| {
+                            (
+                                i,
+                                Self::leaf_for_comparison_values(
+                                    v,
+                                    Comparison::GreaterOrEqual,
+                                    &rhs,
+                                    false,
+                                ),
+                            )
+                        })
+                        .collect();
+                    ObservedProgressGuard::And(guards)
+                }
+            }
+            ConditionExpr::PlayerCount {
+                selector,
+                op,
+                count,
+            } => {
+                let outer = if let Ok(seats) =
+                    self.eval_player_selector_at(controller, entry, selector, cursor)
+                {
+                    let actual = RulesInteger::from_usize(seats.len());
+                    let target = RulesInteger::from(i64::from(*count));
+                    Self::leaf_for_comparison_values(&actual, *op, &target, negated)
+                } else {
+                    ObservedProgressGuard::Empty
+                };
+                let mut sel_guards = Vec::new();
+                self.collect_player_selector_guards(
+                    controller,
+                    entry,
+                    selector,
+                    cursor,
+                    &mut sel_guards,
+                );
+                if sel_guards.is_empty() {
+                    outer
+                } else {
+                    let mut parts = Vec::with_capacity(1 + sel_guards.len());
+                    parts.push(outer);
+                    parts.extend(sel_guards);
+                    ObservedProgressGuard::Or(parts)
+                }
+            }
+            ConditionExpr::And(subs) => {
+                if !negated {
+                    // Currently TRUE: flipping ANY conjunct flips the conjunction.
+                    let guards: Vec<_> = subs
+                        .iter()
+                        .map(|sub| {
+                            self.condition_life_stop_directions(
+                                controller, entry, sub, false, cursor,
+                            )
+                        })
+                        .collect();
+                    ObservedProgressGuard::Or(guards)
+                } else {
+                    // Currently FALSE: EVERY currently-false conjunct (preserving exact index)
+                    // must flip to true.
+                    let false_subs: Vec<(usize, &ConditionExpr)> = subs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, sub)| {
+                            matches!(
+                                self.eval_condition_expr_at(controller, entry, sub, cursor),
+                                Ok(false)
+                            )
+                        })
+                        .collect();
+                    if false_subs.is_empty() {
+                        ObservedProgressGuard::Empty
+                    } else {
+                        let guards: Vec<(usize, ObservedProgressGuard)> = false_subs
+                            .into_iter()
+                            .map(|(idx, sub)| {
+                                (
+                                    idx,
+                                    self.condition_life_stop_directions(
+                                        controller, entry, sub, true, cursor,
+                                    ),
+                                )
+                            })
+                            .collect();
+                        ObservedProgressGuard::And(guards)
+                    }
+                }
+            }
+            ConditionExpr::Or(subs) => {
+                if negated {
+                    // Currently FALSE: flipping ANY disjunct flips the disjunction.
+                    let guards: Vec<_> = subs
+                        .iter()
+                        .map(|sub| {
+                            self.condition_life_stop_directions(
+                                controller, entry, sub, true, cursor,
+                            )
+                        })
+                        .collect();
+                    ObservedProgressGuard::Or(guards)
+                } else {
+                    // Currently TRUE: EVERY currently-true disjunct (preserving exact index)
+                    // must flip to false.
+                    let true_subs: Vec<(usize, &ConditionExpr)> = subs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, sub)| {
+                            matches!(
+                                self.eval_condition_expr_at(controller, entry, sub, cursor),
+                                Ok(true)
+                            )
+                        })
+                        .collect();
+                    if true_subs.is_empty() {
+                        ObservedProgressGuard::Empty
+                    } else {
+                        let guards: Vec<(usize, ObservedProgressGuard)> = true_subs
+                            .into_iter()
+                            .map(|(idx, sub)| {
+                                (
+                                    idx,
+                                    self.condition_life_stop_directions(
+                                        controller, entry, sub, false, cursor,
+                                    ),
+                                )
+                            })
+                            .collect();
+                        ObservedProgressGuard::And(guards)
+                    }
+                }
+            }
+            ConditionExpr::Not(inner) => {
+                self.condition_life_stop_directions(controller, entry, inner, !negated, cursor)
+            }
+            ConditionExpr::NonEmpty(q)
+            | ConditionExpr::AllMatch { query: q, .. }
+            | ConditionExpr::AnyMatch { query: q, .. }
+            | ConditionExpr::HasTag { query: q, .. }
+            | ConditionExpr::ObjectHasBoundCounterKind { query: q, .. }
+            | ConditionExpr::EachCouldExchangeBlockers { subject: q, .. }
+            | ConditionExpr::SpellWouldDestroy { subject: q, .. }
+            | ConditionExpr::AllShareCardType { subject: q }
+            | ConditionExpr::AnyObjectHasActivatedAbility { query: q, .. } => {
+                let mut q_guards = Vec::new();
+                self.collect_object_query_guards(controller, entry, q, cursor, &mut q_guards);
+                if q_guards.is_empty() {
+                    ObservedProgressGuard::Empty
+                } else {
+                    ObservedProgressGuard::Or(q_guards)
+                }
+            }
+            ConditionExpr::TurnDamageSources {
+                source_filter,
+                recipient_player,
+                recipient_object,
+                combat_only,
+                min_count,
+                min_damage,
+            } => {
+                let mut guards = Vec::new();
+                if let Some(p) = recipient_player {
+                    self.collect_player_selector_guards(controller, entry, p, cursor, &mut guards);
+                }
+                if let Some(q) = recipient_object {
+                    self.collect_object_query_guards(controller, entry, q, cursor, &mut guards);
+                }
+                if let Ok(evaluated) = self.evaluated_characteristics() {
+                    let allowed_players: Option<BTreeSet<SeatId>> =
+                        match recipient_player.as_deref() {
+                            Some(sel) => self
+                                .eval_player_selector_at(controller, entry, sel, cursor)
+                                .ok()
+                                .map(|ps| ps.into_iter().collect()),
+                            None => None,
+                        };
+                    let allowed_objects: Option<BTreeSet<ObjectId>> =
+                        match recipient_object.as_deref() {
+                            Some(q) => self
+                                .eval_object_query_at(controller, entry, q, cursor)
+                                .ok()
+                                .map(|os| os.into_iter().collect()),
+                            None => None,
+                        };
+                    let source_id = self
+                        .entry_source_object(entry)
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let totals =
+                        crate::characteristics::world_eval::matching_turn_damage_source_totals(
+                            &self.characteristics,
+                            &evaluated.objects,
+                            controller,
+                            source_id,
+                            source_filter,
+                            allowed_players.as_ref(),
+                            allowed_objects.as_ref(),
+                            *combat_only,
+                        );
+                    let threshold = u32::from((*min_damage).max(1));
+                    let qualifying = totals.values().filter(|&&t| t >= threshold).count();
+                    let actual = RulesInteger::from_usize(qualifying);
+                    let target = RulesInteger::from(i64::from(*min_count));
+                    guards.push(Self::leaf_for_comparison_values(
+                        &actual,
+                        Comparison::GreaterOrEqual,
+                        &target,
+                        negated,
+                    ));
+                    if negated {
+                        // Currently FALSE: any matching source accumulating damage toward
+                        // `threshold` (`total < threshold`) makes progress toward qualifying.
+                        for &total in totals.values() {
+                            if total < threshold {
+                                guards.push(ObservedProgressGuard::Leaf {
+                                    dir: ProgressDirection::Increase,
+                                    value: RulesInteger::from(
+                                        i64::from(total) - i64::from(threshold),
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+                if guards.is_empty() {
+                    ObservedProgressGuard::Empty
+                } else {
+                    ObservedProgressGuard::Or(guards)
+                }
+            }
+            _ => ObservedProgressGuard::Empty,
+        }
+    }
+
+    /// Record runtime empirical progress guard for an executed `Instruction::BranchCondition`.
+    pub(in crate::effects) fn record_executed_condition_life_stop(
+        &mut self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        condition: &crate::toolbox::ConditionExpr,
+        observed_result: bool,
+    ) {
+        let guard = self.condition_life_stop_directions(
+            controller,
+            Some(entry),
+            condition,
+            !observed_result,
+            self.resolution_cursor(),
+        );
+        self.record_executed_life_stop(entry.id(), guard);
+    }
+
+    fn capture_value_op_guard(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        expr: &crate::program::ValueExpr,
+        pos_dir: ProgressDirection,
+        nonpos_dir: Option<ProgressDirection>,
+    ) -> ObservedProgressGuard {
+        let cursor = self.resolution_cursor();
+        let source_id = self.entry_source_object(Some(entry));
+        let mut is_affine = true;
+        let mut atoms = Vec::new();
+        self.collect_expr_linearity(
+            controller,
+            Some(entry),
+            expr,
+            cursor,
+            source_id,
+            &mut is_affine,
+            &mut atoms,
+        );
+        let outer = if !is_affine {
+            ObservedProgressGuard::Nonlinear { atoms }
+        } else {
+            self.resolve_value_expr_with_entry(
+                controller,
+                expr,
+                cursor,
+                source_id,
+                None,
+                Some(entry),
+            )
+            .map_or(ObservedProgressGuard::Empty, |value| {
+                if value.is_positive() {
+                    ObservedProgressGuard::Leaf {
+                        dir: pos_dir,
+                        value,
+                    }
+                } else if let Some(dir) = nonpos_dir {
+                    ObservedProgressGuard::Leaf { dir, value }
+                } else {
+                    ObservedProgressGuard::Empty
+                }
+            })
+        };
+        let mut cond_guards = Vec::new();
+        self.collect_active_conditional_guards(
+            controller,
+            Some(entry),
+            expr,
+            cursor,
+            &mut cond_guards,
+        );
+        if cond_guards.is_empty() {
+            outer
+        } else {
+            let mut parts = Vec::with_capacity(1 + cond_guards.len());
+            parts.push(outer);
+            parts.extend(cond_guards);
+            ObservedProgressGuard::Or(parts)
+        }
+    }
+
+    fn combine_or_guards(mut guards: Vec<ObservedProgressGuard>) -> ObservedProgressGuard {
+        match guards.len() {
+            0 => ObservedProgressGuard::Empty,
+            1 => guards.pop().unwrap(),
+            _ => ObservedProgressGuard::Or(guards),
+        }
+    }
+
+    /// Combine conjunctive execution preconditions `(index, is_currently_satisfied, guard)`:
+    /// - If ANY precondition is currently `false` (operation is inert), emit `And` over ONLY
+    ///   the currently-false preconditions so every blocking precondition must progress for the
+    ///   operation to activate (eliminating stalls from dynamic sources/amounts on inert ops).
+    /// - If ALL preconditions are currently `true` (operation is active), emit `Or` over all
+    ///   guards so any active dependency changing can alter or terminate the loop.
+    fn combine_conjunctive_preconditions(
+        preconditions: Vec<(usize, bool, ObservedProgressGuard)>,
+    ) -> ObservedProgressGuard {
+        let blocking: Vec<(usize, ObservedProgressGuard)> = preconditions
+            .iter()
+            .filter(|(_, satisfied, _)| !*satisfied)
+            .map(|(idx, _, g)| (*idx, g.clone()))
+            .collect();
+        if !blocking.is_empty() {
+            ObservedProgressGuard::And(blocking)
+        } else {
+            Self::combine_or_guards(preconditions.into_iter().map(|(_, _, g)| g).collect())
+        }
+    }
+
+    /// Record runtime empirical progress guard for an executed `Instruction::AdjustLife`
+    /// exhaustively across every [`LifeOp`] variant, every primary/secondary [`PlayerSelector`],
+    /// and every execution threshold (`amt > 0`, `cur_life >= cost`, `target_val - cur_life`).
+    pub(in crate::effects) fn record_executed_life_op_stop(
+        &mut self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        players: &crate::toolbox::PlayerSelector,
+        op: &crate::toolbox::LifeOp,
+    ) {
+        use crate::toolbox::LifeOp;
+        let cursor = self.resolution_cursor();
+        let source_id = self.entry_source_object(Some(entry));
+        let mut sel_guards = Vec::new();
+        self.collect_player_selector_guards(
+            controller,
+            Some(entry),
+            players,
+            cursor,
+            &mut sel_guards,
+        );
+        let sel_guard = Self::combine_or_guards(sel_guards);
+        let has_live_player = self
+            .eval_player_selector_at(controller, Some(entry), players, cursor)
+            .ok()
+            .is_some_and(|ps| {
+                ps.into_iter()
+                    .any(|p| self.window.participants().contains(&p))
+            });
+        let eval_positive = |expr: &crate::program::ValueExpr| -> bool {
+            self.resolve_value_expr_with_entry(
+                controller,
+                expr,
+                cursor,
+                source_id,
+                None,
+                Some(entry),
+            )
+            .is_ok_and(|v| v.is_positive())
+        };
+        let guard = match op {
+            // Gain is active iff `has_live_player && amt > 0`.
+            LifeOp::Gain(expr) | LifeOp::GainHalfUnits(expr) => {
+                let amt_pos = eval_positive(expr);
+                let amt_guard = self.capture_value_op_guard(
+                    entry,
+                    controller,
+                    expr,
+                    ProgressDirection::Decrease,
+                    Some(ProgressDirection::Increase),
+                );
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_live_player, sel_guard),
+                    (1, amt_pos, amt_guard),
+                ])
+            }
+            // Lose is active iff `has_live_player && amt > 0`.
+            LifeOp::Lose(expr) | LifeOp::LoseHalfUnits(expr) => {
+                let amt_pos = eval_positive(expr);
+                let amt_guard = self.capture_value_op_guard(
+                    entry,
+                    controller,
+                    expr,
+                    ProgressDirection::AnyChange,
+                    Some(ProgressDirection::Increase),
+                );
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_live_player, sel_guard),
+                    (1, amt_pos, amt_guard),
+                ])
+            }
+            // Pay succeeds with life loss iff `has_live_player && cost > 0 && cur_life >= cost`
+            // (CR 119.4). When unaffordable (`cur_life < cost` for every selected player), raw
+            // `cost` changing must NOT suppress draw when `cur_life - cost` is stuck negative
+            // (e.g. `Gain(1), Pay(ControllerLife + 1)` has constant margin `-1`).
+            LifeOp::Pay(expr) => {
+                let raw_cost = self
+                    .resolve_value_expr_with_entry(
+                        controller,
+                        expr,
+                        cursor,
+                        source_id,
+                        None,
+                        Some(entry),
+                    )
+                    .ok();
+                let cost_pos = raw_cost.as_ref().is_some_and(RulesInteger::is_positive);
+                let cost_pos_guard = self.capture_value_op_guard(
+                    entry,
+                    controller,
+                    expr,
+                    ProgressDirection::AnyChange,
+                    Some(ProgressDirection::Increase),
+                );
+                let seats = self
+                    .eval_player_selector_at(controller, Some(entry), players, cursor)
+                    .unwrap_or_default();
+                let zero = RulesInteger::from(0);
+                let (affordable, afford_guard) = if !has_live_player || !cost_pos {
+                    (true, ObservedProgressGuard::Empty)
+                } else if let Some(cost) = raw_cost {
+                    let mut any_affordable = false;
+                    let mut margin_parts = Vec::new();
+                    for seat in &seats {
+                        let cur_life = self
+                            .life_total(*seat)
+                            .cloned()
+                            .unwrap_or_else(|| RulesInteger::from(0));
+                        let margin = cur_life.minus(&cost);
+                        if margin >= zero {
+                            any_affordable = true;
+                            margin_parts.push(ObservedProgressGuard::Leaf {
+                                dir: ProgressDirection::Decrease,
+                                value: margin,
+                            });
+                        } else {
+                            margin_parts.push(ObservedProgressGuard::Leaf {
+                                dir: ProgressDirection::Increase,
+                                value: margin,
+                            });
+                        }
+                    }
+                    if any_affordable {
+                        (true, Self::combine_or_guards(margin_parts))
+                    } else {
+                        // Unaffordable: only `sel_guard` changing recipients, `cur_life - cost`
+                        // increasing toward `>= 0`, nonlinear `expr`, or an active conditional
+                        // inside `expr` can make `Pay` affordable.
+                        let mut is_affine = true;
+                        let mut atoms = Vec::new();
+                        self.collect_expr_linearity(
+                            controller,
+                            Some(entry),
+                            expr,
+                            cursor,
+                            source_id,
+                            &mut is_affine,
+                            &mut atoms,
+                        );
+                        let mut parts = vec![sel_guard.clone()];
+                        if !is_affine {
+                            parts.push(ObservedProgressGuard::Nonlinear { atoms });
+                        }
+                        // Always retain per-seat `cur_life - cost` margins even when `cost` is
+                        // nonlinear in constant atoms (e.g. `Pay(OpponentMaxLife + 13)` while
+                        // payer's own life is rising toward 33).
+                        parts.extend(margin_parts);
+                        self.collect_active_conditional_guards(
+                            controller,
+                            Some(entry),
+                            expr,
+                            cursor,
+                            &mut parts,
+                        );
+                        (false, Self::combine_or_guards(parts))
+                    }
+                } else {
+                    (false, ObservedProgressGuard::Empty)
+                };
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_live_player, sel_guard),
+                    (1, cost_pos, cost_pos_guard),
+                    (2, affordable, afford_guard),
+                ])
+            }
+            // Set moves toward lethal (`<= 0`) while positive and decreasing, AND tracks
+            // per-recipient `target_val - cur_life` crossings.
+            LifeOp::Set(expr) => {
+                if !has_live_player {
+                    Self::combine_conjunctive_preconditions(vec![(0, false, sel_guard)])
+                } else {
+                    let target_guard = self.capture_value_op_guard(
+                        entry,
+                        controller,
+                        expr,
+                        ProgressDirection::Decrease,
+                        None,
+                    );
+                    let mut parts = vec![sel_guard, target_guard];
+                    if let (Ok(target_val), Ok(seats)) = (
+                        self.resolve_value_expr_with_entry(
+                            controller,
+                            expr,
+                            cursor,
+                            source_id,
+                            None,
+                            Some(entry),
+                        ),
+                        self.eval_player_selector_at(controller, Some(entry), players, cursor),
+                    ) {
+                        let zero = RulesInteger::from(0);
+                        for seat in seats {
+                            let cur_life = self
+                                .life_total(seat)
+                                .cloned()
+                                .unwrap_or_else(|| RulesInteger::from(0));
+                            let delta_life = target_val.minus(&cur_life);
+                            let dir = if delta_life > zero {
+                                ProgressDirection::Decrease
+                            } else if delta_life < zero {
+                                ProgressDirection::Increase
+                            } else {
+                                ProgressDirection::AnyChange
+                            };
+                            parts.push(ObservedProgressGuard::Leaf {
+                                dir,
+                                value: delta_life,
+                            });
+                        }
+                    }
+                    Self::combine_or_guards(parts)
+                }
+            }
+            // Drain is active iff `has_live_player && amt > 0`; when active, `gain_to` selector
+            // guards can also alter the life gain half.
+            LifeOp::Drain {
+                amount: expr,
+                gain_to,
+                per_loss: _,
+            } => {
+                let amt_pos = eval_positive(expr);
+                let amt_guard = self.capture_value_op_guard(
+                    entry,
+                    controller,
+                    expr,
+                    ProgressDirection::AnyChange,
+                    Some(ProgressDirection::Increase),
+                );
+                let mut gain_to_guards = Vec::new();
+                self.collect_player_selector_guards(
+                    controller,
+                    Some(entry),
+                    gain_to,
+                    cursor,
+                    &mut gain_to_guards,
+                );
+                let gain_to_guard = Self::combine_or_guards(gain_to_guards);
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_live_player, sel_guard),
+                    (1, amt_pos, amt_guard),
+                    (2, true, gain_to_guard),
+                ])
+            }
+            // LoseHalf activates once a live recipient's life crosses `> 0`.
+            LifeOp::LoseHalf { round_up: _ } => {
+                if !has_live_player {
+                    Self::combine_conjunctive_preconditions(vec![(0, false, sel_guard)])
+                } else {
+                    let mut parts = vec![sel_guard];
+                    if let Ok(seats) =
+                        self.eval_player_selector_at(controller, Some(entry), players, cursor)
+                    {
+                        for seat in seats {
+                            let cur_life = self
+                                .life_total(seat)
+                                .cloned()
+                                .unwrap_or_else(|| RulesInteger::from(0));
+                            if !cur_life.is_positive() {
+                                parts.push(ObservedProgressGuard::Leaf {
+                                    dir: ProgressDirection::Increase,
+                                    value: cur_life,
+                                });
+                            }
+                        }
+                    }
+                    Self::combine_or_guards(parts)
+                }
+            }
+            // ExchangeTotals requires a first player `p1`, a non-empty `other` pool, and a
+            // distinct second player `p2 != p1`, plus tracks `l2 - l1` (CR 119.7).
+            LifeOp::ExchangeTotals { other } => {
+                let mut other_guards = Vec::new();
+                self.collect_player_selector_guards(
+                    controller,
+                    Some(entry),
+                    other,
+                    cursor,
+                    &mut other_guards,
+                );
+                let other_guard = Self::combine_or_guards(other_guards);
+                let p1_opt = self
+                    .eval_player_selector_at(controller, Some(entry), players, cursor)
+                    .ok()
+                    .and_then(|s| s.first().copied());
+                let other_seats = self
+                    .eval_player_selector_at(controller, Some(entry), other, cursor)
+                    .unwrap_or_default();
+                let p2_opt = other_seats
+                    .iter()
+                    .copied()
+                    .find(|&seat| Some(seat) != p1_opt);
+                let distinct_ok = p1_opt.is_none() || other_seats.is_empty() || p2_opt.is_some();
+                let distinct_guard = if distinct_ok {
+                    ObservedProgressGuard::Empty
+                } else {
+                    Self::combine_or_guards(vec![sel_guard.clone(), other_guard.clone()])
+                };
+                let diff_guard = if let (Some(p1), Some(p2)) = (p1_opt, p2_opt) {
+                    let l1 = self
+                        .life_total(p1)
+                        .cloned()
+                        .unwrap_or_else(|| RulesInteger::from(0));
+                    let l2 = self
+                        .life_total(p2)
+                        .cloned()
+                        .unwrap_or_else(|| RulesInteger::from(0));
+                    let zero = RulesInteger::from(0);
+                    let diff = l2.minus(&l1);
+                    let dir = if diff > zero {
+                        ProgressDirection::Decrease
+                    } else if diff < zero {
+                        ProgressDirection::Increase
+                    } else {
+                        ProgressDirection::AnyChange
+                    };
+                    ObservedProgressGuard::Leaf { dir, value: diff }
+                } else {
+                    ObservedProgressGuard::Empty
+                };
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, p1_opt.is_some(), sel_guard),
+                    (1, !other_seats.is_empty(), other_guard),
+                    (2, distinct_ok, distinct_guard),
+                    (3, true, diff_guard),
+                ])
+            }
+            LifeOp::ExchangeWithStat { object, stat: _ } => {
+                let mut obj_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    Some(entry),
+                    object,
+                    cursor,
+                    &mut obj_guards,
+                );
+                let obj_guard = Self::combine_or_guards(obj_guards);
+                let has_obj = self
+                    .eval_object_query_at(controller, Some(entry), object, cursor)
+                    .ok()
+                    .is_some_and(|ids| !ids.is_empty());
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_live_player, sel_guard),
+                    (1, has_obj, obj_guard),
+                ])
+            }
+            LifeOp::RedistributeTotals { assignment: _ } => sel_guard,
+        };
+        self.record_executed_life_stop(entry.id(), guard);
+    }
+
+    /// Evaluate the two independent amount preconditions for `DividedEvenly`:
+    /// 1. `total > 0` (independent of `objects.len()` so an empty `objects` pool never conflates
+    ///    a constant positive `total` with a stuck amount), and
+    /// 2. when `raw_count > 1 && total > 0`, `per_target = total / raw_count > 0` (`total >=
+    ///    raw_count`), which can activate either by `total` increasing or by `objects` shrinking.
+    fn capture_divided_evenly_amount_preconditions(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        objects: &crate::toolbox::ObjectQuery,
+        total: &crate::program::ValueExpr,
+        r_guard: &ObservedProgressGuard,
+        cursor: Option<&ResolutionCursor>,
+    ) -> (bool, ObservedProgressGuard, bool, ObservedProgressGuard) {
+        let source_id = self.entry_source_object(Some(entry));
+        let raw_count = self
+            .eval_object_query_at(controller, Some(entry), objects, cursor)
+            .ok()
+            .map_or(0usize, |ids| ids.len());
+        let total_val = self
+            .resolve_value_expr_with_entry(controller, total, cursor, source_id, None, Some(entry))
+            .ok();
+        let total_pos = total_val.as_ref().is_some_and(RulesInteger::is_positive);
+        let total_pos_guard = self.capture_value_op_guard(
+            entry,
+            controller,
+            total,
+            ProgressDirection::AnyChange,
+            Some(ProgressDirection::Increase),
+        );
+        let per_target_ok = raw_count <= 1
+            || !total_pos
+            || total_val
+                .as_ref()
+                .is_some_and(|v| v.to_usize().unwrap_or(0) / raw_count > 0);
+        let per_target_guard = if raw_count > 1 && total_pos && !per_target_ok {
+            let mut is_affine = true;
+            let mut atoms = Vec::new();
+            self.collect_expr_linearity(
+                controller,
+                Some(entry),
+                total,
+                cursor,
+                source_id,
+                &mut is_affine,
+                &mut atoms,
+            );
+            let outer = if !is_affine {
+                ObservedProgressGuard::Nonlinear { atoms }
+            } else if let Some(v) = total_val {
+                ObservedProgressGuard::Leaf {
+                    dir: ProgressDirection::Increase,
+                    value: v.minus(&RulesInteger::from_usize(raw_count)),
+                }
+            } else {
+                ObservedProgressGuard::Empty
+            };
+            let mut parts = vec![outer];
+            self.collect_active_conditional_guards(
+                controller,
+                Some(entry),
+                total,
+                cursor,
+                &mut parts,
+            );
+            parts.push(r_guard.clone());
+            Self::combine_or_guards(parts)
+        } else {
+            ObservedProgressGuard::Empty
+        };
+        (total_pos, total_pos_guard, per_target_ok, per_target_guard)
+    }
+
+    /// Relax an [`ObjectClause`] by dropping ONLY dynamic/life-mutable stat bounds
+    /// (`PowerFilter`, `ToughnessFilter`, `CompareAnchor` mana value, `DynamicStatBound`,
+    /// `creature_size`) while preserving ALL static filter constraints (`token`, card types,
+    /// supertypes, subtypes, controller/owner, color, static mana value, keywords, name, etc.).
+    fn relax_object_clause(c: &crate::program::ObjectClause) -> crate::program::ObjectClause {
+        let mut out = *c;
+        out.power = crate::program::PowerFilter::Any;
+        out.toughness = crate::program::ToughnessFilter::Any;
+        if matches!(
+            out.mana_value,
+            crate::program::ManaValueFilter::CompareAnchor { .. }
+        ) {
+            out.mana_value = crate::program::ManaValueFilter::Any;
+        }
+        out.dynamic_stat_bound = None;
+        out.creature_size = None;
+        out
+    }
+
+    fn relax_object_filter(filter: &crate::program::ObjectFilter) -> crate::program::ObjectFilter {
+        use crate::program::ObjectFilter;
+        match filter {
+            ObjectFilter::Clause(a) => ObjectFilter::Clause(Self::relax_object_clause(a)),
+            ObjectFilter::Either(a, b) => {
+                ObjectFilter::Either(Self::relax_object_clause(a), Self::relax_object_clause(b))
+            }
+            ObjectFilter::AnyOf { clauses, len } => {
+                let mut relaxed = [crate::program::ObjectClause::any(); 4];
+                for (dst, src) in relaxed.iter_mut().zip(clauses.iter()).take(*len as usize) {
+                    *dst = Self::relax_object_clause(src);
+                }
+                ObjectFilter::AnyOf {
+                    clauses: relaxed,
+                    len: *len,
+                }
+            }
+        }
+    }
+
+    /// Whether a [`ValueExpr`] is purely constant (independent of life, turn events, queries, or
+    /// resolution bindings).
+    fn is_static_value_expr(expr: &crate::program::ValueExpr) -> bool {
+        use crate::program::ValueExpr;
+        match expr {
+            ValueExpr::Literal(_) => true,
+            ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
+                Self::is_static_value_expr(a) && Self::is_static_value_expr(b)
+            }
+            ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
+                Self::is_static_value_expr(expr)
+            }
+            _ => false,
+        }
+    }
+
+    fn is_static_object_clause(c: &crate::program::ObjectClause) -> bool {
+        c.power == crate::program::PowerFilter::Any
+            && c.toughness == crate::program::ToughnessFilter::Any
+            && !matches!(
+                c.mana_value,
+                crate::program::ManaValueFilter::CompareAnchor { .. }
+            )
+            && c.dynamic_stat_bound.is_none()
+            && c.creature_size.is_none()
+            && c.turn_history.is_none()
+    }
+
+    fn is_static_object_filter(filter: &crate::program::ObjectFilter) -> bool {
+        use crate::program::ObjectFilter;
+        match filter {
+            ObjectFilter::Clause(a) => Self::is_static_object_clause(a),
+            ObjectFilter::Either(a, b) => {
+                Self::is_static_object_clause(a) && Self::is_static_object_clause(b)
+            }
+            ObjectFilter::AnyOf { clauses, len } => clauses
+                .iter()
+                .take(*len as usize)
+                .all(Self::is_static_object_clause),
+        }
+    }
+
+    fn is_static_player_selector(selector: &crate::toolbox::PlayerSelector) -> bool {
+        use crate::toolbox::PlayerSelector;
+        match selector {
+            PlayerSelector::Filtered { .. }
+            | PlayerSelector::StatExtremum { .. }
+            | PlayerSelector::DealtCombatDamageByNameThisGame { .. }
+            | PlayerSelector::WithDesignation { .. }
+            | PlayerSelector::WithoutBound { .. } => false,
+            PlayerSelector::Union(sels) => sels.iter().all(Self::is_static_player_selector),
+            PlayerSelector::SeatingNeighbor { base, .. }
+            | PlayerSelector::TeamMembersOf { base, .. } => Self::is_static_player_selector(base),
+            PlayerSelector::LastDamageSourceController {
+                source_filter,
+                recipient,
+                ..
+            } => {
+                Self::is_static_object_filter(source_filter)
+                    && Self::is_static_player_selector(recipient)
+            }
+            PlayerSelector::OwnersOf(q)
+            | PlayerSelector::ControllersOf(q)
+            | PlayerSelector::ExilersOf(q) => Self::is_static_object_query(q),
+            PlayerSelector::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => Self::is_static_object_query(attackers) && Self::is_static_object_query(blockers),
+            PlayerSelector::Resolving(_)
+            | PlayerSelector::Fixed(_)
+            | PlayerSelector::Group(_)
+            | PlayerSelector::Bound(_)
+            | PlayerSelector::EachOtherOpponent
+            | PlayerSelector::AttackedByController
+            | PlayerSelector::SubgameWinners
+            | PlayerSelector::SubgameNonWinners
+            | PlayerSelector::VotersFor(_)
+            | PlayerSelector::TeamMembers { .. }
+            | PlayerSelector::TabletopUnGamePlayers => true,
+        }
+    }
+
+    fn is_static_query_zone(zone: &crate::toolbox::QueryZone) -> bool {
+        use crate::toolbox::QueryZone;
+        match zone {
+            QueryZone::BattlefieldControlledBy(p)
+            | QueryZone::Hand(p)
+            | QueryZone::Library(p)
+            | QueryZone::Graveyard(p)
+            | QueryZone::ExileOwnedBy(p)
+            | QueryZone::OutsideTheGame(p) => Self::is_static_player_selector(p),
+            QueryZone::Battlefield
+            | QueryZone::Exile
+            | QueryZone::Stack
+            | QueryZone::Command
+            | QueryZone::Ante
+            | QueryZone::HandContainingSource
+            | QueryZone::AllZones => true,
+        }
+    }
+
+    fn is_static_query_slice(slice: &crate::toolbox::QuerySlice) -> bool {
+        use crate::toolbox::QuerySlice;
+        match slice {
+            QuerySlice::All => true,
+            QuerySlice::Top(e)
+            | QuerySlice::Bottom(e)
+            | QuerySlice::AllButBottom(e)
+            | QuerySlice::UntilTotalManaValue(e) => Self::is_static_value_expr(e),
+            QuerySlice::UntilMatch {
+                filter,
+                count,
+                max_cards,
+                ..
+            } => {
+                Self::is_static_object_filter(filter)
+                    && Self::is_static_value_expr(count)
+                    && max_cards.as_deref().is_none_or(Self::is_static_value_expr)
+            }
+        }
+    }
+
+    fn is_static_state_track_scope(scope: &crate::toolbox::StateTrackScope) -> bool {
+        use crate::toolbox::StateTrackScope;
+        match scope {
+            StateTrackScope::Global => true,
+            StateTrackScope::Player(p) => Self::is_static_player_selector(p),
+            StateTrackScope::Object(q) => Self::is_static_object_query(q),
+            StateTrackScope::ResolvingInstance { inner, .. } => {
+                Self::is_static_state_track_scope(inner)
+            }
+        }
+    }
+
+    fn is_static_object_query(query: &crate::toolbox::ObjectQuery) -> bool {
+        use crate::toolbox::ObjectQuery;
+        match query {
+            ObjectQuery::ZoneScan {
+                zone,
+                filter,
+                slice,
+            } => {
+                Self::is_static_query_zone(zone)
+                    && Self::is_static_object_filter(filter)
+                    && Self::is_static_query_slice(slice)
+            }
+            ObjectQuery::Filtered { source, filter } => {
+                Self::is_static_object_query(source) && Self::is_static_object_filter(filter)
+            }
+            ObjectQuery::Take { source, count } => {
+                Self::is_static_object_query(source) && Self::is_static_value_expr(count)
+            }
+            ObjectQuery::RevealedByPlayer(p) => Self::is_static_player_selector(p),
+            ObjectQuery::PermanentsControlledAtLoss { player, filter } => {
+                Self::is_static_player_selector(player) && Self::is_static_object_filter(filter)
+            }
+            ObjectQuery::TurnDamageSources { .. } => false,
+            ObjectQuery::Tagged { zone, filter, .. } => {
+                zone.as_ref().is_none_or(Self::is_static_query_zone)
+                    && filter.as_deref().is_none_or(Self::is_static_object_filter)
+            }
+            ObjectQuery::StateTrackObjects { key, .. } => {
+                Self::is_static_state_track_scope(&key.scope)
+            }
+            ObjectQuery::Union(qs) => qs.iter().all(Self::is_static_object_query),
+            ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+                Self::is_static_object_query(a) && Self::is_static_object_query(b)
+            }
+            ObjectQuery::NameExtremum { source, among, .. } => {
+                Self::is_static_object_query(source)
+                    && among.as_deref().is_none_or(Self::is_static_object_query)
+            }
+            ObjectQuery::BoundFiltered { filter, .. } => Self::is_static_object_filter(filter),
+            ObjectQuery::TriggeringSpellTargets { filter } => {
+                filter.as_deref().is_none_or(Self::is_static_object_filter)
+            }
+            ObjectQuery::Empty
+            | ObjectQuery::Fixed(_)
+            | ObjectQuery::Bound(_)
+            | ObjectQuery::Targets
+            | ObjectQuery::TargetsWithPairedPartner
+            | ObjectQuery::Source
+            | ObjectQuery::GrantingSource
+            | ObjectQuery::TriggerSubject
+            | ObjectQuery::AttachedHost
+            | ObjectQuery::LastMoved
+            | ObjectQuery::LastFought
+            | ObjectQuery::SacrificedCost
+            | ObjectQuery::TappedCost
+            | ObjectQuery::DestroyedThisWay
+            | ObjectQuery::CreatedTokens
+            | ObjectQuery::Revealed
+            | ObjectQuery::LinkedTarget { .. }
+            | ObjectQuery::LinkedExile { .. }
+            | ObjectQuery::EffectSubject(_) => true,
+        }
+    }
+
+    /// Sound superset relaxation of a [`PlayerSelector`]: drops dynamic filter/extremum predicates
+    /// while preserving structural seat scopes (e.g. `Filtered(Controller, _)` -> `Controller`).
+    fn relax_player_selector(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        selector: &crate::toolbox::PlayerSelector,
+        cursor: Option<&ResolutionCursor>,
+    ) -> crate::toolbox::PlayerSelector {
+        use crate::toolbox::PlayerSelector;
+        match selector {
+            PlayerSelector::Filtered { base, .. }
+            | PlayerSelector::StatExtremum { base, .. }
+            | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
+            | PlayerSelector::WithDesignation { base, .. }
+            | PlayerSelector::WithoutBound { base, .. } => {
+                self.relax_player_selector(controller, entry, base, cursor)
+            }
+            PlayerSelector::Union(sels) => PlayerSelector::Union(
+                sels.iter()
+                    .map(|s| self.relax_player_selector(controller, entry, s, cursor))
+                    .collect(),
+            ),
+            PlayerSelector::SeatingNeighbor { base, left } => PlayerSelector::SeatingNeighbor {
+                base: Box::new(self.relax_player_selector(controller, entry, base, cursor)),
+                left: *left,
+            },
+            PlayerSelector::TeamMembersOf { base, include_self } => PlayerSelector::TeamMembersOf {
+                base: Box::new(self.relax_player_selector(controller, entry, base, cursor)),
+                include_self: *include_self,
+            },
+            PlayerSelector::LastDamageSourceController {
+                source_filter,
+                recipient,
+                combat_only,
+            } => PlayerSelector::LastDamageSourceController {
+                source_filter: Box::new(Self::relax_object_filter(source_filter)),
+                recipient: Box::new(
+                    self.relax_player_selector(controller, entry, recipient, cursor),
+                ),
+                combat_only: *combat_only,
+            },
+            PlayerSelector::OwnersOf(q) => PlayerSelector::OwnersOf(Box::new(
+                self.relax_object_query(controller, entry, q, cursor),
+            )),
+            PlayerSelector::ControllersOf(q) => PlayerSelector::ControllersOf(Box::new(
+                self.relax_object_query(controller, entry, q, cursor),
+            )),
+            PlayerSelector::ExilersOf(q) => PlayerSelector::ExilersOf(Box::new(
+                self.relax_object_query(controller, entry, q, cursor),
+            )),
+            PlayerSelector::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => PlayerSelector::LastBlockedByAttackerController {
+                attackers: Box::new(self.relax_object_query(controller, entry, attackers, cursor)),
+                blockers: Box::new(self.relax_object_query(controller, entry, blockers, cursor)),
+            },
+            PlayerSelector::Resolving(_)
+            | PlayerSelector::Fixed(_)
+            | PlayerSelector::Group(_)
+            | PlayerSelector::Bound(_)
+            | PlayerSelector::EachOtherOpponent
+            | PlayerSelector::AttackedByController
+            | PlayerSelector::SubgameWinners
+            | PlayerSelector::SubgameNonWinners
+            | PlayerSelector::VotersFor(_)
+            | PlayerSelector::TeamMembers { .. }
+            | PlayerSelector::TabletopUnGamePlayers => selector.clone(),
+        }
+    }
+
+    fn relax_query_zone(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        zone: &crate::toolbox::QueryZone,
+        cursor: Option<&ResolutionCursor>,
+    ) -> crate::toolbox::QueryZone {
+        use crate::toolbox::QueryZone;
+        match zone {
+            QueryZone::BattlefieldControlledBy(p) => QueryZone::BattlefieldControlledBy(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            QueryZone::Hand(p) => QueryZone::Hand(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            QueryZone::Library(p) => QueryZone::Library(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            QueryZone::Graveyard(p) => QueryZone::Graveyard(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            QueryZone::ExileOwnedBy(p) => QueryZone::ExileOwnedBy(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            QueryZone::OutsideTheGame(p) => QueryZone::OutsideTheGame(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            QueryZone::Battlefield
+            | QueryZone::Exile
+            | QueryZone::Stack
+            | QueryZone::Command
+            | QueryZone::Ante
+            | QueryZone::HandContainingSource
+            | QueryZone::AllZones => zone.clone(),
+        }
+    }
+
+    fn relax_state_track_scope(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        scope: &crate::toolbox::StateTrackScope,
+        cursor: Option<&ResolutionCursor>,
+    ) -> crate::toolbox::StateTrackScope {
+        use crate::toolbox::StateTrackScope;
+        match scope {
+            StateTrackScope::Global => StateTrackScope::Global,
+            StateTrackScope::Player(p) => StateTrackScope::Player(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            StateTrackScope::Object(q) => StateTrackScope::Object(Box::new(
+                self.relax_object_query(controller, entry, q, cursor),
+            )),
+            StateTrackScope::ResolvingInstance {
+                inner,
+                materialized,
+            } => StateTrackScope::ResolvingInstance {
+                inner: Box::new(self.relax_state_track_scope(controller, entry, inner, cursor)),
+                materialized: *materialized,
+            },
+        }
+    }
+
+    /// Sound subset (lower-bound) approximation of an [`ObjectQuery`]: returns a query whose
+    /// result is guaranteed to be a subset of `query` across life-gain loop iterations, used on
+    /// the right-hand side of `Difference(a, b)` so invariant exclusions (`a \ b`) are preserved.
+    fn lower_bound_object_query(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        query: &crate::toolbox::ObjectQuery,
+        cursor: Option<&ResolutionCursor>,
+    ) -> crate::toolbox::ObjectQuery {
+        use crate::toolbox::ObjectQuery;
+        match query {
+            ObjectQuery::Union(qs) => ObjectQuery::Union(
+                qs.iter()
+                    .map(|sub| self.lower_bound_object_query(controller, entry, sub, cursor))
+                    .collect(),
+            ),
+            ObjectQuery::Intersect(a, b) => ObjectQuery::Intersect(
+                Box::new(self.lower_bound_object_query(controller, entry, a, cursor)),
+                Box::new(self.lower_bound_object_query(controller, entry, b, cursor)),
+            ),
+            ObjectQuery::Difference(a, b) => ObjectQuery::Difference(
+                Box::new(self.lower_bound_object_query(controller, entry, a, cursor)),
+                Box::new(self.relax_object_query(controller, entry, b, cursor)),
+            ),
+            _ if Self::is_static_object_query(query) => query.clone(),
+            _ => ObjectQuery::Empty,
+        }
+    }
+
+    /// Compositional upper-bound relaxation of a [`QuerySlice`] independent of the outer
+    /// `ZoneScan` filter (which `eval.rs` applies *after* slicing):
+    /// - Returns `None` if the slice is statically guaranteed empty (e.g. `Top(0)`,
+    ///   `UntilTotalManaValue(0)`, or `UntilMatch` with constant `count <= 0` / `max_cards <= 0`).
+    /// - When `zone` is static, preserves exact static scan limits (`Top`, `Bottom`,
+    ///   `AllButBottom`, `UntilTotalManaValue`, static `UntilMatch`), and reduces dynamic
+    ///   `UntilMatch` with a static `max_cards` cap to `QuerySlice::Top(max_cards)`.
+    fn relax_query_slice(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        zone: &crate::toolbox::QueryZone,
+        slice: &crate::toolbox::QuerySlice,
+        cursor: Option<&ResolutionCursor>,
+    ) -> Option<crate::toolbox::QuerySlice> {
+        use crate::toolbox::QuerySlice;
+        let source_id = self.entry_source_object(entry);
+        let static_non_pos = |expr: &crate::program::ValueExpr| {
+            Self::is_static_value_expr(expr)
+                && !self
+                    .resolve_value_expr_with_entry(controller, expr, cursor, source_id, None, entry)
+                    .is_ok_and(|v| v.is_positive())
+        };
+        let zone_static = Self::is_static_query_zone(zone);
+        match slice {
+            QuerySlice::All => Some(QuerySlice::All),
+            QuerySlice::Top(e) | QuerySlice::Bottom(e) | QuerySlice::UntilTotalManaValue(e) => {
+                if static_non_pos(e) {
+                    None
+                } else if zone_static && Self::is_static_value_expr(e) {
+                    Some(slice.clone())
+                } else {
+                    Some(QuerySlice::All)
+                }
+            }
+            QuerySlice::AllButBottom(e) => {
+                if zone_static && Self::is_static_value_expr(e) {
+                    Some(slice.clone())
+                } else {
+                    Some(QuerySlice::All)
+                }
+            }
+            QuerySlice::UntilMatch {
+                filter: match_filter,
+                count,
+                include_non_matches,
+                max_cards,
+            } => {
+                if static_non_pos(count) || max_cards.as_deref().is_some_and(static_non_pos) {
+                    None
+                } else if !zone_static {
+                    Some(QuerySlice::All)
+                } else {
+                    let match_stop_static = Self::is_static_object_filter(match_filter)
+                        && Self::is_static_value_expr(count);
+                    let cap_static = max_cards.as_deref().is_none_or(Self::is_static_value_expr);
+                    match (match_stop_static, cap_static) {
+                        (true, true) => Some(slice.clone()),
+                        // Preserve exact static `(match_filter, count)` stop while dropping only
+                        // the dynamic `max_cards` cap (`eval.rs:2045` stops on either condition).
+                        (true, false) => Some(QuerySlice::UntilMatch {
+                            filter: match_filter.clone(),
+                            count: count.clone(),
+                            include_non_matches: *include_non_matches,
+                            max_cards: None,
+                        }),
+                        // Preserve exact static `max_cards` scan cap when `(match_filter, count)`
+                        // is dynamic.
+                        (false, true) => match max_cards.as_deref() {
+                            Some(max_expr) => Some(QuerySlice::Top(Box::new(max_expr.clone()))),
+                            None => Some(QuerySlice::All),
+                        },
+                        (false, false) => Some(QuerySlice::All),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sound superset relaxation of an [`ObjectQuery`]: preserves fully static subqueries
+    /// verbatim (including positive constant `Take` and `QuerySlice` limits), preserves static
+    /// scan limits and `UntilMatch.max_cards` caps independently of dynamic outer filters, and
+    /// preserves invariant `Difference` exclusions (`relax(a) \ lower(b)`).
+    fn relax_object_query(
+        &self,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        query: &crate::toolbox::ObjectQuery,
+        cursor: Option<&ResolutionCursor>,
+    ) -> crate::toolbox::ObjectQuery {
+        use crate::toolbox::{ObjectQuery, QuerySlice};
+        if Self::is_static_object_query(query) {
+            return query.clone();
+        }
+        let source_id = self.entry_source_object(entry);
+        match query {
+            ObjectQuery::ZoneScan {
+                zone,
+                filter,
+                slice,
+            } => {
+                let Some(relaxed_slice) =
+                    self.relax_query_slice(controller, entry, zone, slice, cursor)
+                else {
+                    return ObjectQuery::Empty;
+                };
+                let base = ObjectQuery::ZoneScan {
+                    zone: self.relax_query_zone(controller, entry, zone, cursor),
+                    filter: Box::new(Self::relax_object_filter(filter)),
+                    slice: relaxed_slice,
+                };
+                if let QuerySlice::UntilMatch {
+                    filter: match_filter,
+                    include_non_matches: false,
+                    ..
+                } = slice
+                {
+                    ObjectQuery::Filtered {
+                        source: Box::new(base),
+                        filter: Box::new(Self::relax_object_filter(match_filter)),
+                    }
+                } else {
+                    base
+                }
+            }
+            ObjectQuery::Filtered { source, filter } => ObjectQuery::Filtered {
+                source: Box::new(self.relax_object_query(controller, entry, source, cursor)),
+                filter: Box::new(Self::relax_object_filter(filter)),
+            },
+            ObjectQuery::Take { source, count } => {
+                if Self::is_static_value_expr(count)
+                    && !self
+                        .resolve_value_expr_with_entry(
+                            controller, count, cursor, source_id, None, entry,
+                        )
+                        .is_ok_and(|v| v.is_positive())
+                {
+                    ObjectQuery::Empty
+                } else {
+                    self.relax_object_query(controller, entry, source, cursor)
+                }
+            }
+            ObjectQuery::RevealedByPlayer(p) => ObjectQuery::RevealedByPlayer(Box::new(
+                self.relax_player_selector(controller, entry, p, cursor),
+            )),
+            ObjectQuery::PermanentsControlledAtLoss { player, filter } => {
+                ObjectQuery::PermanentsControlledAtLoss {
+                    player: Box::new(self.relax_player_selector(controller, entry, player, cursor)),
+                    filter: Box::new(Self::relax_object_filter(filter)),
+                }
+            }
+            ObjectQuery::TurnDamageSources {
+                source_filter,
+                controller: ctrl,
+            } => ObjectQuery::TurnDamageSources {
+                source_filter: Box::new(Self::relax_object_filter(source_filter)),
+                controller: ctrl
+                    .as_deref()
+                    .map(|p| Box::new(self.relax_player_selector(controller, entry, p, cursor))),
+            },
+            ObjectQuery::Tagged {
+                key,
+                value,
+                zone,
+                filter,
+            } => ObjectQuery::Tagged {
+                key: key.clone(),
+                value: value.clone(),
+                zone: zone
+                    .as_ref()
+                    .map(|z| self.relax_query_zone(controller, entry, z, cursor)),
+                filter: filter
+                    .as_deref()
+                    .map(|f| Box::new(Self::relax_object_filter(f))),
+            },
+            ObjectQuery::StateTrackObjects { key, index } => {
+                let mut relaxed_key = (**key).clone();
+                relaxed_key.scope =
+                    self.relax_state_track_scope(controller, entry, &key.scope, cursor);
+                ObjectQuery::StateTrackObjects {
+                    key: Box::new(relaxed_key),
+                    index: *index,
+                }
+            }
+            ObjectQuery::Union(qs) => ObjectQuery::Union(
+                qs.iter()
+                    .map(|q| self.relax_object_query(controller, entry, q, cursor))
+                    .collect(),
+            ),
+            ObjectQuery::Difference(a, b) => ObjectQuery::Difference(
+                Box::new(self.relax_object_query(controller, entry, a, cursor)),
+                Box::new(self.lower_bound_object_query(controller, entry, b, cursor)),
+            ),
+            ObjectQuery::Intersect(a, b) => ObjectQuery::Intersect(
+                Box::new(self.relax_object_query(controller, entry, a, cursor)),
+                Box::new(self.relax_object_query(controller, entry, b, cursor)),
+            ),
+            ObjectQuery::NameExtremum { source, .. } => {
+                self.relax_object_query(controller, entry, source, cursor)
+            }
+            ObjectQuery::BoundFiltered { binding, filter } => ObjectQuery::BoundFiltered {
+                binding: *binding,
+                filter: Box::new(Self::relax_object_filter(filter)),
+            },
+            ObjectQuery::TriggeringSpellTargets { filter } => ObjectQuery::TriggeringSpellTargets {
+                filter: filter
+                    .as_deref()
+                    .map(|f| Box::new(Self::relax_object_filter(f))),
+            },
+            ObjectQuery::Empty
+            | ObjectQuery::Fixed(_)
+            | ObjectQuery::Bound(_)
+            | ObjectQuery::Targets
+            | ObjectQuery::TargetsWithPairedPartner
+            | ObjectQuery::Source
+            | ObjectQuery::GrantingSource
+            | ObjectQuery::TriggerSubject
+            | ObjectQuery::AttachedHost
+            | ObjectQuery::LastMoved
+            | ObjectQuery::LastFought
+            | ObjectQuery::SacrificedCost
+            | ObjectQuery::TappedCost
+            | ObjectQuery::DestroyedThisWay
+            | ObjectQuery::CreatedTokens
+            | ObjectQuery::Revealed
+            | ObjectQuery::LinkedTarget { .. }
+            | ObjectQuery::LinkedExile { .. }
+            | ObjectQuery::EffectSubject(_) => query.clone(),
+        }
+    }
+
+    /// Evaluate the `amount > 0` precondition for `DamageAmountSpec::SourcePower` /
+    /// `DamageAmountSpec::SourceToughness` matching `execute_deal_damage` (missing P/T defaults
+    /// to `0` and skips damage), restricting unselected candidate sources to objects reachable
+    /// through `relax_object_query(src_q)`.
+    #[allow(clippy::too_many_arguments)]
+    fn capture_source_stat_damage_amount_precondition(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        source: &crate::toolbox::DamageSourceQuery,
+        recipients: &crate::toolbox::DamageTargetQuery,
+        use_toughness: bool,
+        source_guard: &ObservedProgressGuard,
+        cursor: Option<&ResolutionCursor>,
+    ) -> (bool, ObservedProgressGuard) {
+        use crate::toolbox::DamageSourceQuery;
+        let Ok(current) = self.evaluated_characteristics() else {
+            return (true, ObservedProgressGuard::Empty);
+        };
+        let stat_of = |id: ObjectId| -> Option<RulesInteger> {
+            current
+                .get(id)
+                .and_then(|v| v.power_toughness.as_ref())
+                .map(|pt| {
+                    if use_toughness {
+                        pt.derived.toughness.clone()
+                    } else {
+                        pt.derived.power.clone()
+                    }
+                })
+                .or_else(|| {
+                    cursor.and_then(|c| {
+                        c.results.target_lki.get(&id).and_then(|info| {
+                            if use_toughness {
+                                info.toughness.clone()
+                            } else {
+                                info.power.clone()
+                            }
+                        })
+                    })
+                })
+        };
+        let uses_spec_source = Self::damage_target_uses_spec_source(recipients);
+        if !uses_spec_source || matches!(source, DamageSourceQuery::EntrySource) {
+            let val = self
+                .entry_source_object(Some(entry))
+                .and_then(stat_of)
+                .unwrap_or_else(|| RulesInteger::from(0));
+            return if val.is_positive() {
+                (true, ObservedProgressGuard::Empty)
+            } else {
+                (
+                    false,
+                    ObservedProgressGuard::Leaf {
+                        dir: ProgressDirection::Increase,
+                        value: val,
+                    },
+                )
+            };
+        }
+        let DamageSourceQuery::Objects(src_q) = source else {
+            return (true, ObservedProgressGuard::Empty);
+        };
+        let has_card_or_lki = |id: ObjectId| {
+            self.window.cards().get(id).is_some()
+                || cursor.is_some_and(|c| c.results.target_lki.contains_key(&id))
+        };
+        let src_ids: Vec<ObjectId> = self
+            .eval_object_query_at(controller, Some(entry), src_q, cursor)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&id| has_card_or_lki(id))
+            .collect();
+        let selected_max: Option<RulesInteger> = src_ids
+            .iter()
+            .map(|&id| stat_of(id).unwrap_or_else(|| RulesInteger::from(0)))
+            .max();
+        if selected_max.as_ref().is_some_and(RulesInteger::is_positive) {
+            return (true, ObservedProgressGuard::Empty);
+        }
+        // Restrict unselected potential sources to objects actually reachable via `src_q`
+        // (relaxed only across dynamic filters/slices) so unreachable permanents (e.g. an
+        // opponent's creature) never suppress mandatory draws.
+        let relaxed_q = self.relax_object_query(controller, Some(entry), src_q, cursor);
+        let potential_ids: Vec<ObjectId> = self
+            .eval_object_query_at(controller, Some(entry), &relaxed_q, cursor)
+            .unwrap_or_default();
+        let mut unselected_max: Option<RulesInteger> = None;
+        for id in potential_ids {
+            if src_ids.contains(&id) || !has_card_or_lki(id) {
+                continue;
+            }
+            if let Some(v) = stat_of(id) {
+                unselected_max = Some(match unselected_max {
+                    Some(prev) => prev.max(v),
+                    None => v,
+                });
+            }
+        }
+        match selected_max {
+            None => match unselected_max {
+                Some(umax) if umax.is_positive() => (true, ObservedProgressGuard::Empty),
+                Some(umax) => (
+                    false,
+                    ObservedProgressGuard::Leaf {
+                        dir: ProgressDirection::Increase,
+                        value: umax,
+                    },
+                ),
+                None => (false, ObservedProgressGuard::Empty),
+            },
+            Some(smax) => {
+                let s_leaf = ObservedProgressGuard::Leaf {
+                    dir: ProgressDirection::Increase,
+                    value: smax,
+                };
+                match unselected_max {
+                    Some(umax) if umax.is_positive() => (
+                        false,
+                        Self::combine_or_guards(vec![s_leaf, source_guard.clone()]),
+                    ),
+                    Some(umax) => (
+                        false,
+                        Self::combine_or_guards(vec![
+                            s_leaf,
+                            ObservedProgressGuard::Leaf {
+                                dir: ProgressDirection::Increase,
+                                value: umax,
+                            },
+                        ]),
+                    ),
+                    None => (false, s_leaf),
+                }
+            }
+        }
+    }
+
+    /// Build the exact conjunctive execution guard for a [`DamageTargetQuery`] combined with its
+    /// source availability (`has_source`, `source_guard`) and `spec.amount`.
+    #[allow(clippy::too_many_arguments)]
+    fn build_damage_guard(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        source: &crate::toolbox::DamageSourceQuery,
+        recipients: &crate::toolbox::DamageTargetQuery,
+        amount: &crate::program::DamageAmountSpec,
+        has_source: bool,
+        source_guard: ObservedProgressGuard,
+        cursor: Option<&ResolutionCursor>,
+    ) -> ObservedProgressGuard {
+        use crate::program::{DamageAmountSpec, DamageRecipientsRef};
+        use crate::toolbox::{DamageSourceQuery, DamageTargetQuery};
+        let source_id = self.entry_source_object(Some(entry));
+        let eval_spec_amount =
+            |src_guard: &ObservedProgressGuard| -> (bool, ObservedProgressGuard) {
+                match amount {
+                    DamageAmountSpec::Expr(expr)
+                    | DamageAmountSpec::HalfUnits(expr)
+                    | DamageAmountSpec::PiUnits(expr) => {
+                        let pos = self
+                            .resolve_value_expr_with_entry(
+                                controller,
+                                expr,
+                                cursor,
+                                source_id,
+                                None,
+                                Some(entry),
+                            )
+                            .is_ok_and(|v| v.is_positive());
+                        let g = self.capture_value_op_guard(
+                            entry,
+                            controller,
+                            expr,
+                            ProgressDirection::AnyChange,
+                            Some(ProgressDirection::Increase),
+                        );
+                        (pos, g)
+                    }
+                    DamageAmountSpec::SourcePower => self
+                        .capture_source_stat_damage_amount_precondition(
+                            entry, controller, source, recipients, false, src_guard, cursor,
+                        ),
+                    DamageAmountSpec::SourceToughness => self
+                        .capture_source_stat_damage_amount_precondition(
+                            entry, controller, source, recipients, true, src_guard, cursor,
+                        ),
+                }
+            };
+        match recipients {
+            DamageTargetQuery::ExcessToController {
+                inner,
+                require_trample: _,
+                excess_rider: _,
+            } => self.build_damage_guard(
+                entry,
+                controller,
+                source,
+                inner,
+                amount,
+                has_source,
+                source_guard,
+                cursor,
+            ),
+            DamageTargetQuery::Players(selector) => {
+                let mut r_guards = Vec::new();
+                self.collect_player_selector_guards(
+                    controller,
+                    Some(entry),
+                    selector,
+                    cursor,
+                    &mut r_guards,
+                );
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let (amt_pos, amt_guard) = eval_spec_amount(&source_guard);
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, Self::combine_or_guards(r_guards)),
+                    (2, amt_pos, amt_guard),
+                ])
+            }
+            DamageTargetQuery::Objects(query) => {
+                let mut r_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    Some(entry),
+                    query,
+                    cursor,
+                    &mut r_guards,
+                );
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let (amt_pos, amt_guard) = eval_spec_amount(&source_guard);
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, Self::combine_or_guards(r_guards)),
+                    (2, amt_pos, amt_guard),
+                ])
+            }
+            DamageTargetQuery::Both { objects, players } => {
+                let mut r_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    Some(entry),
+                    objects,
+                    cursor,
+                    &mut r_guards,
+                );
+                self.collect_player_selector_guards(
+                    controller,
+                    Some(entry),
+                    players,
+                    cursor,
+                    &mut r_guards,
+                );
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let (amt_pos, amt_guard) = eval_spec_amount(&source_guard);
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, Self::combine_or_guards(r_guards)),
+                    (2, amt_pos, amt_guard),
+                ])
+            }
+            DamageTargetQuery::Targets | DamageTargetQuery::BoundTargets(_) => {
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let (amt_pos, amt_guard) = eval_spec_amount(&source_guard);
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, ObservedProgressGuard::Empty),
+                    (2, amt_pos, amt_guard),
+                ])
+            }
+            DamageTargetQuery::Relative(rel) => {
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                // Per-source relative variants derive recipient availability from
+                // `DamageSourceQuery::Objects(src_q)`. Restrict candidate sources to objects
+                // reachable through `relax_object_query(src_q)` so unrelated permanents (e.g. an
+                // opponent's creature on `EachSourceToItself`) never suppress mandatory draws.
+                let r_guard = if let DamageSourceQuery::Objects(src_q) = source {
+                    let relaxed_q = self.relax_object_query(controller, Some(entry), src_q, cursor);
+                    let potential_ids = self
+                        .eval_object_query_at(controller, Some(entry), &relaxed_q, cursor)
+                        .unwrap_or_default();
+                    let current = self.evaluated_characteristics().ok();
+                    let has_potential = potential_ids.into_iter().any(|src_id| {
+                        let lki = cursor.and_then(|c| c.results.target_lki.get(&src_id));
+                        let has_card = self.window.cards().get(src_id).is_some() || lki.is_some();
+                        if !has_card {
+                            return false;
+                        }
+                        let src_view = current.as_ref().and_then(|cur| cur.get(src_id));
+                        let src_controller = src_view
+                            .and_then(|v| v.controller)
+                            .or_else(|| lki.and_then(|info| info.controller.or(Some(info.owner))))
+                            .unwrap_or(controller);
+                        if !self.window.participants().contains(&src_controller) {
+                            return false;
+                        }
+                        match rel.as_ref() {
+                            DamageRecipientsRef::EachSourceController => true,
+                            DamageRecipientsRef::OtherCreaturesAndEachPlayer => {
+                                !self.window.participants().is_empty()
+                                    || current.as_ref().is_some_and(|cur| {
+                                        cur.objects.values().any(|o| {
+                                            o.zone == ObjectZone::Battlefield
+                                                && o.is_creature()
+                                                && o.object != src_id
+                                        })
+                                    })
+                            }
+                            DamageRecipientsRef::EachOtherPlayer => self
+                                .window
+                                .participants()
+                                .iter()
+                                .any(|&p| p != src_controller),
+                            DamageRecipientsRef::EachOtherOpponent => {
+                                self.opponents_of(src_controller).ok().is_some_and(|opps| {
+                                    opps.into_iter().any(|q| {
+                                        !crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            src_controller,
+                                            q,
+                                        )
+                                    })
+                                })
+                            }
+                            DamageRecipientsRef::EachSourceToItself => {
+                                src_view.and_then(|v| v.damage_recipient()).is_some()
+                            }
+                            _ => false,
+                        }
+                    });
+                    if has_potential {
+                        source_guard.clone()
+                    } else {
+                        ObservedProgressGuard::Empty
+                    }
+                } else {
+                    ObservedProgressGuard::Empty
+                };
+                let (amt_pos, amt_guard) = eval_spec_amount(&source_guard);
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, r_guard),
+                    (2, amt_pos, amt_guard),
+                ])
+            }
+            // Branches resolving source via `resolution_damage_source(entry)` (ignoring `spec.source`).
+            DamageTargetQuery::AnnouncedTargets { .. }
+            | DamageTargetQuery::TargetControllersCreatures { .. }
+            | DamageTargetQuery::FromGrantingPermanent => {
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let (amt_pos, amt_guard) = eval_spec_amount(&source_guard);
+                Self::combine_conjunctive_preconditions(vec![
+                    (1, has_rec, ObservedProgressGuard::Empty),
+                    (2, amt_pos, amt_guard),
+                ])
+            }
+            DamageTargetQuery::Divided {
+                total,
+                max_targets: _,
+            } => {
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let total_pos = self
+                    .resolve_value_expr_with_entry(
+                        controller,
+                        total,
+                        cursor,
+                        source_id,
+                        None,
+                        Some(entry),
+                    )
+                    .is_ok_and(|v| v.is_positive());
+                let total_guard = self.capture_value_op_guard(
+                    entry,
+                    controller,
+                    total,
+                    ProgressDirection::AnyChange,
+                    Some(ProgressDirection::Increase),
+                );
+                Self::combine_conjunctive_preconditions(vec![
+                    (1, has_rec, ObservedProgressGuard::Empty),
+                    (2, total_pos, total_guard),
+                ])
+            }
+            DamageTargetQuery::DividedEvenly { objects, total } => {
+                let mut r_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    Some(entry),
+                    objects,
+                    cursor,
+                    &mut r_guards,
+                );
+                let r_guard = Self::combine_or_guards(r_guards);
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let (total_pos, total_pos_guard, per_target_ok, per_target_guard) = self
+                    .capture_divided_evenly_amount_preconditions(
+                        entry, controller, objects, total, &r_guard, cursor,
+                    );
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, r_guard),
+                    (2, total_pos, total_pos_guard),
+                    (3, per_target_ok, per_target_guard),
+                ])
+            }
+            DamageTargetQuery::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                let mut r_guards = Vec::new();
+                self.collect_object_query_guards(
+                    controller,
+                    Some(entry),
+                    objects,
+                    cursor,
+                    &mut r_guards,
+                );
+                let mut c_guards = Vec::new();
+                self.collect_player_selector_guards(
+                    controller,
+                    Some(entry),
+                    chooser,
+                    cursor,
+                    &mut c_guards,
+                );
+                let has_rec = self.damage_target_has_eligible_recipient(
+                    entry, controller, source, recipients, cursor,
+                );
+                let total_pos = self
+                    .resolve_value_expr_with_entry(
+                        controller,
+                        total,
+                        cursor,
+                        source_id,
+                        None,
+                        Some(entry),
+                    )
+                    .is_ok_and(|v| v.is_positive());
+                let total_guard = self.capture_value_op_guard(
+                    entry,
+                    controller,
+                    total,
+                    ProgressDirection::AnyChange,
+                    Some(ProgressDirection::Increase),
+                );
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_source, source_guard),
+                    (1, has_rec, Self::combine_or_guards(r_guards)),
+                    (2, total_pos, total_guard),
+                    (3, true, Self::combine_or_guards(c_guards)),
+                ])
+            }
+            DamageTargetQuery::Fight { first, second }
+            | DamageTargetQuery::FightPairwise { first, second } => {
+                let mut g1 = Vec::new();
+                self.collect_object_query_guards(controller, Some(entry), first, cursor, &mut g1);
+                let mut g2 = Vec::new();
+                self.collect_object_query_guards(controller, Some(entry), second, cursor, &mut g2);
+                let has_1 = self
+                    .eval_object_query_at(controller, Some(entry), first, cursor)
+                    .ok()
+                    .is_some_and(|ids| !ids.is_empty());
+                let has_2 = self
+                    .eval_object_query_at(controller, Some(entry), second, cursor)
+                    .ok()
+                    .is_some_and(|ids| !ids.is_empty());
+                Self::combine_conjunctive_preconditions(vec![
+                    (0, has_1, Self::combine_or_guards(g1)),
+                    (1, has_2, Self::combine_or_guards(g2)),
+                ])
+            }
+            DamageTargetQuery::FromPower(_)
+            | DamageTargetQuery::CreaturePowerToOther { .. }
+            | DamageTargetQuery::OrderedTargets { .. }
+            | DamageTargetQuery::DivideThree => ObservedProgressGuard::Empty,
+        }
+    }
+
+    /// Whether `execute_deal_damage` evaluates `spec.source` for this [`DamageTargetQuery`]
+    /// (as opposed to resolving the damage source directly via `resolution_damage_source(entry)`
+    /// or its own variant-specific source).
+    fn damage_target_uses_spec_source(recipients: &crate::toolbox::DamageTargetQuery) -> bool {
+        use crate::toolbox::DamageTargetQuery;
+        match recipients {
+            DamageTargetQuery::Targets
+            | DamageTargetQuery::BoundTargets(_)
+            | DamageTargetQuery::Objects(_)
+            | DamageTargetQuery::Players(_)
+            | DamageTargetQuery::Both { .. }
+            | DamageTargetQuery::Relative(_)
+            | DamageTargetQuery::DividedEvenly { .. }
+            | DamageTargetQuery::DividedAmong { .. } => true,
+            DamageTargetQuery::ExcessToController { inner, .. } => {
+                Self::damage_target_uses_spec_source(inner)
+            }
+            DamageTargetQuery::AnnouncedTargets { .. }
+            | DamageTargetQuery::TargetControllersCreatures { .. }
+            | DamageTargetQuery::Divided { .. }
+            | DamageTargetQuery::FromGrantingPermanent
+            | DamageTargetQuery::FromPower(_)
+            | DamageTargetQuery::CreaturePowerToOther { .. }
+            | DamageTargetQuery::OrderedTargets { .. }
+            | DamageTargetQuery::DivideThree
+            | DamageTargetQuery::Fight { .. }
+            | DamageTargetQuery::FightPairwise { .. } => false,
+        }
+    }
+
+    /// Record runtime empirical progress guard for an executed `Instruction::DealDamage`
+    /// exhaustively across [`DamageSourceQuery`], [`DamageTargetQuery`], and [`DamageAmountSpec`].
+    pub(in crate::effects) fn record_executed_damage_op_stop(
+        &mut self,
+        entry: &crate::stack_window::StackEntry,
+        controller: SeatId,
+        source: &crate::toolbox::DamageSourceQuery,
+        recipients: &crate::toolbox::DamageTargetQuery,
+        amount: &crate::program::DamageAmountSpec,
+    ) {
+        use crate::toolbox::DamageSourceQuery;
+        let cursor = self.resolution_cursor();
+        let uses_spec_source = Self::damage_target_uses_spec_source(recipients);
+        let mut src_guards = Vec::new();
+        let has_source = if !uses_spec_source {
+            true
+        } else {
+            match source {
+                DamageSourceQuery::EntrySource => true,
+                DamageSourceQuery::Objects(query) => {
+                    self.collect_object_query_guards(
+                        controller,
+                        Some(entry),
+                        query,
+                        cursor,
+                        &mut src_guards,
+                    );
+                    self.eval_object_query_at(controller, Some(entry), query, cursor)
+                        .ok()
+                        .is_some_and(|ids| {
+                            ids.into_iter().any(|id| {
+                                self.window.cards().get(id).is_some()
+                                    || cursor
+                                        .is_some_and(|c| c.results.target_lki.contains_key(&id))
+                            })
+                        })
+                }
+            }
+        };
+        let guard = self.build_damage_guard(
+            entry,
+            controller,
+            source,
+            recipients,
+            amount,
+            has_source,
+            Self::combine_or_guards(src_guards),
+            cursor,
+        );
+        self.record_executed_life_stop(entry.id(), guard);
+    }
+
+    /// Returns `(has_frequency_cap, intervening_if_progress_guard)`.
+    /// Body `BranchCondition` / `AdjustLife` / `DealDamage` progress guards are recorded directly at
+    /// runtime with the live `ResolutionCursor` and post-mutation state.
+    fn trigger_termination_flags(
+        &self,
+        source_obj: &GameObject,
+        definition: crate::program::TriggeredAbilityId,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+    ) -> (bool, Option<ObservedProgressGuard>) {
+        let is_capped = |grouping: crate::program::TriggerGrouping| {
+            matches!(
+                grouping,
+                crate::program::TriggerGrouping::OneOrMoreOnceEachTurn
+                    | crate::program::TriggerGrouping::MaxPerTurn(_)
+                    | crate::program::TriggerGrouping::OncePerInstance
+            )
+        };
+        if let Some(prog) = self
+            .copiable_program(source_obj.id())
+            .or_else(|| source_obj.front_program(&self.programs))
+            && let Some(ab) = prog.triggered.iter().find(|t| t.id == definition)
+        {
+            let guard = ab.condition.intervening_if.as_ref().map(|cond| {
+                let currently_true = self
+                    .eval_condition_expr_at(controller, entry, cond, None)
+                    .unwrap_or(true);
+                self.condition_life_stop_directions(controller, entry, cond, !currently_true, None)
+            });
+            return (is_capped(ab.grouping), guard);
+        }
+        (false, None)
+    }
+
+    /// Canonical trigger key for a waiting trigger instance (for `TriggerOrder` isomorphism).
+    pub(crate) fn waiting_trigger_key(&self, id: TriggerInstanceId) -> Option<CanonicalTriggerKey> {
+        let waiting = self.triggers.waiting().get(&id)?;
+        let is_state_trigger = waiting.causes.members().iter().any(|m| {
+            matches!(
+                m.related,
+                crate::occurrence::TriggerRelated::StateTriggerSource(_)
+            )
+        });
+        let (has_frequency_cap, _) = self.trigger_termination_flags(
+            &waiting.source.object,
+            waiting.definition,
+            waiting.controller,
+            None,
+        );
+        let cause_hash = self.canonical_causes_hash(&waiting.causes);
+        Some(CanonicalTriggerKey {
+            source_template: self.canonical_object_template_for_obj(&waiting.source.object),
+            definition: waiting.definition,
+            controller: waiting.controller,
+            is_state_trigger,
+            has_frequency_cap,
+            cause_hash,
+        })
+    }
+
+    /// Return `(entry_id, CanonicalTriggerKey, intervening_if_progress_guard)` if the currently
+    /// resolving (or top of stack) entry is a triggered ability.
+    pub(crate) fn top_trigger_key(
+        &self,
+    ) -> Option<(
+        StackEntryId,
+        CanonicalTriggerKey,
+        Option<ObservedProgressGuard>,
+    )> {
         let entry = self
             .window
             .resolving()
@@ -7379,7 +11557,260 @@ impl EffectWindow {
                 crate::occurrence::TriggerRelated::StateTriggerSource(_)
             )
         });
-        is_state_trigger.then_some((trigger.source.object.id(), trigger.definition))
+        let (has_frequency_cap, stop_guard) = self.trigger_termination_flags(
+            &trigger.source.object,
+            trigger.definition,
+            entry.controller(),
+            Some(entry),
+        );
+        let cause_hash = self.canonical_causes_hash(&trigger.causes);
+        Some((
+            entry.id(),
+            CanonicalTriggerKey {
+                source_template: self.canonical_object_template_for_obj(&trigger.source.object),
+                definition: trigger.definition,
+                controller: entry.controller(),
+                is_state_trigger,
+                has_frequency_cap,
+                cause_hash,
+            },
+            stop_guard,
+        ))
+    }
+
+    /// Deterministic ObjectId-independent structural hash of visible game state used for
+    /// CR 104.4b / 733.4 cycling mandatory trigger loop detection (e.g. 3x Oblivion Ring or
+    /// solo Worldgorger Dragon + Animate Dead).
+    pub(crate) fn canonical_board_hash(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for &seat in self.window.participants() {
+            seat.0.hash(&mut hasher);
+            if let Some(life) = self.life.get(seat) {
+                format!("{life:?}").hash(&mut hasher);
+            }
+            if let Some(gained) = self.characteristics.life_gained_this_turn.get(&seat)
+                && gained.is_positive()
+            {
+                format!("lg:{gained:?}").hash(&mut hasher);
+            }
+            if let Some(lost) = self.characteristics.life_lost_this_turn.get(&seat)
+                && lost.is_positive()
+            {
+                format!("ll:{lost:?}").hash(&mut hasher);
+            }
+            format!("{:?}", self.poison_counters(seat)).hash(&mut hasher);
+            format!("{:?}", self.experience_counters(seat)).hash(&mut hasher);
+            // Hash all other player counters (energy, rad, tickets, etc.)
+            for (kind, per_seat) in &self.characteristics.player_counters {
+                if let Some(val) = per_seat.get(&seat)
+                    && val.is_positive()
+                {
+                    format!("{kind:?}").hash(&mut hasher);
+                    format!("{val:?}").hash(&mut hasher);
+                }
+            }
+            let hand_len = self
+                .window
+                .cards()
+                .iter()
+                .filter(|o| o.zone() == ObjectZone::Hand(seat))
+                .count();
+            hand_len.hash(&mut hasher);
+            // Hash exact ordered library contents so library-order cycling is never conflated.
+            let lib_ids = self.window.cards().library(seat);
+            lib_ids.len().hash(&mut hasher);
+            for &id in lib_ids {
+                self.canonical_object_template(id).feed_hash(&mut hasher);
+            }
+            let mut gy_templates: Vec<CanonicalObjectTemplate> = self
+                .window
+                .cards()
+                .iter()
+                .filter(|o| o.zone() == ObjectZone::Graveyard(seat))
+                .map(|o| self.canonical_object_template_for_obj(o))
+                .collect();
+            gy_templates.sort();
+            gy_templates.len().hash(&mut hasher);
+            for t in &gy_templates {
+                t.feed_hash(&mut hasher);
+            }
+        }
+        // Hash per-turn and once-ever trigger frequency counts so capped triggers cannot
+        // produce identical Mode 1 fingerprints before hitting their cap.
+        let mut once_turn_entries: Vec<(CanonicalObjectTemplate, u64, u8)> = self
+            .triggers
+            .once_this_turn()
+            .iter()
+            .map(|((obj_id, _, ab_id), &cnt)| {
+                (self.canonical_object_template(*obj_id), ab_id.0, cnt)
+            })
+            .collect();
+        once_turn_entries.sort();
+        once_turn_entries.len().hash(&mut hasher);
+        for (tmpl, ab_id, cnt) in &once_turn_entries {
+            tmpl.feed_hash(&mut hasher);
+            ab_id.hash(&mut hasher);
+            cnt.hash(&mut hasher);
+        }
+        let mut once_ever_entries: Vec<(CanonicalObjectTemplate, u64)> = self
+            .triggers
+            .once_ever()
+            .iter()
+            .map(|(obj_id, _, ab_id)| (self.canonical_object_template(*obj_id), ab_id.0))
+            .collect();
+        once_ever_entries.sort();
+        once_ever_entries.len().hash(&mut hasher);
+        for (tmpl, ab_id) in &once_ever_entries {
+            tmpl.feed_hash(&mut hasher);
+            ab_id.hash(&mut hasher);
+        }
+        for ((seat, mt), amt) in &self.mana {
+            if amt.is_positive() {
+                seat.0.hash(&mut hasher);
+                format!("{mt:?}").hash(&mut hasher);
+                format!("{amt:?}").hash(&mut hasher);
+            }
+        }
+        let mut public_objs: Vec<u64> = self
+            .window
+            .cards()
+            .iter()
+            .filter(|o| matches!(o.zone(), ObjectZone::Battlefield | ObjectZone::Exile))
+            .filter_map(|o| self.canonical_permanent_tuple_hash(o.id()))
+            .collect();
+        public_objs.sort();
+        public_objs.hash(&mut hasher);
+        self.window.entries().len().hash(&mut hasher);
+        for entry in self.window.entries() {
+            entry.controller().0.hash(&mut hasher);
+            // Hash canonical targets of each stack entry.
+            entry.targets().targets().len().hash(&mut hasher);
+            for t in entry.targets().targets() {
+                match t.choice().target {
+                    TargetRef::Player(p) => {
+                        0u8.hash(&mut hasher);
+                        p.0.hash(&mut hasher);
+                    }
+                    TargetRef::Object(oid) => {
+                        1u8.hash(&mut hasher);
+                        self.canonical_object_template(oid).feed_hash(&mut hasher);
+                    }
+                    TargetRef::Stack(sid) => {
+                        2u8.hash(&mut hasher);
+                        let pos = self
+                            .window
+                            .entries()
+                            .iter()
+                            .position(|e| e.id() == sid)
+                            .unwrap_or(usize::MAX);
+                        pos.hash(&mut hasher);
+                    }
+                }
+            }
+            if let Some(trigger) = self
+                .execution_bindings(entry.id())
+                .and_then(|b| b.trigger.as_ref())
+            {
+                self.canonical_object_template_for_obj(&trigger.source.object)
+                    .feed_hash(&mut hasher);
+                trigger.definition.0.hash(&mut hasher);
+                self.canonical_causes_hash(&trigger.causes)
+                    .hash(&mut hasher);
+            } else {
+                format!("{:?}", entry.kind()).hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
+    /// Snapshot of monotonic termination-progress quantities used to guarantee zero false positives
+    /// on growing mandatory trigger loop detection (CR 104.4b / 733.4).
+    pub(crate) fn termination_progress_snapshot(&self) -> TerminationProgressSnapshot {
+        use std::hash::{Hash, Hasher};
+        let mut life = Vec::new();
+        let mut poison = Vec::new();
+        let mut library_lens = Vec::new();
+        let mut hand_lens = Vec::new();
+        let mut pcnt_hasher = std::collections::hash_map::DefaultHasher::new();
+        for &seat in self.window.participants() {
+            let l = self
+                .life
+                .get(seat)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0));
+            life.push((seat, l));
+            poison.push((seat, self.poison_counters(seat)));
+            for (kind, per_seat) in &self.characteristics.player_counters {
+                if let Some(val) = per_seat.get(&seat)
+                    && val.is_positive()
+                {
+                    seat.0.hash(&mut pcnt_hasher);
+                    format!("{kind:?}").hash(&mut pcnt_hasher);
+                    format!("{val:?}").hash(&mut pcnt_hasher);
+                }
+            }
+            let lib_len = self
+                .window
+                .cards()
+                .iter()
+                .filter(|o| o.zone() == ObjectZone::Library(seat))
+                .count();
+            let hand_len = self
+                .window
+                .cards()
+                .iter()
+                .filter(|o| o.zone() == ObjectZone::Hand(seat))
+                .count();
+            library_lens.push((seat, lib_len));
+            hand_lens.push((seat, hand_len));
+        }
+        let mut nontoken_permanent_count = 0usize;
+        let mut nontoken_counter_totals: Vec<(CardId, RulesInteger)> = Vec::new();
+        let mut nontoken_damage_totals: Vec<(CardId, RulesInteger)> = Vec::new();
+        let mut token_counter_total = RulesInteger::from(0);
+        for obj in self.window.cards().iter() {
+            if obj.zone() == ObjectZone::Battlefield {
+                let total = self.permanent_total_counters(obj.id());
+                if let Some(card_id) = obj.card_id() {
+                    nontoken_permanent_count += 1;
+                    nontoken_counter_totals.push((card_id, total));
+                    let dmg = self
+                        .damage
+                        .get(&obj.id())
+                        .cloned()
+                        .unwrap_or_else(|| RulesInteger::from(0));
+                    nontoken_damage_totals.push((card_id, dmg));
+                } else {
+                    token_counter_total = token_counter_total.plus(&total);
+                }
+            }
+        }
+        nontoken_counter_totals.sort_by_key(|(cid, _)| *cid);
+        nontoken_damage_totals.sort_by_key(|(cid, _)| *cid);
+        let trigger_cap_counts_total: u64 = self
+            .triggers
+            .once_this_turn()
+            .values()
+            .map(|&v| u64::from(v))
+            .sum::<u64>()
+            .saturating_add(u64::try_from(self.triggers.once_ever().len()).unwrap_or(u64::MAX));
+        let pending_stack_and_triggers = self.window.entries().len()
+            + self.triggers.waiting().len()
+            + self.triggers.emblem_waiting().len();
+        TerminationProgressSnapshot {
+            life,
+            poison,
+            player_counters_hash: pcnt_hasher.finish(),
+            library_lens,
+            hand_lens,
+            nontoken_permanent_count,
+            nontoken_counter_totals,
+            token_counter_total,
+            nontoken_damage_totals,
+            trigger_cap_counts_total,
+            stack_len: pending_stack_and_triggers,
+        }
     }
 
     /// Deterministic structural fingerprint of visible game state used to detect zero-progress
@@ -7392,6 +11823,16 @@ impl EffectWindow {
             seat.0.hash(&mut hasher);
             if let Some(life) = self.life.get(seat) {
                 format!("{life:?}").hash(&mut hasher);
+            }
+            if let Some(gained) = self.characteristics.life_gained_this_turn.get(&seat)
+                && gained.is_positive()
+            {
+                format!("lg:{gained:?}").hash(&mut hasher);
+            }
+            if let Some(lost) = self.characteristics.life_lost_this_turn.get(&seat)
+                && lost.is_positive()
+            {
+                format!("ll:{lost:?}").hash(&mut hasher);
             }
         }
         for obj in self.window.cards().iter() {
@@ -7914,6 +12355,9 @@ impl EffectWindow {
     /// this only at an established turn start, including the opening handoff.
     /// Synchronize the scheduler-owned step for effects that offer a cast while resolving.
     pub(crate) fn set_calendar_position(&mut self, position: crate::turn::TurnPosition) {
+        if self.current_step != Some(position.step) || self.current_turn_number != position.number {
+            self.characteristics.cards_drawn_in_draw_step_counts.clear();
+        }
         self.current_step = Some(position.step);
         self.current_turn_number = position.number;
     }
@@ -7980,6 +12424,7 @@ impl EffectWindow {
         next.characteristics.cards_cycled_this_turn.clear();
         next.characteristics.permanents_sacrificed_this_turn.clear();
         next.characteristics.cards_drawn_this_turn_counts.clear();
+        next.characteristics.cards_drawn_in_draw_step_counts.clear();
         next.characteristics.objects_drawn_this_turn.clear();
         next.characteristics.descended_this_turn.clear();
         next.characteristics.committed_crime_this_turn.clear();
@@ -17843,16 +22288,22 @@ impl EffectWindow {
             let chosen_num = self
                 .resolution_cursor()
                 .and_then(|c| c.results.chosen_number.clone());
-            let chosen_odd_even = ability_source.and_then(|src| {
-                let is_odd_even = self
-                    .copiable_program(src)
-                    .and_then(Program::permanent)
-                    .and_then(|perm| perm.entry_tap)
-                    == Some(crate::land::EntryTap::ChooseOddOrEven);
-                is_odd_even
-                    .then(|| self.characteristics.entry_option_choices.get(&src).copied())
-                    .flatten()
-            });
+            let chosen_odd_even = ability_source
+                .and_then(|src| {
+                    let is_odd_even = self
+                        .copiable_program(src)
+                        .and_then(Program::permanent)
+                        .and_then(|perm| perm.entry_tap)
+                        == Some(crate::land::EntryTap::ChooseOddOrEven);
+                    is_odd_even
+                        .then(|| self.characteristics.entry_option_choices.get(&src).copied())
+                        .flatten()
+                })
+                .or_else(|| {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.chosen_option_index)
+                        .filter(|&idx| idx <= 1)
+                });
             let matches_chosen = if let Some(ref num) = chosen_num {
                 Some(&mv == num)
             } else if let Some(parity) = chosen_odd_even {
@@ -19892,7 +24343,9 @@ impl EffectWindow {
                         .map(|lki| lki.defined.mana_value.clone())
                         .or_else(|| {
                             c.results.last_moved_objects.last().and_then(|oid| {
-                                self.copiable_program(*oid).map(Program::mana_value)
+                                self.permanent_mana_value(*oid).or_else(|| {
+                                    self.copiable_program(*oid).map(Program::mana_value)
+                                })
                             })
                         })
                 }),
@@ -22284,6 +26737,35 @@ impl EffectWindow {
                                         Some(TargetRef::Player(_))
                                     )
                                 }
+                                crate::program::SpellTargetShape::TargetingPlayerRelation {
+                                    player,
+                                    single_target_only,
+                                } => {
+                                    let matches_seat = |seat: SeatId| match player {
+                                        crate::program::PlayerRelation::Controller => {
+                                            seat == controller
+                                        }
+                                        crate::program::PlayerRelation::Opponent => self
+                                            .opponents_of(controller)
+                                            .is_ok_and(|opps| opps.contains(&seat)),
+                                        crate::program::PlayerRelation::AnyParticipant => {
+                                            self.window.participants().contains(&seat)
+                                        }
+                                    };
+                                    if single_target_only {
+                                        matches!(
+                                            entry.targets().sole_distinct_target(),
+                                            Some(TargetRef::Player(seat)) if matches_seat(seat)
+                                        )
+                                    } else {
+                                        entry.targets().targets().iter().any(|t| {
+                                            matches!(
+                                                t.choice().target,
+                                                TargetRef::Player(seat) if matches_seat(seat)
+                                            )
+                                        })
+                                    }
+                                }
                                 crate::program::SpellTargetShape::TargetingOnlySource
                                 | crate::program::SpellTargetShape::TargetingEnchantedPlayer => {
                                     false
@@ -22472,6 +26954,35 @@ impl EffectWindow {
                                 entry.targets().sole_distinct_target(),
                                 Some(TargetRef::Player(_))
                             ),
+                            crate::program::SpellTargetShape::TargetingPlayerRelation {
+                                player,
+                                single_target_only,
+                            } => {
+                                let matches_seat = |seat: SeatId| match player {
+                                    crate::program::PlayerRelation::Controller => {
+                                        seat == controller
+                                    }
+                                    crate::program::PlayerRelation::Opponent => self
+                                        .opponents_of(controller)
+                                        .is_ok_and(|opps| opps.contains(&seat)),
+                                    crate::program::PlayerRelation::AnyParticipant => {
+                                        self.window.participants().contains(&seat)
+                                    }
+                                };
+                                if single_target_only {
+                                    matches!(
+                                        entry.targets().sole_distinct_target(),
+                                        Some(TargetRef::Player(seat)) if matches_seat(seat)
+                                    )
+                                } else {
+                                    entry.targets().targets().iter().any(|target| {
+                                        matches!(
+                                            target.choice().target,
+                                            TargetRef::Player(seat) if matches_seat(seat)
+                                        )
+                                    })
+                                }
+                            }
                             crate::program::SpellTargetShape::TargetingOnlySource
                             | crate::program::SpellTargetShape::TargetingEnchantedPlayer => false,
                             crate::program::SpellTargetShape::TargetingOnlyObject(obj_filter) => {

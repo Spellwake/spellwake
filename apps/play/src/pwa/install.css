@@ -1,0 +1,105 @@
+@import "./ui-font.css";
+
+@font-face {
+  font-family: Lora;
+  src: url("/fonts/lora.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 0%, #19202a, transparent 72%), #070d14;
+  color: #eee7db;
+  color-scheme: dark;
+  text-align: center;
+  font:
+    450 1rem/1.55 "Plus Jakarta Sans",
+    system-ui,
+    sans-serif;
+}
+main {
+  width: min(100%, 26rem);
+  box-sizing: border-box;
+  padding: 32px clamp(18px, 6vw, 30px) 24px;
+  border: 1px solid #ffffff1a;
+  border-radius: 18px;
+  background: #0c1017e6;
+  box-shadow: 0 24px 64px #0006;
+}
+h1 {
+  font:
+    500 1.65rem/1.2 Lora,
+    Georgia,
+    serif;
+  letter-spacing: -0.02em;
+  margin: 14px 0 10px;
+}
+p,
+ol {
+  margin: 0;
+  font-size: 0.925rem;
+  text-wrap: pretty;
+  color: #bdb5a7;
+}
+ol {
+  text-align: left;
+  padding: 22px 0 0 22px;
+  margin-top: 22px;
+  background: linear-gradient(90deg, transparent, #cdbfa444, transparent) top / 100% 1px no-repeat;
+}
+li {
+  padding-left: 4px;
+}
+li + li {
+  margin-top: 14px;
+}
+li::marker {
+  color: #d7b77c;
+  font-weight: 600;
+}
+strong {
+  color: #eee7db;
+  font-weight: 600;
+}
+svg {
+  vertical-align: -0.1em;
+}
+button,
+a {
+  width: 100%;
+  min-height: 46px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  margin-top: 24px;
+  border: 0;
+  border-radius: 10px;
+  color: #141210;
+  background: #ede3cf;
+  font:
+    650 0.95rem/1.3 "Plus Jakarta Sans",
+    system-ui,
+    sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:not([hidden]) + a {
+  margin-top: 8px;
+  color: #eee7db;
+  background: transparent;
+}
+button:active,
+a:active {
+  opacity: 0.8;
+}
+[hidden] {
+  display: none;
+}

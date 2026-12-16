@@ -2151,7 +2151,11 @@ impl EffectWindow {
                     } else {
                         selected
                     };
+                    let mut remaining_cap = cap.clone();
                     for from_id in effective_selected {
+                        if remaining_cap.as_ref().is_some_and(|r| !r.is_positive()) {
+                            break;
+                        }
                         if from_id == to_id {
                             continue;
                         }
@@ -2160,7 +2164,19 @@ impl EffectWindow {
                             .cards()
                             .get(from_id)
                             .is_some_and(|c| c.zone() == ObjectZone::Battlefield);
+                        let to_on_battlefield = self
+                            .window
+                            .cards()
+                            .get(to_id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield);
                         if from_on_battlefield {
+                            // CR 122.5: If the destination is no longer on the battlefield or an
+                            // effect prevents counters from being placed on it, counters aren't
+                            // removed from the source object.
+                            if !to_on_battlefield {
+                                continue;
+                            }
+                            let evaluated = self.evaluated_characteristics()?;
                             let kinds: Vec<CounterKind> = match kind {
                                 Some(k) => vec![*k],
                                 None => self
@@ -2171,12 +2187,19 @@ impl EffectWindow {
                             };
                             let mut moved_map = std::collections::BTreeMap::new();
                             for k in kinds {
+                                if remaining_cap.as_ref().is_some_and(|r| !r.is_positive()) {
+                                    break;
+                                }
+                                if self.permanent_counter_prevented(&evaluated, to_id, k) {
+                                    continue;
+                                }
                                 let removed = self.remove_counters_from_objects(
                                     entry,
                                     index,
                                     &[from_id],
                                     Some(k),
-                                    cap.as_ref()
+                                    remaining_cap
+                                        .as_ref()
                                         .map(|c| crate::program::ValueExpr::literal(c.clone()))
                                         .as_ref(),
                                     ctx.append,
@@ -2184,6 +2207,9 @@ impl EffectWindow {
                                 if removed.is_positive() {
                                     total_moved = total_moved.plus(&removed);
                                     last_moved_pair = Some((to_id, k));
+                                    if let Some(rem) = remaining_cap.as_mut() {
+                                        *rem = rem.minus(&removed);
+                                    }
                                     moved_map.insert(k, removed);
                                 }
                             }
@@ -2203,7 +2229,7 @@ impl EffectWindow {
                             .cards()
                             .get(to_id)
                             .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                            && cap.as_ref().is_none_or(RulesInteger::is_positive)
+                            && remaining_cap.as_ref().is_none_or(RulesInteger::is_positive)
                         {
                             // CR 122.8: When a triggered ability puts an object's counters onto
                             // another object and that trigger checked that the first object left
@@ -2248,26 +2274,36 @@ impl EffectWindow {
                                     .unwrap_or_default();
                             let mut placed_any = false;
                             for (k, count) in lki_counters {
+                                if remaining_cap.as_ref().is_some_and(|r| !r.is_positive()) {
+                                    break;
+                                }
                                 if kind.is_some_and(|wanted| wanted != k) || !count.is_positive() {
                                     continue;
                                 }
-                                let qty = match &cap {
+                                let qty = match &remaining_cap {
                                     Some(limit) if limit < &count => limit.clone(),
                                     _ => count,
                                 };
                                 if qty.is_positive() {
                                     let recorded = self.place_divided_counters_recorded(
                                         k,
-                                        vec![(to_id, qty)],
+                                        vec![(to_id, qty.clone())],
                                         cause.clone(),
                                         ctx.append,
                                     )?;
+                                    let mut placed_this_kind = false;
                                     for (dest_id, placed) in recorded {
                                         if placed.is_positive() {
                                             total_moved = total_moved.plus(&placed);
                                             last_moved_pair = Some((dest_id, k));
                                             placed_any = true;
+                                            placed_this_kind = true;
                                         }
+                                    }
+                                    // Decrement the shared cap by `qty` moved from the source,
+                                    // NOT by replacement-adjusted `placed` (e.g. Doubling Season).
+                                    if placed_this_kind && let Some(rem) = remaining_cap.as_mut() {
+                                        *rem = rem.minus(&qty);
                                     }
                                 }
                             }

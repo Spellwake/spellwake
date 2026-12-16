@@ -15057,10 +15057,11 @@ fn is_exile_spell_on_resolve(
         inner,
         [v2::Effect::ZoneOp {
             actor: v2::PlayerRef::You,
-            op: v2::ZoneOpKind::ExileOnResolve | v2::ZoneOpKind::Exile {
-                face_down: false,
-                counters: None,
-            },
+            op: v2::ZoneOpKind::ExileOnResolve
+                | v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                },
             subject,
             ..
         }] if is_mana_rider_spell_subject(subject)

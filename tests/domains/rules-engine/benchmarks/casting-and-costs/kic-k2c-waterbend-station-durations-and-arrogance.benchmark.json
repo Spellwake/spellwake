@@ -5,8 +5,8 @@
   "category": "casting-and-costs",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k2c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:11Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -73,10 +73,10 @@
     "scope_notes": "Declarative rules benchmark covering Waterbend payment timing after CR 601.2g mana abilities (0/0 Workhorse vs sacrificed Wild Cantor), Traxos reusing untaps across Station, Honor-Worn Shaku, and Swashbuckler's Whip Discover, Tragic Arrogance selecting Solemn Simulacrum for both artifact and creature while forcing sacrifice of indestructible Darksteel Colossus, and indefinite indestructible (Fated Return, Chance for Glory) vs Bloodvial Purveyor's Oracle-text until-end-of-turn duration."
   },
   "required_capabilities": [
-    "casting.waterbend-payment-window",
-    "costs.station-tap",
-    "effects.indestructible-duration",
-    "effects.sacrifice-multitype"
+    "casting.waterbend-payment-window-601-2h",
+    "combat.indestructible-vs-sacrifice-701-17a",
+    "layers.indefinite-vs-temporary-ability-duration-611-2a",
+    "untap.reused-tap-cost-with-station-and-discover"
   ],
   "cards": {
     "benevolent_river_spirit": {

@@ -1002,6 +1002,30 @@ pub(super) async fn set_bot_tier(
         .await
 }
 
+/// The authenticated session reports only live commitments, excluding dropped
+/// seats. Lobby commands still go through their own role and state checks.
+fn continuing_tournament(config: &ApiConfig, token: &str, event_id: Uuid) -> bool {
+    let Ok(ApiResponse::Success { data }) = config
+        .actor()
+        .and_then(|client| client.authenticated_rpc(token, "read_my_active_session", &json!({})))
+    else {
+        return false;
+    };
+    let event = &data["activeSyncEvent"];
+    let id = |key: &str| event[key].as_str().and_then(|v| Uuid::parse_str(v).ok());
+    id("eventId") == Some(event_id)
+        && matches!(
+            event["state"].as_str(),
+            Some("lobby" | "drafting" | "deckbuilding" | "running")
+        )
+        && matches!(
+            event["tournamentStructure"].as_str(),
+            Some("swiss" | "single_elimination" | "round_robin" | "multiplayer_pods")
+        )
+        && (id("participantId").is_some()
+            || (event["isHost"] == true && event["hostIsSpectator"] == true))
+}
+
 /// `POST /v1/events/{event}/start`: host starts a filled lobby atomically.
 /// For constructed single matches, the server selects a pinned profile,
 /// provisions a backing room, admits the seated decks, links `app.match.event_id`,
@@ -1022,8 +1046,12 @@ pub(super) async fn start(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let outdated = client_version::outdated(state.config.min_play_version, request.headers());
     state
         .blocking(move |config| {
+            if outdated && !continuing_tournament(config, &token, event_id) {
+                return client_version::reject();
+            }
             let start_lock = event_start_lock(event_id);
             let _serial = start_lock
                 .lock()
@@ -1740,12 +1768,16 @@ pub(super) async fn set_ready(
         Ok(id) => id,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
     };
+    let outdated = client_version::outdated(state.config.min_play_version, request.headers());
     let (token, input): (String, SetReadyBody) = match parse_event_body(request, 1024).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     state
         .blocking(move |config| {
+            if input.ready && outdated && !continuing_tournament(config, &token, event_id) {
+                return client_version::reject();
+            }
             relay_event_rpc(
                 config.actor().and_then(|c| {
                     c.with_lobby_pins(
@@ -1785,12 +1817,16 @@ pub(super) async fn countdown(
         Ok(id) => id,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
     };
+    let outdated = client_version::outdated(state.config.min_play_version, request.headers());
     let (token, input): (String, CountdownBody) = match parse_event_body(request, 1024).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     state
         .blocking(move |config| {
+            if !input.cancel && outdated && !continuing_tournament(config, &token, event_id) {
+                return client_version::reject();
+            }
             relay_event_rpc(
                 config.actor().and_then(|c| {
                     c.with_lobby_pins(

@@ -2,6 +2,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
+import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
 
 const phone = ':root[data-device="phone"] &';
 /** A phone on its side has the width for one toolbar row and more columns. */
@@ -72,6 +73,7 @@ globalStyle(`${search} input`, {
   backgroundColor: "transparent",
   fontFamily: t.font.face,
   fontSize: "16px",
+  "@media": { [touch]: { fontSize: "max(16PX, 16px)" } },
   boxShadow: "none",
 });
 export const format = style({
@@ -87,6 +89,9 @@ globalStyle(`${toolbar} > button`, {
 });
 export const formatWide = style({
   "@container": { [TOOLBAR_THREE_ROWS]: { gridColumn: "1 / -1" } },
+});
+globalStyle(`${search} > div > div, ${toolbar} > button, ${format} button[role="combobox"]`, {
+  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 
 export const scroll = style({

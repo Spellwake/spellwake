@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as T from "three";
 import { ALL_COSMETIC_DICE_3D_SPECS } from "./cosmetic-dice-3d";
+import { THREE_SEAT_GAP } from "./table-dimensions";
 import { OpeningRoll } from "./opening-roll";
 import { seatDice } from "./seat-dice";
 import { buildTableDice } from "./table-dice-set";
@@ -34,6 +35,13 @@ const mats = [
   { seatId: "them", cx: 0, cz: -6.26, mw: 20.74, mh: 12.1, isViewer: false },
 ];
 
+const sixSeats = mats.flatMap(mat => [0, -1, 1].map(column => ({
+  ...mat,
+  seatId: column ? mat.seatId + column : mat.seatId,
+  cx: column * (mat.mw + THREE_SEAT_GAP),
+  isViewer: mat.isViewer && column === 0,
+})));
+
 function table() {
   const parent = new T.Group();
   const camera = new T.PerspectiveCamera();
@@ -61,29 +69,31 @@ function table() {
   return { meshes, click, sets, changes: () => changes };
 }
 
-test("the rolled die keeps its mesh, face and scale all the way to its seat", () => {
-  const { meshes, sets } = table();
-  const roll = new OpeningRoll([{ seat: { seatId: "me" }, diceId: "cream", faces: [17] }]);
-  roll.play(() => {});
-  roll.update(0, true, false);
-  const die = roll.group.children.find(o => o instanceof T.Group)!;
-  const origin = die.position.clone();
-  const scale = die.scale.clone();
-  const face = die.quaternion.clone();
-  sets.sync(mats, [], "arcane-sanctum", false, roll);
-  roll.dispose();
-  expect(meshes()).toHaveLength(14);
-  for (const step of [0, 0.3, 0.6, 0.8, 1]) {
-    sets.arrive(step);
-    expect(meshes()[0]).toBe(die);
-    expect(die.scale.equals(scale)).toBe(true);
-    expect(die.quaternion.equals(face)).toBe(true);
-    if (!step) expect(die.position.equals(origin)).toBe(true);
-  }
-  expect(die.position.x).toBeLessThan(-10);
-  expect(new T.Box3().setFromObject(die, true).min.y).toBeCloseTo(0.018);
-  sets.dispose();
-});
+test.each([mats, sixSeats].map(seats => ({ seats, count: seats.length })))(
+  "the rolled die keeps its mesh, face and scale at a $count-seat table", ({ seats }) => {
+    const { meshes, sets } = table();
+    const roll = new OpeningRoll([{ seat: { seatId: "me" }, diceId: "cream", faces: [17] }]);
+    roll.play(() => {});
+    roll.update(0, true, false);
+    const die = roll.group.children.find(o => o instanceof T.Group)!;
+    const origin = die.position.clone();
+    const scale = die.scale.clone();
+    const face = die.quaternion.clone();
+    sets.sync(seats, [], "arcane-sanctum", false, roll);
+    roll.dispose();
+    expect(meshes()).toHaveLength(seats.length * 7);
+    for (const step of [0, 0.3, 0.6, 0.8, 1]) {
+      sets.arrive(step);
+      expect(meshes()[0]).toBe(die);
+      expect(die.scale.equals(scale)).toBe(true);
+      expect(die.quaternion.equals(face)).toBe(true);
+      if (!step) expect(die.position.equals(origin)).toBe(true);
+    }
+    expect(die.position.x).toBeLessThan(-10);
+    expect(new T.Box3().setFromObject(die, true).min.y).toBeCloseTo(0.018);
+    sets.dispose();
+  },
+);
 
 test("only local clicks flip a piece and all seven return to the wood on another face", () => {
   const { sets, meshes, click, changes } = table();
@@ -113,4 +123,22 @@ test("only local clicks flip a piece and all seven return to the wood on another
   sets.dispose();
   click(all[0]!);
   expect(changes()).toBe(8);
+});
+
+test("each piece in the six-seat corner can flip without moving a neighbour", () => {
+  const { sets, meshes, click } = table();
+  sets.sync(sixSeats, [], "vampire-study", false);
+  const pieces = meshes();
+  expect(pieces).toHaveLength(42);
+  for (const piece of pieces.slice(0, 7)) {
+    const homes = pieces.map(other => other.position.clone());
+    click(piece);
+    const now = performance.now();
+    sets.update(now + 215, false);
+    const moving = pieces.filter((other, i) => !other.position.equals(homes[i]!));
+    expect(moving).toHaveLength(1);
+    expect(moving[0]).toBe(piece);
+    sets.update(now + 820, false);
+  }
+  sets.dispose();
 });

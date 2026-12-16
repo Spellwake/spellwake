@@ -8,7 +8,7 @@
 use crate::ast::{CardTypeMask, ColorMask};
 use crate::preprocess::{
     BULLET, EM_DASH, normalize_self, split_cost_and_effect, split_loyalty_line, split_saga_line,
-    strip_reminder, strip_reminder_multiline,
+    strip_reminder,
 };
 use crate::v2::clause::{
     parse_effect_body_str, parse_effect_body_str_allow_external_x, parse_effect_sentence,
@@ -237,12 +237,25 @@ fn compile_face_v2_inner(
         std::collections::HashMap::new()
     };
     let stage_unwrapped = unwrap_stage_pt_parens(&normalized_quotes);
-    let stripped_full = strip_reminder_multiline(&stage_unwrapped);
+    let original: Vec<_> = face.oracle_text.split('\n').collect();
+    let mut ends = Vec::new();
+    let stripped_full =
+        crate::preprocess::strip_reminder_with_breaks(&stage_unwrapped, |line| ends.push(line));
+    ends.push(original.len() - 1);
     let effective_face_name = face.name.strip_prefix("Event: ").unwrap_or(face.name);
+    let mut ranges = Vec::new();
     let lines: Vec<String> = stripped_full
         .split('\n')
-        .map(strip_reminder)
-        .filter(|l| !l.is_empty())
+        .enumerate()
+        .filter_map(|(n, line)| {
+            let line = strip_reminder(line);
+            if line.is_empty() {
+                return None;
+            }
+            let start = if n == 0 { 0 } else { ends[n - 1] + 1 };
+            ranges.push(start..=ends[n]);
+            Some(line)
+        })
         .map(|l| normalize_self_v2(&l, effective_face_name, face.type_line, vocab))
         .collect();
 
@@ -255,7 +268,26 @@ fn compile_face_v2_inner(
     let mut current_class_level: Option<u8> = None;
     let mut class_level_rep_start: usize = 0;
     let mut i = 0;
-    while i < lines.len() {
+    let mut start = 0;
+    loop {
+        // Close the preceding parser step here so early continues and multi-line
+        // constructs retain exactly the same source range as the parser consumed.
+        if start < i
+            && (out.ability_text.len() < out.abilities.len()
+                || out.keyword_text.len() < out.keywords.len()
+                || out.static_text.len() < out.statics.len())
+        {
+            let first = *ranges[start].start();
+            let last = *ranges[i - 1].end();
+            let text = original[first..=last].join("\n");
+            out.ability_text.resize(out.abilities.len(), text.clone());
+            out.keyword_text.resize(out.keywords.len(), text.clone());
+            out.static_text.resize(out.statics.len(), text);
+        }
+        if i >= lines.len() {
+            break;
+        }
+        start = i;
         let raw_line = &lines[i];
         let is_boast_line = raw_line
             .split_once(" \u{2014} ")

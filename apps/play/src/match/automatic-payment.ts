@@ -126,7 +126,7 @@ export function canFollowPayment(
     if (
       !selected ||
       source.abilities.filter(
-        (ab) => ab.kind === selected.kind && ab.label === selected.label,
+        (ab) => ab.kind === selected.kind && ab.label === selected.label && ab.oracleText === selected.oracleText,
       ).length !== 1
     )
       return false;
@@ -170,7 +170,7 @@ export function continuePayment(
     return next &&
       card &&
       next.sourceObject === card.handle &&
-      next.label === old.label &&
+      next.label === old.label && next.oracleText === old.oracleText &&
       next.controllerSeatId === old.controllerSeatId
       ? { kind: "stack", handle: next.handle }
       : null;
@@ -191,7 +191,8 @@ export function continuePayment(
     if (
       !selected?.activation ||
       selected.kind !== prior?.abilities[index]?.kind ||
-      selected.label !== prior.abilities[index]?.label
+      selected.label !== prior.abilities[index]?.label ||
+      selected.oracleText !== prior.abilities[index]?.oracleText
     )
       return null;
     const ability = selected.handle;

@@ -1626,8 +1626,14 @@ impl EffectWindow {
             .cloned()
             .unwrap_or_else(|| 0.into());
         let is_first_draw_this_turn = !draws_so_far.is_positive();
+        let draw_step_draws_so_far = self
+            .characteristics
+            .cards_drawn_in_draw_step_counts
+            .get(&player)
+            .copied()
+            .unwrap_or(0);
         let is_first_in_draw_step = self.current_step == Some(crate::turn::Step::Draw)
-            && is_first_draw_this_turn
+            && draw_step_draws_so_far == 0
             && self.window.active_player() == player;
         let is_first_extra_draw_this_turn = !self
             .extra_draws_this_turn
@@ -3121,6 +3127,7 @@ impl EffectWindow {
                         max_counters: None,
                     },
                 };
+                let timestamp = self.characteristics.allocate_timestamp();
                 self.temporary_rules.push(super::ActiveTemporaryRule {
                     id,
                     controller: affected_player,
@@ -3137,6 +3144,7 @@ impl EffectWindow {
                     spell_cast_baselines: BTreeMap::new(),
                     chosen_card_name: None,
                     chosen_damage_sources: None,
+                    timestamp,
                 });
             }
         }
@@ -7062,9 +7070,10 @@ impl EffectWindow {
                             }
                         ) =>
                                 {
+                                    let ts = self.characteristics.allocate_timestamp();
                                     self.characteristics
                                         .no_max_hand_size_players
-                                        .insert(rep.controller);
+                                        .insert(rep.controller, ts);
                                 }
                                 crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
                                     players,
@@ -7106,6 +7115,7 @@ impl EffectWindow {
                                     };
                                     let rule_id = self.next_temp_rule_id;
                                     self.next_temp_rule_id = self.next_temp_rule_id.wrapping_add(1);
+                                    let timestamp = self.characteristics.allocate_timestamp();
                                     self.temporary_rules.push(super::ActiveTemporaryRule {
                                         id: rule_id,
                                         controller: rep.controller,
@@ -7122,6 +7132,7 @@ impl EffectWindow {
                                         spell_cast_baselines: BTreeMap::new(),
                                         chosen_card_name: None,
                                         chosen_damage_sources: None,
+                                        timestamp,
                                     });
                                 }
                                 crate::program::TemporaryRuleKind::TemporaryStatic {
@@ -7175,6 +7186,7 @@ impl EffectWindow {
                                     };
                                     let rule_id = self.next_temp_rule_id;
                                     self.next_temp_rule_id = self.next_temp_rule_id.wrapping_add(1);
+                                    let timestamp = self.characteristics.allocate_timestamp();
                                     self.temporary_rules.push(super::ActiveTemporaryRule {
                                         id: rule_id,
                                         controller: rep.controller,
@@ -7191,6 +7203,7 @@ impl EffectWindow {
                                         spell_cast_baselines: BTreeMap::new(),
                                         chosen_card_name: None,
                                         chosen_damage_sources: None,
+                                        timestamp,
                                     });
                                 }
                                 _ => {}
@@ -8379,6 +8392,14 @@ impl EffectWindow {
                             moved_ids.push(moved);
                         }
                     }
+                    // CR 701.23b: Emit authoritative SearchedLibrary once for inline search too.
+                    let search_before = self.rules_snapshot(None)?;
+                    self.emit_from(cause.clone(), &search_before, None, append, |_, _, _| {
+                        Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                            player: seat,
+                            action: crate::program::PlayerTriggerAction::SearchedLibrary,
+                        }])
+                    })?;
                     inline_env.last_moved = moved_ids.clone();
                     inline_env.last_action_count = Some(moved_ids.len());
                     if let Some(end_pc) = optional_end

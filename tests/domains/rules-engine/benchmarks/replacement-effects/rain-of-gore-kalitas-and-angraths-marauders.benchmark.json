@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -43,7 +43,7 @@
       "name": "Torbran, Thane of Red Fell",
       "oracle_id": "8c3495bf-02e7-4ad9-949d-92eb3d2b662a",
       "mana_cost": "{1}{R}{R}{R}",
-      "type_line": "Legendary Creature \u2014 Dwarf Noble",
+      "type_line": "Legendary Creature — Dwarf Noble",
       "oracle_text": "If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2 instead.",
       "power": "2",
       "toughness": "4"
@@ -52,7 +52,7 @@
       "name": "Angrath's Marauders",
       "oracle_id": "2d4976d4-649c-4d42-ac5a-ada4b46a480c",
       "mana_cost": "{5}{R}{R}",
-      "type_line": "Creature \u2014 Human Pirate",
+      "type_line": "Creature — Human Pirate",
       "oracle_text": "If a source you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead.",
       "power": "4",
       "toughness": "4"
@@ -82,7 +82,7 @@
       "name": "Baneslayer Angel",
       "oracle_id": "0e11792b-7fe5-4208-aa0b-e5d09b2b65fe",
       "mana_cost": "{3}{W}{W}",
-      "type_line": "Creature \u2014 Angel",
+      "type_line": "Creature — Angel",
       "oracle_text": "Flying, first strike, lifelink, protection from Demons and from Dragons",
       "power": "5",
       "toughness": "5"
@@ -91,7 +91,7 @@
       "name": "Kalitas, Traitor of Ghet",
       "oracle_id": "e1cfd1cb-44a5-429f-a5c1-e6d29bad1c71",
       "mana_cost": "{2}{B}{B}",
-      "type_line": "Legendary Creature \u2014 Vampire Warrior",
+      "type_line": "Legendary Creature — Vampire Warrior",
       "oracle_text": "Lifelink\nIf a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token.\n{2}{B}, Sacrifice another Vampire or Zombie: Put two +1/+1 counters on Kalitas.",
       "power": "3",
       "toughness": "4"
@@ -107,7 +107,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -123,7 +123,7 @@
       "name": "Lyra Dawnbringer",
       "oracle_id": "592c91fc-6430-4c76-9460-65f047350f67",
       "mana_cost": "{3}{W}{W}",
-      "type_line": "Legendary Creature \u2014 Angel",
+      "type_line": "Legendary Creature — Angel",
       "oracle_text": "Flying\nFirst strike (This creature deals combat damage before creatures without first strike.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nOther Angels you control get +1/+1 and have lifelink.",
       "power": "5",
       "toughness": "5"
