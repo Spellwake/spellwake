@@ -4,11 +4,6 @@
   "title": "Wave 9 KIC Casting & Costs: Shaman's Trance + Iroh + Narset's Reversal, Tayam + Wall of Roots 601.2h, Momentous Fall + Omnath 601.2h, Galea Bestow 601.3e, Dracogenesis vs Rooftop Storm on Crib Swap, Deathrite Shaman vs Chandra, Dryad Arbor Flash vs Leyline",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -42,7 +37,7 @@
   },
   "provenance": {
     "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #122/#123 KLfKmI51S5k-01/02, #275 XB3XfcHRWCg-01, #481 dDR1SZx6SdQ-02, #408 KtlF7r78nHY-01, #523 w2K97CrHbpg-02, #242 nSRUBkg36FU-02, #424 PBgD39jAUDk-02).",
-    "scope_notes": "Covers the specified initial states and checkpoints for shamans-trance-play-permission-vs-iroh-static-flashback-and-narsets-reversal, tayam-removes-wall-of-roots-counters-in-601-2h-saving-zero-toughness-wall, momentous-fall-601-2h-sacrifice-omnath-before-spending-floating-green, galea-casts-hopeful-eidolon-from-top-of-library-via-bestow-601-3e, dracogenesis-vs-rooftop-storm-on-kindred-changeling-crib-swap, deathrite-shaman-non-mana-ability-cannot-fund-chandra-mid-resolution-cast, dryad-arbor-granted-flash-by-teferi-vs-leyline-of-anticipation."
+    "scope_notes": "Covers 7 live GameState casting-and-costs scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "casting.deathrite-shaman-blocked-during-chandra-cast",
@@ -425,7 +420,7 @@
       ],
       "invariants": [
         {
-          "id": "shamans-trance-play-permission-vs-iroh-static-flashback-and-narsets-reversal",
+          "id": "shamans-trance-play-permission-vs-iroh-static-flashback-and-narsets-reversal-cr-outcome",
           "rules": [
             "601.3",
             "611.3",
@@ -573,7 +568,7 @@
       ],
       "invariants": [
         {
-          "id": "tayam-removes-wall-of-roots-counters-in-601-2h-saving-zero-toughness-wall",
+          "id": "tayam-removes-wall-of-roots-counters-in-601-2h-saving-zero-toughness-wall-cr-outcome",
           "rules": [
             "601.2g",
             "601.2h",
@@ -756,7 +751,7 @@
       ],
       "invariants": [
         {
-          "id": "momentous-fall-601-2h-sacrifice-omnath-before-spending-floating-green",
+          "id": "momentous-fall-601-2h-sacrifice-omnath-before-spending-floating-green-cr-outcome",
           "rules": [
             "601.2h",
             "608.2h",
@@ -886,7 +881,7 @@
       ],
       "invariants": [
         {
-          "id": "galea-casts-hopeful-eidolon-from-top-of-library-via-bestow-601-3e",
+          "id": "galea-casts-hopeful-eidolon-from-top-of-library-via-bestow-601-3e-cr-outcome",
           "rules": [
             "601.3b",
             "601.3e",
@@ -1030,7 +1025,7 @@
       ],
       "invariants": [
         {
-          "id": "dracogenesis-vs-rooftop-storm-on-kindred-changeling-crib-swap",
+          "id": "dracogenesis-vs-rooftop-storm-on-kindred-changeling-crib-swap-cr-outcome",
           "rules": [
             "205.3m",
             "308.2",
@@ -1146,7 +1141,7 @@
       ],
       "invariants": [
         {
-          "id": "deathrite-shaman-non-mana-ability-cannot-fund-chandra-mid-resolution-cast",
+          "id": "deathrite-shaman-non-mana-ability-cannot-fund-chandra-mid-resolution-cast-cr-outcome",
           "rules": [
             "117.2e",
             "601.2g",
@@ -1334,7 +1329,7 @@
       ],
       "invariants": [
         {
-          "id": "dryad-arbor-granted-flash-by-teferi-vs-leyline-of-anticipation",
+          "id": "dryad-arbor-granted-flash-by-teferi-vs-leyline-of-anticipation-cr-outcome",
           "rules": [
             "702.8a",
             "305.1",
@@ -1346,5 +1341,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

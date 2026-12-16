@@ -4,11 +4,6 @@
   "title": "Wave 8 KIC Layers & Stickers: Kudo Copy Layer, Weatherlight+Dress Down, Toph+Lattice+Zhao, Maze's End Stickers, Paradigm+Stickers",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -46,7 +41,7 @@
   },
   "provenance": {
     "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #11 hJNghwq7Fxo-02, #12 hJNghwq7Fxo-03, #14 TaVUtYqMlmY-01, #76 aVvoUs0qHew-01, #46/#50/#52 y4CcEui3EUM-01 & A4ZRjQFQ2lw-02).",
-    "scope_notes": "Covers the specified initial states and checkpoints for kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect, weatherlight-compleated-layer4-creature-survives-dress-down-layer6, toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain, mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win, paradigm-name-sticker-and-reverberate-two-distinct-paradigms."
+    "scope_notes": "Covers 5 live GameState layers-and-sagas scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "layers.layer1-copy-blocks-later-layers",
@@ -442,7 +437,7 @@
       ],
       "invariants": [
         {
-          "id": "kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect",
+          "id": "kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect-cr-outcome",
           "rules": [
             "613.1a",
             "613.1d",
@@ -564,7 +559,7 @@
       ],
       "invariants": [
         {
-          "id": "weatherlight-compleated-layer4-creature-survives-dress-down-layer6",
+          "id": "weatherlight-compleated-layer4-creature-survives-dress-down-layer6-cr-outcome",
           "rules": [
             "613.1d",
             "613.1f",
@@ -688,7 +683,7 @@
       ],
       "invariants": [
         {
-          "id": "toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain",
+          "id": "toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain-cr-outcome",
           "rules": [
             "613.1d",
             "613.8a",
@@ -1074,7 +1069,7 @@
       ],
       "invariants": [
         {
-          "id": "mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win",
+          "id": "mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win-cr-outcome",
           "rules": [
             "123.6",
             "613.1a",
@@ -1437,7 +1432,7 @@
       ],
       "invariants": [
         {
-          "id": "paradigm-name-sticker-and-reverberate-two-distinct-paradigms",
+          "id": "paradigm-name-sticker-and-reverberate-two-distinct-paradigms-cr-outcome",
           "rules": [
             "123.5",
             "613.1c",
@@ -1448,5 +1443,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

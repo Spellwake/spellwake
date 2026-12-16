@@ -5,8 +5,8 @@
   "category": "replacement-effects",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:04Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -396,7 +396,7 @@
       ],
       "invariants": [
         {
-          "id": "field-of-the-dead-jump-start-quasiduplicate-dryad-arbor-with-two-doublers",
+          "id": "field-of-the-dead-jump-start-quasiduplicate-dryad-arbor-with-two-doublers-cr-outcome",
           "rules": [
             "603.2c",
             "614.1a",
@@ -589,7 +589,7 @@
       ],
       "invariants": [
         {
-          "id": "double-strike-trample-baloth-vs-indestructible-myr-under-dictate",
+          "id": "double-strike-trample-baloth-vs-indestructible-myr-under-dictate-cr-outcome",
           "rules": [
             "510.1c",
             "614.1a",
@@ -785,7 +785,7 @@
       ],
       "invariants": [
         {
-          "id": "tifa-captains-maneuver-redirection-triggers-extra-combats-per-player-and-step",
+          "id": "tifa-captains-maneuver-redirection-triggers-extra-combats-per-player-and-step-cr-outcome",
           "rules": [
             "120.2a",
             "614.9",
@@ -917,7 +917,7 @@
       ],
       "invariants": [
         {
-          "id": "tifa-deflecting-palm-prevention-new-source-produces-zero-triggers",
+          "id": "tifa-deflecting-palm-prevention-new-source-produces-zero-triggers-cr-outcome",
           "rules": [
             "120.2a",
             "615.1"

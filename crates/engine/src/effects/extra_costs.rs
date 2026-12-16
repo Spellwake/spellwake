@@ -425,6 +425,11 @@ impl EffectWindow {
                 if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
                     for movement in &movements {
                         payload.sacrificed_cost_objects.push(movement.after.id());
+                        if let Some(lki) =
+                            before.view().evaluated.get(movement.before.id()).cloned()
+                        {
+                            payload.sacrificed_cost_lkis.push(lki);
+                        }
                     }
                 }
                 self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
@@ -887,6 +892,8 @@ impl EffectWindow {
                         .max(0.into())
                         .to_usize()
                         .ok_or(EffectError::InvalidCastResource)?
+                } else if count.is_none() && chosen_x.is_none() {
+                    selected.len().saturating_sub(*cursor)
                 } else {
                     resolve_count(*count)?
                 };
@@ -927,6 +934,11 @@ impl EffectWindow {
                     {
                         for movement in &movements {
                             payload.sacrificed_cost_objects.push(movement.after.id());
+                            if let Some(lki) =
+                                before.view().evaluated.get(movement.before.id()).cloned()
+                            {
+                                payload.sacrificed_cost_lkis.push(lki);
+                            }
                         }
                     }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
@@ -1007,6 +1019,14 @@ impl EffectWindow {
                             self.window.tap_for_cast_cost(entry, &ids)?
                         };
                     self.window = window;
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        for &tapped_id in &ids {
+                            if !payload.tapped_cost_objects.contains(&tapped_id) {
+                                payload.tapped_cost_objects.push(tapped_id);
+                            }
+                        }
+                    }
                     self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
                         Ok(occurrence_flow::status_occurrences(
                             changes,
@@ -1348,6 +1368,8 @@ impl EffectWindow {
                         .max(0.into())
                         .to_usize()
                         .ok_or(EffectError::InvalidCastResource)?
+                } else if count.is_none() && chosen_x.is_none() {
+                    selected.len().saturating_sub(*cursor)
                 } else {
                     resolve_count(*count)?
                 };
@@ -1639,6 +1661,11 @@ impl EffectWindow {
                     {
                         for movement in &movements {
                             payload.sacrificed_cost_objects.push(movement.after.id());
+                            if let Some(lki) =
+                                before.view().evaluated.get(movement.before.id()).cloned()
+                            {
+                                payload.sacrificed_cost_lkis.push(lki);
+                            }
                         }
                     }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
@@ -1721,6 +1748,14 @@ impl EffectWindow {
                             self.window.tap_for_cast_cost(entry, &tapped_helpers)?
                         };
                     self.window = window;
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        for &tapped_id in &tapped_helpers {
+                            if !payload.tapped_cost_objects.contains(&tapped_id) {
+                                payload.tapped_cost_objects.push(tapped_id);
+                            }
+                        }
+                    }
                     self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
                         Ok(occurrence_flow::status_occurrences(
                             changes,
@@ -2394,6 +2429,11 @@ impl EffectWindow {
                     {
                         for movement in &movements {
                             payload.sacrificed_cost_objects.push(movement.after.id());
+                            if let Some(lki) =
+                                before.view().evaluated.get(movement.before.id()).cloned()
+                            {
+                                payload.sacrificed_cost_lkis.push(lki);
+                            }
                         }
                     }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {

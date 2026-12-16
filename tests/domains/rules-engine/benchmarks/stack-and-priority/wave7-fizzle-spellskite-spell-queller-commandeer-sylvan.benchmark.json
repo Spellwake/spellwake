@@ -4,11 +4,6 @@
   "title": "Wave 7 Stack & Targeting: Cryptic Command Fizzle, Seeds of Strength Triple-Target, Spellskite Illegal Redirect, Spell Queller Exiles Supreme Verdict, Gilded Drake Exchange Failure",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -38,7 +33,7 @@
   },
   "provenance": {
     "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
-    "scope_notes": "Covers the specified initial states and checkpoints for cryptic-command-fizzles-draws-zero-cards, seeds-of-strength-targets-same-creature-three-times, spellskite-illegal-lava-spike-redirect-noop, spell-queller-exiles-uncounterable-supreme-verdict, gilded-drake-exchange-fails-when-bounced."
+    "scope_notes": "Covers 5 live GameState stack-and-priority scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "stack.exchange-control",
@@ -259,7 +254,7 @@
       ],
       "invariants": [
         {
-          "id": "cryptic-command-fizzles-draws-zero-cards",
+          "id": "cryptic-command-fizzles-draws-zero-cards-cr-outcome",
           "rules": [
             "608.2b"
           ],
@@ -346,7 +341,7 @@
       ],
       "invariants": [
         {
-          "id": "seeds-of-strength-targets-same-creature-three-times",
+          "id": "seeds-of-strength-targets-same-creature-three-times-cr-outcome",
           "rules": [
             "115.3"
           ],
@@ -448,7 +443,7 @@
       ],
       "invariants": [
         {
-          "id": "spellskite-illegal-lava-spike-redirect-noop",
+          "id": "spellskite-illegal-lava-spike-redirect-noop-cr-outcome",
           "rules": [
             "115.7a"
           ],
@@ -563,7 +558,7 @@
       ],
       "invariants": [
         {
-          "id": "spell-queller-exiles-uncounterable-supreme-verdict",
+          "id": "spell-queller-exiles-uncounterable-supreme-verdict-cr-outcome",
           "rules": [
             "701.13a"
           ],
@@ -674,7 +669,7 @@
       ],
       "invariants": [
         {
-          "id": "gilded-drake-exchange-fails-when-bounced",
+          "id": "gilded-drake-exchange-fails-when-bounced-cr-outcome",
           "rules": [
             "701.12a"
           ],
@@ -682,5 +677,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

@@ -3566,14 +3566,21 @@ impl StackWindow {
         self.validate_player(controller)?;
         let mut next = self.clone();
         next.revision = revision;
-        let allocated = next.allocate(controller, source.kind.clone())?;
-        let id = allocated.id;
+        let id = next.allocate(controller, source.kind.clone())?.id;
         let mut copy = source.clone();
-        // CR 701.27f checks transformations since this copy was put on the stack.
-        copy.source_last_transformed_at = allocated.source_last_transformed_at;
         copy.controller = controller;
         copy.id = id;
         copy.ability_copy_of = Some(source.id);
+        // CR 701.27f: An ability copy is put onto the stack when created, so its
+        // source-transform baseline reflects the permanent's state at copy creation time.
+        copy.source_last_transformed_at = match &copy.kind {
+            StackKind::ActivatedAbility { source: src }
+            | StackKind::TriggeredAbility { source: src } => next
+                .cards
+                .get(src.id())
+                .and_then(GameObject::last_transformed_at),
+            _ => None,
+        };
         next.push_stack_entry(copy.clone());
         copy.targets = source.targets.copy_with_changes(&next, id, changes)?;
         *next

@@ -1963,7 +1963,8 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::SpellCausedCardAdvantage { .. }
         | RulesOccurrence::CounterTrackMoved { .. }
         | RulesOccurrence::ChecklistObjectiveCompleted { .. }
-        | RulesOccurrence::NotedWordGuessed { .. } => Ok(()),
+        | RulesOccurrence::NotedWordGuessed { .. }
+        | RulesOccurrence::StackEntryTargeted { .. } => Ok(()),
     }
 });
 

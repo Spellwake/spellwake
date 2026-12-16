@@ -232,15 +232,12 @@ impl EffectWindow {
     }
 
     /// Compute `player`'s effective maximum hand size (`None` = no maximum hand size, CR 402.2).
-    pub(crate) fn effective_max_hand_size(
-        &self,
-        active: SeatId,
-    ) -> Result<Option<usize>, EffectError> {
-        let emblem = self
+    pub fn effective_max_hand_size(&self, active: SeatId) -> Result<Option<usize>, EffectError> {
+        let emblem_ts = self
             .characteristics
             .emblems
             .values()
-            .any(|emblem| match &emblem.definition {
+            .filter(|emblem| match &emblem.definition {
                 crate::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn => {
                     emblem.controller == active
                 }
@@ -259,40 +256,51 @@ impl EffectWindow {
                     })
                 }
                 _ => false,
-            });
+            })
+            .map(|emblem| emblem.timestamp)
+            .max();
         let evaluated = self.evaluated_characteristics()?;
-        let temp_no_limit = self.temporary_rules.iter().any(|rule_entry| {
-            self.active_temporary_static(rule_entry, &evaluated)
-                .is_some_and(|ability| match ability {
-                    crate::characteristics::StaticContinuousAbility::DrawRule {
-                        rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                        ..
-                    } => rule_entry.controller == active,
-                    crate::characteristics::StaticContinuousAbility::DrawRule {
-                        rule: crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
-                        ..
-                    } => true,
-                    _ => false,
-                })
-        });
+        let temp_no_limit_ts = self
+            .temporary_rules
+            .iter()
+            .filter(|rule_entry| {
+                self.active_temporary_static(rule_entry, &evaluated)
+                    .is_some_and(|ability| match ability {
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                            ..
+                        } => rule_entry.controller == active,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule:
+                                crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
+                            ..
+                        } => true,
+                        _ => false,
+                    })
+            })
+            .map(|rule_entry| rule_entry.timestamp)
+            .max();
         // CR 402.2 / CR 613.11: All continuous effects setting a player's maximum hand size
-        // (both finite values like Null Profusion and "no maximum hand size" like Reliquary Tower)
-        // compete in timestamp order — the latest timestamp wins.
+        // (both finite values like Null Profusion and "no maximum hand size" from permanents,
+        // emblems, or resolving spells) compete in true timestamp order — latest wins.
         let mut best_setting: Option<(
             crate::characteristics::CharacteristicTimestamp,
             Option<usize>,
         )> = None;
-        if emblem
-            || temp_no_limit
-            || self
-                .characteristics
+        for ts in [
+            emblem_ts,
+            temp_no_limit_ts,
+            self.characteristics
                 .no_max_hand_size_players
-                .contains(&active)
+                .get(&active)
+                .copied(),
+        ]
+        .into_iter()
+        .flatten()
         {
-            best_setting = Some((
-                crate::characteristics::CharacteristicTimestamp(u64::MAX),
-                None,
-            ));
+            if best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts) {
+                best_setting = Some((ts, None));
+            }
         }
         for object in evaluated.objects.values() {
             if object.zone != ObjectZone::Battlefield {
@@ -1605,6 +1613,25 @@ impl EffectWindow {
                                             }),
                                     );
                                 }
+                                if matches!(
+                                    expr,
+                                    crate::program::ValueExpr::EventValue(
+                                        crate::program::EventValueKind::TriggerEventCount
+                                    ) | crate::program::ValueExpr::Count {
+                                        zone: crate::program::ValueZone::TriggerSubjects,
+                                        ..
+                                    }
+                                ) && let Ok(val) = self.eval_announcement_value_expr(
+                                    expr,
+                                    waiting.controller,
+                                    Some(waiting.source.object.id()),
+                                    None,
+                                    0,
+                                    &BTreeMap::new(),
+                                    Some((&waiting.causes, Some(&waiting.source))),
+                                ) {
+                                    return Some(val);
+                                }
                                 if let Ok(evaluated) = self.evaluated_characteristics() {
                                     let trigger_subject = waiting
                                         .causes
@@ -1748,18 +1775,20 @@ impl EffectWindow {
             let protection = source
                 .map(|s| self.waiting_protection_source(s, &evaluated))
                 .unwrap_or_default();
+            let waiting_causes = self
+                .triggers
+                .waiting()
+                .get(&placement.instance)
+                .map(|w| (&w.causes, Some(&w.source)));
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
-                related_player: self
-                    .triggers
-                    .waiting()
-                    .get(&placement.instance)
-                    .and_then(|w| multi_target::extract_related_player_from_causes(&w.causes)),
+                related_player: waiting_causes
+                    .and_then(|(c, _)| multi_target::extract_related_player_from_causes(c)),
             };
             let trigger_x = self.trigger_chosen_x(placement.instance);
             let empty_kicker_counts = BTreeMap::new();
-            let Some(domains) = self.multi_target_slot_domains(
+            let Some(domains) = self.multi_target_slot_domains_with_causes(
                 multi_spec,
                 placement.controller,
                 source_ctx,
@@ -1767,6 +1796,7 @@ impl EffectWindow {
                 trigger_x.as_ref(),
                 0,
                 &empty_kicker_counts,
+                waiting_causes,
                 &evaluated,
                 Some(placement.entry),
             )?
@@ -1924,33 +1954,40 @@ impl EffectWindow {
             let BodyTarget::MultiTarget(multi_spec) = &body.target else {
                 return Err(EffectError::InconsistentProgram);
             };
+            let placement = self
+                .pending_trigger_placement()?
+                .ok_or(EffectError::InconsistentProgram)?;
             let evaluated = self.evaluated_characteristics()?;
             let protection = source
                 .map(|s| self.waiting_protection_source(s, &evaluated))
                 .unwrap_or_default();
+            let waiting_causes = self
+                .triggers
+                .waiting()
+                .get(&placement.instance)
+                .map(|w| (&w.causes, Some(&w.source)));
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
-                related_player: None,
+                related_player: waiting_causes
+                    .and_then(|(c, _)| multi_target::extract_related_player_from_causes(c)),
             };
             let trigger_x = self.trigger_chosen_x(frame.instance());
             let empty_kicker_counts = BTreeMap::new();
-            let captured = self.validate_and_capture_multi_targets(
+            let captured = self.validate_and_capture_multi_targets_with_causes(
                 multi_spec,
                 &slot_targets,
                 &target_division,
-                frame.chooser(),
+                placement.controller,
                 source_ctx,
                 &protection,
                 trigger_x.as_ref(),
                 0,
                 &empty_kicker_counts,
+                waiting_causes,
                 &evaluated,
                 Some(frame.entry()),
             )?;
-            let placement = self
-                .pending_trigger_placement()?
-                .ok_or(EffectError::InconsistentProgram)?;
             let mut next = self.clone();
             next.revision = revision;
             if !captured.choices.is_empty() {
@@ -2869,7 +2906,7 @@ impl EffectWindow {
             };
             let trigger_x = self.trigger_chosen_x(placement.instance);
             let empty_kicker_counts = BTreeMap::new();
-            self.multi_target_slot_domains(
+            self.multi_target_slot_domains_with_causes(
                 multi_spec,
                 placement.controller,
                 source_ctx,
@@ -2877,6 +2914,7 @@ impl EffectWindow {
                 trigger_x.as_ref(),
                 0,
                 &empty_kicker_counts,
+                Some((&waiting.causes, Some(&waiting.source))),
                 &evaluated,
                 Some(placement.entry),
             )?

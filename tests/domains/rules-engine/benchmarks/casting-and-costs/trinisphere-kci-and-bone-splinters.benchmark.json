@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -84,7 +84,7 @@
       "name": "Goblin Electromancer",
       "oracle_id": "81f06f84-1580-43c0-89d5-08d34541a519",
       "mana_cost": "{U}{R}",
-      "type_line": "Creature \u2014 Goblin Wizard",
+      "type_line": "Creature — Goblin Wizard",
       "oracle_text": "Instant and sorcery spells you cast cost {1} less to cast.",
       "power": "2",
       "toughness": "2"
@@ -107,7 +107,7 @@
       "name": "Myr Retriever",
       "oracle_id": "d07d3be3-f69d-4484-8467-cffd43871788",
       "mana_cost": "{2}",
-      "type_line": "Artifact Creature \u2014 Myr",
+      "type_line": "Artifact Creature — Myr",
       "oracle_text": "When this creature dies, return another target artifact card from your graveyard to your hand.",
       "power": "1",
       "toughness": "1"
@@ -130,7 +130,7 @@
       "name": "Reassembling Skeleton",
       "oracle_id": "9dbc3530-b278-4c8d-b2cc-a09dfac9d5e5",
       "mana_cost": "{1}{B}",
-      "type_line": "Creature \u2014 Skeleton Warrior",
+      "type_line": "Creature — Skeleton Warrior",
       "oracle_text": "{1}{B}: Return this card from your graveyard to the battlefield tapped.",
       "power": "1",
       "toughness": "1"

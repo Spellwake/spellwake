@@ -5639,6 +5639,7 @@ fn validate_toolbox_object_query(
         | ObjectQuery::LastMoved
         | ObjectQuery::LastFought
         | ObjectQuery::SacrificedCost
+        | ObjectQuery::TappedCost
         | ObjectQuery::DestroyedThisWay
         | ObjectQuery::CreatedTokens
         | ObjectQuery::Revealed

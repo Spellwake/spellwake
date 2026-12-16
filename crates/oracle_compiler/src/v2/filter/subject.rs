@@ -2198,10 +2198,13 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: false,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", ",", "two", ",", "or", "three", "targets"],
-        &["up", "to", "three", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", ",", "two", ",", "or", "three", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 3),
+            another: false,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "three", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(3),
             another: false,
@@ -2642,7 +2645,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             for _ in 0..6 {
                 ts.next_tok();
             }
-            Some(TargetCount::UpTo(3))
+            Some(TargetCount::Range(1, 3))
         } else if ts.eat_word("another") {
             another = true;
             Some(TargetCount::Exact(1))

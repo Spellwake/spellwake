@@ -4,11 +4,6 @@
   "title": "Wave 8 KIC Replacements & Kathril: Ojer Axonil+City on Fire, Blightsteel+Dauthi+RiP, Vigor+Protection+Grothama, Raphael+Torbran, Kathril Variants",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -34,7 +29,7 @@
   },
   "provenance": {
     "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #5 fTCaeDJ2eiQ-01, #6 fTCaeDJ2eiQ-02, #110 LI9y-xhDuVo-01, #38 hNJ-A7wKQ2c-01, #36 r66yRShsqig-01).",
-    "scope_notes": "Covers the specified initial states and checkpoints for ojer-axonil-city-on-fire-shock-affected-opponent-chooses-6-not-12, blightsteel-colossus-dauthi-voidwalker-rest-in-peace-affected-owner-shuffles, colossal-dreadmaw-vigor-before-protection-grothama-fight-and-trample, raphael-the-muscle-damage-doubling-without-instead-ordered-before-torbran, kathril-aspect-warper-counts-distinct-hexproof-and-trample-variants."
+    "scope_notes": "Covers 5 live GameState replacement-effects scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "keywords.kathril-distinct-variants-702-11d",
@@ -349,7 +344,7 @@
       ],
       "invariants": [
         {
-          "id": "ojer-axonil-city-on-fire-shock-affected-opponent-chooses-6-not-12",
+          "id": "ojer-axonil-city-on-fire-shock-affected-opponent-chooses-6-not-12-cr-outcome",
           "rules": [
             "616.1"
           ],
@@ -447,7 +442,7 @@
       ],
       "invariants": [
         {
-          "id": "blightsteel-colossus-dauthi-voidwalker-rest-in-peace-affected-owner-shuffles",
+          "id": "blightsteel-colossus-dauthi-voidwalker-rest-in-peace-affected-owner-shuffles-cr-outcome",
           "rules": [
             "616.1",
             "614.6"
@@ -626,7 +621,7 @@
       ],
       "invariants": [
         {
-          "id": "colossal-dreadmaw-vigor-before-protection-grothama-fight-and-trample",
+          "id": "colossal-dreadmaw-vigor-before-protection-grothama-fight-and-trample-cr-outcome",
           "rules": [
             "616.1",
             "702.16e",
@@ -753,7 +748,7 @@
       ],
       "invariants": [
         {
-          "id": "raphael-the-muscle-damage-doubling-without-instead-ordered-before-torbran",
+          "id": "raphael-the-muscle-damage-doubling-without-instead-ordered-before-torbran-cr-outcome",
           "rules": [
             "616.1",
             "701.10g"
@@ -919,7 +914,7 @@
       ],
       "invariants": [
         {
-          "id": "kathril-aspect-warper-counts-distinct-hexproof-and-trample-variants",
+          "id": "kathril-aspect-warper-counts-distinct-hexproof-and-trample-variants-cr-outcome",
           "rules": [
             "702.11d",
             "702.1c"
@@ -928,5 +923,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

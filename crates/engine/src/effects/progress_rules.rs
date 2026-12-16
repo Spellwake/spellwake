@@ -4164,6 +4164,7 @@ impl EffectWindow {
                             }
                             let id = self.next_temp_rule_id;
                             self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                            let timestamp = self.characteristics.allocate_timestamp();
                             self.temporary_rules.push(super::ActiveTemporaryRule {
                                 id,
                                 controller: entry.controller(),
@@ -4180,6 +4181,7 @@ impl EffectWindow {
                                 spell_cast_baselines: BTreeMap::new(),
                                 chosen_card_name: None,
                                 chosen_damage_sources: None,
+                                timestamp,
                             });
                         }
                         return Ok(());
@@ -4236,6 +4238,7 @@ impl EffectWindow {
                     }
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                    let timestamp = self.characteristics.allocate_timestamp();
                     self.temporary_rules.push(super::ActiveTemporaryRule {
                         id,
                         controller: entry.controller(),
@@ -4252,6 +4255,7 @@ impl EffectWindow {
                         spell_cast_baselines,
                         chosen_card_name,
                         chosen_damage_sources,
+                        timestamp,
                     });
                     self.sync_stoned_players();
                 }
@@ -4486,6 +4490,7 @@ impl EffectWindow {
                 for &object in affected {
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                    let timestamp = self.characteristics.allocate_timestamp();
                     self.temporary_rules.push(super::ActiveTemporaryRule {
                         id,
                         controller: entry.controller(),
@@ -4507,6 +4512,7 @@ impl EffectWindow {
                         spell_cast_baselines: BTreeMap::new(),
                         chosen_card_name: None,
                         chosen_damage_sources: None,
+                        timestamp,
                     });
                 }
             }

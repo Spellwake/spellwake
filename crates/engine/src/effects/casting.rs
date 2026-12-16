@@ -10549,6 +10549,20 @@ impl EffectWindow {
             SpellTargetShape::TargetingOnlyPlayer => {
                 matches!(sole_distinct, Some(TargetRef::Player(_)))
             }
+            SpellTargetShape::TargetingPlayerRelation {
+                player,
+                single_target_only,
+            } => {
+                let matches_ref = |t: TargetRef| match t {
+                    TargetRef::Player(seat) => matches_player_rel(player, seat),
+                    _ => false,
+                };
+                if single_target_only {
+                    sole_distinct.is_some_and(matches_ref)
+                } else {
+                    all_targets.iter().copied().any(matches_ref)
+                }
+            }
             SpellTargetShape::TargetingOnlySource => {
                 !all_targets.is_empty()
                     && source_id

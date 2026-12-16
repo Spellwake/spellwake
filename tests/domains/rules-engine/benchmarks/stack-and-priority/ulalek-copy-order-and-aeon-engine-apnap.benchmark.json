@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -49,7 +49,7 @@
       "name": "Ulalek, Fused Atrocity",
       "oracle_id": "9f6828e3-39d9-45d9-9bf1-0e3737a0321e",
       "mana_cost": "{C/W}{C/U}{C/B}{C/R}{C/G}",
-      "type_line": "Legendary Creature \u2014 Eldrazi",
+      "type_line": "Legendary Creature — Eldrazi",
       "oracle_text": "Devoid (This card has no color.)\nWhenever you cast an Eldrazi spell, you may pay {C}{C}. If you do, copy all spells you control, then copy all other activated and triggered abilities you control. You may choose new targets for the copies. (Mana abilities can't be copied.)",
       "power": "2",
       "toughness": "5"
@@ -58,7 +58,7 @@
       "name": "Drowner of Hope",
       "oracle_id": "2b3f2e85-5ea4-44d6-86e8-e8ce6d4f98c0",
       "mana_cost": "{5}{U}",
-      "type_line": "Creature \u2014 Eldrazi",
+      "type_line": "Creature — Eldrazi",
       "oracle_text": "Devoid (This card has no color.)\nWhen this creature enters, create two 1/1 colorless Eldrazi Scion creature tokens. They have \"Sacrifice this token: Add {C}.\"\nSacrifice an Eldrazi Scion: Tap target creature.",
       "power": "5",
       "toughness": "5"
@@ -67,7 +67,7 @@
       "name": "Eldritch Immunity",
       "oracle_id": "7dce1e8c-5cfd-4626-9f23-7bb3f1b10c1e",
       "mana_cost": "{C}",
-      "type_line": "Kindred Instant \u2014 Eldrazi",
+      "type_line": "Kindred Instant — Eldrazi",
       "oracle_text": "Target creature you control gains protection from each color until end of turn.\nOverload {4}{C} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
     },
     "wrath": {
@@ -81,7 +81,7 @@
       "name": "Blood Artist",
       "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
       "mana_cost": "{1}{B}",
-      "type_line": "Creature \u2014 Vampire",
+      "type_line": "Creature — Vampire",
       "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
       "power": "0",
       "toughness": "1"

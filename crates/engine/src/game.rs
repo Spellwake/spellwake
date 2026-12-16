@@ -726,6 +726,208 @@ impl NativeCandidate {
 
 /// One root owns one executor and its accepted boundary/continuation metadata.
 /// Objects, stack, payloads and resources are never duplicated in another store.
+/// Tracks CR 104.4b / 732.4 mandatory infinite trigger loops across both:
+/// - **Mode 1 (Cycling):** repeating `(CanonicalTriggerKey, canonical_board_hash)` across CR 400.7
+///   zone changes (state triggers, 3x Oblivion Ring, solo Worldgorger Dragon + Animate Dead).
+/// - **Mode 2 (Growing):** repeating trigger-key period `P in 1..=6` with non-draining stack and
+///   zero monotonic termination progress (Polyraptor + Marauding Raptor, Sporemound + Life and Limb,
+///   Dack Fayden + Venser token loops, Exquisite Blood + Sanguine Bond + Platinum Angel).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct MandatoryEventLoopTracker {
+    last_recorded_entry: Option<crate::stack_window::StackEntryId>,
+    cycle_counts: BTreeMap<(crate::effects::CanonicalTriggerKey, u64), u16>,
+    /// `(entry_id, trigger_key, pre_resolution_snap, executed_progress_guards)`.
+    history: Vec<(
+        crate::stack_window::StackEntryId,
+        crate::effects::CanonicalTriggerKey,
+        crate::effects::TerminationProgressSnapshot,
+        Vec<crate::effects::ObservedProgressGuard>,
+    )>,
+}
+
+impl MandatoryEventLoopTracker {
+    fn reset(&mut self) {
+        self.last_recorded_entry = None;
+        self.cycle_counts.clear();
+        self.history.clear();
+    }
+
+    fn record_resolution_start(
+        &mut self,
+        entry_id: crate::stack_window::StackEntryId,
+        key: crate::effects::CanonicalTriggerKey,
+        board_hash: u64,
+        snap: crate::effects::TerminationProgressSnapshot,
+        intervening_progress_guard: Option<crate::effects::ObservedProgressGuard>,
+    ) -> bool {
+        if self.last_recorded_entry == Some(entry_id) {
+            return false;
+        }
+        self.last_recorded_entry = Some(entry_id);
+
+        // Mode 1: Cycling mandatory trigger loop (ObjectId-independent board hash).
+        let cycle_threshold = if key.is_state_trigger { 4 } else { 3 };
+        let count = self.cycle_counts.entry((key, board_hash)).or_insert(0);
+        *count = count.saturating_add(1);
+        if *count >= cycle_threshold {
+            return true;
+        }
+
+        // Record for Mode 2; actual executed `BranchCondition` / `AdjustLife` / `DealDamage`
+        // empirical progress guards are merged via `merge_executed_life_stops` and checked by
+        // `check_growing_loop_draw`.
+        let mut guards = Vec::new();
+        if let Some(g) = intervening_progress_guard {
+            guards.push(g);
+        }
+        self.history.push((entry_id, key, snap, guards));
+        if self.history.len() > 64 {
+            let excess = self.history.len() - 64;
+            self.history.drain(0..excess);
+        }
+        false
+    }
+
+    fn merge_executed_life_stops(
+        &mut self,
+        stops: BTreeMap<
+            crate::stack_window::StackEntryId,
+            Vec<crate::effects::ObservedProgressGuard>,
+        >,
+    ) {
+        for (eid, guards) in stops {
+            if let Some(entry) = self.history.iter_mut().rev().find(|h| h.0 == eid) {
+                entry.3.extend(guards);
+            }
+        }
+    }
+
+    fn check_growing_loop_draw(&self, has_pending_sba_loss: bool) -> bool {
+        if has_pending_sba_loss {
+            return false;
+        }
+        let zero = spellwake_contracts::RulesInteger::from(0);
+        let ten = spellwake_contracts::RulesInteger::from(10);
+        for period in 1..=6usize {
+            let reps = if period == 1 { 8 } else { 6 };
+            let needed = period * reps;
+            if self.history.len() < needed {
+                continue;
+            }
+            let window = &self.history[self.history.len() - needed..];
+            if !(0..needed).all(|i| window[i].1 == window[i % period].1) {
+                continue;
+            }
+            // Never trigger Mode 2 if any trigger in the repeating period has a per-turn/once cap.
+            if (0..period).any(|i| window[i].1.has_frequency_cap) {
+                continue;
+            }
+            // Invariant 1: Stack + waiting triggers must not be draining across periods.
+            let non_draining = (1..reps)
+                .all(|r| window[r * period].2.stack_len >= window[(r - 1) * period].2.stack_len)
+                && window[needed - 1].2.stack_len >= window[0].2.stack_len
+                && window[needed - 1].2.stack_len > 0;
+            if !non_draining {
+                continue;
+            }
+            // Invariant 2: Zero monotonic termination progress from start to end of window.
+            let first = &window[0].2;
+            let last = &window[needed - 1].2;
+            let life_progress = first.life.iter().any(|(seat, before)| {
+                *before > zero
+                    && last
+                        .life
+                        .iter()
+                        .find(|(s, _)| s == seat)
+                        .is_some_and(|(_, after)| after < before)
+            });
+            if life_progress {
+                continue;
+            }
+            // Invariant 2b: Inspect runtime-observed progress guards across ALL `reps` occurrences
+            // of each phase in the repeating period. If execution structure changed or ANY guard
+            // shows empirical progress (or involves a nonlinear expression with changing atoms /
+            // non-constant step), this loop cannot be soundly certified as infinite.
+            let has_guard_progress = (0..period).any(|p| {
+                let first_len = window[p].3.len();
+                if (1..reps).any(|r| window[r * period + p].3.len() != first_len) {
+                    return true;
+                }
+                (0..first_len).any(|idx| {
+                    let series: Vec<&crate::effects::ObservedProgressGuard> =
+                        (0..reps).map(|r| &window[r * period + p].3[idx]).collect();
+                    crate::effects::ObservedProgressGuard::series_made_progress(&series)
+                })
+            });
+            if has_guard_progress {
+                continue;
+            }
+            let poison_progress = first.poison.iter().any(|(seat, before)| {
+                *before < ten
+                    && last
+                        .poison
+                        .iter()
+                        .find(|(s, _)| s == seat)
+                        .is_some_and(|(_, after)| after > before)
+            });
+            if poison_progress {
+                continue;
+            }
+            if last.player_counters_hash != first.player_counters_hash {
+                continue;
+            }
+            let lib_progress = first.library_lens.iter().any(|(seat, before)| {
+                *before > 0
+                    && last
+                        .library_lens
+                        .iter()
+                        .find(|(s, _)| s == seat)
+                        .is_some_and(|(_, after)| after < before)
+            });
+            if lib_progress {
+                continue;
+            }
+            let hand_progress = first.hand_lens.iter().any(|(seat, before)| {
+                *before > 0
+                    && last
+                        .hand_lens
+                        .iter()
+                        .find(|(s, _)| s == seat)
+                        .is_some_and(|(_, after)| after < before)
+            });
+            if hand_progress {
+                continue;
+            }
+            if last.nontoken_permanent_count < first.nontoken_permanent_count {
+                continue;
+            }
+            // Any change (increase OR decrease) in nontoken counters may reach a finite threshold
+            // (e.g. a creature gaining counters up to 20, or losing counters to 0).
+            if last.nontoken_counter_totals != first.nontoken_counter_totals {
+                continue;
+            }
+            if last.token_counter_total < first.token_counter_total {
+                continue;
+            }
+            let damage_progress = last.nontoken_damage_totals.iter().any(|(cid, after)| {
+                first
+                    .nontoken_damage_totals
+                    .iter()
+                    .find(|(c, _)| c == cid)
+                    .is_some_and(|(_, before)| after > before)
+            });
+            if damage_progress {
+                continue;
+            }
+            if last.trigger_cap_counts_total > first.trigger_cap_counts_total {
+                continue;
+            }
+            return true;
+        }
+        false
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameState {
     basis: GameBasis,
@@ -746,9 +948,8 @@ pub struct GameState {
         crate::object_identity::GameObject,
     )>,
     cascade_reveals: Vec<crate::object_identity::GameObject>,
-    /// Tracks zero-progress CR 104.4b / 732.4 mandatory infinite state-trigger loops:
-    /// `(source_object, trigger_definition, post_resolution_fingerprint, consecutive_count)`.
-    mandatory_state_loop: Option<(ObjectId, crate::program::TriggeredAbilityId, u64, u16)>,
+    /// Tracks CR 104.4b / 732.4 mandatory infinite trigger loops (state, cycling, and growing).
+    mandatory_event_loop: MandatoryEventLoopTracker,
     /// Tracks intra-step optional activated-ability choices for CR 732.3 fragmented loop
     /// detection: `(actor, pre_action_fingerprint, source, ability, origin)`.
     fragmented_loop_history: Vec<(
@@ -1496,7 +1697,7 @@ impl GameState {
             opening,
             random,
             attack_mana: None,
-            mandatory_state_loop: None,
+            mandatory_event_loop: MandatoryEventLoopTracker::default(),
             fragmented_loop_history: Vec::new(),
             conclusion: None,
             #[cfg(debug_assertions)]
@@ -2008,6 +2209,16 @@ impl GameState {
             }
         }
         let mut next = self.clone();
+        // CR 104.4b / 732.4: Any optional/non-pass player action or non-forced decision breaks
+        // mandatory-loop continuity so player-controlled loops never false-draw.
+        match (&self.pending, &input.command) {
+            (_, GameCommand::Pass) => {}
+            (Some(pending), GameCommand::Reply { .. })
+                if self.is_forced_or_isomorphic_decision(&pending.frame) => {}
+            _ => {
+                next.mandatory_event_loop.reset();
+            }
+        }
         let mut facts = TransitionFacts::default();
         let mut mana_progress = None;
         let progress = match (&self.pending, input.command) {
@@ -3583,6 +3794,11 @@ impl GameState {
     ) -> R {
         let (mut state, result, append) = transition.into_boxed_parts();
         facts.rules_journal.append(append);
+        let executed_stops = state.take_executed_life_stops();
+        if !executed_stops.is_empty() {
+            self.mandatory_event_loop
+                .merge_executed_life_stops(executed_stops);
+        }
         if let Some(entropy) = state.take_cost_entropy() {
             self.random = Some(entropy);
         }
@@ -3596,6 +3812,11 @@ impl GameState {
     ) -> Result<(), GameError> {
         let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        let executed_stops = state.take_executed_life_stops();
+        if !executed_stops.is_empty() {
+            self.mandatory_event_loop
+                .merge_executed_life_stops(executed_stops);
+        }
         if let Some(entropy) = state.take_cost_entropy() {
             self.random = Some(entropy);
         }
@@ -3801,6 +4022,11 @@ impl GameState {
     ) -> Result<(), GameError> {
         let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        let executed_stops = state.take_executed_life_stops();
+        if !executed_stops.is_empty() {
+            self.mandatory_event_loop
+                .merge_executed_life_stops(executed_stops);
+        }
         if let Some(entropy) = state.take_cost_entropy() {
             self.random = Some(entropy);
         }
@@ -3820,6 +4046,138 @@ impl GameState {
             }
         }
         Ok(())
+    }
+    /// Returns `true` when answering `frame` has zero semantic degrees of freedom: either a
+    /// single legal option exists, or every offered option is canonically isomorphic (e.g.
+    /// Legend Rule between identical fresh tokens, or ordering identical simultaneous triggers).
+    /// Used by CR 104.4b / 732.4 mandatory loop detection so optional player choices always reset.
+    fn is_forced_or_isomorphic_decision(&self, frame: &RuleFrame) -> bool {
+        match frame {
+            RuleFrame::TriggerTarget(f) => {
+                if let Some(modal) = f.modal() {
+                    if modal.optional || modal.minimum != modal.maximum {
+                        return false;
+                    }
+                    let legal_modes: Vec<_> = modal
+                        .modes
+                        .iter()
+                        .filter(|mo| {
+                            if let Some((min, _)) = mo.multiple {
+                                mo.targets.len() >= min
+                            } else {
+                                !mo.target_required || !mo.targets.is_empty()
+                            }
+                        })
+                        .collect();
+                    let forced_mode_count = if modal.allow_repeat {
+                        modal.minimum == 0 || legal_modes.len() == 1
+                    } else {
+                        legal_modes.len() == usize::from(modal.minimum)
+                    };
+                    if !forced_mode_count {
+                        return false;
+                    }
+                    legal_modes.iter().all(|mo| {
+                        if let Some((min, max)) = mo.multiple {
+                            min == max && mo.targets.len() == min
+                        } else {
+                            !mo.target_required || mo.targets.len() == 1
+                        }
+                    })
+                } else if let Some(slots) = f.target_slots() {
+                    slots.iter().all(|s| {
+                        s.division_total.is_none()
+                            && s.minimum == s.maximum
+                            && s.targets.len() == s.minimum
+                    })
+                } else {
+                    if f.secondary_targets().is_some() || f.divides_three_damage() {
+                        return false;
+                    }
+                    let (min, max) = f
+                        .permanent_target_bounds()
+                        .or_else(|| f.ordered_any_target_bounds())
+                        .unwrap_or((1, 1));
+                    min == max && f.domain.len() == min
+                }
+            }
+            RuleFrame::Triggers(f) => {
+                if f.instances.len() <= 1 {
+                    return true;
+                }
+                let mut first_key = None;
+                for &inst in &f.instances {
+                    let Some(k) = self.execution.waiting_trigger_key(inst) else {
+                        return false;
+                    };
+                    match first_key {
+                        None => first_key = Some(k),
+                        Some(prev) if prev == k => {}
+                        Some(_) => return false,
+                    }
+                }
+                first_key.is_some()
+            }
+            RuleFrame::Checks(crate::checks::CheckDecision::Legend(f)) => {
+                !f.conflicts().is_empty()
+                    && f.conflicts().iter().all(|conflict| {
+                        let mut first_hash = None;
+                        for &obj_id in conflict.domain() {
+                            let Some(h) = self.execution.canonical_permanent_tuple_hash(obj_id)
+                            else {
+                                return false;
+                            };
+                            match first_hash {
+                                None => first_hash = Some(h),
+                                Some(prev) if prev == h => {}
+                                Some(_) => return false,
+                            }
+                        }
+                        first_hash.is_some()
+                    })
+            }
+            RuleFrame::TimestampOrder(f) => {
+                let members = f.members();
+                members.len() <= 1
+                    || members.first().is_some_and(|first| {
+                        members.iter().all(|m| {
+                            m.creator == first.creator
+                                && m.enters_tapped == first.enters_tapped
+                                && m.definition == first.definition
+                        })
+                    })
+            }
+            RuleFrame::LinkedAuraChoice(f) => f.domain().len() == 1,
+            RuleFrame::OptionIndex(f) => f.count() <= 1,
+            RuleFrame::PromptChoice(f) => match &f.domain {
+                crate::toolbox::ResolvedPromptDomain::Objects {
+                    candidates,
+                    min,
+                    max,
+                    ..
+                } => min == max && candidates.len() == *min,
+                crate::toolbox::ResolvedPromptDomain::Players {
+                    candidates,
+                    min,
+                    max,
+                } => min == max && candidates.len() == usize::from(*min),
+                crate::toolbox::ResolvedPromptDomain::Options {
+                    labels,
+                    min,
+                    max,
+                    allow_repeat,
+                } => {
+                    *max == 0
+                        || (min == max
+                            && (labels.len() == 1
+                                || (!*allow_repeat && labels.len() == usize::from(*min))))
+                }
+                crate::toolbox::ResolvedPromptDomain::Number { min, max } => min == max,
+                crate::toolbox::ResolvedPromptDomain::Color { allowed } => allowed.len() <= 1,
+                _ => false,
+            },
+            _ => false,
+        }
     }
     fn drive(mut self, facts: &mut TransitionFacts) -> Result<Self, GameError> {
         if self.conclusion.is_some() {
@@ -3924,35 +4282,43 @@ impl GameState {
                     self.accept_rule_progress(progress, facts)?;
                 }
                 WindowPhase::CheckingTargets(_) | WindowPhase::Resolving(_) => {
-                    let resolving_state_trig =
-                        if matches!(self.execution.window().phase(), WindowPhase::Resolving(_)) {
-                            self.execution.top_state_trigger_key()
-                        } else {
-                            None
-                        };
-                    let was_resolving =
-                        matches!(self.execution.window().phase(), WindowPhase::Resolving(_));
+                    // Record on BOTH `CheckingTargets` and `Resolving` (deduplicated per
+                    // `StackEntryId` inside `record_resolution_start`) so targeted mandatory
+                    // trigger loops that execute immediately after target checks are captured.
+                    let mut recorded_trigger = false;
+                    if let Some((entry_id, trig_key, intervening_stop)) =
+                        self.execution.top_trigger_key()
+                    {
+                        recorded_trigger = true;
+                        let board_hash = self.execution.canonical_board_hash();
+                        let snap = self.execution.termination_progress_snapshot();
+                        if self.mandatory_event_loop.record_resolution_start(
+                            entry_id,
+                            trig_key,
+                            board_hash,
+                            snap,
+                            intervening_stop,
+                        ) {
+                            self.finalize_mandatory_loop_draw(facts);
+                            return Ok(self);
+                        }
+                    } else {
+                        self.mandatory_event_loop.reset();
+                    }
                     self.execution.set_cost_entropy(self.random.clone());
                     let progress = self.execution.begin_resolution(self.execution.revision())?;
                     self.accept_rule_progress(progress, facts)?;
-                    if was_resolving && self.pending.is_none() {
-                        if let Some((src, def)) = resolving_state_trig {
-                            let fp = self.execution.mandatory_loop_fingerprint();
-                            let next_count = match self.mandatory_state_loop {
-                                Some((prev_src, prev_def, prev_fp, count))
-                                    if prev_src == src && prev_def == def && prev_fp == fp =>
-                                {
-                                    count.saturating_add(1)
-                                }
-                                _ => 1,
-                            };
-                            self.mandatory_state_loop = Some((src, def, fp, next_count));
-                            if next_count >= 4 {
-                                self.finalize_mandatory_loop_draw(facts);
-                                return Ok(self);
-                            }
-                        } else {
-                            self.mandatory_state_loop = None;
+                    // Check Mode 2 after resolution completes so all runtime-executed
+                    // `BranchCondition` / `AdjustLife` stop flags are merged from the real live
+                    // `ResolutionCursor` and post-mutation life totals.
+                    if recorded_trigger && self.execution.window().resolving().is_none() {
+                        let has_sba_loss = !self.execution.state_based_losses().is_empty();
+                        if self
+                            .mandatory_event_loop
+                            .check_growing_loop_draw(has_sba_loss)
+                        {
+                            self.finalize_mandatory_loop_draw(facts);
+                            return Ok(self);
                         }
                     }
                 }
@@ -4199,6 +4565,7 @@ impl GameState {
             .ok_or(GameError::UnexpectedKernelPhase)?
             .clone();
         self.fragmented_loop_history.clear();
+        self.mandatory_event_loop.reset();
         let previous = previous_turn.position();
         let position = next.position();
         let before = self.execution.window().active_player();
@@ -4427,7 +4794,7 @@ mod tests {
             opening: None,
             random: None,
             attack_mana: None,
-            mandatory_state_loop: None,
+            mandatory_event_loop: MandatoryEventLoopTracker::default(),
             fragmented_loop_history: Vec::new(),
             conclusion: None,
             #[cfg(debug_assertions)]

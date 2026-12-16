@@ -5,8 +5,8 @@
   "category": "triggers-and-timing",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:05Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -73,10 +73,9 @@
     "scope_notes": "Declarative rules benchmark covering land-play special action with no stack response window, Hallow preventing Wheel of Misfortune damage for life gain, Relic of Legends tapping summoning-sick legends alongside Traxos and Augusta's full-team untap, and Primevals' Glorious Rebirth resolving into graveyard before Elena targets it plus Rhys persist mana sequencing."
   },
   "required_capabilities": [
-    "mana.tap-legendary-permanent",
-    "prevention.damage-to-life",
-    "priority.land-special-action",
-    "triggers.historic-cast"
+    "damage.prevention-to-life-gain-conversion-615-1",
+    "special-actions.land-play-no-priority-response-116-2a",
+    "triggers.legendary-untap-and-persist-return"
   ],
   "cards": {
     "mountain": {

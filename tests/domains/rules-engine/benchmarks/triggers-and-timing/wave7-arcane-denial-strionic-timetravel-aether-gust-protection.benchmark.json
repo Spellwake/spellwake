@@ -4,11 +4,6 @@
   "title": "Wave 7 Triggers & Actions: Double Arcane Denial Delayed Tracks, Strionic Resonator Triggered-Only Filter, Protection Detaching White Aura vs Shroud",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -30,7 +25,7 @@
   },
   "provenance": {
     "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
-    "scope_notes": "Covers the specified initial states and checkpoints for double-arcane-denial-both-delayed-upkeep-triggers-draw, strionic-resonator-rejects-activated-ability-on-stack, protection-detaches-white-aura, shroud-keeps-existing-aura-attached."
+    "scope_notes": "Covers 4 live GameState triggers-and-timing scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "combat.protection-aura-detach",
@@ -273,7 +268,7 @@
       ],
       "invariants": [
         {
-          "id": "double-arcane-denial-both-delayed-upkeep-triggers-draw",
+          "id": "double-arcane-denial-both-delayed-upkeep-triggers-draw-cr-outcome",
           "rules": [
             "603.7"
           ],
@@ -363,7 +358,7 @@
       ],
       "invariants": [
         {
-          "id": "strionic-resonator-rejects-activated-ability-on-stack",
+          "id": "strionic-resonator-rejects-activated-ability-on-stack-cr-outcome",
           "rules": [
             "115.1"
           ],
@@ -458,7 +453,7 @@
       ],
       "invariants": [
         {
-          "id": "protection-detaches-white-aura",
+          "id": "protection-detaches-white-aura-cr-outcome",
           "rules": [
             "702.16c",
             "704.5m"
@@ -556,7 +551,7 @@
       ],
       "invariants": [
         {
-          "id": "shroud-keeps-existing-aura-attached",
+          "id": "shroud-keeps-existing-aura-attached-cr-outcome",
           "rules": [
             "702.18a"
           ],
@@ -564,5 +559,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

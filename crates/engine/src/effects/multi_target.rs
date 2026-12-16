@@ -201,6 +201,10 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
+        trigger_causes: Option<(
+            &crate::occurrence::TriggerCauseSet,
+            Option<&crate::occurrence::SupportedAppearance>,
+        )>,
         is_min: bool,
     ) -> Result<usize, EffectError> {
         Ok(match bound {
@@ -215,6 +219,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?;
                 val.max(0.into()).to_usize().unwrap_or(0)
             }
@@ -228,7 +233,8 @@ impl EffectWindow {
         })
     }
 
-    fn eval_announcement_value_expr(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn eval_announcement_value_expr(
         &self,
         expr: &crate::program::ValueExpr,
         actor: SeatId,
@@ -236,12 +242,46 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
+        trigger_causes: Option<(
+            &crate::occurrence::TriggerCauseSet,
+            Option<&crate::occurrence::SupportedAppearance>,
+        )>,
     ) -> Result<RulesInteger, EffectError> {
-        use crate::program::{CounterSubjectRef, EventValueKind, ValueExpr};
+        use crate::program::{CounterSubjectRef, EventValueKind, ValueExpr, ValueZone};
         match expr {
             ValueExpr::Literal(n) => Ok(n.clone()),
             ValueExpr::EventValue(EventValueKind::ChosenX) => {
                 Ok(chosen_x.cloned().unwrap_or_else(|| 0.into()))
+            }
+            ValueExpr::EventValue(EventValueKind::TriggerEventCount) => Ok(trigger_causes
+                .map_or_else(
+                    || 0.into(),
+                    |(c, _)| {
+                        c.members()
+                            .iter()
+                            .fold(RulesInteger::from(0), |acc, member| {
+                                acc.plus(&member.event_count())
+                            })
+                    },
+                )),
+            ValueExpr::Count {
+                zone: ValueZone::TriggerSubjects,
+                filter,
+                ..
+            } => {
+                let Some((causes, source_appearance)) = trigger_causes else {
+                    return Ok(0.into());
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let count = self.count_matching_trigger_subjects(
+                    causes,
+                    source_appearance,
+                    **filter,
+                    actor,
+                    source_id,
+                    &evaluated,
+                );
+                Ok(RulesInteger::from(i64::try_from(count).unwrap_or(i64::MAX)))
             }
             ValueExpr::CounterCount {
                 subject:
@@ -274,6 +314,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?
                 .plus(&self.eval_announcement_value_expr(
                     b,
@@ -282,6 +323,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?)),
             ValueExpr::Sub(a, b) => Ok(self
                 .eval_announcement_value_expr(
@@ -291,6 +333,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?
                 .minus(&self.eval_announcement_value_expr(
                     b,
@@ -299,6 +342,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?)),
             ValueExpr::Mul(a, b) => Ok(self
                 .eval_announcement_value_expr(
@@ -308,6 +352,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?
                 .times(&self.eval_announcement_value_expr(
                     b,
@@ -316,6 +361,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?)),
             ValueExpr::Conditional {
                 left,
@@ -331,6 +377,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?;
                 let rhs = self.eval_announcement_value_expr(
                     right,
@@ -339,6 +386,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?;
                 let cond = comparison.evaluate(&lhs, &rhs);
                 if cond {
@@ -349,6 +397,7 @@ impl EffectWindow {
                         chosen_x,
                         kicker_count,
                         kicker_counts,
+                        trigger_causes,
                     )
                 } else {
                     self.eval_announcement_value_expr(
@@ -358,6 +407,7 @@ impl EffectWindow {
                         chosen_x,
                         kicker_count,
                         kicker_counts,
+                        trigger_causes,
                     )
                 }
             }
@@ -376,6 +426,10 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
+        trigger_causes: Option<(
+            &crate::occurrence::TriggerCauseSet,
+            Option<&crate::occurrence::SupportedAppearance>,
+        )>,
     ) -> Result<Vec<ExpandedSlotClause>, EffectError> {
         let mut clauses = Vec::new();
         let mut next_clause_id: u32 = 0;
@@ -389,6 +443,7 @@ impl EffectWindow {
                 chosen_x,
                 kicker_count,
                 kicker_counts,
+                trigger_causes,
                 true,
             )?;
             let effective_max_bound = if kicker_count > 0 {
@@ -403,6 +458,7 @@ impl EffectWindow {
                 chosen_x,
                 kicker_count,
                 kicker_counts,
+                trigger_causes,
                 false,
             )?;
             let mut effective_kind = if kicker_count > 0 {
@@ -1247,6 +1303,7 @@ impl EffectWindow {
                         chosen_x,
                         0,
                         &BTreeMap::new(),
+                        None,
                     )?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
@@ -1266,6 +1323,7 @@ impl EffectWindow {
                         chosen_x,
                         0,
                         &BTreeMap::new(),
+                        None,
                     )?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
@@ -1656,6 +1714,37 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<Option<Vec<TargetSlotDomain>>, EffectError> {
+        self.multi_target_slot_domains_with_causes(
+            spec,
+            actor,
+            source_ctx,
+            protection,
+            chosen_x,
+            kicker_count,
+            kicker_counts,
+            None,
+            evaluated,
+            excluding_stack_entry,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn multi_target_slot_domains_with_causes(
+        &self,
+        spec: &MultiTargetSpec,
+        actor: SeatId,
+        source_ctx: TargetSourceContext<'_>,
+        protection: &protection::ProtectionSource,
+        chosen_x: Option<&RulesInteger>,
+        kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
+        trigger_causes: Option<(
+            &crate::occurrence::TriggerCauseSet,
+            Option<&crate::occurrence::SupportedAppearance>,
+        )>,
+        evaluated: &EvaluatedCharacteristics,
+        excluding_stack_entry: Option<StackEntryId>,
+    ) -> Result<Option<Vec<TargetSlotDomain>>, EffectError> {
         let clauses = self.expand_multi_target_clauses(
             spec,
             actor,
@@ -1663,6 +1752,7 @@ impl EffectWindow {
             chosen_x,
             kicker_count,
             kicker_counts,
+            trigger_causes,
         )?;
         let division_total = if let Some((div_slot, expr)) = &spec.division_slot {
             let total = self
@@ -1673,6 +1763,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?
                 .max(0.into())
                 .to_usize()
@@ -1775,6 +1866,41 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<CapturedMultiTargets, EffectError> {
+        self.validate_and_capture_multi_targets_with_causes(
+            spec,
+            slot_targets,
+            target_division,
+            actor,
+            source_ctx,
+            protection,
+            chosen_x,
+            kicker_count,
+            kicker_counts,
+            None,
+            evaluated,
+            excluding_stack_entry,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn validate_and_capture_multi_targets_with_causes(
+        &self,
+        spec: &MultiTargetSpec,
+        slot_targets: &[Vec<TargetRef>],
+        target_division: &[u16],
+        actor: SeatId,
+        source_ctx: TargetSourceContext<'_>,
+        protection: &protection::ProtectionSource,
+        chosen_x: Option<&RulesInteger>,
+        kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
+        trigger_causes: Option<(
+            &crate::occurrence::TriggerCauseSet,
+            Option<&crate::occurrence::SupportedAppearance>,
+        )>,
+        evaluated: &EvaluatedCharacteristics,
+        excluding_stack_entry: Option<StackEntryId>,
+    ) -> Result<CapturedMultiTargets, EffectError> {
         let expanded = self.expand_multi_target_clauses(
             spec,
             actor,
@@ -1782,6 +1908,7 @@ impl EffectWindow {
             chosen_x,
             kicker_count,
             kicker_counts,
+            trigger_causes,
         )?;
 
         // Normalize `slot_targets` to 1 Vec<TargetRef> per expanded clause.
@@ -2037,6 +2164,7 @@ impl EffectWindow {
                     chosen_x,
                     kicker_count,
                     kicker_counts,
+                    trigger_causes,
                 )?
                 .max(0.into());
             let total = total_int
@@ -2113,6 +2241,7 @@ impl EffectWindow {
             chosen_x,
             kicker_count,
             kicker_counts,
+            None,
         )?;
         if expanded.is_empty() {
             if !flat_targets.is_empty() {

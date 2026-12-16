@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -78,7 +78,7 @@
       "name": "Colossal Dreadmaw",
       "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
       "mana_cost": "{4}{G}{G}",
-      "type_line": "Creature \u2014 Dinosaur",
+      "type_line": "Creature — Dinosaur",
       "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
       "power": "6",
       "toughness": "6"
@@ -87,7 +87,7 @@
       "name": "Wall of Omens",
       "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
       "mana_cost": "{1}{W}",
-      "type_line": "Creature \u2014 Wall",
+      "type_line": "Creature — Wall",
       "oracle_text": "Defender\nWhen this creature enters, draw a card.",
       "power": "0",
       "toughness": "4"
@@ -103,7 +103,7 @@
       "name": "Kenrith's Transformation",
       "oracle_id": "a492a323-df8a-40fd-bff0-50091baa7700",
       "mana_cost": "{1}{G}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)"
     },
     "heritage": {
@@ -117,7 +117,7 @@
       "name": "Dryad of the Ilysian Grove",
       "oracle_id": "bdbde5d0-f5e4-44da-b27c-b4ad6f374cc9",
       "mana_cost": "{2}{G}",
-      "type_line": "Enchantment Creature \u2014 Nymph Dryad",
+      "type_line": "Enchantment Creature — Nymph Dryad",
       "oracle_text": "You may play an additional land on each of your turns.\nLands you control are every basic land type in addition to their other types.",
       "power": "2",
       "toughness": "4"
@@ -126,7 +126,7 @@
       "name": "Curious Colossus",
       "oracle_id": "c8de2e1b-f2fa-4b6a-a3c5-9811c7f5f051",
       "mana_cost": "{5}{W}{W}",
-      "type_line": "Creature \u2014 Giant Warrior",
+      "type_line": "Creature — Giant Warrior",
       "oracle_text": "When this creature enters, each creature target opponent controls loses all abilities, becomes a Coward in addition to its other types, and has base power and toughness 1/1.",
       "power": "7",
       "toughness": "7"
@@ -135,14 +135,14 @@
       "name": "Song of the Dryads",
       "oracle_id": "7c3944fa-7c86-4979-85a9-86196aa94594",
       "mana_cost": "{2}{G}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant permanent\nEnchanted permanent is a colorless Forest land."
     },
     "forest": {
       "name": "Forest",
       "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Forest",
+      "type_line": "Basic Land — Forest",
       "oracle_text": "({T}: Add {G}.)"
     },
     "evolution": {
@@ -156,7 +156,7 @@
       "name": "Laughing Jasper Flint",
       "oracle_id": "bd7c5a8b-cf62-41e1-a664-b16e3e5d142b",
       "mana_cost": "{1}{B}{R}",
-      "type_line": "Legendary Creature \u2014 Lizard Rogue",
+      "type_line": "Legendary Creature — Lizard Rogue",
       "oracle_text": "Creatures you control but don't own are Mercenaries in addition to their other types.\nAt the beginning of your upkeep, exile the top X cards of target opponent's library, where X is the number of outlaws you control. Until end of turn, you may cast spells from among those cards, and mana of any type can be spent to cast those spells.",
       "power": "4",
       "toughness": "3"
@@ -165,7 +165,7 @@
       "name": "Krothuss, Lord of the Deep",
       "oracle_id": "70d7d1a7-9d39-44ec-a4ea-a70ffa453d23",
       "mana_cost": "",
-      "type_line": "Legendary Creature \u2014 Kraken Horror",
+      "type_line": "Legendary Creature — Kraken Horror",
       "oracle_text": "Flying\nWhenever Krothuss attacks, create a tapped and attacking token that's a copy of another target attacking creature. If that creature is a Kraken, Leviathan, Octopus, or Serpent, create two of those tokens instead.",
       "power": "3",
       "toughness": "5"

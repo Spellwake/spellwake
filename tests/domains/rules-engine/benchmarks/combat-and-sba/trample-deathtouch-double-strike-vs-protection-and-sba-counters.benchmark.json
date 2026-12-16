@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -68,8 +68,8 @@
       "name": "Glissa Sunslayer",
       "oracle_id": "8859a692-d107-4de2-9110-4681fc2761c7",
       "mana_cost": "{1}{B}{G}",
-      "type_line": "Legendary Creature \u2014 Phyrexian Zombie Elf",
-      "oracle_text": "First strike, deathtouch\nWhenever Glissa Sunslayer deals combat damage to a player, choose one \u2014\n\u2022 You draw a card and lose 1 life.\n\u2022 Destroy target enchantment.\n\u2022 Remove up to three counters from target permanent.",
+      "type_line": "Legendary Creature — Phyrexian Zombie Elf",
+      "oracle_text": "First strike, deathtouch\nWhenever Glissa Sunslayer deals combat damage to a player, choose one —\n• You draw a card and lose 1 life.\n• Destroy target enchantment.\n• Remove up to three counters from target permanent.",
       "power": "3",
       "toughness": "3"
     },
@@ -77,14 +77,14 @@
       "name": "Embercleave",
       "oracle_id": "4d6120d6-fcce-40bc-9fc6-e1f5beb6c728",
       "mana_cost": "{4}{R}{R}",
-      "type_line": "Legendary Artifact \u2014 Equipment",
+      "type_line": "Legendary Artifact — Equipment",
       "oracle_text": "Flash\nThis spell costs {1} less to cast for each attacking creature you control.\nWhen Embercleave enters, attach it to target creature you control.\nEquipped creature gets +1/+1 and has double strike and trample.\nEquip {3}"
     },
     "white_knight": {
       "name": "White Knight",
       "oracle_id": "ddb021df-ae4a-4ac1-8353-d0b375761714",
       "mana_cost": "{W}{W}",
-      "type_line": "Creature \u2014 Human Knight",
+      "type_line": "Creature — Human Knight",
       "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
       "power": "2",
       "toughness": "2"
@@ -93,7 +93,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -109,7 +109,7 @@
       "name": "Drudge Skeletons",
       "oracle_id": "c180ed02-07f4-4538-9bea-8c249234a8e2",
       "mana_cost": "{1}{B}",
-      "type_line": "Creature \u2014 Skeleton",
+      "type_line": "Creature — Skeleton",
       "oracle_text": "{B}: Regenerate this creature. (The next time this creature would be destroyed this turn, instead tap it, remove it from combat, and heal all damage on it.)",
       "power": "1",
       "toughness": "1"
@@ -118,7 +118,7 @@
       "name": "Syr Konrad, the Grim",
       "oracle_id": "14c3ff84-1e82-4606-a433-869fc52cc382",
       "mana_cost": "{3}{B}{B}",
-      "type_line": "Legendary Creature \u2014 Human Knight",
+      "type_line": "Legendary Creature — Human Knight",
       "oracle_text": "Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card. (They each put the top card of their library into their graveyard.)",
       "power": "5",
       "toughness": "4"

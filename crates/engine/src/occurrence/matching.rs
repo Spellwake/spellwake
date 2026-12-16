@@ -1911,6 +1911,7 @@ pub(super) fn match_trigger_event(
     source: &SupportedAppearance,
     controller: SeatId,
     occurrence: &EventOccurrence,
+    event_occurrences: &[EventOccurrence],
     event_cause: &EventCause,
     object: ObjectId,
     ability_id: TriggeredAbilityId,
@@ -1934,6 +1935,7 @@ pub(super) fn match_trigger_event(
                 source,
                 controller,
                 occurrence,
+                event_occurrences,
                 event_cause,
                 object,
                 ability_id,
@@ -1955,6 +1957,7 @@ pub(super) fn match_trigger_event(
         source,
         controller,
         occurrence,
+        event_occurrences,
         event_cause,
         object,
         ability_id,
@@ -1974,6 +1977,7 @@ fn match_single_trigger_event(
     source: &SupportedAppearance,
     controller: SeatId,
     occurrence: &EventOccurrence,
+    event_occurrences: &[EventOccurrence],
     event_cause: &EventCause,
     object: ObjectId,
     ability_id: TriggeredAbilityId,
@@ -4471,6 +4475,15 @@ fn match_single_trigger_event(
             else {
                 return Ok(());
             };
+            // `TriggerEvent::Targeted` watches permanents on the battlefield only;
+            // non-battlefield `PermanentTargeted` events (graveyard/stack) exist for CR 700.13.
+            if !after
+                .evaluated
+                .get(*target)
+                .is_some_and(|o| o.zone == ObjectZone::Battlefield)
+            {
+                return Ok(());
+            }
             if by_opponent && *targeter == controller {
                 return Ok(());
             }
@@ -7592,54 +7605,111 @@ fn match_single_trigger_event(
                         }
                     }
                 }
-                PlayerTriggerAction::CommittedCrime => match value {
-                    RulesOccurrence::PermanentTargeted {
-                        object,
-                        controller: actor,
-                        ..
-                    } if player_matches(*relation, controller, *actor, after)
-                        && after
-                            .evaluated
-                            .get(*object)
-                            .and_then(|o| o.controller)
-                            .is_some_and(|owner| owner != *actor) =>
-                    {
-                        members.push(TriggerCauseMember {
-                            occurrence: occurrence.id,
-                            related_player: Some(*actor),
-                            related: TriggerRelated::ManaSource(*object),
-                        });
+                PlayerTriggerAction::CommittedCrime => {
+                    // CR 700.13: A player commits a crime ONLY as they cast a spell, activate
+                    // an ability, or put a triggered ability on the stack targeting an opponent
+                    // (never a teammate) or an opponent's battlefield permanent, stack spell/ability,
+                    // or graveyard card — at most once per qualifying cast/activation/placement.
+                    let is_qualifying_cause = matches!(
+                        event_cause,
+                        EventCause::CastAnnouncement { .. }
+                            | EventCause::ActivatedAbilityCompleted { .. }
+                            | EventCause::TriggerTargetsBound { .. }
+                    );
+                    if !is_qualifying_cause {
+                        return Ok(());
                     }
-                    RulesOccurrence::PlayerTargeted {
-                        player,
-                        entry,
-                        controller: actor,
-                        ..
-                    } if *player != *actor
-                        && player_matches(*relation, controller, *actor, after) =>
-                    {
-                        members.push(TriggerCauseMember {
-                            occurrence: occurrence.id,
-                            related_player: Some(*actor),
-                            related: TriggerRelated::TargetingEntry(*entry),
-                        });
+                    match value {
+                        RulesOccurrence::PermanentTargeted {
+                            object,
+                            controller: actor,
+                            ..
+                        } if player_matches(*relation, controller, *actor, after)
+                            && !members.iter().any(|m| m.related_player == Some(*actor))
+                            && after.evaluated.get(*object).is_some_and(|o| {
+                                let victim = o.controller.unwrap_or(o.owner);
+                                matches!(
+                                    o.zone,
+                                    ObjectZone::Battlefield
+                                        | ObjectZone::Stack
+                                        | ObjectZone::Graveyard(_)
+                                ) && victim != *actor
+                                    && !crate::variants::are_teammates(after.teams, *actor, victim)
+                            }) =>
+                        {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(*actor),
+                                related: TriggerRelated::ManaSource(*object),
+                            });
+                        }
+                        RulesOccurrence::PlayerTargeted {
+                            player,
+                            entry,
+                            controller: actor,
+                            ..
+                        } if *player != *actor
+                            && !crate::variants::are_teammates(after.teams, *actor, *player)
+                            && player_matches(*relation, controller, *actor, after)
+                            && !members.iter().any(|m| m.related_player == Some(*actor)) =>
+                        {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(*actor),
+                                related: TriggerRelated::TargetingEntry(*entry),
+                            });
+                        }
+                        RulesOccurrence::StackEntryTargeted {
+                            target_controller,
+                            entry,
+                            controller: actor,
+                            ..
+                        } if *target_controller != *actor
+                            && !crate::variants::are_teammates(
+                                after.teams,
+                                *actor,
+                                *target_controller,
+                            )
+                            && player_matches(*relation, controller, *actor, after)
+                            && !members.iter().any(|m| m.related_player == Some(*actor)) =>
+                        {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(*actor),
+                                related: TriggerRelated::TargetingEntry(*entry),
+                            });
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
                 PlayerTriggerAction::DrewCardExceptFirstInDrawStep => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && let ZoneReason::Draw { player } = change.reason
                         && player_matches(*relation, controller, player, after)
                     {
+                        // CR 121.2: Determine this draw's exact ordinal within the draw step
+                        // (including batched multi-draw replacements like Thought Reflection).
+                        let prior_before_event = before
+                            .characteristics
+                            .cards_drawn_in_draw_step_counts
+                            .get(&player)
+                            .copied()
+                            .unwrap_or(0);
+                        let prior_in_event = event_occurrences
+                            .iter()
+                            .take_while(|o| o.id != occurrence.id)
+                            .filter(|o| {
+                                matches!(
+                                    &o.value,
+                                    RulesOccurrence::ZoneChange(z)
+                                        if z.reason == ZoneReason::Draw { player }
+                                )
+                            })
+                            .count();
                         let is_first_draw_step_card = after.step == Some(crate::turn::Step::Draw)
                             && after.window.active_player() == player
-                            && after
-                                .characteristics
-                                .cards_drawn_this_turn_counts
-                                .get(&player)
-                                .copied()
-                                .unwrap_or(0)
-                                <= 1;
+                            && prior_before_event == 0
+                            && prior_in_event == 0;
                         if !is_first_draw_step_card {
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
@@ -7762,20 +7832,18 @@ fn match_single_trigger_event(
                     }
                 }
                 PlayerTriggerAction::SearchedLibrary => {
-                    if let RulesOccurrence::ZoneChange(change) = value
-                        && matches!(
-                            change.reason,
-                            ZoneReason::SearchToHand
-                                | ZoneReason::SearchToGraveyard
-                                | ZoneReason::SearchToExile
-                                | ZoneReason::SearchToBattlefield
-                        )
-                        && let ObjectZone::Library(actor) = change.before.object.zone()
-                        && player_matches(*relation, controller, actor, after)
+                    // CR 701.23b: Every library-search path emits exactly one authoritative
+                    // `KeywordActionPerformed(SearchedLibrary)` occurrence per search (covering
+                    // fail-to-find, multi-card, library-top, bind-only, and replacement searches).
+                    if let RulesOccurrence::KeywordActionPerformed {
+                        player: actor,
+                        action: PlayerTriggerAction::SearchedLibrary,
+                    } = value
+                        && player_matches(*relation, controller, *actor, after)
                     {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
-                            related_player: Some(actor),
+                            related_player: Some(*actor),
                             related: TriggerRelated::StateTriggerSource(source.object.id()),
                         });
                     }
@@ -7957,15 +8025,20 @@ fn match_single_trigger_event(
                                     .get(actor)
                                     .copied()
                                     .unwrap_or(0);
-                                let after_cnt = after
-                                    .characteristics
-                                    .dice_rolled_this_turn
-                                    .get(actor)
-                                    .copied()
-                                    .unwrap_or(0);
-                                (before_cnt < *n && after_cnt >= *n)
-                                    || (before_cnt == after_cnt
-                                        && before_cnt.saturating_add(1) == *n)
+                                let prior_in_event = u16::try_from(
+                                    event_occurrences
+                                        .iter()
+                                        .take_while(|o| o.id != occurrence.id)
+                                        .filter(|o| {
+                                            matches!(
+                                                &o.value,
+                                                RulesOccurrence::DieRolled { player: p, .. } if p == actor
+                                            )
+                                        })
+                                        .count(),
+                                )
+                                .unwrap_or(u16::MAX);
+                                before_cnt.saturating_add(prior_in_event).saturating_add(1) == *n
                             }
                         };
                         if matched {
@@ -9210,6 +9283,32 @@ fn matches_cast_spell_filter(
                     Some(crate::targets::TargetRef::Player(_))
                 )
             }),
+        SpellTargetShape::TargetingPlayerRelation {
+            player,
+            single_target_only,
+        } => {
+            let matches_seat = |seat: SeatId| player_matches(player, controller, seat, after);
+            after
+                .window
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == cast.entry())
+                .is_some_and(|entry| {
+                    if single_target_only {
+                        matches!(
+                            entry.targets().sole_distinct_target(),
+                            Some(crate::targets::TargetRef::Player(seat)) if matches_seat(seat)
+                        )
+                    } else {
+                        entry.targets().targets().iter().any(|target| {
+                            matches!(
+                                target.choice().target,
+                                crate::targets::TargetRef::Player(seat) if matches_seat(seat)
+                            )
+                        })
+                    }
+                })
+        }
         SpellTargetShape::TargetingOnlySource => after
             .window
             .entries()

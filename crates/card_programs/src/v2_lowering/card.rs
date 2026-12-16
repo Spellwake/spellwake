@@ -4144,10 +4144,18 @@ fn lower_face_v2_inner(
                     _ => false,
                 }
             }
+            fn cost_has_tap(c: &v2::Cost) -> bool {
+                match c {
+                    v2::Cost::TapUntapped { .. } => true,
+                    v2::Cost::Or(a, b) => cost_has_tap(a) || cost_has_tap(b),
+                    _ => false,
+                }
+            }
             let prev_is_spell = ctx.is_spell_body;
             let prev_exiled_cost = ctx.has_exiled_cost_card;
             let prev_revealed_cost = ctx.has_revealed_cost_card;
             let prev_sacrificed_selected_cost = ctx.last_sacrificed_selected_cost;
+            let prev_tapped_cost = ctx.last_tapped_cost;
             ctx.is_spell_body = true;
             ctx.has_exiled_cost_card = compiled.statics.iter().any(|s| {
                 matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_exile))
@@ -4159,6 +4167,11 @@ fn lower_face_v2_inner(
                 matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_sacrifice))
             }) {
                 ctx.last_sacrificed_selected_cost = true;
+            }
+            if compiled.statics.iter().any(|s| {
+                matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_tap))
+            }) {
+                ctx.last_tapped_cost = true;
             }
             // Fold trailing `If it enters as <filter>, it enters with N <kind> counters`
             // directly into the preceding delayed return trigger so the counter applies to
@@ -4416,6 +4429,7 @@ fn lower_face_v2_inner(
                 ctx.has_exiled_cost_card = prev_exiled_cost;
                 ctx.has_revealed_cost_card = prev_revealed_cost;
                 ctx.last_sacrificed_selected_cost = prev_sacrificed_selected_cost;
+                ctx.last_tapped_cost = prev_tapped_cost;
                 let first = lowered_modes.remove(0);
                 if let ProgramKind::Spell(spell) = &mut program.kind {
                     spell.body = first;
@@ -4451,6 +4465,7 @@ fn lower_face_v2_inner(
                 ctx.has_exiled_cost_card = prev_exiled_cost;
                 ctx.has_revealed_cost_card = prev_revealed_cost;
                 ctx.last_sacrificed_selected_cost = prev_sacrificed_selected_cost;
+                ctx.last_tapped_cost = prev_tapped_cost;
                 let (body, modes) = spell_res?;
                 if let ProgramKind::Spell(spell) = &mut program.kind {
                     spell.body = body;

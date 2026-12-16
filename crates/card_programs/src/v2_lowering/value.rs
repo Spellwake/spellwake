@@ -3335,6 +3335,10 @@ fn lower_prior_action_count(
                         TriggerEventKind::Counter
                             | TriggerEventKind::SpellCast
                             | TriggerEventKind::StatusChange
+                            | TriggerEventKind::ZoneChange
+                            | TriggerEventKind::Dies
+                            | TriggerEventKind::AttackOrBlock
+                            | TriggerEventKind::Damage
                     )
                 ) {
                     Ok(EngineValueExpr::EventValue(
@@ -3360,6 +3364,9 @@ fn lower_prior_action_count(
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             }
         }
+        v2::PriorActionKind::CreatedThisWay => {
+            Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+        }
         v2::PriorActionKind::SacrificedThisWay
         | v2::PriorActionKind::DiscardedThisWay
         | v2::PriorActionKind::RevealedThisWay
@@ -3367,9 +3374,19 @@ fn lower_prior_action_count(
         | v2::PriorActionKind::MilledThisWay
         | v2::PriorActionKind::DrawnThisWay
         | v2::PriorActionKind::SearchedThisWay
-        | v2::PriorActionKind::CreatedThisWay
         | v2::PriorActionKind::ShuffledThisWay
         | v2::PriorActionKind::PutIntoHandThisWay => {
+            if ctx.in_trigger
+                && ctx.last_moved_binding.is_none()
+                && matches!(
+                    ctx.trigger_event_kind,
+                    Some(TriggerEventKind::ZoneChange | TriggerEventKind::Dies)
+                )
+            {
+                return Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
+                ));
+            }
             Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
         }
         v2::PriorActionKind::DestroyedThisWay => Ok(EngineValueExpr::EventValue(
@@ -4975,6 +4992,38 @@ fn lower_count_expr(
             {
                 return Ok(EngineValueExpr::EventValue(EventValueKind::ChosenX));
             }
+            let is_trigger_event_prior = ctx.in_trigger
+                && ctx.last_moved_binding.is_none()
+                && matches!(
+                    ctx.trigger_event_kind,
+                    Some(TriggerEventKind::ZoneChange | TriggerEventKind::Dies)
+                )
+                && filter.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::DiscardedThisWay
+                                | v2::PriorActionKind::MilledThisWay
+                                | v2::PriorActionKind::DrawnThisWay
+                                | v2::PriorActionKind::ExiledThisWay
+                                | v2::PriorActionKind::ReturnedThisWay
+                                | v2::PriorActionKind::RevealedThisWay
+                                | v2::PriorActionKind::PutIntoHandThisWay
+                        )
+                    )
+                });
+            if is_trigger_event_prior {
+                if ef == EngineObjectFilter::any() {
+                    return Ok(EngineValueExpr::EventValue(
+                        EventValueKind::TriggerEventCount,
+                    ));
+                }
+                return Ok(EngineValueExpr::Count {
+                    zone: ValueZone::TriggerSubjects,
+                    filter: Box::new(ef),
+                    controller_scope: None,
+                });
+            }
             return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(ef)));
         }
         return Err(LoweringError::Unsupported(
@@ -5035,6 +5084,38 @@ fn lower_count_expr(
             })
         {
             return Ok(EngineValueExpr::EventValue(EventValueKind::ChosenX));
+        }
+        let is_trigger_event_prior = ctx.in_trigger
+            && ctx.last_moved_binding.is_none()
+            && matches!(
+                ctx.trigger_event_kind,
+                Some(TriggerEventKind::ZoneChange | TriggerEventKind::Dies)
+            )
+            && filter.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(
+                        v2::PriorActionKind::DiscardedThisWay
+                            | v2::PriorActionKind::MilledThisWay
+                            | v2::PriorActionKind::DrawnThisWay
+                            | v2::PriorActionKind::ExiledThisWay
+                            | v2::PriorActionKind::ReturnedThisWay
+                            | v2::PriorActionKind::RevealedThisWay
+                            | v2::PriorActionKind::PutIntoHandThisWay
+                    )
+                )
+            });
+        if is_trigger_event_prior {
+            if obj == EngineObjectFilter::any() {
+                return Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
+                ));
+            }
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::TriggerSubjects,
+                filter: Box::new(obj),
+                controller_scope: None,
+            });
         }
         return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(obj)));
     }

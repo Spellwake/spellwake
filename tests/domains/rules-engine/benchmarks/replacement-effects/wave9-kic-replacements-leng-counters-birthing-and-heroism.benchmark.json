@@ -4,11 +4,6 @@
   "title": "Wave 9 KIC Replacements: Library of Leng vs CR 118.12 Costs, Frontline Heroism + Parallel Lives 707.10e, Dockworker Drone SBAs, Hardened Scales + Vorinclex, Birthing Ritual + Darksteel Colossus, Bolt vs Murder on Dauthi Voidwalker",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -42,7 +37,7 @@
   },
   "provenance": {
     "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #404 JMmthntTl0s-01, #417/#485 NTyNE9f3hrw-01 & fFhOJsy48s4-01, #438 RMN8YCJsz2A-01, #469 a3s67IQn9xI-03, #199 Eg0tbsVso7c-01, #407 KqSdfmyvN5o-01).",
-    "scope_notes": "Covers the specified initial states and checkpoints for library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst, frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token, dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution, hardened-scales-and-vorinclex-counter-replacement-ordering-616-1, birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards, bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g."
+    "scope_notes": "Covers 6 live GameState replacement-effects scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "copy.frontline-heroism-parallel-lives-707-10e",
@@ -402,7 +397,7 @@
       ],
       "invariants": [
         {
-          "id": "library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst",
+          "id": "library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst-cr-outcome",
           "rules": [
             "118.12",
             "118.12a",
@@ -523,7 +518,7 @@
       ],
       "invariants": [
         {
-          "id": "frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token",
+          "id": "frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token-cr-outcome",
           "rules": [
             "707.10e",
             "614.6"
@@ -648,7 +643,7 @@
       ],
       "invariants": [
         {
-          "id": "dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution",
+          "id": "dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution-cr-outcome",
           "rules": [
             "704.3",
             "704.5f",
@@ -762,7 +757,7 @@
       ],
       "invariants": [
         {
-          "id": "hardened-scales-and-vorinclex-counter-replacement-ordering-616-1",
+          "id": "hardened-scales-and-vorinclex-counter-replacement-ordering-616-1-cr-outcome",
           "rules": [
             "616.1",
             "614.5",
@@ -898,7 +893,7 @@
       ],
       "invariants": [
         {
-          "id": "birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards",
+          "id": "birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards-cr-outcome",
           "rules": [
             "401.2",
             "614.1a",
@@ -1050,7 +1045,7 @@
       ],
       "invariants": [
         {
-          "id": "bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g",
+          "id": "bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g-cr-outcome",
           "rules": [
             "608.2n",
             "704.3",
@@ -1061,5 +1056,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

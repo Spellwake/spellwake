@@ -4321,7 +4321,7 @@ pub(super) fn parse_player_verb_frame(
 
     // 22. `tap or untap <subj>` / `untap(s) <subj>` / `tap(s) <subj>`
     if ts.eat_any_phrase(&[&["tap", "or", "untap"], &["taps", "or", "untaps"]]) {
-        let subject = parse_subject_ref(ts)?;
+        let subject = parse_indefinite_action_subject_ref(ts)?;
         return Ok((
             vec![prompt_choice(
                 actor,
@@ -4343,11 +4343,11 @@ pub(super) fn parse_player_verb_frame(
     }
     if ts.eat_any_word(&["untap", "untaps"]) {
         let compound_action = try_eat_and_object_state_verb(ts);
-        let first = parse_subject_ref(ts)?;
+        let first = parse_indefinite_action_subject_ref(ts)?;
         let subject = {
             let ucp = ts.checkpoint();
             if ts.eat_word("and")
-                && let Ok(second) = try_parse(ts, parse_subject_ref)
+                && let Ok(second) = try_parse(ts, parse_indefinite_action_subject_ref)
                 && (ts.is_eof()
                     || matches!(
                         ts.peek().map(|t| &t.kind),
@@ -4392,7 +4392,7 @@ pub(super) fn parse_player_verb_frame(
         }
         ts.restore(m_cp);
         let compound_action = try_eat_and_object_state_verb(ts);
-        let subject = parse_subject_ref(ts)?;
+        let subject = parse_indefinite_action_subject_ref(ts)?;
         let mut out = vec![mutate_obj(
             subject.clone(),
             ObjectMutation::Tap,
@@ -6090,6 +6090,35 @@ pub(super) fn try_parse_possessive_pt_owner(ts: &mut TokenStream<'_>) -> Option<
     }
     ts.restore(cp);
     None
+}
+
+/// Parse an imperative mutation subject, preserving indefinite singular `"a/an/another <permanent>"`
+/// (e.g. White Plume Adventurer's `"untap a creature you control"`) as `SubjectRef::Counted { count: 1 }`
+/// instead of letting `SubjectRef::Group` fall through to `ZoneSelection::All` during lowering.
+fn parse_indefinite_action_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    let starts_indefinite_singular = ts.peek_word().is_some_and(|w| {
+        w.eq_ignore_ascii_case("a")
+            || w.eq_ignore_ascii_case("an")
+            || w.eq_ignore_ascii_case("another")
+    });
+    let subj = parse_subject_ref(ts)?;
+    if starts_indefinite_singular
+        && matches!(
+            &subj,
+            SubjectRef::Group(flt) if !flt.flags.contains(crate::v2::ir::FilterFlags::AT_RANDOM)
+        )
+        && let SubjectRef::Group(flt) = subj
+    {
+        return Ok(SubjectRef::Counted {
+            filter: flt,
+            count: CountSpec {
+                count: ValueExpr::Const(1),
+                up_to: false,
+                any_number: false,
+            },
+        });
+    }
+    Ok(subj)
 }
 
 fn try_eat_and_object_state_verb(
