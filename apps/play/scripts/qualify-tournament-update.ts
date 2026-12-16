@@ -558,8 +558,12 @@ export async function verifyTournamentUpdate(
           .getByRole("button", { name: "Leave table", exact: true })
           .click();
         await page.waitForURL(runtime.origin + hub);
+        // TournamentHubPage polls /v1/events/:id on a 3s interval controlled by
+        // the fake clock; advance once after returning from the table so the
+        // cached round view always refreshes to "Victory" under CI load.
+        await page.clock.fastForward(4_000);
         await expect(current.getByRole("heading")).toHaveText("Victory", {
-          timeout: 10000,
+          timeout: 20_000,
         });
         if (round === 3)
           await expect(current).toContainText("Waiting for final results");
