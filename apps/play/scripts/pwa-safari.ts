@@ -1,8 +1,48 @@
 /** Loopback-only Safari probe for a disposable CI iPhone simulator. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import { preview } from "vite";
+
+const execFileAsync = promisify(execFile);
+
+export interface OpenSimulatorUrlOptions {
+  attempts?: number;
+  delayMs?: number;
+  isSettled?: () => boolean;
+  sleep?: (ms: number) => Promise<void>;
+  log?: (message: string) => void;
+}
+
+export async function openSimulatorUrlWithRetry(
+  openUrl: () => Promise<void>,
+  options: OpenSimulatorUrlOptions = {},
+): Promise<void> {
+  const attempts = options.attempts ?? 3;
+  const delayMs = options.delayMs ?? 5000;
+  const isSettled = options.isSettled ?? (() => false);
+  const sleep =
+    options.sleep ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const log = options.log ?? ((message: string) => console.warn(message));
+
+  for (let attempt = 1; attempt <= attempts; ++attempt) {
+    if (isSettled()) return;
+    try {
+      await openUrl();
+      return;
+    } catch (error) {
+      if (isSettled()) return;
+      if (attempt >= attempts) throw error;
+      const detail = error instanceof Error ? error.message : String(error);
+      log(
+        `Safari openurl attempt ${attempt}/${attempts} failed; retrying in ${delayMs}ms: ${detail}`,
+      );
+      await sleep(delayMs);
+    }
+  }
+}
 
 // This function runs in Mobile Safari. The iframe loads the unmodified build.
 async function probe() {
@@ -50,15 +90,17 @@ export async function safari(root: string, outDir: string) {
   assert(
     process.env.GITHUB_ACTIONS === "true" && process.platform === "darwin",
   );
-  const sim = (...args: string[]) =>
-    execFileSync("xcrun", ["simctl", ...args], {
-      encoding: "utf8",
-      timeout: 180000,
-    });
+  const sim = async (...args: string[]) =>
+    (
+      await execFileAsync("xcrun", ["simctl", ...args], {
+        encoding: "utf8",
+        timeout: 180000,
+      })
+    ).stdout;
   const devices: Record<
     string,
     { name: string; udid: string; state: string }[]
-  > = JSON.parse(sim("list", "devices", "available", "--json")).devices;
+  > = JSON.parse(await sim("list", "devices", "available", "--json")).devices;
   const phone = Object.entries(devices)
     .filter(([runtime]) => runtime.includes(".iOS-"))
     .sort(([a], [b]) => b.localeCompare(a, "en", { numeric: true }))
@@ -69,10 +111,16 @@ export async function safari(root: string, outDir: string) {
     );
   assert(phone, "Install an iPhone simulator runtime on the runner");
   const path = "/" + randomUUID();
-  let done: (result: string) => void;
+  let settled = false;
+  let resolveResult!: (result: string) => void;
   const result = new Promise<string>((resolve) => {
-    done = resolve;
+    resolveResult = resolve;
   });
+  const done = (value: string) => {
+    if (settled) return;
+    settled = true;
+    resolveResult(value);
+  };
   const server = await preview({
     root,
     configFile: false,
@@ -109,11 +157,17 @@ export async function safari(root: string, outDir: string) {
   });
   try {
     console.log("Launching Safari on", phone.name);
-    sim("bootstatus", phone.udid, "-b");
-    sim(
-      "openurl",
-      phone.udid,
-      new URL(path, server.resolvedUrls!.local[0]).href,
+    await sim("bootstatus", phone.udid, "-b");
+    const targetUrl = new URL(path, server.resolvedUrls!.local[0]).href;
+    await openSimulatorUrlWithRetry(
+      async () => {
+        await sim("openurl", phone.udid, targetUrl);
+      },
+      {
+        attempts: 3,
+        delayMs: 5000,
+        isSettled: () => settled,
+      },
     );
     const timeout = setTimeout(() => done("Safari probe timed out"), 150000);
     const outcome = await result;
@@ -124,6 +178,10 @@ export async function safari(root: string, outDir: string) {
     );
   } finally {
     await server.close();
-    sim("shutdown", phone.udid);
+    try {
+      await sim("shutdown", phone.udid);
+    } catch {
+      // Ignore cleanup errors if the simulator never finished booting.
+    }
   }
 }

@@ -79,6 +79,20 @@ jobs:
       - name: Start isolated Postgres 17
         shell: bash
         run: |
+          pulled=""
+          for attempt in 1 2; do
+            for image in mirror.gcr.io/library/postgres:17 public.ecr.aws/docker/library/postgres:17 postgres:17; do
+              if docker pull "$image"; then
+                if [ "$image" != "postgres:17" ]; then
+                  docker tag "$image" postgres:17
+                fi
+                pulled="$image"
+                break 2
+              fi
+            done
+            sleep 5
+          done
+          test -n "$pulled"
           docker run --rm --detach --name spellwake-application-db \
             --cidfile "$RUNNER_TEMP/spellwake-postgres.cid" \
             --publish 127.0.0.1:55439:5432 \

@@ -364,6 +364,9 @@ export async function verifyTournamentUpdate(
           );
         });
       }
+      // Disable entrance/logo motion so modal actions settle immediately under
+      // fake-clock ticks and CI software rendering.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.clock.install();
       const shot = async (name: string) => {
         if (report)
@@ -604,10 +607,21 @@ export async function verifyTournamentUpdate(
           [{ kind: "pass" }],
         );
         won = true;
-        for (let i = 0; i < 3; i++) await page.clock.fastForward(5_000);
-        await page
-          .getByRole("button", { name: "Leave table", exact: true })
-          .click();
+        const leaveTable = page.getByRole("button", {
+          name: "Leave table",
+          exact: true,
+        });
+        await expect
+          .poll(
+            async () => {
+              if (await leaveTable.isVisible()) return true;
+              await page.clock.fastForward(5_000);
+              return await leaveTable.isVisible();
+            },
+            { timeout: 30_000, intervals: [200, 300, 500] },
+          )
+          .toBe(true);
+        await leaveTable.click({ timeout: 30_000 });
         await page.waitForURL(runtime.origin + hub);
         await waitForEventHubRefresh((detail) =>
           detail.pairings.some(

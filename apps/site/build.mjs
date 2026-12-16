@@ -53,15 +53,19 @@ const runtime =
   process.env.SPELLWAKE_RUNTIME_ASSETS ||
   process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR ||
   join(homedir(), ".cache", "sw-app-runtime");
+const stagedSiteMedia = resolve(root, "../../.release-assets/site");
 const video = process.env.SITE_VIDEO
   ? resolve(process.env.SITE_VIDEO)
-  : join(root, "media", "gameplay.mp4");
+  : release && existsSync(join(stagedSiteMedia, "gameplay.mp4"))
+    ? join(stagedSiteMedia, "gameplay.mp4")
+    : join(root, "media", "gameplay.mp4");
 const tmp = join(root, "media");
 if (inline && process.argv.includes("--serve"))
   throw new Error("Serve the static build without --portable.");
 if (release) {
   await import("../play/scripts/public-web-check");
-  if (!process.env.SITE_VIDEO) throw new Error("Supply the release clip explicitly with SITE_VIDEO.");
+  if (!process.env.SITE_VIDEO && !existsSync(join(stagedSiteMedia, "gameplay.mp4")))
+    throw new Error("Supply the release clip explicitly with SITE_VIDEO or run bun run site:release:media.");
 }
 function runtimePath(name) {
   if (!release && name.startsWith("backgrounds/") && existsSync(join(tmp, name))) return join(tmp, name);
@@ -79,6 +83,12 @@ mkdirSync(tmp, { recursive: true });
 mkdirSync(dist, { recursive: true });
 if (!existsSync(video)) throw new Error("Provide an MP4 using SITE_VIDEO or media/gameplay.mp4.");
 // Keep the stand-in texture for the particles in sync with the start of the clip.
+const openingFrame = join(tmp, "opening.jpg");
+const preExtractedOpening = process.env.SITE_OPENING_IMAGE
+  ? resolve(process.env.SITE_OPENING_IMAGE)
+  : release && !process.env.SITE_VIDEO && existsSync(join(stagedSiteMedia, "opening.jpg"))
+    ? join(stagedSiteMedia, "opening.jpg")
+    : null;
 const result = spawnSync(
   "ffmpeg",
   [
@@ -93,12 +103,17 @@ const result = spawnSync(
     "2",
     "-update",
     "1",
-    join(tmp, "opening.jpg"),
+    openingFrame,
   ],
   { stdio: "inherit" },
 );
-if (result.error || result.status !== 0)
-  throw result.error ?? new Error("Could not extract the first video frame.");
+if (result.error || result.status !== 0) {
+  if (preExtractedOpening && existsSync(preExtractedOpening)) {
+    writeFileSync(openingFrame, readFileSync(preExtractedOpening));
+  } else {
+    throw result.error ?? new Error("Could not extract the first video frame.");
+  }
+}
 const bundle = await Bun.build({
   entrypoints: [join(root, "src/main.ts")],
   format: "iife",
