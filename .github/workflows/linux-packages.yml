@@ -14,6 +14,7 @@ on:
         type: string
         required: false
   pull_request:
+    branches: [staging, main]
     paths:
       - .github/workflows/linux-packages.yml
       - scripts/qualify-linux-package.py
@@ -87,6 +88,8 @@ jobs:
                       if expected or requested:
                           raise SystemExit('The source Linux build failed; no package can be qualified.')
                       continue
+                  if expected and run['status'] == 'completed' and not any(job['name'] == 'Desktop linux-x64' and job['conclusion'] == 'success' for job in jobs):
+                      raise SystemExit('The source application workflow completed without a Linux desktop build.')
                   if not any(job['name'] == 'Desktop linux-x64' and job['conclusion'] == 'success' for job in jobs):
                       continue
                   artifacts = api(f'repos/{repository}/actions/runs/{run_id}/artifacts')['artifacts']
