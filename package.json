@@ -57,7 +57,7 @@
     "release:config": "bun apps/play/scripts/release-config.ts",
     "web:build": "bun run --cwd apps/play build --mode web && bun apps/play/scripts/web-manifest.ts",
     "web:qualify": "node apps/play/scripts/qualify-web.ts",
-    "release:test": "bun test apps/play/scripts/release-preflight.test.ts apps/play/scripts/desktop-installers.test.ts",
+    "release:test": "bun test apps/play/scripts/release-preflight.test.ts apps/play/scripts/desktop-installers.test.ts apps/play/scripts/pwa-safari.test.ts",
     "release:assets": "bun apps/play/scripts/fetch-release-assets.ts",
     "web:release:check": "bun apps/play/scripts/public-web-check.ts",
     "controls:build": "bun run --cwd apps/control-gallery build",
