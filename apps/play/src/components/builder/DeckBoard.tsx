@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { ActionButton, ActionMenu, RadioGroup } from "@spellwake/ui";
 import {
   Check,
+  CheckToSlot,
   ChevronDown,
   Grip,
   Layers,
@@ -21,6 +22,7 @@ import {
   X,
 } from "@spellwake/ui/icons";
 import { dividerBottom } from "@spellwake/ui/tokens";
+import { BuilderListRowContent } from "./BuilderListRowContent";
 import { CardCostPips } from "../CardSearchPane";
 import type {
   BuilderListGroup,
@@ -41,7 +43,8 @@ export type DeckBoardActions = {
   changeDensity: (value: Density) => void;
   collapse: (labels: string[]) => void;
   marked: readonly string[];
-  mark: (ids: string[]) => void;
+  selecting: boolean;
+  mark: (ids: string[] | null) => void;
   move: (ids: readonly string[], to: string) => void;
   tag: (ids: readonly string[]) => void;
   hover: (id: string | null) => void;
@@ -56,8 +59,8 @@ export function ViewPicker({ board }: { board: DeckBoardActions }) {
       value={board.view}
       onValueChange={board.changeView}
       options={[
-        { value: "cards", label: "Stacks", icon: <Layers /> },
         { value: "list", label: "List", icon: <LayoutList /> },
+        { value: "cards", label: "Stacks", icon: <Layers /> },
         { value: "grid", label: "Grid", icon: <Grip /> },
       ]}
     />
@@ -76,37 +79,111 @@ export function DisplayMenu({
   const expand = groups.some((group) => collapsed.includes(group.label));
   const sizes: Density[] = ["Compact", "Standard", "Large"];
   return (
-    <ActionMenu
-      heading="Display density"
-      label="Deck display"
-      trigger={
-        <ActionButton
-          treatment="compact-form"
-          className={s.iconOnly}
-          aria-label="Display density"
-          icon={<SlidersHorizontal />}
-        />
-      }
-      commands={[
-        ...sizes.map((value) => ({
-          id: value,
-          label: value,
-          current: value === board.density,
-          trailing: board.density === value ? <Check /> : null,
-        })),
-        {
-          id: "toggle",
-          label: expand ? "Expand all" : "Collapse all",
-          dividerBefore: true,
-          disabled: !groups.length,
-        },
-      ]}
-      onCommand={(id) => {
-        const size = sizes.find((d) => id === d);
-        if (size) board.changeDensity(size);
-        else board.collapse(expand ? [] : groups.map((g) => g.label));
-      }}
-    />
+    <div className={b.displayTools}>
+      <ActionButton
+        treatment="compact-form"
+        className={s.iconOnly}
+        aria-label="Select multiple"
+        title="Select multiple"
+        icon={<CheckToSlot />}
+        disabled={!groups.some((g) => g.entries.some((e) => !e.hideStepper))}
+        onClick={() => board.mark([])}
+      />
+      <ActionMenu
+        heading="Display density"
+        label="Deck display"
+        trigger={
+          <ActionButton
+            treatment="compact-form"
+            className={s.iconOnly}
+            aria-label="Display density"
+            icon={<SlidersHorizontal />}
+          />
+        }
+        commands={[
+          ...sizes.map((value) => ({
+            id: value,
+            label: value,
+            current: value === board.density,
+            trailing: board.density === value ? <Check /> : null,
+          })),
+          {
+            id: "toggle",
+            label: expand ? "Expand all" : "Collapse all",
+            dividerBefore: true,
+            disabled: !groups.length,
+          },
+        ]}
+        onCommand={(id) => {
+          const size = sizes.find((d) => id === d);
+          if (size) board.changeDensity(size);
+          else board.collapse(expand ? [] : groups.map((g) => g.label));
+        }}
+      />
+    </div>
+  );
+}
+
+export function SelectionToolbar({
+  board,
+  groups,
+  sections,
+  activeSection,
+}: Pick<
+  BoardProps<BuilderListItem>,
+  "board" | "groups" | "sections" | "activeSection"
+>) {
+  const { marked, mark } = board;
+  const ids = [
+    ...new Set(
+      groups.flatMap((g) =>
+        g.entries.filter((e) => !e.hideStepper).map((e) => e.id),
+      ),
+    ),
+  ];
+  const all = ids.length > 0 && ids.every((id) => marked.includes(id));
+  return (
+    <div className={b.bulk} role="group" aria-label="Multi-select actions">
+      <strong aria-live="polite">
+        <CheckToSlot />
+        {marked.length} selected
+      </strong>
+      <ActionButton
+        treatment="compact-form"
+        disabled={!ids.length}
+        onClick={() => mark(all ? [] : ids)}
+      >
+        {all ? "Clear all" : "Select all"}
+      </ActionButton>
+      <ActionButton
+        treatment="compact-form"
+        icon={<Tag />}
+        disabled={!marked.length}
+        onClick={() => board.tag(marked)}
+      >
+        Tags
+      </ActionButton>
+      <ActionMenu
+        label="Move selected cards"
+        trigger={
+          <ActionButton treatment="compact-form" disabled={!marked.length}>
+            Move to <ChevronDown />
+          </ActionButton>
+        }
+        commands={sections
+          .filter((sec) => sec.id !== activeSection)
+          .map((sec) => ({ id: sec.id, label: sec.label }))}
+        onCommand={(to) => board.move(marked, to)}
+      />
+      <ActionButton
+        treatment="compact-form"
+        className={s.iconOnly}
+        icon={<X />}
+        aria-label="Exit multi-select"
+        title="Exit multi-select (Esc)"
+        onClick={() => mark(null)}
+      />
+    </div>
   );
 }
 
@@ -177,12 +254,9 @@ export function DeckBoard<T extends BuilderListItem>({
   }, []);
   const list = view === "list";
   const grid = view === "grid";
-  const min = (
-    list
-      ? { Compact: 229, Standard: 291, Large: 536 }
-      : { Compact: 137, Standard: 172, Large: 226 }
-  )[density];
-  const count = Math.max(1, Math.floor((width + 16) / min));
+  const fullList = list && density !== "Compact";
+  const min = list ? 291 : { Compact: 137, Standard: 172, Large: 226 }[density];
+  const count = fullList ? 1 : Math.max(1, Math.floor((width + 16) / min));
   const destinations = sections.filter((s) => s.id !== activeSection);
   const singleGroup =
     groups.filter((g) => !g.entries[0]?.hideStepper).length === 1;
@@ -213,8 +287,14 @@ export function DeckBoard<T extends BuilderListItem>({
   function renderCard(entry: T, row: boolean, label: string) {
     const key = JSON.stringify([label, entry.id]);
     const { id, name, hideStepper: role } = entry;
-    const selected = id === selectedEntryId;
+    const selecting = board.selecting && !role;
+    const selected = !board.selecting && id === selectedEntryId;
     const checked = marked.includes(id);
+    const check = selecting ? (
+      <span aria-hidden="true" className={b.checkbox}>
+        {checked && <Check />}
+      </span>
+    ) : null;
     const matches = bucket !== null && entryCurveBucketIndex(entry) === bucket;
     const ids = targets(id);
     const actions = (
@@ -232,11 +312,12 @@ export function DeckBoard<T extends BuilderListItem>({
       <div
         key={id}
         data-entry-id={id}
-        data-selected={selected || undefined}
+        data-selected={selected || checked || undefined}
         data-marked={checked || undefined}
+        data-editable={!role || undefined}
         className={
           row
-            ? `${b.row} ${curve.curveRow}`
+            ? `${fullList ? s.listRow : b.row} ${curve.curveRow}`
             : `${s.stackCard} ${b.face} ${curve.curveStackCard}`
         }
         data-curve-match={matches || undefined}
@@ -247,7 +328,7 @@ export function DeckBoard<T extends BuilderListItem>({
         }}
         onPointerLeave={() => board.hover(null)}
         onContextMenu={(event) => {
-          if (!role) {
+          if (!role && !selecting) {
             event.preventDefault();
             setMenu(key);
           }
@@ -256,7 +337,11 @@ export function DeckBoard<T extends BuilderListItem>({
         <button
           type="button"
           className={s.rowSelect}
-          aria-label={entry.ariaLabel}
+          aria-label={
+            selecting
+              ? `Select ${name}, ${entry.quantity} ${entry.quantity === "1" ? "copy" : "copies"}`
+              : entry.ariaLabel
+          }
           aria-pressed={selected || checked}
           onPointerDown={(event) => {
             didDrag.current = false;
@@ -300,16 +385,28 @@ export function DeckBoard<T extends BuilderListItem>({
           onPointerCancel={cancelDrag}
           onClick={(event) => {
             if (event.detail && didDrag.current) return;
-            if (!role && (event.ctrlKey || event.metaKey || marked.length))
+            if (!role && (event.ctrlKey || event.metaKey || selecting))
               toggle(id);
             else onSelectEntry(entry);
           }}
         />
-        {row ? (
+        {fullList ? (
+          <BuilderListRowContent
+            entry={entry}
+            onIncreaseEntry={onIncreaseEntry}
+            onDecreaseEntry={onDecreaseEntry}
+            selectionControl={
+              selecting ? (
+                <span className={b.selectionCount}>
+                  {check}
+                  {entry.quantity}
+                </span>
+              ) : undefined
+            }
+          />
+        ) : row ? (
           <>
-            <span className={b.number}>
-              {checked ? <Check /> : entry.quantity}
-            </span>
+            <span className={b.number}>{check ?? entry.quantity}</span>
             {entry.artUrl ? (
               <img
                 className={s.thumb}
@@ -340,10 +437,9 @@ export function DeckBoard<T extends BuilderListItem>({
                 decoding="async"
               />
             )}
-            {(checked || Number(entry.quantity) > 1) && (
-              <span className={s.stackQtyBadge}>
-                {checked ? <Check /> : `×${entry.quantity}`}
-              </span>
+            {check}
+            {Number(entry.quantity) > 1 && (
+              <span className={s.stackQtyBadge}>{`×${entry.quantity}`}</span>
             )}
             {(entry.invalidMark ?? entry.statusMark) && (
               <span className={s.stackInvalid}>
@@ -352,9 +448,13 @@ export function DeckBoard<T extends BuilderListItem>({
             )}
           </>
         )}
-        {!role && (
-          <span className={b.quick} data-open={menu === key || undefined}>
-            {!marked.length && (
+        {!role && !selecting && (
+          <span
+            data-inline-stepper=""
+            className={b.quick}
+            data-open={menu === key || undefined}
+          >
+            {!fullList && (
               <>
                 <button
                   type="button"
@@ -389,7 +489,7 @@ export function DeckBoard<T extends BuilderListItem>({
             {menu === key ? (
               <ActionMenu
                 defaultOpen
-                heading={ids.length > 1 ? `${ids.length} selected` : name}
+                heading={name}
                 label={`Actions for ${name}`}
                 trigger={actions}
                 onOpenChange={(open) => {
@@ -397,20 +497,16 @@ export function DeckBoard<T extends BuilderListItem>({
                 }}
                 commands={[
                   { id: "inspect", label: "Inspect" },
-                  ...(ids.length === 1
-                    ? [
-                        ...(entry.canIncrease !== false
-                          ? [{ id: "add", label: "Add a copy", trailing: "+" }]
-                          : []),
-                        {
-                          id: "subtract",
-                          label: entry.removeOnDecrease
-                            ? "Remove card"
-                            : "Remove a copy",
-                          trailing: "−",
-                        },
-                      ]
+                  ...(entry.canIncrease !== false
+                    ? [{ id: "add", label: "Add a copy", trailing: "+" }]
                     : []),
+                  {
+                    id: "subtract",
+                    label: entry.removeOnDecrease
+                      ? "Remove card"
+                      : "Remove a copy",
+                    trailing: "−",
+                  },
                   ...destinations.map((sec, i) => ({
                     id: sec.id,
                     label: "Move to " + sec.label,
@@ -424,7 +520,7 @@ export function DeckBoard<T extends BuilderListItem>({
                   },
                   {
                     id: "mark",
-                    label: checked ? "Deselect" : "Select multiple",
+                    label: "Select multiple",
                     trailing: "Ctrl click",
                   },
                 ]}
@@ -465,37 +561,9 @@ export function DeckBoard<T extends BuilderListItem>({
         <div hidden aria-hidden ref={ghost} className={b.dragLabel} />,
         document.body,
       )}
-      {marked.length > 0 && (
-        <div className={b.bulk}>
-          <strong>{marked.length} selected</strong>
-          <ActionButton
-            treatment="compact-form"
-            icon={<Tag />}
-            onClick={() => board.tag(marked)}
-          >
-            Tags
-          </ActionButton>
-          {destinations.map((sec) => (
-            <ActionButton
-              key={sec.id}
-              treatment="compact-form"
-              onClick={() => board.move(marked, sec.id)}
-            >
-              {sec.label}
-            </ActionButton>
-          ))}
-          <ActionButton
-            treatment="compact-form"
-            className={s.iconOnly}
-            icon={<X />}
-            aria-label="Clear selection"
-            onClick={() => board.mark([])}
-          />
-        </div>
-      )}
       <div className={b.columns}>
         {columns.map((column, index) => (
-          <div key={index} className={b.column}>
+          <div key={index} className={fullList ? undefined : b.column}>
             {column.groups.map((group) => {
               const open = !collapsed.includes(group.label);
               const leader = !!group.entries[0]?.hideStepper;
@@ -503,19 +571,30 @@ export function DeckBoard<T extends BuilderListItem>({
               const spread = singleGroup && !grid && !leader && count > 1;
               const chunkSize = Math.ceil(group.entries.length / count);
               return (
-                <div key={group.label}>
+                <div
+                  key={group.label}
+                  className={fullList ? s.group : undefined}
+                >
                   <button
                     type="button"
-                    className={`${b.heading} ${dividerBottom}`}
+                    className={
+                      fullList ? s.groupHead : `${b.heading} ${dividerBottom}`
+                    }
                     aria-expanded={open}
                     onClick={() => onToggleGroup(group.label)}
                   >
                     <ChevronDown />
                     <span>{group.label}</span>
-                    <span className={b.count}>{group.count}</span>
+                    <span className={fullList ? s.groupCount : b.count}>
+                      {group.count}
+                    </span>
                   </button>
                   {open &&
-                    (spread ? (
+                    (fullList ? (
+                      group.entries.map((entry) =>
+                        renderCard(entry, true, group.label),
+                      )
+                    ) : spread ? (
                       <div className={b.columns}>
                         {Array.from({ length: count }, (_, i) => (
                           <div key={i} className={list ? b.rows : b.stack}>

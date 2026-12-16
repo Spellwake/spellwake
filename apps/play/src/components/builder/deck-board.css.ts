@@ -104,12 +104,50 @@ globalStyle(`${face} ${s.stackQtyBadge}`, {
   minWidth: "24px",
   paddingInline: "4px",
 });
-globalStyle(`${face}[data-marked] ${s.stackQtyBadge}`, {
-  top: "3px",
-  opacity: 1,
-  right: "auto",
-  left: "3px",
+const largeRow = `${board}[data-view=list][data-density=Large] ${s.listRow}`;
+const narrowLargeRow = { gridTemplateColumns: "auto 56px minmax(0,1fr) auto" };
+globalStyle(largeRow, {
+  minHeight: "66px",
+  containIntrinsicBlockSize: "auto 66px",
+  fontSize: t.type.xl,
+  gridTemplateColumns: "auto 84px minmax(0,1.2fr) minmax(0,0.85fr) 136px",
+  "@container": {
+    "builder (inline-size < 75rem)": narrowLargeRow,
+    "deck-list (inline-size < 31rem)": narrowLargeRow,
+  },
 });
+globalStyle(`${largeRow} ${s.thumb}`, { width: "100%", height: "48px" });
+globalStyle(`${board} ${s.listRow}[data-editable] ${s.rowEnd}`, {
+  paddingRight: "26px",
+  "@container": { "deck-list (inline-size < 31rem)": { paddingRight: 0 } },
+});
+export const selectionCount = style({
+  display: "flex",
+  alignItems: "center",
+  width: "82px",
+  gap: t.space.md,
+  paddingLeft: t.space.sm,
+  font: `600 ${t.type.md}/1 ${t.font.face}`,
+  color: t.ink.secondary,
+});
+export const checkbox = style({
+  display: "grid",
+  placeItems: "center",
+  width: "20px",
+  height: "20px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.ink.muted}`,
+  background: t.glass.elevated,
+  pointerEvents: "none",
+  selectors: {
+    [`[data-marked=true] &`]: {
+      color: t.ink.goldBright,
+      borderColor: t.color.gold,
+    },
+    [`${face} &`]: { position: "absolute", left: "4px", top: "4px" },
+  },
+});
+globalStyle(`${checkbox} svg`, { width: t.type.md, height: t.type.md });
 export const rows = style({
   display: "flex",
   flexDirection: "column",
@@ -133,20 +171,10 @@ export const row = style({
       boxShadow: `inset 0 0 0 1px ${t.chrome.selectedBorder}`,
       color: t.ink.goldBright,
     },
-    [`${board}[data-density=Compact] &`]: {
-      minHeight: "34px",
-      fontSize: t.type.md,
-      gridTemplateColumns: "20px 36px minmax(0,1fr) auto",
-      gap: "5px",
-    },
-    [`${board}[data-density=Large] &`]: {
-      minHeight: "54px",
-      fontSize: t.type.xl,
-    },
   },
 });
 globalStyle(`${row} > img`, { width: "100%", height: "32px" });
-globalStyle(`${board}[data-density=Compact] ${row} > img`, { height: "24px" });
+
 globalStyle(`${row} > :not(button):not(:last-child)`, {
   pointerEvents: "none",
 });
@@ -173,11 +201,12 @@ export const quick = style({
   opacity: 0,
   pointerEvents: "none",
   selectors: {
-    [`${face}:hover &, ${row}:hover &, &:focus-within, &[data-open]`]: {
-      opacity: 1,
-      pointerEvents: "auto",
-    },
-    [`${row} &`]: { top: "50%", transform: "translateY(-50%)" },
+    [`${s.listRow}:hover &, ${face}:hover &, ${row}:hover &, &:focus-within, &[data-open]`]:
+      {
+        opacity: 1,
+        pointerEvents: "auto",
+      },
+    [`${s.listRow} &, ${row} &`]: { top: "50%", transform: "translateY(-50%)" },
   },
 });
 export const quickButton = style({
@@ -200,23 +229,53 @@ globalStyle(
   `${quickButton} svg, ${number} svg, ${face} ${s.stackQtyBadge} svg`,
   { width: t.type.md, height: t.type.md },
 );
-export const bulk = style({
+export const displayTools = style({
   display: "flex",
-  flexWrap: "wrap",
   alignItems: "center",
   gap: t.space.sm,
-  position: "sticky",
-  top: 0,
-  zIndex: 5,
-  padding: t.space.sm,
-  marginBottom: t.space.sm,
-  background: t.glass.elevated,
-  backdropFilter: t.effect.backdrop,
+});
+export const bulk = style({
+  display: "flex",
+  minHeight: "44px",
+  "@container": {
+    "deck (inline-size < 31rem)": {
+      display: "grid",
+      gridTemplateColumns: "repeat(3, minmax(0,1fr))",
+      gridTemplateRows: "minmax(44px,auto) auto",
+    },
+  },
+  alignItems: "center",
+  gap: t.space.sm,
   color: t.ink.primary,
   font: `500 ${t.type.md}/1.3 ${t.font.face}`,
-  borderRadius: t.radius.sm,
 });
-globalStyle(`${bulk} strong`, { marginRight: "auto" });
+globalStyle(`${bulk} strong`, {
+  marginRight: "auto",
+  display: "flex",
+  alignItems: "center",
+  gap: t.space.sm,
+  color: t.ink.goldBright,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  "@container": { "deck (inline-size < 31rem)": { gridColumn: "1/3" } },
+});
+globalStyle(`${bulk} > :last-child`, {
+  "@container": {
+    "deck (inline-size < 31rem)": {
+      gridColumn: 3,
+      gridRow: 1,
+      justifySelf: "end",
+    },
+  },
+});
+globalStyle(`${bulk} svg`, { width: t.type.lg, height: t.type.lg });
+globalStyle(`${bulk} button`, {
+  paddingInline: t.space.sm,
+  fontSize: t.type.md,
+});
+globalStyle(`${bulk} button:not(${s.iconOnly})`, {
+  "@container": { "deck (inline-size < 31rem)": { width: "100%" } },
+});
 export const toolbar = style({
   gap: "8px",
   "@container": {

@@ -96,8 +96,8 @@ export function DeckTagDialog({
           </div>
         )}
         <p className={b.note}>
-          Separate tags with commas. Tags are stored on this device when you
-          save the deck.
+          Group cards by role, like Ramp or Removal. Separate multiple tags with
+          commas. Tags stay on this device when you save the deck.
         </p>
       </form>
     </Dialog>

@@ -208,12 +208,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     useDeckHistory(saved);
   const [density, setDensity] = useState<Density>("Standard");
   const [mana, setMana] = useState("MV");
-  const [markedIds, mark] = useState<string[]>([]);
+  const [markedIds, mark] = useState<string[] | null>(null);
   const [tagIds, tag] = useState<readonly string[]>([]);
   const [hover, setHover] = useState<Selection>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [section, setSection] = useState<BuilderSection>("main");
-  const [view, setView] = useState<DeckView>("cards");
+  const [view, setView] = useState<DeckView>("list");
   const [groupBy, setGroupBy] = useState<DeckGrouping>("type");
   const [sortBy, setSortBy] = useState<DeckSort>("name");
   const [collapsed, setCollapsed] = useState<readonly string[]>([]);
@@ -986,7 +986,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     if (isRole(current.section)) return;
     setHover(null);
     if (direction === "left" && copiesOf(current) === 1n) {
-      mark((ids) => ids.filter((id) => id !== current.id));
+      mark((ids) => ids?.filter((id) => id !== current.id) ?? null);
     }
     if (direction === "right") {
       if (modifiers.shift || modifiers.ctrlOrMeta) {
@@ -1081,7 +1081,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }
   };
 
-  const marked = markedIds.filter((id) =>
+  const marked = (markedIds ?? []).filter((id) =>
     draft.lines.some((line) => line.id === id && line.section === section),
   );
   const tagLines = draft.lines.filter((line) => tagIds.includes(line.id));
@@ -1110,7 +1110,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       draft.lines,
     );
     setDraft({ ...draft, lines });
-    mark([]);
+    mark(null);
     setHover(null);
     setQuantityDraft(null);
     setQuantityError(null);
@@ -1126,7 +1126,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   };
   const changeHistory = (direction: "undo" | "redo") => {
     travel(direction);
-    mark([]);
+    mark(null);
     setHover(null);
     setQuantityDraft(null);
     setQuantityError(null);
@@ -1157,14 +1157,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         return;
       }
       if (key === "escape") {
-        mark([]);
+        mark(null);
         return;
       }
       if (key === "t" && marked.length) {
         tag(marked);
         return;
       }
-      if (!selectedEntry || selectedEntry.section !== section) return;
+      if (markedIds || !selectedEntry || selectedEntry.section !== section)
+        return;
       if (key === "t") tag([selectedEntry.id]);
       if (key === "+" || key === "=" || key === "-") {
         event.preventDefault();
@@ -2060,7 +2061,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           setQuantityError(null);
           setSection(sec as BuilderSection);
           setCollapsed([]);
-          mark([]);
+          mark(null);
           setSelection(null);
           hasExplicitSelectionRef.current = false;
         }}
@@ -2070,6 +2071,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           density,
           changeDensity: setDensity,
           collapse: setCollapsed,
+          selecting: markedIds !== null,
           marked,
           mark,
           tag,
@@ -2166,7 +2168,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           return () => {
             setSection(isRole(line.section) ? "main" : line.section);
             setCollapsed([]);
-            mark([]);
+            mark(null);
             setSelection({ origin: "deck", entryId: line.id });
             setPane("deck");
             focusBuilderEntry(deckScrollRef, line.id);
@@ -2220,7 +2222,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               tags: updateTags(current.tags ?? {}, tagLines, remove, add),
             }));
             tag([]);
-            mark([]);
+            mark(null);
           }}
         />
       )}

@@ -25,7 +25,7 @@ import {
 import { EmptyState, RadioGroup, SelectMenu, TabBar } from "@spellwake/ui";
 import { dividerBottom } from "@spellwake/ui/tokens";
 import { builderCurveExpandedAtom } from "../../atoms/builder-curve";
-import { CardCostPips } from "../CardSearchPane";
+import { BuilderListRowContent } from "./BuilderListRowContent";
 import { BuilderManaCurveDock } from "./BuilderManaCurveDock";
 import {
   computeManaCurve,
@@ -37,6 +37,7 @@ import * as s from "../../routes/builder/builder.css";
 import {
   DeckBoard,
   DisplayMenu,
+  SelectionToolbar,
   ViewPicker,
   type DeckBoardActions,
 } from "./DeckBoard";
@@ -259,69 +260,15 @@ const MemoListRow = memo(function MemoListRow({
         aria-pressed={isSelected}
         onClick={() => handlersRef.current.onSelectEntry(entry)}
       />
-      {entry.hideStepper ? (
-        <span className={s.quantity}>{entry.quantity}</span>
-      ) : (
-        <span className={s.inlineStepper} data-inline-stepper="">
-          <button
-            type="button"
-            className={s.inlineStepperBtn}
-            aria-label={
-              entry.removeOnDecrease
-                ? `Remove ${entry.name}`
-                : `Decrease ${entry.name}`
-            }
-            onClick={(event) => {
-              event.stopPropagation();
-              handlersRef.current.onDecreaseEntry(entry, {
-                shift: event.shiftKey,
-                ctrlOrMeta: event.ctrlKey || event.metaKey,
-              });
-            }}
-          >
-            {entry.removeOnDecrease ? (
-              <Trash2 aria-hidden="true" />
-            ) : (
-              <Minus aria-hidden="true" />
-            )}
-          </button>
-          <span className={s.inlineStepperCount}>{entry.quantity}</span>
-          <button
-            type="button"
-            className={s.inlineStepperBtn}
-            aria-label={`Increase ${entry.name}`}
-            disabled={entry.canIncrease === false}
-            onClick={(event) => {
-              event.stopPropagation();
-              handlersRef.current.onIncreaseEntry(entry, {
-                shift: event.shiftKey,
-                ctrlOrMeta: event.ctrlKey || event.metaKey,
-              });
-            }}
-          >
-            <Plus aria-hidden="true" />
-          </button>
-        </span>
-      )}
-      {entry.artUrl ? (
-        <img
-          className={s.thumb}
-          src={entry.artUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-        />
-      ) : (
-        <span className={s.thumb} aria-hidden="true" />
-      )}
-      <span className={s.cardNameGroup}>
-        <span className={s.cardName}>{entry.name}</span>
-        {!entry.invalidMark && entry.statusMark}
-      </span>
-      <span className={s.cardType}>{entry.subLabel ?? ""}</span>
-      <span className={s.rowEnd}>
-        {entry.invalidMark ?? <CardCostPips cost={entry.cost} />}
-      </span>
+      <BuilderListRowContent
+        entry={entry}
+        onDecreaseEntry={(item, modifiers) =>
+          handlersRef.current.onDecreaseEntry(item, modifiers)
+        }
+        onIncreaseEntry={(item, modifiers) =>
+          handlersRef.current.onIncreaseEntry(item, modifiers)
+        }
+      />
     </div>
   );
 });
@@ -342,7 +289,7 @@ const MemoDeckHead = memo(
     sections,
     sectionsKey: _sectionsKey,
     board,
-    displayMenu,
+    boardControls,
     view,
     extraFilterControl,
     groupBy,
@@ -357,7 +304,7 @@ const MemoDeckHead = memo(
     sections: readonly BuilderListSection[];
     sectionsKey: string;
     board: DeckBoardActions | undefined;
-    displayMenu: ReactNode;
+    boardControls: ReactNode;
     view: "list" | "cards";
     extraFilterControl?: ReactNode;
     groupBy: string;
@@ -392,57 +339,63 @@ const MemoDeckHead = memo(
           tabs={tabs}
         />
 
-        <div
-          className={
-            board ? `${s.deckControls} ${boardStyle.toolbar}` : s.deckControls
-          }
-        >
-          <div className={s.viewToggle}>
-            {board ? (
-              <ViewPicker board={board} />
-            ) : (
-              <RadioGroup
-                treatment="segmented"
-                segmentSize="compact"
-                label="View mode"
-                value={view}
-                onValueChange={(next) =>
-                  headHandlersRef.current.onViewChange(next)
+        {board?.selecting ? (
+          boardControls
+        ) : (
+          <div
+            className={
+              board ? `${s.deckControls} ${boardStyle.toolbar}` : s.deckControls
+            }
+          >
+            <div className={s.viewToggle}>
+              {board ? (
+                <ViewPicker board={board} />
+              ) : (
+                <RadioGroup
+                  treatment="segmented"
+                  segmentSize="compact"
+                  label="View mode"
+                  value={view}
+                  onValueChange={(next) =>
+                    headHandlersRef.current.onViewChange(next)
+                  }
+                  options={[
+                    { value: "list", label: "List", icon: <LayoutList /> },
+                    {
+                      value: "cards",
+                      label: "Cards",
+                      icon: <RectangleVertical />,
+                    },
+                  ]}
+                />
+              )}
+            </div>
+
+            {extraFilterControl}
+
+            <span className={s.sortBox}>
+              <SelectMenu
+                label="Group"
+                leadingIcon={<LayerGroup />}
+                value={groupBy}
+                options={groupOptions}
+                onValueChange={(v) =>
+                  headHandlersRef.current.onGroupByChange(v)
                 }
-                options={[
-                  { value: "list", label: "List", icon: <LayoutList /> },
-                  {
-                    value: "cards",
-                    label: "Cards",
-                    icon: <RectangleVertical />,
-                  },
-                ]}
               />
-            )}
+            </span>
+            <span className={s.sortBox}>
+              <SelectMenu
+                label="Sort"
+                leadingIcon={<ArrowUpDown />}
+                value={sortBy}
+                options={sortOptions}
+                onValueChange={(v) => headHandlersRef.current.onSortByChange(v)}
+              />
+            </span>
+            {boardControls}
           </div>
-
-          {extraFilterControl}
-
-          <span className={s.sortBox}>
-            <SelectMenu
-              label="Group"
-              leadingIcon={<LayerGroup />}
-              value={groupBy}
-              options={groupOptions}
-              onValueChange={(v) => headHandlersRef.current.onGroupByChange(v)}
-            />
-          </span>
-          <span className={s.sortBox}>
-            <SelectMenu
-              label="Sort"
-              leadingIcon={<ArrowUpDown />}
-              value={sortBy}
-              options={sortOptions}
-              onValueChange={(v) => headHandlersRef.current.onSortByChange(v)}
-            />
-          </span>
-          {displayMenu}
-        </div>
+        )}
       </div>
     );
   },
@@ -691,9 +644,22 @@ export function BuilderListPane<T extends BuilderListItem>({
     >
       <MemoDeckHead
         board={board}
-        displayMenu={
-          board && (
-            <DisplayMenu board={board} groups={groups} collapsed={collapsed} />
+        boardControls={
+          board?.selecting ? (
+            <SelectionToolbar
+              board={board}
+              groups={groups}
+              sections={sections}
+              activeSection={activeSection}
+            />
+          ) : (
+            board && (
+              <DisplayMenu
+                board={board}
+                groups={groups}
+                collapsed={collapsed}
+              />
+            )
           )
         }
         tabsAriaLabel={tabsAriaLabel}
