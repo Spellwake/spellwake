@@ -104,13 +104,8 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
-      - name: Install Playwright browsers for qualification
-        run: |
-          if [ "${{ needs.scope.outputs.full }}" = "true" ]; then
-            bunx playwright install --with-deps chromium webkit
-          else
-            bunx playwright install --with-deps chromium
-          fi
+      - name: Install Chromium and WebKit for browser qualification
+        run: bunx playwright install --with-deps chromium webkit
       - name: Verify sign-in, installation, offline recovery and safe updates
         timeout-minutes: 10
         run: |
