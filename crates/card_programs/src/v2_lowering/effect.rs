@@ -13579,7 +13579,24 @@ fn lower_optional_with_reflexive(
     if body_is_self_sac && ctx.in_trigger && ctx.trigger_has_object_subject {
         ctx.last_moved_binding = prev_moved;
     }
-    let sub_body = lower_effect_body(follow, ctx)?;
+    // In a reflexive trigger following repeated payments, "that many" refers
+    // to the completed payments, even if one zone change started the ability.
+    let sub_body = if matches!(
+        body,
+        [v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::PayCost(
+                v2::Cost::PayCostAnyNumberOfTimes(_) | v2::Cost::PayCostUpToTimes { .. }
+            ),
+            ..
+        }]
+    ) {
+        let outer_event = ctx.trigger_event_kind.take();
+        let result = lower_effect_body(follow, ctx);
+        ctx.trigger_event_kind = outer_event;
+        result?
+    } else {
+        lower_effect_body(follow, ctx)?
+    };
     let after_emit = acc.instructions.len() + 2;
     acc.push(Instruction::BranchCondition {
         condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),

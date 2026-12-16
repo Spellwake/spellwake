@@ -1795,7 +1795,6 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::PermanentCountersDoubled { .. }
         | RulesOccurrence::Proliferated { .. }
         | RulesOccurrence::AgeCounterPlaced { .. }
-        | RulesOccurrence::PermanentTargeted { .. }
         | RulesOccurrence::PlayerTargeted { .. }
         | RulesOccurrence::CommanderTypeManaSpent { .. }
         | RulesOccurrence::ManaSpendTriggered { .. }
@@ -1964,6 +1963,8 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::CounterTrackMoved { .. }
         | RulesOccurrence::ChecklistObjectiveCompleted { .. }
         | RulesOccurrence::NotedWordGuessed { .. }
+        // An announced target is also recorded for crime tracking, even without ward.
+        | RulesOccurrence::PermanentTargeted { .. }
         | RulesOccurrence::StackEntryTargeted { .. } => Ok(()),
     }
 });
