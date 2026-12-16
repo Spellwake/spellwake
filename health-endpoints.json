@@ -9,14 +9,14 @@
   "stripe": {
     "schemaVersion": 1,
     "label": "health-stripe",
-    "message": "pass \u00b7 55",
+    "message": "pass \u00b7 56",
     "color": "green",
     "isError": false
   },
   "matchmaking": {
     "schemaVersion": 1,
     "label": "health-matchmaking",
-    "message": "pass \u00b7 73",
+    "message": "pass \u00b7 74",
     "color": "green",
     "isError": false
   },
@@ -37,28 +37,28 @@
   "cosmetics": {
     "schemaVersion": 1,
     "label": "health-cosmetics",
-    "message": "pass \u00b7 44",
+    "message": "pass \u00b7 46",
     "color": "green",
     "isError": false
   },
   "account-auth": {
     "schemaVersion": 1,
     "label": "health-account-auth",
-    "message": "pass \u00b7 201",
+    "message": "pass \u00b7 202",
     "color": "green",
     "isError": false
   },
   "decks-collection": {
     "schemaVersion": 1,
     "label": "health-decks-collection",
-    "message": "pass \u00b7 203",
+    "message": "pass \u00b7 204",
     "color": "green",
     "isError": false
   },
   "custom-cards": {
     "schemaVersion": 1,
     "label": "health-custom-cards",
-    "message": "pass \u00b7 108",
+    "message": "pass \u00b7 107",
     "color": "green",
     "isError": false
   },
@@ -72,14 +72,14 @@
   "league-progression": {
     "schemaVersion": 1,
     "label": "health-league-progression",
-    "message": "pass \u00b7 123",
+    "message": "pass \u00b7 125",
     "color": "green",
     "isError": false
   },
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 2375",
+    "message": "pass \u00b7 2405",
     "color": "green",
     "isError": false
   },
@@ -93,7 +93,7 @@
   "rules-engine": {
     "schemaVersion": 1,
     "label": "health-rules-engine",
-    "message": "pass \u00b7 986",
+    "message": "pass \u00b7 987",
     "color": "green",
     "isError": false
   },
@@ -107,7 +107,7 @@
   "rules-engine-benchmarks": {
     "schemaVersion": 1,
     "label": "Rules Benchmarks",
-    "message": "pass \u00b7 623/623 cases",
+    "message": "pass \u00b7 947/947 cases",
     "color": "green",
     "isError": false
   }
