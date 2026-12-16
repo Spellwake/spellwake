@@ -1,8 +1,9 @@
 name: Domain health checks
 on:
   push:
-    branches: [dev, staging, main]
+    branches: [staging, main]
   pull_request:
+    branches: [staging, main]
   schedule:
     - cron: "30 6 * * *"
   workflow_dispatch:

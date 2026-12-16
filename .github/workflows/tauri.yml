@@ -1,7 +1,7 @@
 name: Spellwake application and release
 on:
   push:
-    branches: [dev, staging, main]
+    branches: [staging, main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -25,8 +25,29 @@ env:
   SIGNED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.signed || false }}
 
 jobs:
+  scope:
+    name: Determine application CI scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      web_validate: ${{ steps.scope.outputs.web_validate }}
+      tauri_native_check: ${{ steps.scope.outputs.tauri_native_check }}
+      desktop_packages: ${{ steps.scope.outputs.desktop_packages }}
+      mobile_emulators: ${{ steps.scope.outputs.mobile_emulators }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        run: python3 scripts/ci_scope.py
+
   validate:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: >-
+      needs.scope.outputs.web_validate == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Shared source and release preflight
     runs-on: ubuntu-24.04
     outputs:
@@ -83,7 +104,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
-      - name: Install Chromium and WebKit for the phone preview checks
+      - name: Install Chromium and WebKit for browser qualification
         run: bunx playwright install --with-deps chromium webkit
       - name: Verify sign-in, installation, offline recovery and safe updates
         timeout-minutes: 10
@@ -92,6 +113,7 @@ jobs:
           bun run play:qualify-updates
           bun run web:qualify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.scope.outputs.full == 'true'
         with:
           name: spellwake-web
           path: apps/play/dist/
@@ -99,10 +121,13 @@ jobs:
           retention-days: 14
 
       - name: Check touch flows and install metadata on mobile Chromium and WebKit
+        if: needs.scope.outputs.full == 'true'
         run: bun run play:qualify-pwa
       - name: Install, launch in standalone mode and uninstall on Chromium
+        if: needs.scope.outputs.full == 'true'
         run: xvfb-run -a node apps/play/scripts/qualify-pwa.ts install
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.scope.outputs.full == 'true'
         with:
           name: pwa-test-bundle
           path: target/pwa-web/
@@ -110,9 +135,40 @@ jobs:
           retention-days: 2
           overwrite: true
 
+  native-host-check:
+    name: Native host check (Linux)
+    needs: scope
+    if: >-
+      needs.scope.outputs.tauri_native_check == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-spellwake
+        with:
+          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+          shared-key: tauri-linux-x64-v1
+          cache-on-failure: true
+      - name: Install Linux native dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
+      - run: bun run release:config
+      - name: Format native host
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
+      - name: Lint native host
+        run: bun run app:check
+      - name: Test native host
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
   desktop:
     name: Desktop ${{ matrix.name }}
-    needs: validate
+    needs: [scope, validate]
+    if: needs.scope.outputs.desktop_packages == 'true'
     permissions:
       contents: read
       id-token: write
@@ -155,6 +211,11 @@ jobs:
       - uses: ./.github/actions/setup-spellwake
         with:
           assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+          shared-key: tauri-${{ matrix.name }}-v1
+          cache-on-failure: true
       # Reuse the existing Mac runner for Mobile Safari. No iOS client is built.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: matrix.name == 'macos-arm64'
@@ -390,7 +451,8 @@ jobs:
 
   android-web:
     name: Android Chrome PWA
-    needs: validate
+    needs: [scope, validate]
+    if: needs.scope.outputs.mobile_emulators == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
