@@ -67,6 +67,26 @@ The application service has its own workspace. For service changes, run
 and check the [service CI workflow](.github/workflows/application-api.yml)
 for database setup.
 
+### Run targeted checks locally before pushing
+
+Run the local checks that match the area you changed before pushing so avoidable
+failures do not waste CI time:
+
+- **Frontend, auth, updates, or web delivery:** `bun run play:check`, `bun run play:test`,
+  and when relevant `bun run web:build`, `bun run play:qualify-auth`,
+  `bun run play:qualify-updates`, or `bun run web:qualify`.
+- **Rust engine or API:** `cargo fmt --all --check`, `cargo clippy --locked ... -- -D warnings`,
+  and the relevant `cargo test --locked` targets.
+- **CI workflows or scripts:** `python3 -m unittest discover -s scripts -p 'test_ci_*.py'`
+  and `python3 scripts/check_public_boundary.py`.
+
+CI is tiered: pull requests targeting `dev` run only the path-matched fast checks,
+while `staging` and `main` run full release qualification (desktop installers, mobile
+emulators, Linux container smoke, ARM64 reference replay, and domain health checks).
+If a single flaky CI job fails on an otherwise healthy pull request, rerun only the
+failed job (`gh run rerun <run-id> --failed`) rather than pushing empty commits or
+restarting passing jobs.
+
 ## Open a pull request
 
 Explain what a player or contributor will notice, link the issue if there is

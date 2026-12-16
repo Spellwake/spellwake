@@ -1,10 +1,12 @@
 import { select, all, ease, clamp, chapterStage } from "./chapters";
-import { createRenderer, SWEEP } from "./render";
+import { createRenderer, openingContext, SWEEP } from "./render";
+import { MARK_RELEASE, markLayout } from "./threads";
 import { SCROLL_BURN_END } from "./burn";
 import { BurnTrail, burnRadius, MarkBursts } from "./trail";
 import { ambience } from "./sound";
 import { bindBrandMotion } from "./brand";
-import { etchCard } from "./etching";
+import { preloadModels } from "./hand";
+import { bindDownloads } from "./downloads";
 
 const film = select<HTMLVideoElement>("#film");
 const mark = select<HTMLImageElement>("#static-mark");
@@ -19,7 +21,7 @@ const tools = select(".tools");
 const advance = select("#advance");
 const downloadJump = select("#download-jump");
 const download = select("#download");
-const downloadNote = select("#download-note");
+const downloads = select<HTMLDialogElement>("#downloads");
 const filmLight = select("#film-light");
 const sound = select("#sound");
 const progress = all("[data-jump]");
@@ -38,19 +40,55 @@ let active = -1;
 const chapterMargin = 0.04;
 const creditList = select(".credits");
 const creditTemplate = select<HTMLTemplateElement>("#artist-credit").content.firstElementChild!;
-const updateCredits = Array.from(document.querySelectorAll<HTMLImageElement>(".land img"), (image, i) => {
+const layers = all(".land");
+const paintings = layers.map((layer) => layer.querySelector("img"));
+function requestPainting(chapter: number) {
+  const image = paintings[chapter - 1];
+  if (!image?.dataset.srcset) return;
+  image.srcset = image.dataset.srcset;
+  delete image.dataset.srcset;
+}
+const updateCredits = layers.map((layer, i) => {
+  const image = paintings[i];
+  if (!image) return;
   const artist = image.dataset.artist?.trim();
-  if (!artist) return;
   const credit = creditTemplate.cloneNode(true) as HTMLElement;
-  credit.classList.toggle("on-paper", !!image.closest(".ink"));
-  credit.append(artist);
-  creditList.append(credit);
-  const update = () => credit.setAttribute("aria-hidden", String(active !== i + 1 || !image.naturalWidth));
-  if (!image.complete) image.addEventListener("load", update, { once: true });
+  credit.classList.toggle("on-paper", layer.classList.contains("ink"));
+  if (artist && image.dataset.artistUrl) {
+    const link = document.createElement("a");
+    link.href = image.dataset.artistUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = artist;
+    credit.append(link);
+  } else if (artist) credit.append(artist);
+  if (artist) creditList.append(credit);
+  const update = () => {
+    const loaded = image.complete && image.naturalWidth > 0;
+    layer.classList.toggle("has-art", loaded);
+    credit.setAttribute("aria-hidden", String(active !== i + 1 || !loaded));
+  };
+  image.addEventListener("load", update);
+  image.addEventListener("error", update);
+  update();
   return update;
 });
+// Give the video first priority. Decode one responsive painting at a time
+// during the opening. A direct jump can still request its destination sooner.
+async function preparePaintings() {
+  for (const [index, image] of paintings.entries()) {
+    if (!image?.dataset.srcset) continue;
+    requestPainting(index + 1);
+    await image.decode().catch(() => {});
+  }
+}
+if (film.readyState >= film.HAVE_CURRENT_DATA || film.error) void preparePaintings();
+else {
+  film.addEventListener("loadeddata", preparePaintings, { once: true });
+  film.addEventListener("error", preparePaintings, { once: true });
+}
 const brand = select(".brand");
-bindBrandMotion(brand, reduced);
+for (const host of all(".brand-mark")) bindBrandMotion(host, reduced);
 const pointer = new Float32Array(18);
 const markPress = new MarkBursts();
 const trail = new BurnTrail();
@@ -60,7 +98,6 @@ let time = reduced.matches ? SWEEP : 0;
 let paused = reduced.matches;
 let ready = false,
   dirty = true,
-  held = false,
   blocked = false;
 let last = performance.now();
 let target = 0,
@@ -76,17 +113,21 @@ let touching = false;
 let presentation: "hidden" | "playback" | "effect" = "hidden";
 const height = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
 let policyOpen = false;
-const overlayOpen = () => menu.open || policyOpen;
+const overlayOpen = () => menu.open || downloads.open || policyOpen;
 const stopped = () => paused || overlayOpen() || document.hidden;
+const markActive = () => (p === 0 && target === 0 && time < MARK_RELEASE) || (p >= 3.8 && target >= 3.8);
 const skip = () => {
+  markPress.clear();
   time = SWEEP;
   dirty = true;
 };
 function scroll() {
   target = clamp(scrollY / height()) * 4;
+  requestPainting(Math.floor(target));
+  requestPainting(Math.ceil(target));
   if (target > 0 && time < SWEEP) skip();
   if (target > 0) trail.release();
-  if (target < 3.8) markPress.clear();
+  if (!markActive()) markPress.clear();
   dirty = true;
 }
 function seekChapter(i: number) {
@@ -98,6 +139,7 @@ function seekChapter(i: number) {
   p = target = i;
 }
 function jump(i: number) {
+  requestPainting(i);
   pendingChapter = i;
   const show = () => {
     // A skipped view transition still runs its update callback.
@@ -126,7 +168,6 @@ brand.addEventListener("click", () => {
   clockTime = time = 0;
   lastMove = -5000;
   intensity = 0;
-  held = false;
   pointer.fill(0);
   film.pause();
   film.currentTime = 0;
@@ -174,10 +215,13 @@ function updateControls() {
   // Fade with the artwork in either direction. Change names at zero opacity.
   const creditOpacity = reduced.matches ? 1 : 1 - ease(0.17, 0.5 - chapterMargin, Math.abs(p - chapter));
   creditList.style.opacity = String(creditOpacity);
+  const creditsHidden = creditOpacity === 0;
+  if (creditList.inert !== creditsHidden) creditList.inert = creditsHidden;
   const value = time < 6.49 ? -1 : chapter;
   if (active === value) return;
   if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
   active = value;
+  if (chapter > 0) requestPainting(chapter + 1);
   for (const el of progress)
     if (el.closest("nav")) el.setAttribute("aria-current", String(Number(el.dataset.jump) === chapter));
   prompts.forEach((prompt, i) => prompt.setAttribute("aria-hidden", String(i !== value + 1)));
@@ -186,7 +230,7 @@ function updateControls() {
 }
 function filmInput(e: PointerEvent) {
   const start = e.type === "pointerdown";
-  if (!e.isPrimary || !engine || reduced.matches || stopped() || blocked || target !== 0) return;
+  if (!engine || reduced.matches || stopped() || blocked || target !== 0) return;
   if (start ? e.button !== 0 : e.pointerId !== trail.pointerId) return;
   if (!start && !(e.buttons & 1)) {
     trail.release();
@@ -208,18 +252,17 @@ function filmInput(e: PointerEvent) {
   trail.move(x, y, clockTime, burnRadius(aspect, filmHeight));
   dirty = true;
 }
-const closingMarkSize = () => Math.min(0.315, (innerWidth / innerHeight) * 0.465);
 function pressMark(event: PointerEvent) {
-  if (p < 3.8 || target < 3.8 || !engine || stopped() || reduced.matches) return;
-  // Use the closing mark's center and height in the shader's coordinate system.
-  if (Math.hypot(x, y + (innerWidth <= innerHeight ? 0.22 : 0.23)) >= closingMarkSize() * 0.6) return;
+  if (!markActive() || !engine || stopped() || reduced.matches) return;
+  const { size, centerY } = markLayout(innerWidth / innerHeight, p);
+  if (Math.hypot(x, y - centerY) >= size * 0.6) return;
   markPress.press(event, x, y, clockTime);
 }
 function pointerInput(e: PointerEvent) {
+  if (!e.isPrimary) return;
   if (blocked && e.type === "pointerdown" && e.target === document.body && p === 0) togglePause();
   if (time >= SWEEP && p === 0) return filmInput(e);
-  if (p >= 3.8 && !e.isPrimary) return;
-  if (e.target instanceof Element && e.target.closest("a,button,dialog")) {
+  if (e.target instanceof Element && e.target.closest("a,button:not(.card),dialog")) {
     if (p > 3.1) lastMove = -5000;
     if (markPress.pointerId === e.pointerId) markPress.pointerId = null;
     return;
@@ -231,8 +274,7 @@ function pointerInput(e: PointerEvent) {
       pointer[i] = x;
       pointer[i + 1] = y;
     }
-  if (e.type === "pointerdown" && e.isPrimary && e.button === 0) {
-    held = true;
+  if (e.type === "pointerdown" && e.button === 0) {
     pressMark(e);
   } else if (markPress.pointerId === e.pointerId && !(e.buttons & 1)) {
     markPress.pointerId = null;
@@ -246,14 +288,12 @@ addEventListener("pointerdown", pointerInput, { passive: true });
 function releasePointer(e: PointerEvent) {
   if (e.pointerId === trail.pointerId) trail.release();
   if (e.pointerId === markPress.pointerId) markPress.pointerId = null;
-  held = false;
 }
 addEventListener("pointerup", releasePointer);
 addEventListener("pointercancel", releasePointer);
 addEventListener("blur", () => {
   trail.release();
   markPress.clear();
-  held = false;
 });
 document.addEventListener("pointerleave", (event) => {
   releasePointer(event);
@@ -263,10 +303,11 @@ document.addEventListener("pointerleave", (event) => {
 });
 function wake(dt: number, now: number) {
   const recent = now - lastMove;
-  if (markPress.pointerId !== null) markPress.hold(x, y, clockTime, closingMarkSize());
-  const lingering = !touching && lastMove >= 0 ? (p > 3.1 ? 0.8 : time < 5.36 ? 0.35 : 0) : 0;
-  const strength =
-    (held && p <= 3.1 ? 1.32 : Math.max(lingering, 1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
+  if (markPress.pointerId !== null) {
+    markPress.hold(x, y, clockTime, markLayout(innerWidth / innerHeight, p).size);
+  }
+  const lingering = !touching && lastMove >= 0 && markActive() ? 0.8 : 0;
+  const strength = reduced.matches ? 0 : Math.max(lingering, 1 - ease(250, 1320, recent));
   intensity += (strength - intensity) * (1 - Math.exp(-dt * 16));
   for (let i = 5; i > 0; i--) {
     const n = i * 3;
@@ -313,11 +354,11 @@ skipButton.addEventListener("click", () => {
   updateControls();
   brand.focus({ preventScroll: true });
 });
-function showDownloadNote(open: boolean) {
-  downloadNote.hidden = !open;
-  download.setAttribute("aria-expanded", String(open));
-}
-download.addEventListener("click", () => showDownloadNote(downloadNote.hidden));
+bindDownloads(download, downloads, () => {
+  last = performance.now();
+  updatePause();
+  updateFilm();
+});
 for (const action of all(".action")) {
   action.addEventListener("pointermove", (event) => {
     const rect = action.getBoundingClientRect();
@@ -350,7 +391,19 @@ function openNavigation() {
   updateFilm();
   updatePause();
 }
-async function closeNavigation(showPolicy?: typeof import("./policy").showPolicy) {
+type ShowPolicy = typeof import("./policy").showPolicy;
+function openPolicy(showPolicy: ShowPolicy) {
+  policyOpen = true;
+  updatePause();
+  updateFilm();
+  showPolicy(select("#policy-root"), mark.src, () => {
+    policyOpen = false;
+    last = performance.now();
+    updatePause();
+    updateFilm();
+  });
+}
+async function closeNavigation(showPolicy?: ShowPolicy) {
   if (!menu.classList.contains("shown")) return;
   menuButton.setAttribute("aria-expanded", "false");
   menuButton.setAttribute("aria-label", "Open navigation");
@@ -361,36 +414,33 @@ async function closeNavigation(showPolicy?: typeof import("./policy").showPolicy
   menu.close();
   tools.append(menuButton);
   menuButton.focus({ preventScroll: true });
-  if (showPolicy) {
-    // Hand off the pause and focus without stacking two dialogs.
-    policyOpen = true;
-    showPolicy(select("#policy-root"), mark.src, () => {
-      policyOpen = false;
-      last = performance.now();
-      updatePause();
-      updateFilm();
-    });
-    return;
-  }
+  // Hand off the pause and focus without stacking two dialogs.
+  if (showPolicy) return openPolicy(showPolicy);
   last = performance.now();
   updatePause();
   updateFilm();
 }
-policyLink.addEventListener("click", async (event) => {
-  // Retain the standalone page for open-in-new-tab and failed module loads.
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  if (policyLink.hasAttribute("aria-busy")) return;
-  policyLink.setAttribute("aria-busy", "true");
-  try {
-    const { showPolicy }: typeof import("./policy") = await import(policyLink.dataset.module!);
-    void closeNavigation(showPolicy);
-  } catch {
-    if (menu.classList.contains("shown")) location.assign(policyLink.href);
-  } finally {
-    policyLink.removeAttribute("aria-busy");
-  }
-});
+for (const link of [policyLink, select<HTMLAnchorElement>("#agreement-link")]) {
+  link.addEventListener("click", async (event) => {
+    // Retain the standalone page for open-in-new-tab and failed module loads.
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (link.hasAttribute("aria-busy") || policyOpen) return;
+    link.setAttribute("aria-busy", "true");
+    const available = () =>
+      link === policyLink ? menu.classList.contains("shown") : !menu.open && !link.closest("[inert]");
+    try {
+      const { showPolicy }: typeof import("./policy") = await import(policyLink.dataset.module!);
+      if (!available()) return;
+      if (link === policyLink) await closeNavigation(showPolicy);
+      else openPolicy(showPolicy);
+    } catch {
+      if (available()) location.assign(link.href);
+    } finally {
+      link.removeAttribute("aria-busy");
+    }
+  });
+}
 menuButton.addEventListener("click", () => {
   if (menu.classList.contains("shown")) void closeNavigation();
   else openNavigation();
@@ -432,8 +482,13 @@ canvas.addEventListener("webglcontextlost", (e) => {
 canvas.addEventListener("webglcontextrestored", () => void initRenderer());
 async function initRenderer() {
   try {
+    const gl = openingContext(canvas);
+    if (!ready)
+      preloadModels(() => {
+        dirty = true;
+      });
     await Promise.all([mark.decode(), still.decode()]);
-    engine = createRenderer(canvas, mark, still, film);
+    engine = createRenderer(gl, mark, still, film);
     canvas.style.visibility = "";
   } catch (err) {
     console.warn("Using flat playback.", err);
@@ -458,13 +513,15 @@ function animate(now: number) {
       return;
     }
   }
-  p = movement < 0.0003 || reduced.matches || resting ? target : p + (target - p) * (1 - Math.exp(-dt * 10));
+  p =
+    movement < 0.0003 || reduced.matches || resting ? target : p + (target - p) * (1 - Math.exp(-dt * 10));
   if (!resting) {
     clockTime += dt;
     const before = time;
     time = Math.min(SWEEP, time + dt);
     if (before < 3.67 && time >= 3.67) audio.accent(220, 2.3);
     if (before < 4.98 && time >= 4.98) audio.accent(55, 3.1);
+    if (before < MARK_RELEASE && time >= MARK_RELEASE) markPress.clear();
     wake(dt, now);
   }
   renderScene();
@@ -479,7 +536,6 @@ function renderScene() {
   if (downloadJump.inert !== atChoices) {
     if (atChoices && document.activeElement === downloadJump) download.focus({ preventScroll: true });
     downloadJump.inert = atChoices;
-    if (!atChoices) showDownloadNote(false);
   }
   const atFilm = p === 0 && time >= SWEEP;
   const ignitions =
@@ -518,6 +574,5 @@ scroll();
 updatePause();
 audio.restore();
 updateControls();
-if (!reduced.matches) void etchCard(select<HTMLCanvasElement>("#etching"));
 void initRenderer();
 requestAnimationFrame(animate);

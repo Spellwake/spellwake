@@ -18,6 +18,7 @@ import {
 import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { TableView } from "../../match/table-model";
+import { resolveObjectZoneType } from "../../match/action-wiring";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
@@ -126,7 +127,7 @@ type PlayBindings = {
   >;
   inspect: Omit<
     InspectProps,
-    "object" | "fromPile" | "artUrl" | "sourceRect" | "prints" | "onClose"
+    "object" | "onBattlefield" | "fromPile" | "artUrl" | "sourceRect" | "prints" | "onClose"
   >;
   seatMarks: MatchSeatBarProps["seatMarks"];
   gameEnded: boolean;
@@ -316,7 +317,7 @@ export function GameExperience({
                   ? (objects.get(entry.sourceObject) ?? null)
                   : null,
                 faceUp: true,
-                fallbackTitle: entry.label,
+                fallbackTitle: entry.oracleText ?? entry.label,
                 fallbackSubtitle: controller
                   ? controller + " \u00b7 Stack"
                   : "Stack",
@@ -333,6 +334,7 @@ export function GameExperience({
       </ImmersiveFrame>
       <CardInspectOverlay
         object={inspected}
+        onBattlefield={!!inspected && resolveObjectZoneType(snapshot, inspected) === "battlefield"}
         sourceRect={inspection?.rect}
         prints={prints}
         fromPile={Boolean(pileView)}

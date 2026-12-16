@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -65,7 +65,7 @@
       "name": "Blood Artist",
       "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
       "mana_cost": "{1}{B}",
-      "type_line": "Creature \u2014 Vampire",
+      "type_line": "Creature — Vampire",
       "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
       "power": "0",
       "toughness": "1"
@@ -88,7 +88,7 @@
       "name": "Wan Shi Tong, All-Knowing",
       "oracle_id": "6927bd2e-cb05-487a-af86-89ede6e8dabd",
       "mana_cost": "{3}{U}{U}",
-      "type_line": "Legendary Creature \u2014 Bird Spirit",
+      "type_line": "Legendary Creature — Bird Spirit",
       "oracle_text": "Flying\nWhen Wan Shi Tong enters, target nonland permanent's owner puts it into their library second from the top or on the bottom.\nWhenever one or more cards are put into a library from anywhere, create two 1/1 colorless Spirit creature tokens with \"This token can't block or be blocked by non-Spirit creatures.\"",
       "power": "4",
       "toughness": "4"
@@ -97,7 +97,7 @@
       "name": "Calamity, Galloping Inferno",
       "oracle_id": "eb37496e-374f-41b9-bd52-f52f37bdac31",
       "mana_cost": "{4}{R}{R}",
-      "type_line": "Legendary Creature \u2014 Horse Mount",
+      "type_line": "Legendary Creature — Horse Mount",
       "oracle_text": "Haste\nWhenever Calamity attacks while saddled, choose a nonlegendary creature that saddled it this turn and create a tapped and attacking token that's a copy of it. Sacrifice that token at the beginning of the next end step. Repeat this process once.\nSaddle 1",
       "power": "4",
       "toughness": "6"
@@ -106,7 +106,7 @@
       "name": "Twinflame Tyrant",
       "oracle_id": "321b5cc6-8df6-4292-97a0-a6a3a22f3b55",
       "mana_cost": "{3}{R}{R}",
-      "type_line": "Creature \u2014 Dragon",
+      "type_line": "Creature — Dragon",
       "oracle_text": "Flying\nIf a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.",
       "power": "3",
       "toughness": "5"
@@ -122,7 +122,7 @@
       "name": "Laelia, the Blade Reforged",
       "oracle_id": "a0be9bb2-3234-4c6c-b8ce-0879b1f43003",
       "mana_cost": "{2}{R}",
-      "type_line": "Legendary Creature \u2014 Spirit Warrior",
+      "type_line": "Legendary Creature — Spirit Warrior",
       "oracle_text": "Haste\nWhenever Laelia attacks, exile the top card of your library. You may play that card this turn.\nWhenever one or more cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on Laelia.",
       "power": "2",
       "toughness": "2"
@@ -131,7 +131,7 @@
       "name": "Etali, Primal Storm",
       "oracle_id": "078def07-ae5d-4591-8db6-d156834aab97",
       "mana_cost": "{4}{R}{R}",
-      "type_line": "Legendary Creature \u2014 Elder Dinosaur",
+      "type_line": "Legendary Creature — Elder Dinosaur",
       "oracle_text": "Whenever Etali attacks, exile the top card of each player's library, then you may cast any number of spells from among those cards without paying their mana costs.",
       "power": "6",
       "toughness": "6"
@@ -140,8 +140,8 @@
       "name": "Bloodbraid Marauder",
       "oracle_id": "25ca4b6c-2c4a-40f1-aee8-3bd373572eb7",
       "mana_cost": "{1}{R}",
-      "type_line": "Creature \u2014 Human Berserker",
-      "oracle_text": "This creature can't block.\nDelirium \u2014 This spell has cascade as long as there are four or more card types among cards in your graveyard. (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "type_line": "Creature — Human Berserker",
+      "oracle_text": "This creature can't block.\nDelirium — This spell has cascade as long as there are four or more card types among cards in your graveyard. (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
       "power": "3",
       "toughness": "1"
     },
@@ -149,21 +149,21 @@
       "name": "Mountain",
       "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Mountain",
+      "type_line": "Basic Land — Mountain",
       "oracle_text": "({T}: Add {R}.)"
     },
     "forest": {
       "name": "Forest",
       "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Forest",
+      "type_line": "Basic Land — Forest",
       "oracle_text": "({T}: Add {G}.)"
     },
     "island": {
       "name": "Island",
       "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Island",
+      "type_line": "Basic Land — Island",
       "oracle_text": "({T}: Add {U}.)"
     },
     "sol_ring": {

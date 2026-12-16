@@ -406,6 +406,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) cards_cycled_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_sacrificed_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_drawn_this_turn_counts: BTreeMap<SeatId, u16>,
+    /// Per-seat count of cards drawn during the current draw step (cleared on step/turn change).
+    pub(crate) cards_drawn_in_draw_step_counts: BTreeMap<SeatId, u16>,
     /// Physical `ObjectId`s currently in hand that were drawn this turn (e.g. Sylvan Library).
     pub(crate) objects_drawn_this_turn: BTreeSet<ObjectId>,
     pub(crate) descended_this_turn: BTreeSet<SeatId>,
@@ -972,9 +974,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) extra_loyalty_activations_for_object: BTreeMap<ObjectId, RulesInteger>,
     pub(crate) extra_loyalty_used: BTreeMap<(ObjectId, SeatId), RulesInteger>,
     pub(crate) emblems: BTreeMap<crate::emblem::EmblemId, crate::emblem::Emblem>,
-    pub(crate) no_max_hand_size_players: BTreeSet<SeatId>,
-    /// Active temporary-rule seats with no maximum hand size (projected into `CharacteristicWorld`).
-    pub(crate) temp_no_max_hand_size_players: BTreeSet<SeatId>,
+    /// Seats that permanently have no maximum hand size (e.g. Praetor's Counsel), with creation
+    /// timestamp for CR 402.2 / CR 613.11 ordering against later finite max-hand-size effects.
+    pub(crate) no_max_hand_size_players: BTreeMap<SeatId, CharacteristicTimestamp>,
+    /// Active temporary-rule seats with no maximum hand size and their creation timestamp
+    /// (projected into `CharacteristicWorld`).
+    pub(crate) temp_no_max_hand_size_players: BTreeMap<SeatId, CharacteristicTimestamp>,
     /// Active temporary-rule maximum hand size deltas per seat (projected into `CharacteristicWorld`).
     pub(crate) temp_max_hand_size_deltas: BTreeMap<SeatId, i32>,
     next_emblem: u64,
@@ -1106,8 +1111,8 @@ impl Default for CharacteristicState {
             upkeep_cuts: None,
             speed: BTreeMap::new(),
             city_blessing: BTreeSet::new(),
-            no_max_hand_size_players: BTreeSet::new(),
-            temp_no_max_hand_size_players: BTreeSet::new(),
+            no_max_hand_size_players: BTreeMap::new(),
+            temp_no_max_hand_size_players: BTreeMap::new(),
             temp_max_hand_size_deltas: BTreeMap::new(),
             player_color_protection: BTreeMap::new(),
             experience: BTreeMap::new(),
@@ -1128,6 +1133,7 @@ impl Default for CharacteristicState {
             cards_cycled_this_turn: BTreeMap::new(),
             permanents_sacrificed_this_turn: BTreeMap::new(),
             cards_drawn_this_turn_counts: BTreeMap::new(),
+            cards_drawn_in_draw_step_counts: BTreeMap::new(),
             objects_drawn_this_turn: BTreeSet::new(),
             descended_this_turn: BTreeSet::new(),
             committed_crime_this_turn: BTreeSet::new(),
@@ -3046,6 +3052,12 @@ impl CharacteristicState {
         self.next_timestamp
     }
 
+    pub(crate) fn allocate_timestamp(&mut self) -> CharacteristicTimestamp {
+        let ts = CharacteristicTimestamp(self.next_timestamp);
+        self.next_timestamp = self.next_timestamp.saturating_add(1);
+        ts
+    }
+
     pub(crate) fn record_ability_sticker(
         &mut self,
         object: ObjectId,
@@ -4308,8 +4320,13 @@ impl CharacteristicState {
         self.paid_alternative_objects
             .retain(|object| live.contains(object));
         self.impending_paid.retain(|object| live.contains(object));
-        self.emerge_sacrificed_pt
-            .retain(|object, _| live.contains(object));
+        // Payment belongs to the spell until resolution transfers it to the entering permanent.
+        self.emerge_sacrificed_pt.retain(|object, _| {
+            live.contains(object)
+                || cards
+                    .get(*object)
+                    .is_some_and(|card| card.zone() == ObjectZone::Stack)
+        });
         self.saddled.retain(|object| live.contains(object));
         self.ring_bearer.retain(|_, object| live.contains(object));
         self.unlocked_doors

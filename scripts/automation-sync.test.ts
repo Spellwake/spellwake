@@ -36,6 +36,7 @@ import {
   buildWotcDriftAlerts,
   diffWotcSnapshots,
   extractRustKeywords,
+  filterActionableCreatureTypes,
   isKeywordSupported,
   KNOWN_CARD_LAYOUTS,
   KNOWN_FOIL_PROMO_TYPES,
@@ -419,6 +420,46 @@ describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
     // Genuinely unsupported / unknown keywords still trigger drift.
     expect(isKeywordSupported("Warp", repoKeywords, repoCreatures)).toBe(false);
     expect(isKeywordSupported("Foozlebopcycling", repoKeywords, repoCreatures)).toBe(false);
+  });
+
+  test("filterActionableCreatureTypes ignores non-constructed and unreleased subtypes while keeping released constructed drift", async () => {
+    const fakeFetch = (async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes("Brainiac") || href.includes("Naga")) {
+        return new Response(JSON.stringify({ object: "error", code: "not_found", status: 404 }), {
+          status: 404,
+        });
+      }
+      if (href.includes("Mindless-One")) {
+        return new Response(
+          JSON.stringify({ data: [{ name: "Future Card", released_at: "2027-04-09" }] }),
+          { status: 200 },
+        );
+      }
+      if (href.includes("Capybara")) {
+        return new Response(
+          JSON.stringify({ data: [{ name: "Released Card", released_at: "2026-11-15" }] }),
+          { status: 200 },
+        );
+      }
+      return new Response("upstream error", { status: 503 });
+    }) as typeof fetch;
+
+    const result = await filterActionableCreatureTypes(
+      ["Brainiac", "Naga", "Mindless-One", "Capybara"],
+      fakeFetch,
+      "2026-12-16",
+    );
+    expect(result).toEqual({
+      actionable: ["Capybara"],
+      ignoredNonConstructed: ["Brainiac", "Naga"],
+      unreleased: ["Mindless-One"],
+    });
+
+    // Transient Scryfall errors fail closed rather than silently ignoring candidates.
+    await expect(
+      filterActionableCreatureTypes(["TransientErrorType"], fakeFetch, "2026-12-16"),
+    ).rejects.toThrow("HTTP 503");
   });
 
   test("CanLander fail-closed sync validates anchors and rejects truncated payloads", () => {

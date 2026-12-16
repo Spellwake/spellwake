@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -76,7 +76,7 @@
       "name": "Panglacial Wurm",
       "oracle_id": "49d4aef7-d2d1-4f66-bc2a-79ec8cc96565",
       "mana_cost": "{5}{G}{G}",
-      "type_line": "Creature \u2014 Wurm",
+      "type_line": "Creature — Wurm",
       "oracle_text": "Trample\nWhile you're searching your library, you may cast this card from your library.",
       "power": "9",
       "toughness": "5"
@@ -92,8 +92,8 @@
       "name": "Selvala, Explorer Returned",
       "oracle_id": "b628a39b-c923-473d-900a-1617f47ecb76",
       "mana_cost": "{1}{G}{W}",
-      "type_line": "Legendary Creature \u2014 Elf Scout",
-      "oracle_text": "Parley \u2014 {T}: Each player reveals the top card of their library. For each nonland card revealed this way, add {G} and you gain 1 life. Then each player draws a card. (Activate only as an instant.)",
+      "type_line": "Legendary Creature — Elf Scout",
+      "oracle_text": "Parley — {T}: Each player reveals the top card of their library. For each nonland card revealed this way, add {G} and you gain 1 life. Then each player draws a card. (Activate only as an instant.)",
       "power": "2",
       "toughness": "4"
     },
@@ -101,7 +101,7 @@
       "name": "Treasonous Ogre",
       "oracle_id": "826d4279-1576-4898-a1c2-26fd547fb0d0",
       "mana_cost": "{3}{R}",
-      "type_line": "Creature \u2014 Ogre Shaman",
+      "type_line": "Creature — Ogre Shaman",
       "oracle_text": "Dethrone (Whenever this creature attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)\nPay 3 life: Add {R}.",
       "power": "2",
       "toughness": "3"
@@ -110,28 +110,28 @@
       "name": "Ashiok, Wicked Manipulator",
       "oracle_id": "67d66678-a8e6-4f80-bade-1f1daf4b0610",
       "mana_cost": "{3}{B}{B}",
-      "type_line": "Legendary Planeswalker \u2014 Ashiok",
-      "oracle_text": "If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead.\n+1: Look at the top two cards of your library. Exile one of them and put the other into your hand.\n\u22122: Create two 1/1 black Nightmare creature tokens with \"At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on this token.\"\n\u22127: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile."
+      "type_line": "Legendary Planeswalker — Ashiok",
+      "oracle_text": "If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead.\n+1: Look at the top two cards of your library. Exile one of them and put the other into your hand.\n−2: Create two 1/1 black Nightmare creature tokens with \"At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on this token.\"\n−7: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile."
     },
     "forest": {
       "name": "Forest",
       "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Forest",
+      "type_line": "Basic Land — Forest",
       "oracle_text": "({T}: Add {G}.)"
     },
     "plains": {
       "name": "Plains",
       "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Plains",
+      "type_line": "Basic Land — Plains",
       "oracle_text": "({T}: Add {W}.)"
     },
     "swamp": {
       "name": "Swamp",
       "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Swamp",
+      "type_line": "Basic Land — Swamp",
       "oracle_text": "({T}: Add {B}.)"
     }
   },

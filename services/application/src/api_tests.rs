@@ -9,6 +9,9 @@ use tower::ServiceExt;
 #[path = "api_tests/event_bots.rs"]
 mod event_bots;
 
+#[path = "api_tests/tournament_updates.rs"]
+mod tournament_updates;
+
 #[path = "api_tests/query_rejection.rs"]
 mod query_rejection;
 

@@ -60,6 +60,7 @@ fn activated_kind(
         _ => PlayerAbilityKind::Activated,
     }
 }
+mod ability_text;
 mod decisions;
 mod values;
 use values::*;
@@ -1530,7 +1531,11 @@ impl Projection<'_, '_> {
                 }
                 _ => None,
             };
+            let (oracle_text, input) =
+                ability_text::printed(&current, ability, face_down.is_none());
             abilities.push(PlayerAbilityView {
+                oracle_text,
+                input,
                 activation: None,
                 mana_color: None,
                 power_up_cost,
@@ -1644,6 +1649,16 @@ impl Projection<'_, '_> {
                 let exhausted =
                     terms.is_some_and(|t| source.execution().inherited_ability_exhausted(id, t));
                 abilities.push(PlayerAbilityView {
+                    oracle_text: terms
+                        .filter(|_| face_down.is_none())
+                        .and_then(|t| t.oracle_text.as_deref())
+                        .map(str::to_owned),
+                    input: Some(ability_text::activation(
+                        granted,
+                        terms.and_then(|t| t.restriction.as_ref()),
+                        false,
+                        terms.is_some_and(|t| t.variable_loyalty),
+                    )),
                     activation: None,
                     mana_color: None,
                     power_up_cost,
@@ -2258,6 +2273,7 @@ impl Projection<'_, '_> {
                 }
             }
             result.push(PlayerStackEntry {
+                oracle_text: entry.oracle_text().map(str::to_owned),
                 chosen_x: entry.chosen_x().map(quantity).transpose()?,
                 modes: source.execution().chosen_spell_modes(entry.id()).collect(),
                 visible_contributors,

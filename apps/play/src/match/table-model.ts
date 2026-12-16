@@ -1,4 +1,4 @@
-import { MAT_CENTER, MAT_DEPTH } from "@spellwake/game-scene/table-dimensions";
+import { MAT_CENTER, MAT_DEPTH, THREE_SEAT_GAP } from "@spellwake/game-scene/table-dimensions";
 import { isPlayableFromZone } from "./action-wiring";
 import { sameView } from "./snapshot-progress";
 import type {
@@ -133,7 +133,7 @@ export interface Placement {
   landStack?: { count: number; folded: readonly PlayerObject[] };
   /** Compress the physical thickness of crowded, overlapping rows. */
   thickness?: number;
-  /** Align the visible face with the pile centers in the tilted view. */
+  /** Align rear permanents with the library face in the tilted view. */
   rearRow?: boolean;
   /** Physical stack depth. Zero reserves only the hit area. */
   count?: number;
@@ -146,13 +146,14 @@ const MAT_WIDTH = 24;
 const MAT_HEIGHT = 14;
 const SLEEVE_WIDTH = 2.62;
 const SLEEVE_HEIGHT = 3.65;
-const ROW_OFFSET = MAT_HEIGHT / 2 - SLEEVE_HEIGHT * 0.75;
-// Both pile footprints share the lands' baseline inside the stitched border.
-// Align the library-facing edges so exile peeks out to the player's left.
-// Keep the whole footprint reserved even when either zone is empty.
-const EXILE_X = -MAT_WIDTH / 2 + SLEEVE_HEIGHT / 2 + 1.08;
-const GRAVEYARD_X = EXILE_X + (SLEEVE_HEIGHT - SLEEVE_WIDTH) / 2;
-const LIBRARY_X = GRAVEYARD_X + SLEEVE_WIDTH + 0.22;
+// Leave room for the deck's projected thickness just inside the printed border.
+// Smaller lands share the piles' centerline and finish a little farther in.
+const ROW_OFFSET = MAT_HEIGHT / 2 - SLEEVE_HEIGHT / 2 - 1.1;
+// Reserve this corner even when both zones are empty. Exile extends left from
+// the graveyard, with their library-facing edges aligned.
+const GRAVEYARD_X = -MAT_WIDTH / 2 + SLEEVE_WIDTH / 2 + 1.18;
+const EXILE_X = GRAVEYARD_X - (SLEEVE_HEIGHT - SLEEVE_WIDTH) / 2;
+const LIBRARY_X = GRAVEYARD_X + SLEEVE_WIDTH + 0.3;
 const PILE_CLEARANCE = LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
@@ -202,8 +203,18 @@ type BoardGroup = {
   attached: boolean;
 };
 
+function permanentRotation(object: PlayerObject): number {
+  // Landscape faces turn once for display. Tapping is a separate quarter turn.
+  return (types(object).includes("battle") ? 90 : 0) + (object.tapped ? 90 : 0);
+}
+
 function widthOf(object: PlayerObject): number {
-  return object.tapped ? SLEEVE_HEIGHT : SLEEVE_WIDTH;
+  return permanentRotation(object) % 180 ? SLEEVE_HEIGHT : SLEEVE_WIDTH;
+}
+
+function isToken(card: PlayerObject): boolean {
+  return card.identity.kind === "known" && !card.faceDown &&
+    /\btoken\b/i.test(card.identity.characteristics.typeLine);
 }
 
 /** Keep different public card states distinct, even for identical printings. */
@@ -215,14 +226,9 @@ function stackKey(card: PlayerObject): string | null {
     card.attachedTo
   )
     return null;
-  const { characteristics } = card.identity;
   // The projection has no token flag. Require an explicit public token type
   // line rather than treating every object without a printing as a token.
-  if (
-    !types(card).includes("land") &&
-    !/\btoken\b/i.test(characteristics.typeLine)
-  )
-    return null;
+  if (!types(card).includes("land") && !isToken(card)) return null;
   return JSON.stringify([
     card.identity,
     card.tapped,
@@ -235,8 +241,8 @@ function stackKey(card: PlayerObject): string | null {
     card.counters,
     card.saddled,
     card.timesMutated,
-    card.abilities.map(({ kind, label, manaColor, exhausted, activation, powerUpCost }) =>
-      [kind, label, manaColor, exhausted, !!activation, powerUpCost]),
+    card.abilities.map(({ kind, label, oracleText, input, manaColor, exhausted, activation, powerUpCost }) =>
+      [kind, label, oracleText, input, manaColor, exhausted, !!activation, powerUpCost]),
   ]);
 }
 
@@ -397,7 +403,7 @@ function placeBoard(
           x: xAt(edge + group.face * scale / 2 + spread * (end - j)),
           y: yAt(group.attached && j > 0 ? hostY - 0.42 : hostY),
           width: width * scale,
-          rotate: object.tapped ? 90 : 0,
+          rotate: permanentRotation(object),
           zone: "battlefield",
           order: placed.length,
           thickness,
@@ -412,26 +418,87 @@ function placeBoard(
   }
 
   const right = 11.25;
-  const frontLeft = -right;
-  const frontRight = hasPet ? 7.5 : right;
+  const middleY = -0.2;
+  const topRight = hasPet ? 7.5 : right;
+  const topRoom = right + topRight;
+  const middleRoom = right * 2;
+  const rearRoom = right - PILE_CLEARANCE;
+  const isSide = (card: PlayerObject) =>
+    types(card).includes("planeswalker") || types(card).includes("battle");
+  const lands = measure(rows.lands, 0.18);
   const front = measure(rows.front, 0.39);
-  const frontScale = Math.max(0.76, Math.min(1, (frontRight - frontLeft) / (front.span || 1)));
-  row(front, -2.05, frontLeft, frontRight, 0, frontScale);
+  const side = measure(rows.others.filter(isSide), 0.24);
+  const support = measure(rows.others.filter(card => !isSide(card)), side.gap);
+
+  // Move whole groups from the inner edge of the artifact row to the
+  // middle, beside walkers and battles. Stop when the rear has breathing
+  // room or the move would leave less room per card across the two rows.
+  const divider = 0.68;
+  let moved = 0;
+  const middleLimit = front.span ? middleRoom / 2 : middleRoom;
+  for (const group of support.groups) {
+    const used = lands.span + support.span + (lands.span ? divider : 0);
+    if (used <= rearRoom / 0.9) break;
+    const next = side.span + (side.span ? side.gap : 0) + group.span;
+    const available = middleRoom + (front.span ? topRoom : 0);
+    if (next > middleLimit / 0.8 || (front.span + next) / available > used / rearRoom) break;
+    side.span = next;
+    support.span -= group.span + (moved + 1 < support.groups.length ? support.gap : 0);
+    moved++;
+  }
+  side.groups = [...support.groups.splice(0, moved), ...side.groups];
+  if (!support.groups.length) support.span = 0;
+
+  // Share compression with the side group instead of squeezing creatures
+  // into half a row beside a full-sized group of artifacts.
+  const combined = front.span + side.span - front.gap;
+  const sideScale = Math.max(0.68, Math.min(1, middleLimit / (side.span || 1),
+    (topRoom + middleRoom - divider) / Math.max(1, combined)));
+  const sideLeft = right - Math.min(middleLimit, side.span * sideScale);
+  const middleRight = sideLeft - (side.span ? divider : 0);
+  const creatureRoom = middleRight + right;
+  const minFrontScale = 0.76;
+  if (front.span * minFrontScale <= creatureRoom || front.groups.length < 2) {
+    row(front, middleY, -right, middleRight, 0, Math.min(1, creatureRoom / (front.span || 1)));
+  } else {
+    // Keep regular creatures in the middle first. Move token fans up first
+    // and balance the two lines by actual widths, including attachments.
+    const token = (group: typeof front.groups[number]) => isToken(group.cards[0]!);
+    const groups = [...front.groups.filter(g => !token(g)), ...front.groups.filter(token)];
+    let splitAt = 1;
+    let firstSpan = 0;
+    let pressure = Infinity;
+    let prefix = 0;
+    const total = front.span - front.gap;
+    for (let i = 0; i < groups.length - 1; i++) {
+      prefix += groups[i]!.span + (i ? front.gap : 0);
+      const peak = Math.max(prefix / creatureRoom, (total - prefix) / topRoom);
+      if (peak <= pressure) {
+        splitAt = i + 1;
+        firstSpan = prefix;
+        pressure = peak;
+      }
+    }
+    const scale = Math.max(minFrontScale, Math.min(1, 1 / pressure));
+    const middle = { ...front, groups: groups.slice(0, splitAt), span: firstSpan };
+    const top = { ...front, groups: groups.slice(splitAt), span: total - firstSpan };
+    row(middle, middleY, -right, middleRight, 0, scale);
+    row(top, -4.45, -right, topRight, 0, scale);
+  }
+  row(side, middleY, sideLeft, right, right, sideScale);
 
   // Both halves share a baseline and scale. Spend empty space between them
   // first, then shrink, then overlap within each half at the minimum size.
-  const lands = measure(rows.lands, 0.18);
-  const support = measure(rows.others, 0.24);
-  const divider = lands.span && support.span ? 0.68 : 0;
-  const room = right - PILE_CLEARANCE - divider;
+  const gap = lands.span && support.span ? divider : 0;
+  const room = rearRoom - gap;
   const total = lands.span + support.span;
   if (!total) return;
-  const scale = Math.max(0.68, Math.min(0.88, room / total));
+  const scale = Math.max(0.68, Math.min(1, room / total));
   // Reserve a full face on each populated side even for very unequal counts.
   const minimum = (line: typeof lands) => Math.max(0, ...line.groups.map(g => g.span)) * scale;
   const split = Math.max(minimum(lands), Math.min(room - minimum(support), room * lands.span / total));
   row(lands, ROW_OFFSET, PILE_CLEARANCE, PILE_CLEARANCE + split, PILE_CLEARANCE, scale);
-  row(support, ROW_OFFSET, PILE_CLEARANCE + split + divider, right, right, scale);
+  row(support, ROW_OFFSET, PILE_CLEARANCE + split + gap, right, right, scale);
 }
 
 /** Shared by physical zones and inspection. An authorized identity can still be face down. */
@@ -807,9 +874,11 @@ export function tableMats(seats: readonly string[], viewer: string, stage: Stage
   const unit = height / MAT_HEIGHT;
   const width = height * PLAYMAT_ASPECT;
   const centerOffset = (MAT_CENTER * stage.height) / 32;
+  // Only the outside seats of a three-abreast row need a wider gutter.
+  const threeSeatPitch = width + THREE_SEAT_GAP * stage.height / 32;
   const playmats: TablePlaymatRect[] = slots.map(({ seatId, top, colOffset }) => ({
     seatId,
-    x: stage.width / 2 + colOffset * (width + unit * 1.36),
+    x: stage.width / 2 + colOffset * (Math.abs(colOffset) === 1 ? threeSeatPitch : width + unit * 1.36),
     y: stage.height / 2 + (top ? -centerOffset : centerOffset),
     width,
     height,

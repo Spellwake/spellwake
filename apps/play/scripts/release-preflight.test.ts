@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { releaseErrors } from "./release-preflight";
 import { assetPublicationErrors } from "./release-asset-source";
 
+const client = {
+  VITE_SUPABASE_URL: "https://auth.example",
+  VITE_APPLICATION_API_URL: "https://api.example",
+  VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_only",
+};
+
 function preflight(
   values: Record<string, string>,
   assetScope: "internal-study" | "publication-cleared" = "internal-study",
@@ -14,6 +20,27 @@ function preflight(
 }
 
 describe("release publication boundary", () => {
+  test("native publication requires a working public client configuration", () => {
+    expect(preflight({ PUBLISH: "true" }).log).toContain("VITE_SUPABASE_URL");
+    expect(
+      preflight({ VITE_SUPABASE_URL: client.VITE_SUPABASE_URL }).code,
+    ).not.toBe(0);
+    const invalid = preflight({
+      ...client,
+      VITE_SUPABASE_PUBLISHABLE_KEY: "wrong-key-kind",
+    });
+    expect(invalid.log).toContain("VITE_SUPABASE_PUBLISHABLE_KEY");
+    expect(invalid.log).not.toContain("wrong-key-kind");
+    for (const origin of ["http://127.0.0.1:6204", "https://localhost"]) {
+      expect(
+        preflight({
+          ...client,
+          PUBLISH: "true",
+          VITE_APPLICATION_API_URL: origin,
+        }).log,
+      ).toContain("non-loopback HTTPS");
+    }
+  });
   test("candidate builds require no signing or publishing credentials", () => {
     expect(preflight({ SIGNED_RELEASE: "false", PUBLISH: "false" }).code).toBe(
       0,
@@ -36,8 +63,10 @@ describe("release publication boundary", () => {
     });
     expect(result.code).not.toBe(0);
     expect(result.log).toContain("must use main");
-    expect(result.log).toContain("IOS_MOBILE_PROVISION");
-    expect(result.log).toContain("ANDROID_KEYSTORE_BASE64");
+    expect(result.log).toContain("APPLE_CERTIFICATE");
+    expect(result.log).toContain("WINDOWS_SIGNING_PROFILE");
+    expect(result.log).toContain("TAURI_SIGNING_PRIVATE_KEY");
+    expect(result.log).toContain("SPELLWAKE_UPDATER_PUBLIC_KEY");
   });
   test("diagnostics never include supplied credential values", () => {
     const result = preflight({
@@ -78,35 +107,29 @@ test("publication rejects invalid web destinations without echoing hook credenti
   expect(result.log).not.toContain("private-hook-token");
 });
 
-test("a configured main release can pass the publication gate", () => {
+test("desktop signing and web settings suffice without mobile store credentials", () => {
   const values = Object.fromEntries(
     [
       "APPLE_CERTIFICATE",
       "APPLE_CERTIFICATE_PASSWORD",
       "APPLE_SIGNING_IDENTITY",
-      "APPLE_DEVELOPMENT_TEAM",
-      "IOS_CERTIFICATE",
-      "IOS_CERTIFICATE_PASSWORD",
-      "IOS_MOBILE_PROVISION",
       "WINDOWS_AZURE_CLIENT_ID",
       "WINDOWS_AZURE_TENANT_ID",
       "WINDOWS_AZURE_SUBSCRIPTION_ID",
       "WINDOWS_SIGNING_ENDPOINT",
       "WINDOWS_SIGNING_ACCOUNT",
       "WINDOWS_SIGNING_PROFILE",
-      "ANDROID_KEYSTORE_BASE64",
-      "ANDROID_STORE_PASSWORD",
-      "ANDROID_KEY_ALIAS",
-      "ANDROID_KEY_PASSWORD",
       "APPLE_API_KEY",
       "APPLE_API_ISSUER",
       "APPLE_API_PRIVATE_KEY",
-      "GOOGLE_PLAY_SERVICE_ACCOUNT",
     ].map((name) => [name, "configured-test-value"]),
   );
   const result = preflight(
     {
       ...values,
+      ...client,
+      SPELLWAKE_UPDATER_PUBLIC_KEY: "test-public-key",
+      UPDATER_SIGNING_CONFIGURED: "true",
       SIGNED_RELEASE: "true",
       PUBLISH: "true",
       GITHUB_REF: "refs/heads/main",

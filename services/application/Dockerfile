@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=mirror.gcr.io/docker/dockerfile:1
 
 # Pinned runtime-assets source (Scryfall metadata/snapshot/vocabulary under /opt/spellwake/runtime).
 # Can be overridden via --build-arg RUNTIME_ASSETS_IMAGE=... once extracted to a dedicated image.
@@ -11,7 +11,8 @@ FROM scratch AS prebuilt-release
 
 # Shared minimal runtime base matching GitHub Actions ubuntu-24.04 glibc ABI.
 # Compatible with both CI-built ubuntu-24.04 binaries (glibc 2.39) and local Bookworm builds (glibc 2.36).
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-base
+# Pulled via mirror.gcr.io with the pinned digest to avoid Docker Hub anonymous pull limits on CI runners.
+FROM mirror.gcr.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-base
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && curl -fsSL "https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz" -o /tmp/codex.tgz \
@@ -45,6 +46,7 @@ COPY --from=runtime-assets --chown=65532:65532 /opt/spellwake/runtime /opt/spell
 FROM rust:1.99.1-bookworm@sha256:4715c3ad743951a3cea90e8b432f2a17e0ef5f3f3c3abf75108879e783b396f0 AS build
 WORKDIR /source
 COPY Cargo.toml rust-toolchain.toml ./
+COPY src-tauri/tauri.conf.json ./src-tauri/
 COPY crates/contracts ./crates/contracts
 COPY crates/engine ./crates/engine
 COPY crates/oracle_compiler ./crates/oracle_compiler

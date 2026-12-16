@@ -190,7 +190,14 @@ fn nonbasic(face: &CatalogFace, types: &str, subtype: &str) -> Option<Program> {
         land.supertypes.insert(Supertype::Snow);
     }
     let text = without_reminder(face.oracle_text.as_deref().unwrap_or(""))?;
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for (line, original) in text.lines().zip(super::oracle_paragraphs(
+        face.oracle_text.as_deref().unwrap_or(""),
+    )) {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let counts = (land.mana.len(), land.activated.len(), land.triggered.len());
         if let Some(rule) = entry_rule(line, &face.name) {
             let ProgramKind::Permanent(permanent) = &mut land.kind else {
                 return None;
@@ -288,6 +295,17 @@ fn nonbasic(face: &CatalogFace, types: &str, subtype: &str) -> Option<Program> {
             });
         } else {
             return None;
+        }
+        use spellwake_engine::characteristics::PrintedAbilityKind as Id;
+        let texts = std::sync::Arc::make_mut(&mut land.activation_tables.oracle_text);
+        if let Some(a) = land.mana.get(counts.0) {
+            texts.insert(Id::Mana(a.id), original.into());
+        }
+        if let Some(a) = land.activated.get(counts.1) {
+            texts.insert(Id::Activated(a.id), original.into());
+        }
+        if let Some(a) = land.triggered.get(counts.2) {
+            texts.insert(Id::Triggered(a.id), original.into());
         }
     }
     Some(land)

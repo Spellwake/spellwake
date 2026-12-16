@@ -369,9 +369,71 @@ function animateProp(node: T.Object3D, dialStart: number): Tick {
   }
 }
 
+function animateIslands(model: T.Object3D, ticks: Tick[], markDrawn: () => void): void {
+  const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const clock = { value: 0 };
+  const streams = new Set<T.MeshBasicMaterial>();
+  if (!reducedMotion) ticks.push(seconds => { clock.value = seconds; });
+  for (const island of model.children) {
+    if (island.userData.skySea && island instanceof T.Mesh && island.material instanceof T.MeshBasicMaterial && island.material.map) {
+      const tex = island.material.map;
+      island.onBeforeRender = markDrawn;
+      if (!reducedMotion) ticks.push(t => {
+        tex.offset.x = 0.038 * Math.sin(0.009 * t);
+        tex.offset.y = 0.015 * Math.sin(0.011 * t);
+      });
+    }
+    if (!island.userData.skyDrift) continue;
+    const base = island.position.y, phase = island.position.z * 13;
+    island.traverse(o => {
+      if (!(o instanceof T.Mesh)) return;
+      o.onBeforeRender = markDrawn;
+      if (!o.userData.skyWater || !(o.material instanceof T.MeshBasicMaterial)) return;
+      const m = o.material;
+      if (streams.has(m)) return;
+      streams.add(m);
+      // V is time of flight along a ballistic ribbon. A streak covers more
+      // distance per second as it approaches the clouds below the island.
+      m.onBeforeCompile = shader => {
+        shader.uniforms.cascadeTime = clock;
+        const globals = "uniform float cascadeTime; varying vec3 vCascade;\n";
+        shader.vertexShader = globals + shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+           float seed = dot(modelMatrix[3].xyz, vec3(0.83, 0.67, 1.17));
+           vCascade = vec3(uv, seed);
+           float fall = uv.y;
+           float wave = fall * 19.0 - cascadeTime * 18.0 + seed + uv.x * 1.3;
+           transformed.x += fall * fall * (.005*sin(wave) + .003*cos(2.13*wave));
+           transformed.z += .0028 * fall * sin(1.47*wave + uv.x * 7.0);`
+        );
+        shader.fragmentShader = globals + shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+           float stream = vCascade.x;
+           float h = vCascade.y;
+           float seed = vCascade.z;
+           float time = cascadeTime * (1.05 + .15*sin(seed));
+           float travel = h - time;
+           float rush = 0.5 + 0.5*sin(23.0*travel + seed + 2.4*sin(14.0*stream + seed));
+           float spray = 0.5 + 0.5*cos(39.0*travel + 5.0*stream + 2.5*sin(19.0*stream - seed + time*2.0));
+           float streak = smoothstep(.42,.89,.67*rush + .33*spray);
+           float edge = smoothstep(.25,.5,abs(stream-.5));
+           float foam = smoothstep(.76,.99,h) + .38*(1.0-smoothstep(.0,.17,h));
+           vec3 water = mix(vec3(.046,.43,.55),vec3(.40,.85,.93),.62*rush+.30*edge);
+           diffuseColor.rgb = mix(water,vec3(1.28,1.47,1.49),clamp(.90*streak+.22*edge+.67*foam,0.,1.));`
+        );
+      };
+      m.needsUpdate = true;
+    });
+    if (!reducedMotion) ticks.push(t => { island.position.y = base + 0.009 * Math.sin(0.56 * t + phase); });
+  }
+}
+
 export async function mountRoomEffects(
   model: T.Object3D,
   loadFlow?: () => Promise<Uint8Array>,
+  roomId?: string,
 ): Promise<RoomEffects | undefined> {
   const ticks: Tick[] = [];
   const now = new Date();
@@ -388,10 +450,22 @@ export async function mountRoomEffects(
       });
     }
   }
+  if (roomId === "floating-islands") animateIslands(model, ticks, markDrawn);
   const flames = await mountRoomCandles(model, loadFlow);
   if (!ticks.length && !flames) return;
   for (const setting of model.children) {
     for (const flame of setting.children) {
+      if (roomId === "vampire-study" && flame.name === "Candle flame") {
+        const haze = glow(flame, 4.6, 0xff882a);
+        const hot = glow(flame, 1.55, 0xffb43d);
+        const phase = flame.position.x * 41;
+        ticks.push(t => {
+          const f = .76 + .11 * Math.sin(7.12 * t + phase) + .09 * Math.sin(13.6 * t - phase)
+            + .04 * Math.cos(23 * t + phase);
+          haze.value = .33 * f;
+          hot.value = .44 * f;
+        });
+      }
       if (flame.name !== "Spirit flame") continue;
       const light = glow(flame, 2.5, 0x4bdcff);
       const phase = flame.position.x * 3.7;

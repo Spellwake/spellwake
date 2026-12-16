@@ -359,6 +359,109 @@ fn active_of(game: &GameState) -> SeatId {
     game.execution().window().active_player()
 }
 
+#[test]
+fn granted_emerge_reduces_generic_mana_and_triggers_only_for_the_emerged_creature() {
+    with_large_stack(|| {
+        let vocab = full_vocab();
+        let source = compile_card(
+            &vocab,
+            "Deepwater Herald",
+            Some("{1}{B}{G}{U}"),
+            "Legendary Creature — Squid Warlock",
+            "Each sea monster spell you cast has emerge. The emerge cost is equal to its mana cost.\nWhenever a creature you control enters, if it emerged, draw two cards, then discard a card.",
+            Some("3"),
+            Some("3"),
+            None,
+        );
+        let kraken = compile_card(
+            &vocab,
+            "Deepwater Giant",
+            Some("{3}{U}"),
+            "Creature — Kraken",
+            "",
+            Some("4"),
+            Some("4"),
+            None,
+        );
+        let bear = vanilla_creature(&vocab, "Woodland Bear", "{3}", "2", "2");
+        let island = basic_land(&vocab, "Island", "Island");
+        let field = ObjectDestination::Battlefield { controller: ALICE };
+        let full_price = [(ManaType::Blue, 1), (ManaType::Colourless, 3)];
+        let game = setup_game(
+            vocab,
+            vec![
+                seed(1, ALICE, field, source),
+                seed(2, ALICE, field, bear.clone()),
+                seed(3, ALICE, ObjectDestination::Hand, kraken),
+                seed(4, ALICE, ObjectDestination::Hand, bear),
+                seed(5, ALICE, ObjectDestination::LibraryTop, island.clone()),
+                seed(6, ALICE, ObjectDestination::LibraryTop, island),
+            ],
+            vec![(ALICE, full_price.to_vec())],
+            Step::PrecombatMain,
+        );
+        let cast = |id, use_alternative, objects, mana| GameCommand::CastWithResources {
+            spell: find_card(&game, CardId(id)),
+            target: None,
+            payment: CastingPayment {
+                use_alternative,
+                objects,
+                mana: Some(mana),
+                ..Default::default()
+            },
+        };
+        let sac = CastResource::Emerge(find_card(&game, CardId(2)));
+        let reduced = || spend(&[(ManaType::Blue, 1)]);
+        for invalid in [
+            cast(3, true, vec![], reduced()),
+            cast(3, false, vec![sac], reduced()),
+            cast(3, true, vec![sac, sac], reduced()),
+            cast(3, true, vec![sac], spend(&[(ManaType::Colourless, 1)])),
+            cast(4, true, vec![sac], spend(&[])),
+        ] {
+            assert!(try_advance(&game, ALICE, invalid).is_err());
+        }
+        let normal = resolve_stack(advance(
+            &game,
+            ALICE,
+            cast(3, false, vec![], spend(&full_price)),
+        ));
+        assert_eq!(find_card_zone(&normal, CardId(3)), ObjectZone::Battlefield);
+        assert_eq!(
+            find_card_zone(&normal, CardId(5)),
+            ObjectZone::Library(ALICE)
+        );
+        assert_eq!(
+            find_card_zone(&normal, CardId(6)),
+            ObjectZone::Library(ALICE)
+        );
+
+        let emerged = advance(&game, ALICE, cast(3, true, vec![sac], reduced()));
+        assert_eq!(
+            find_card_zone(&emerged, CardId(2)),
+            ObjectZone::Graveyard(ALICE)
+        );
+        let entered = pass_priority(&pass_priority(&emerged));
+        assert_eq!(entered.execution().window().entries().len(), 1);
+        let drawn = resolve_stack(entered);
+        assert_eq!(find_card_zone(&drawn, CardId(3)), ObjectZone::Battlefield);
+        for n in [5, 6] {
+            assert_eq!(find_card_zone(&drawn, CardId(n)), ObjectZone::Hand(ALICE));
+        }
+        let discard = find_card(&drawn, CardId(4));
+        let done = resolve_stack(reply_pending(
+            &drawn,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![discard])),
+        ));
+        assert_eq!(
+            find_card_zone(&done, CardId(4)),
+            ObjectZone::Graveyard(ALICE)
+        );
+        assert!(done.pending_decision().is_none());
+        assert!(done.execution().window().entries().is_empty());
+    });
+}
+
 // ============================================================================
 // 1. CR 701.40a: Manifest blocked by library/graveyard creature entry restriction
 // ============================================================================

@@ -11,6 +11,25 @@ pub struct PlayerOption {
     pub handle: PlayerHandle,
     pub label: String,
 }
+/// An ordering label retains the short option limit, with a separate source
+/// paragraph for a triggered ability that can contain multiple modes.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerOrderLabel {
+    pub handle: PlayerHandle,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle_text: Option<String>,
+}
+impl From<PlayerOption> for PlayerOrderLabel {
+    fn from(option: PlayerOption) -> Self {
+        Self {
+            handle: option.handle,
+            label: option.label,
+            oracle_text: None,
+        }
+    }
+}
 /// A public ballot cast earlier in this resolution.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -524,7 +543,7 @@ pub enum PlayerDomain {
         /// Safe descriptions for exactly these offered references, including
         /// token previews and trigger instances that are not physical objects.
         #[serde(deserialize_with = "crate::provider_json::objects")]
-        labels: Vec<PlayerOption>,
+        labels: Vec<PlayerOrderLabel>,
     },
     Number {
         minimum: RulesInteger,
@@ -882,7 +901,14 @@ impl PlayerDomain {
             }
             Self::Ordering { objects, labels } => {
                 handles(objects)
-                    && options(labels)
+                    && unique(labels.iter().map(|x| &x.handle))
+                    && labels.iter().all(|x| {
+                        !x.label.is_empty()
+                            && display_text(&x.label, 1024)
+                            && x.oracle_text
+                                .as_ref()
+                                .is_none_or(|t| !t.is_empty() && display_text(t, 8192))
+                    })
                     && labels.len() == objects.len()
                     && labels.iter().all(|entry| objects.contains(&entry.handle))
             }

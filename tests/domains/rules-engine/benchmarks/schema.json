@@ -326,7 +326,8 @@
                         "GRAVEYARD",
                         "STACK",
                         "EXILE",
-                        "COMMAND"
+                        "COMMAND",
+                        "STICKER_DECK"
                       ]
                     },
                     "counters": {

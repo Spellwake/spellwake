@@ -1,0 +1,294 @@
+#downloads {
+  --muted: #bdb9b2;
+  --edge: 30px;
+  --indent: 36px;
+  width: min(460px, 100% - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  color: var(--paper);
+  background: linear-gradient(145deg, #191b20, #0c1017 76%);
+  border: 1px solid #eee7db33;
+  border-radius: 18px;
+  box-shadow:
+    0 26px 96px #0009,
+    inset 0 1px #ffffff06;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#downloads::backdrop {
+  background: #0306099e;
+  backdrop-filter: blur(10px);
+}
+.download-layout {
+  padding: calc(var(--edge) - 2px) var(--edge) 22px;
+}
+.download-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 14px;
+}
+.download-head .brand-mark {
+  width: 28px;
+  height: 28px;
+}
+#downloads-heading {
+  font: 500 30px/1.2 var(--serif);
+  letter-spacing: -0.035em;
+}
+.close-downloads {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-inline: auto -10px;
+  border-radius: 50%;
+  color: var(--muted);
+  transition:
+    background-color 160ms,
+    color 160ms;
+}
+.close-downloads svg {
+  width: 21px;
+  height: 21px;
+}
+#downloads :is(button, a):focus-visible {
+  outline-offset: 2px;
+}
+.platform-row + .platform-row {
+  background: var(--divider-cut-x) top center / 100% 1px no-repeat;
+}
+.platform-row h3 {
+  margin: 0;
+}
+.platform-toggle {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 57px;
+  padding-inline: 3px;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 650;
+  transition: color 160ms;
+}
+.platform-toggle svg {
+  width: 20px;
+  height: 20px;
+  transition: color 180ms;
+}
+.chevron {
+  --fold: 40deg;
+  --tip: 2px;
+  position: relative;
+  margin-inline-start: auto;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  transition: color 180ms;
+}
+/* Each arm pivots at the shared tip, passing through a flat line. */
+.chevron::before,
+.chevron::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  width: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.chevron::before {
+  right: calc(50% - 1px);
+  transform-origin: calc(100% - 1px) center;
+  transform: translateY(var(--tip)) rotate(var(--fold));
+}
+.chevron::after {
+  left: calc(50% - 1px);
+  transform-origin: 1px center;
+  transform: translateY(var(--tip)) rotate(calc(-1 * var(--fold)));
+}
+.platform-toggle[aria-expanded="true"] .chevron {
+  --fold: -40deg;
+  --tip: -2px;
+}
+.platform-toggle[aria-expanded="true"] :is(svg, .chevron) {
+  color: var(--gold);
+}
+@media (hover: hover) {
+  .platform-toggle:hover,
+  .platform-toggle:hover .chevron {
+    color: #eed19b;
+  }
+  .close-downloads:hover {
+    background: #ffffff0b;
+    color: var(--paper);
+  }
+}
+.platform-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.platform-panel:not([inert]) {
+  grid-template-rows: 1fr;
+}
+.install-content {
+  min-height: 0;
+  overflow: hidden;
+  padding-inline: calc(var(--indent) + 4px) 4px;
+  margin-inline: -4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+  opacity: 0;
+  transform: translateY(-5px);
+}
+.platform-panel:not([inert]) .install-content {
+  opacity: 1;
+  transform: none;
+}
+.install-content ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.install-content li {
+  position: relative;
+  padding-left: 24px;
+  text-wrap: pretty;
+  counter-increment: step;
+}
+.install-content li + li {
+  margin-top: 9px;
+}
+.install-content li::before {
+  position: absolute;
+  left: 0;
+  content: counter(step) ".";
+  color: var(--gold);
+  font-weight: 600;
+}
+.install-content strong {
+  color: var(--paper);
+  font-weight: 600;
+}
+.install-content strong:has(svg) {
+  white-space: nowrap;
+}
+.install-content strong svg {
+  width: 0.95em;
+  height: 0.95em;
+  vertical-align: -0.1em;
+}
+.install-content .install-menu svg {
+  width: 0.76em;
+  height: 1.15em;
+  vertical-align: -0.18em;
+}
+.install-content .action {
+  height: 43px;
+  font-size: 14px;
+  padding-inline: 18px;
+}
+.install-web {
+  margin-block: 16px 22px;
+}
+.installers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+.installers p {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.installers + .install-web {
+  background: transparent;
+  border-color: transparent;
+  color: var(--paper);
+  box-shadow: none;
+  margin-top: 8px;
+}
+@media (max-width: 450px) {
+  #downloads {
+    --edge: 20px;
+    --indent: 0px;
+  }
+  .download-layout {
+    padding-bottom: 12px;
+  }
+  .download-head {
+    gap: 9px;
+    margin-bottom: 10px;
+  }
+  #downloads-heading {
+    font-size: 26px;
+  }
+  .platform-toggle {
+    padding: 0;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .install-content .action {
+    width: 100%;
+  }
+}
+@media (max-height: 490px) {
+  .download-layout {
+    padding-block: 12px;
+  }
+  .download-head {
+    margin-bottom: 4px;
+  }
+  #downloads-heading {
+    font-size: 24px;
+  }
+  .platform-toggle {
+    min-height: 48px;
+  }
+  .install-web {
+    margin-block: 12px 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #downloads[open] {
+    animation: downloads-in 210ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+  #downloads[open]::backdrop {
+    animation: backdrop-in 160ms ease-out;
+  }
+  .platform-panel {
+    transition: grid-template-rows 320ms cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  .install-content {
+    transition:
+      opacity 130ms ease-out,
+      transform 240ms ease;
+  }
+  .platform-panel:not([inert]) .install-content {
+    transition:
+      opacity 190ms ease-out 70ms,
+      transform 280ms ease-out;
+  }
+  .chevron::before,
+  .chevron::after {
+    transition: transform 320ms cubic-bezier(0.42, 0, 0.22, 1);
+  }
+  @keyframes downloads-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+  @keyframes backdrop-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "spellwake-app"
-version = "0.1.0"
+version = "1.0.0"
 description = "Spellwake native application"
 edition = "2024"
 publish = false
@@ -31,3 +31,5 @@ resolver = "3"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "=2.5.5", features = ["deep-link"] }
+tauri-plugin-updater = "=2.14.1"
+tauri-plugin-process = "=2.4.0"

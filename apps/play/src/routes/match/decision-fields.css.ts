@@ -88,6 +88,12 @@ export const controls = style({
   alignItems: "center",
   maxWidth: "100%",
 });
+export const orderText = style({
+  display: "block",
+  textAlign: "left",
+  whiteSpace: "pre-line",
+  paddingInlineEnd: t.space.lg,
+});
 export const piece = style({
   ...panel,
   position: "relative",

@@ -154,26 +154,49 @@ impl EffectWindow {
                     } else {
                         mult_factors.len()
                     };
-                for &factor in &mult_factors[..mults_before_addition] {
-                    counters.plus_one = counters.plus_one.times(&RulesInteger::from(
-                        i64::try_from(factor).unwrap_or(i64::MAX),
-                    ));
-                }
-                if total_add > 0 {
-                    counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
-                } else if halve_count > 0 {
-                    for _ in 0..halve_count {
+                if mult_factors.is_empty() && total_add > 0 && halve_count > 0 {
+                    // CR 616.1e + CR 614.7: Affected permanent's controller chooses the order
+                    // between additive replacements (e.g. Hardened Scales) and opposing halvers
+                    // (e.g. Vorinclex): `halves_before_addition` halvers apply first, then if
+                    // at least 1 counter remains (CR 614.7), `+total_add` applies, then any
+                    // remaining halvers apply.
+                    let halves_before_addition = self.counter_replacement_order(
+                        controller,
+                        object,
+                        counters.clone(),
+                        halve_count,
+                    )?;
+                    for _ in 0..halves_before_addition {
                         counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
                     }
-                }
-                for &factor in &mult_factors[mults_before_addition..] {
-                    counters.plus_one = counters.plus_one.times(&RulesInteger::from(
-                        i64::try_from(factor).unwrap_or(i64::MAX),
-                    ));
-                }
-                if total_add > 0 {
-                    for _ in 0..halve_count {
+                    if counters.plus_one.is_positive() {
+                        counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
+                    }
+                    for _ in halves_before_addition..halve_count {
                         counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                    }
+                } else {
+                    for &factor in &mult_factors[..mults_before_addition] {
+                        counters.plus_one = counters.plus_one.times(&RulesInteger::from(
+                            i64::try_from(factor).unwrap_or(i64::MAX),
+                        ));
+                    }
+                    if total_add > 0 {
+                        counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
+                    } else if halve_count > 0 {
+                        for _ in 0..halve_count {
+                            counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                        }
+                    }
+                    for &factor in &mult_factors[mults_before_addition..] {
+                        counters.plus_one = counters.plus_one.times(&RulesInteger::from(
+                            i64::try_from(factor).unwrap_or(i64::MAX),
+                        ));
+                    }
+                    if total_add > 0 {
+                        for _ in 0..halve_count {
+                            counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                        }
                     }
                 }
             }
@@ -312,7 +335,7 @@ impl EffectWindow {
                 rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
                 ..
             } = ability.as_ref()
-                && target_ctrl.is_some_and(|c| c != source_ctrl)
+                && putting_actor.is_some_and(|c| c != source_ctrl)
             {
                 halve_count += 1;
             }
@@ -361,6 +384,28 @@ impl EffectWindow {
         )
     }
 
+    /// Apply counter replacement modifiers for effect-driven non-`+1/+1` placements,
+    /// applying additive replacements (e.g. Winding Constrictor / Pir) before multiplicative
+    /// replacements (e.g. Doubling Season / Vorinclex) and before halving per CR 616.1e.
+    pub(super) fn apply_effect_counter_modifiers(
+        &self,
+        battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
+        amount: RulesInteger,
+        entering: Option<&ObjectCharacteristics>,
+    ) -> RulesInteger {
+        self.apply_static_counter_modifiers_with_origin(
+            battlefield_before,
+            object,
+            kind,
+            amount,
+            entering,
+            true,
+            true,
+        )
+    }
+
     pub(super) fn apply_static_counter_modifiers(
         &self,
         battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
@@ -376,6 +421,7 @@ impl EffectWindow {
             amount,
             entering,
             true,
+            false,
         )
     }
 
@@ -390,9 +436,12 @@ impl EffectWindow {
         kind: CounterKind,
         amount: RulesInteger,
     ) -> RulesInteger {
-        self.apply_static_counter_modifiers_with_origin(current, object, kind, amount, None, false)
+        self.apply_static_counter_modifiers_with_origin(
+            current, object, kind, amount, None, false, true,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_static_counter_modifiers_with_origin(
         &self,
         battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
@@ -401,6 +450,7 @@ impl EffectWindow {
         mut amount: RulesInteger,
         entering: Option<&ObjectCharacteristics>,
         is_effect: bool,
+        include_effect_multiplier: bool,
     ) -> RulesInteger {
         if !amount.is_positive() {
             return 0.into();
@@ -418,36 +468,51 @@ impl EffectWindow {
             return 0.into();
         }
         let mut modified_by_effect = is_effect;
-        if !is_effect {
-            let mult = effect_counter_multiplier(&selector_eval, object);
-            if mult > 1.into() {
-                amount = amount.times(&mult);
-                modified_by_effect = true;
-            }
-        }
         let (non_eff_add, non_eff_factors, eff_add, eff_factors, halve_count) =
             self.collect_static_counter_modifiers(&selector_eval, object, kind, entering.is_some());
         let double_doublers = self.count_double_doubling_effects(&selector_eval);
-        if non_eff_add > 0 || !non_eff_factors.is_empty() || halve_count > 0 {
+        let mut remaining_halves = halve_count;
+        if non_eff_add > 0 || !non_eff_factors.is_empty() {
+            modified_by_effect = true;
+        } else if !is_effect && remaining_halves > 0 {
+            // CR 614.16 / 715.3c: For a non-effect TBA (e.g. Saga lore counter) with only an
+            // opposing halver (e.g. Vorinclex) and `effect_only` doublers (e.g. Doubling Season),
+            // the halver must modify the event first; if halving reduces the placement to 0,
+            // no counters are placed and Doubling Season never applies.
+            for _ in 0..remaining_halves {
+                amount = amount.nonnegative_half_rounded_down();
+            }
+            remaining_halves = 0;
+            if !amount.is_positive() {
+                return 0.into();
+            }
             modified_by_effect = true;
         }
         if non_eff_add > 0 {
             amount = amount.plus(&RulesInteger::from(non_eff_add));
+        }
+        if modified_by_effect && eff_add > 0 {
+            amount = amount.plus(&RulesInteger::from(eff_add));
         }
         for factor in non_eff_factors {
             let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
             amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
         }
         if modified_by_effect {
-            if eff_add > 0 {
-                amount = amount.plus(&RulesInteger::from(eff_add));
+            // CR 614.16 / 715.3c / 616.1e: Apply `effect_only` multipliers (e.g. Doubling Season)
+            // after additive replacements (e.g. Winding Constrictor) and before opposing halvers.
+            if include_effect_multiplier {
+                let mult = effect_counter_multiplier(&selector_eval, object);
+                if mult > 1.into() {
+                    amount = amount.times(&mult);
+                }
             }
             for factor in eff_factors {
                 let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
                 amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
             }
         }
-        for _ in 0..halve_count {
+        for _ in 0..remaining_halves {
             amount = amount.nonnegative_half_rounded_down();
         }
         amount
@@ -502,13 +567,11 @@ impl EffectWindow {
         let mut named_occurrences = Vec::with_capacity(named.len());
         for (kind, amount) in named {
             let old = self.counters_of_kind(destination, kind);
-            let multiplied =
-                effect_counter_multiplier(&before.view().evaluated, destination).times(&amount);
-            let added = self.apply_static_counter_modifiers(
+            let added = self.apply_effect_counter_modifiers(
                 &before.view().evaluated,
                 destination,
                 kind,
-                multiplied,
+                amount,
                 None,
             );
             if !added.is_positive() {
@@ -720,13 +783,11 @@ impl EffectWindow {
         let mut recorded = Vec::with_capacity(selected.len());
         for (object, amount) in selected {
             let old = self.counters_of_kind(object, kind);
-            let multiplied =
-                effect_counter_multiplier(&before.view().evaluated, object).times(&amount);
-            let mut added = self.apply_static_counter_modifiers(
+            let mut added = self.apply_effect_counter_modifiers(
                 &before.view().evaluated,
                 object,
                 kind,
-                multiplied,
+                amount,
                 None,
             );
             if let Some(max) =

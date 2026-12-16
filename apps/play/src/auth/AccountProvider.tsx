@@ -18,6 +18,7 @@ import type { AccountSession } from "@spellwake/application-contracts";
 import { clearBakedCardCache } from "../custom-cards/baked-card-cache";
 import { clearCustomArtCache } from "../data/custom-art-cache";
 import { credentialFailure, recoveryDelay } from "./session-recovery";
+import { forgetTable } from "../pwa/last-table";
 import {
   defaultApplicationServices,
   type ApplicationServices,
@@ -256,6 +257,9 @@ function AccountSessionProvider({
   // The API returns a typed error as data. React Query's exception retries
   // alone cannot recover it. Retry only while access is unconfirmed.
   const failures = useRef(0);
+  useEffect(() => {
+    if (state.status === "signed_out") forgetTable();
+  }, [state.status]);
   const unavailable = state.status === "unavailable";
   const pending = state.status === "unavailable" && state.pending;
   useEffect(() => {

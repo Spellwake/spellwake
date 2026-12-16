@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -54,7 +54,7 @@
       "name": "Colossal Dreadmaw",
       "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
       "mana_cost": "{4}{G}{G}",
-      "type_line": "Creature \u2014 Dinosaur",
+      "type_line": "Creature — Dinosaur",
       "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
       "power": "6",
       "toughness": "6"
@@ -63,7 +63,7 @@
       "name": "Body of Knowledge",
       "oracle_id": "7fc6a5c1-f0da-42f6-93d0-6d94467e2ac0",
       "mana_cost": "{3}{U}{U}",
-      "type_line": "Creature \u2014 Avatar",
+      "type_line": "Creature — Avatar",
       "oracle_text": "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.\nYou have no maximum hand size.\nWhenever this creature is dealt damage, draw that many cards.",
       "power": "*",
       "toughness": "*"
@@ -72,14 +72,14 @@
       "name": "Desperate Ritual",
       "oracle_id": "3620ab8f-b693-4225-bb96-5ca3cb3fa465",
       "mana_cost": "{1}{R}",
-      "type_line": "Instant \u2014 Arcane",
+      "type_line": "Instant — Arcane",
       "oracle_text": "Add {R}{R}{R}.\nSplice onto Arcane {1}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
     },
     "overblaze": {
       "name": "Overblaze",
       "oracle_id": "543599e2-8312-43a6-ab26-0be17e690d4f",
       "mana_cost": "{3}{R}",
-      "type_line": "Instant \u2014 Arcane",
+      "type_line": "Instant — Arcane",
       "oracle_text": "Each time target permanent would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.\nSplice onto Arcane {2}{R}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
     },
     "command_dreadhorde": {
@@ -93,7 +93,7 @@
       "name": "Sunspine Lynx",
       "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
       "mana_cost": "{2}{R}{R}",
-      "type_line": "Creature \u2014 Elemental Cat",
+      "type_line": "Creature — Elemental Cat",
       "oracle_text": "Players can't gain life.\nDamage can't be prevented.\nWhen this creature enters, it deals damage to each player equal to the number of nonbasic lands that player controls.",
       "power": "5",
       "toughness": "4"
@@ -102,8 +102,8 @@
       "name": "Mister Negative",
       "oracle_id": "c8da3262-826d-4ea8-bb22-06374bebefe5",
       "mana_cost": "{5}{W}{B}",
-      "type_line": "Legendary Creature \u2014 Human Villain",
-      "oracle_text": "Vigilance, lifelink\nDarkforce Inversion \u2014 When Mister Negative enters, you may exchange life totals with target opponent. If you lost life this way, draw that many cards.",
+      "type_line": "Legendary Creature — Human Villain",
+      "oracle_text": "Vigilance, lifelink\nDarkforce Inversion — When Mister Negative enters, you may exchange life totals with target opponent. If you lost life this way, draw that many cards.",
       "power": "5",
       "toughness": "5"
     },
@@ -111,7 +111,7 @@
       "name": "Island",
       "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Island",
+      "type_line": "Basic Land — Island",
       "oracle_text": "({T}: Add {U}.)"
     }
   },

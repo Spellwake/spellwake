@@ -81,7 +81,7 @@ function Ordering({
   const [order, setOrder] = useState(() => [...domain.objects]);
   const [from, setFrom] = useState<number | null>(null);
   const labels = new Map(
-    domain.labels.map((entry) => [entry.handle, entry.label]),
+    domain.labels.map((entry) => [entry.handle, entry]),
   );
   const title =
     kind === "order-triggers"
@@ -99,11 +99,13 @@ function Ordering({
     >
       <CardZone title="First to last">
         {order.map((handle, index) => {
-          const label = labels.get(handle) ?? nameOf(handle);
+          const entry = labels.get(handle);
+          const label = entry?.oracleText ?? entry?.label ?? nameOf(handle);
           return (
             <DecisionCardChoice
               key={handle}
-              face={cardFace?.(handle, label) ?? { name: label }}
+              face={entry?.oracleText ? { name: label } : cardFace?.(handle, label) ?? { name: label }}
+              oracleText={entry?.oracleText}
               index={index}
               move={
                 order.length > 1

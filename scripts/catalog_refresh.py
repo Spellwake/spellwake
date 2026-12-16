@@ -5,6 +5,8 @@ Uses the existing Rust parser (`spellwake-oracle-compiler`), rolling engine comp
 (`spellwake-card-programs support-report`), and card-specific qualification ledger
 (`scripts/card-game-qualifications.json`) while keeping preview formats (`future` /
 Future Standard) strictly isolated from ordinary base-format legality.
+README badges use the canonical engine audit across all eligible printings, independent
+of format legality. The audit deduplicates printings before measuring both stages.
 
 Never fabricates Stage 3 gameplay qualification counts: declared qualifications are
 hash-checked against the actual snapshot's printed faces and only marked verified when
@@ -28,7 +30,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BULK_API_URL = "https://api.scryfall.com/bulk-data/oracle-cards"
-ALLOWED_DOWNLOAD_PREFIX = "https://data.scryfall.io/oracle-cards/"
+FULL_CATALOG_API_URL = "https://api.scryfall.com/bulk-data/default-cards"
 MAX_METADATA_BYTES = 1024 * 1024
 MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024
 DEFAULT_QUALIFICATIONS_PATH = ROOT / "scripts" / "card-game-qualifications.json"
@@ -68,8 +70,11 @@ def _http_get_bytes(url: str, max_bytes: int, timeout: int = 60) -> bytes:
     return data
 
 
-def _http_download_to_file(url: str, destination: Path, expected_size: int, timeout: int = 180) -> str:
-    if not url.startswith(ALLOWED_DOWNLOAD_PREFIX):
+def _http_download_to_file(
+    url: str, destination: Path, expected_size: int, timeout: int = 180, *, full_catalog: bool = False
+) -> str:
+    collection = "default-cards" if full_catalog else "oracle-cards"
+    if not url.startswith(f"https://data.scryfall.io/{collection}/"):
         raise ValueError(f"refusing untrusted Scryfall download URI: {url}")
     if expected_size <= 0 or expected_size > MAX_SNAPSHOT_BYTES:
         raise ValueError(f"invalid expected compressed_size: {expected_size}")
@@ -81,12 +86,12 @@ def _http_download_to_file(url: str, destination: Path, expected_size: int, time
             "Accept": "*/*",
         },
     )
-    fd, tmp_name = tempfile.mkstemp(dir=destination.parent, prefix=".oracle-download-", suffix=".tmp")
+    fd, tmp_name = tempfile.mkstemp(dir=destination.parent, prefix=".scryfall-download-", suffix=".tmp")
     tmp_path = Path(tmp_name)
     digest = hashlib.sha256()
     total = 0
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response, os.fdopen(fd, "wb") as out:
+        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(request, timeout=timeout) as response:
             while True:
                 chunk = response.read(1024 * 256)
                 if not chunk:
@@ -123,15 +128,27 @@ def fetch_or_reuse_scryfall_snapshot(
     *,
     bulk_api_url: str = DEFAULT_BULK_API_URL,
     force_download: bool = False,
+    full_catalog: bool = False,
 ) -> tuple[Path, Path, bool]:
     """Fetch Scryfall bulk metadata and incrementally skip snapshot download if unchanged."""
+    prefix = "default" if full_catalog else "oracle"
+    meta_path = state_dir / f"{prefix}-metadata.json"
+    snap_path = state_dir / f"{prefix}-cards.jsonl.gz"
+    if full_catalog:
+        # The incremental compiler owns refresh-state.json for oracle_cards only.
+        bulk_api_url = FULL_CATALOG_API_URL
+        previous_state = None
+        if meta_path.is_file():
+            cached = json.loads(meta_path.read_bytes())
+            previous_state = {
+                "updatedAt": cached.get("updated_at"),
+                "jsonlDownloadUri": cached.get("jsonl_download_uri"),
+                "compressedSize": cached.get("compressed_size"),
+            }
     raw_meta = _http_get_bytes(bulk_api_url, MAX_METADATA_BYTES)
     metadata = json.loads(raw_meta)
-    if metadata.get("object") != "bulk_data" or metadata.get("type") != "oracle_cards":
+    if metadata.get("object") != "bulk_data" or metadata.get("type") != f"{prefix}_cards":
         raise ValueError("unexpected Scryfall bulk_data metadata payload")
-
-    meta_path = state_dir / "oracle-metadata.json"
-    snap_path = state_dir / "oracle-cards.jsonl.gz"
 
     needs_download = force_download or should_download_snapshot(previous_state, metadata) or not snap_path.is_file()
     if not needs_download and snap_path.is_file():
@@ -144,6 +161,7 @@ def fetch_or_reuse_scryfall_snapshot(
             metadata["jsonl_download_uri"],
             snap_path,
             int(metadata["compressed_size"]),
+            full_catalog=full_catalog,
         )
         badge_svg.write_atomic_text(meta_path, raw_meta.decode("utf-8"))
         return meta_path, snap_path, True
@@ -275,37 +293,27 @@ def evaluate_stage3_qualifications(
     }
 
 
-def _resolve_card_programs_command(binary_override: Path | None) -> list[str]:
+def _resolve_command(package: str, binary: str, binary_override: Path | None) -> list[str]:
     if binary_override is not None:
         return [str(binary_override)]
-    release_bin = ROOT / "target" / "release" / "spellwake-card-programs"
-    if release_bin.is_file():
-        return [str(release_bin)]
-    debug_bin = ROOT / "target" / "debug" / "spellwake-card-programs"
-    if debug_bin.is_file():
-        return [str(debug_bin)]
-    return ["cargo", "run", "--locked", "-p", "spellwake-card-programs", "--"]
+    for profile in ("release", "debug"):
+        path = ROOT / "target" / profile / (binary + (".exe" if os.name == "nt" else ""))
+        if path.is_file():
+            return [str(path)]
+    return ["cargo", "run", "--locked", "-p", package, "--bin", binary, "--"]
 
 
-def _resolve_oracle_audit_command(binary_override: Path | None) -> list[str]:
-    if binary_override is not None:
-        return [str(binary_override)]
-    release_bin = ROOT / "target" / "release" / "spellwake-oracle-audit"
-    if release_bin.is_file():
-        return [str(release_bin)]
-    debug_bin = ROOT / "target" / "debug" / "spellwake-oracle-audit"
-    if debug_bin.is_file():
-        return [str(debug_bin)]
-    return [
-        "cargo",
-        "run",
-        "--locked",
-        "-p",
-        "spellwake-oracle-compiler",
-        "--bin",
-        "spellwake-oracle-audit",
-        "--",
-    ]
+def _run_audit(
+    package: str, binary: str, binary_override: Path | None, args: list[str]
+) -> dict[str, Any]:
+    """Read one fresh report from the requested audit CLI."""
+    cmd = _resolve_command(package, binary, binary_override)
+    env = os.environ.copy()
+    env.setdefault("RUST_MIN_STACK", "67108864")
+    with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "audit.json"
+        subprocess.run(cmd + args + ["--output", str(report)], cwd=ROOT, env=env, check=True)
+        return json.loads(report.read_text(encoding="utf-8"))
 
 
 def run_parser_semantic_audit(
@@ -315,19 +323,10 @@ def run_parser_semantic_audit(
     audit_binary_override: Path | None = None,
 ) -> dict[str, Any]:
     """Run full-corpus Stage 1 parser semantic and structural invariant audit."""
-    cmd = _resolve_oracle_audit_command(audit_binary_override) + [
-        "audit-corpus",
-        "--snapshot",
-        str(snapshot_path),
-        "--vocab",
-        str(vocab_path),
-    ]
-    env = os.environ.copy()
-    env.setdefault("RUST_MIN_STACK", "67108864")
-    with tempfile.TemporaryDirectory() as directory:
-        report = Path(directory) / "audit.json"
-        subprocess.run(cmd + ["--output", str(report)], cwd=ROOT, env=env, check=True)
-        raw = json.loads(report.read_text(encoding="utf-8"))["summary"]
+    raw = _run_audit(
+        "spellwake-oracle-compiler", "spellwake-oracle-audit", audit_binary_override,
+        ["audit-corpus", "--snapshot", str(snapshot_path), "--vocab", str(vocab_path)],
+    )["summary"]
     total = raw["total_cards"]
     compiled = raw["strictly_compiled_cards"]
     failed = raw["failed_cards"]
@@ -341,12 +340,47 @@ def run_parser_semantic_audit(
     }
 
 
+def run_full_catalog_audit(snapshot_path: Path, vocab_path: Path) -> dict[str, Any]:
+    """Measure both stages on the same canonical collectible and in-game-only cards."""
+    audit = _run_audit(
+        "spellwake-card-programs", "spellwake-engine-audit", None,
+        ["--snapshot", str(snapshot_path), "--vocab", str(vocab_path), "--bucket", "engine"],
+    )
+    stats = audit["overall"]
+    buckets = audit["unique_cards_by_bucket"]
+    total = stats["total"]
+    parsed = stats["stage1_parsed"]
+    bound = stats["stage2_playable"]
+    collectible = buckets.get("collectible", 0)
+    in_game = buckets.get("in_game_only", 0)
+    if (
+        any(type(n) is not int or n < 0 for n in (total, parsed, bound, collectible, in_game))
+        or total == 0 or total != collectible + in_game or max(parsed, bound) > total
+    ):
+        raise ValueError("Invalid full catalog audit card counts")
+    return {
+        "policyVersion": audit["policy_version"],
+        "printingsScanned": audit["total_printings_scanned"],
+        "collectibleCards": collectible,
+        "inGameOnlyCards": in_game,
+        "totalCards": total,
+        "stage1AstParsed": parsed,
+        "stage2EngineBound": bound,
+    }
+
+
+def _coverage_message(passed: int, total: int) -> str:
+    percentage = f"{100 * passed / total:.1f}%"
+    if passed < total and percentage == "100.0%":
+        percentage = ">99.9%"
+    return f"{passed:,} / {total:,} ({percentage})"
+
+
 def write_parser_audit_badges(badges_dir: Path, parser_audit: dict[str, Any]) -> dict[str, Any]:
     """Write honest Stage 1 parser purity and invariant-audit SVG badges when measured."""
     total = int(parser_audit.get("totalCards", 0))
     if "fullyTypedPureCards" not in parser_audit:
-        # The v2 corpus audit reports strict compilation counts via card-support-ast.svg
-        # and does not track legacy v1 purity/defect split metrics.
+        # The v2 corpus audit does not track legacy v1 purity/defect split metrics.
         return {}
     pure = int(parser_audit.get("fullyTypedPureCards", 0))
     crit = int(parser_audit.get("cardsWithCriticalDefects", 0))
@@ -412,6 +446,7 @@ def run_catalog_refresh(
     game_log_path: Path | None,
     output_path: Path,
     badges_dir: Path | None,
+    full_catalog_snapshot: Path | None = None,
     binary_override: Path | None = None,
     audit_binary_override: Path | None = None,
     skip_parser_audit: bool = False,
@@ -441,7 +476,7 @@ def run_catalog_refresh(
         if metadata_path is None or snapshot_path is None:
             raise ValueError("either --fetch-scryfall or both --metadata and --snapshot are required")
 
-    cmd = _resolve_card_programs_command(binary_override) + [
+    cmd = _resolve_command("spellwake-card-programs", "spellwake-card-programs", binary_override) + [
         "support-report",
         str(metadata_path),
         str(snapshot_path),
@@ -507,6 +542,18 @@ def run_catalog_refresh(
         )
     )
 
+    full_catalog = None
+    if badges_dir is not None:
+        if fetch_scryfall:
+            # One Oracle representative can hide an eligible paper printing.
+            full_meta, full_catalog_snapshot, full_downloaded = fetch_or_reuse_scryfall_snapshot(
+                state_dir, None, full_catalog=True, force_download=force_full_recompile,
+            )
+        full_catalog = run_full_catalog_audit(full_catalog_snapshot or snapshot_path, vocab_path)
+        if fetch_scryfall:
+            full_catalog["updatedAt"] = json.loads(full_meta.read_bytes())["updated_at"]
+            full_catalog["downloadedNewSnapshot"] = full_downloaded
+
     ordinary = report["ordinaryBaseFormats"]
     preview = report["previewFormats"]
     summary = {
@@ -559,6 +606,7 @@ def run_catalog_refresh(
             "topBlockers": ordinary["topBlockers"],
         },
         "parserSemanticAudit": parser_audit,
+        "fullCatalogSupport": full_catalog,
         "isolatedPreviewFormats": preview,
         "hostedPublicationRequirements": {
             "publishedToHostedDatabase": False,
@@ -572,19 +620,14 @@ def run_catalog_refresh(
 
     badge_svg.write_atomic_json(output_path, summary)
 
-    if badges_dir is not None:
-        req = ordinary["requiredRecords"]
-        s1 = ordinary["stage1AstParsed"]
-        s2 = ordinary["stage2EngineBound"]
+    if badges_dir is not None and full_catalog is not None:
+        total = full_catalog["totalCards"]
         s3_verified = stage3["verifiedCompleteCards"]
-        s3_declared = stage3["declaredCompleteMatchingSnapshot"]
-        s2_pct = (s2 / req * 100.0) if req else 0.0
-        s1_pct = (s1 / req * 100.0) if req else 0.0
         badge_svg.write_badge(
             badges_dir,
             "card-support-ast",
             "Parser (Strict Parse)",
-            f"{s1:,} / {req:,} ({s1_pct:.1f}%)",
+            _coverage_message(full_catalog["stage1AstParsed"], total),
             "blue",
         )
         if parser_audit is not None:
@@ -593,7 +636,7 @@ def run_catalog_refresh(
             badges_dir,
             "card-support-engine",
             "Rules Engine",
-            f"{s2:,} / {req:,} ({s2_pct:.1f}%)",
+            _coverage_message(full_catalog["stage2EngineBound"], total),
             "blue",
         )
         if s3_verified is not None:
@@ -658,10 +701,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metadata", type=Path, help="Local saved Scryfall bulk metadata JSON")
     parser.add_argument("--snapshot", type=Path, help="Local saved Scryfall oracle-cards .jsonl.gz")
+    parser.add_argument("--full-catalog-snapshot", type=Path,
+                        help="Local default-cards JSONL for badge replay (defaults to --snapshot)")
     parser.add_argument(
         "--fetch-scryfall",
         action="store_true",
-        help="Fetch live Scryfall oracle_cards bulk metadata and incrementally download only on change",
+        help="Fetch oracle_cards and, for badges, default_cards. Reuse unchanged snapshots.",
     )
     parser.add_argument("--vocab", type=Path, help="Explicit retained vocabulary for reproducible runs")
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -675,6 +720,8 @@ def main() -> int:
     parser.add_argument("--force-full-recompile", action="store_true")
     parser.add_argument("--bulk-api-url", default=DEFAULT_BULK_API_URL)
     args = parser.parse_args()
+    if args.fetch_scryfall and args.full_catalog_snapshot:
+        parser.error("--full-catalog-snapshot is for offline replay only")
 
     summary = run_catalog_refresh(
         metadata_path=args.metadata,
@@ -686,6 +733,7 @@ def main() -> int:
         game_log_path=args.game_log,
         output_path=args.output,
         badges_dir=args.badges_dir,
+        full_catalog_snapshot=args.full_catalog_snapshot,
         binary_override=args.binary,
         audit_binary_override=args.audit_binary,
         skip_parser_audit=args.skip_parser_audit,

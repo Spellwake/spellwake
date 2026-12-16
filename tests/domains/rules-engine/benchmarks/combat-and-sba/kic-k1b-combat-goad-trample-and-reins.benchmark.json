@@ -5,8 +5,8 @@
   "category": "combat-and-sba",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:05Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -77,10 +77,10 @@
     "scope_notes": "Declarative rules benchmark covering four-player Goad + Propaganda + untaxed opponent attack requirements, multiplayer Reins of Power swapping a third player's tapped creature to block, Wizards of Thay Myriad cost-reduction + flash sorcery + Octavia pre-damage 8/8, and Alexios optional full-blocker trample assignment vs double-strike Slicer."
   },
   "required_capabilities": [
-    "casting.flash-sorcery",
-    "combat.control-change-before-blockers",
-    "combat.goad-attack-costs",
-    "combat.trample-double-strike"
+    "casting.flash-sorcery-and-base-pt-override",
+    "combat.goad-and-attack-tax-multiplayer-701-38b",
+    "combat.reins-of-power-third-party-blockers",
+    "combat.trample-over-assignment-vs-chump-block-702-19b"
   ],
   "cards": {
     "disrupt_decorum": {

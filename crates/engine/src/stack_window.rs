@@ -99,6 +99,7 @@ pub struct StackEntry {
     sunburst_colors: u8,
     pub(crate) cast_summary: crate::mana::CastManaSummary,
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
+    oracle_text: Option<std::sync::Arc<str>>,
     pub(crate) cannot_be_copied: bool,
     pub(crate) entry_chosen_permanent: Option<ObjectId>,
     /// CR 701.27f: Snapshot of `source.last_transformed_at()` when an activated or triggered
@@ -131,6 +132,11 @@ impl ExileCast {
     }
 }
 impl StackEntry {
+    /// Captured before costs move the source. Copies retain the same wording.
+    pub fn oracle_text(&self) -> Option<&str> {
+        self.oracle_text.as_deref()
+    }
+
     /// Original stack entry for an ability copy. The copy retains the ability’s source.
     pub fn ability_copy_of(&self) -> Option<StackEntryId> {
         self.ability_copy_of
@@ -1605,6 +1611,7 @@ impl StackWindow {
             sunburst_colors: 0,
             cast_summary: crate::mana::CastManaSummary::default(),
             triggered_ability_id: None,
+            oracle_text: None,
             cannot_be_copied: false,
             entry_chosen_permanent: None,
             source_last_transformed_at: match &kind {
@@ -3559,14 +3566,21 @@ impl StackWindow {
         self.validate_player(controller)?;
         let mut next = self.clone();
         next.revision = revision;
-        let allocated = next.allocate(controller, source.kind.clone())?;
-        let id = allocated.id;
+        let id = next.allocate(controller, source.kind.clone())?.id;
         let mut copy = source.clone();
-        // CR 701.27f checks transformations since this copy was put on the stack.
-        copy.source_last_transformed_at = allocated.source_last_transformed_at;
         copy.controller = controller;
         copy.id = id;
         copy.ability_copy_of = Some(source.id);
+        // CR 701.27f: An ability copy is put onto the stack when created, so its
+        // source-transform baseline reflects the permanent's state at copy creation time.
+        copy.source_last_transformed_at = match &copy.kind {
+            StackKind::ActivatedAbility { source: src }
+            | StackKind::TriggeredAbility { source: src } => next
+                .cards
+                .get(src.id())
+                .and_then(GameObject::last_transformed_at),
+            _ => None,
+        };
         next.push_stack_entry(copy.clone());
         copy.targets = source.targets.copy_with_changes(&next, id, changes)?;
         *next
@@ -4099,6 +4113,16 @@ impl StackWindow {
             entries,
         })
     }
+    pub(crate) fn record_oracle_text(
+        &mut self,
+        id: StackEntryId,
+        text: Option<std::sync::Arc<str>>,
+    ) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id() == id) {
+            entry.oracle_text = text;
+        }
+    }
+
     /// Record the triggered ability definition id on an allocated trigger stack entry.
     pub(crate) fn set_triggered_ability_id(
         &mut self,

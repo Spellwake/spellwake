@@ -1,0 +1,12 @@
+{
+  "revision": "f74ce3c6c2ec842777a7be712382f93004a5550d",
+  "path": "approved/site",
+  "files": {
+    "gameplay.mp4": {
+      "sha256": "490e90bd4a379afee44b8fb9ffdf5bfed44219bba0351de0d465c9c80806e85d"
+    },
+    "opening.jpg": {
+      "sha256": "64ba4f586cb8045b493f554589efc19d3e1659b05e841c178725b91475b04a45"
+    }
+  }
+}

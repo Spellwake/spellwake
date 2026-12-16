@@ -1,4 +1,5 @@
 import { style } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
 const arrive = cssEase(m.ease.arrive);
@@ -16,11 +17,20 @@ export const overlay = style({
   alignItems: "center",
   justifyContent: "center",
   padding: "24px",
-  background: "rgba(4, 7, 12, 0.84)",
+  background: t.glass.panel,
+  selectors: {
+    "&[data-stacked]": {
+      justifyContent: "safe center",
+      overflowY: "auto",
+      overscrollBehavior: "contain",
+      padding: "max(12PX, env(safe-area-inset-top)) 12PX max(12PX, env(safe-area-inset-bottom))",
+    },
+  },
 });
 
 /** Animated card container that flies from the source slot rect to center. */
 export const cardStage = style({
+  selectors: { [`${overlay}[data-stacked] &`]: { flexShrink: 0 } },
   position: "relative",
   display: "flex",
   flexDirection: "column",

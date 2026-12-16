@@ -319,6 +319,7 @@ impl EffectWindow {
                     {
                         self.departed_reflexive_sources.insert(src_id, app);
                     }
+                    let timestamp = self.characteristics.allocate_timestamp();
                     self.temporary_rules.push(super::ActiveTemporaryRule {
                         id,
                         controller,
@@ -335,6 +336,7 @@ impl EffectWindow {
                         spell_cast_baselines: BTreeMap::new(),
                         chosen_card_name: None,
                         chosen_damage_sources: None,
+                        timestamp,
                     });
                 }
             }
@@ -2833,6 +2835,12 @@ impl EffectWindow {
                     let left = self.resolve_value_expr(controller, &res_cond.left)?;
                     let right = self.resolve_value_expr(controller, &res_cond.right)?;
                     let result = res_cond.comparison.evaluate(&left, &right);
+                    self.record_executed_condition_life_stop(
+                        entry,
+                        controller,
+                        condition.as_ref(),
+                        result,
+                    );
                     let next = if result {
                         index
                             .checked_add(1)
@@ -2896,6 +2904,12 @@ impl EffectWindow {
                     &condition,
                     self.resolution_cursor(),
                 )?;
+                self.record_executed_condition_life_stop(
+                    entry,
+                    controller,
+                    condition.as_ref(),
+                    holds,
+                );
                 if holds {
                     self.advance_instruction()?;
                 } else {
@@ -3516,7 +3530,15 @@ impl EffectWindow {
                 Ok(StepOutcome::Next(Instruction::MutateObject(spec)))
             }
             Instruction::MutateObject(spec) => self.execute_mutate_object(ctx, entry, index, &spec),
-            Instruction::AdjustLife(spec) => self.execute_adjust_life(ctx, entry, index, &spec),
+            Instruction::AdjustLife(spec) => {
+                self.record_executed_life_op_stop(
+                    entry,
+                    entry.controller(),
+                    &spec.players,
+                    &spec.op,
+                );
+                self.execute_adjust_life(ctx, entry, index, &spec)
+            }
             Instruction::DealDamage(spec)
                 if matches!(
                     spec.recipients,
@@ -3525,7 +3547,16 @@ impl EffectWindow {
             {
                 Ok(StepOutcome::Next(Instruction::DealDamage(spec)))
             }
-            Instruction::DealDamage(spec) => self.execute_deal_damage(ctx, entry, index, &spec),
+            Instruction::DealDamage(spec) => {
+                self.record_executed_damage_op_stop(
+                    entry,
+                    entry.controller(),
+                    &spec.source,
+                    &spec.recipients,
+                    &spec.amount,
+                );
+                self.execute_deal_damage(ctx, entry, index, &spec)
+            }
             Instruction::MutatePlayer(spec) if spec.is_progress_or_choice_op() => {
                 Ok(StepOutcome::Next(Instruction::MutatePlayer(spec)))
             }

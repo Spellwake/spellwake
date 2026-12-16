@@ -20,6 +20,15 @@ pub fn run() -> tauri::Result<()> {
             eprintln!("native_auth code=focus_unavailable");
         }
     }));
+    #[cfg(desktop)]
+    let builder = builder.setup(|app| {
+        if app.config().plugins.0.contains_key("updater") {
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            app.handle().plugin(tauri_plugin_process::init())?;
+        }
+        Ok(())
+    });
     builder
         .plugin(tauri_plugin_deep_link::init())
         // Saving a file the player asked for: the system dialog picks the place, and the

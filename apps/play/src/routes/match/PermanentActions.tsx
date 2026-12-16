@@ -6,16 +6,16 @@ import type {
   PlayerTarget,
 } from "@spellwake/application-contracts";
 import {
-  abilityActionLabel,
   buildActivateTargetedAbilityAction,
-  requiresSourceTap,
 } from "../../match/action-wiring";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { CombatUi, CardMark } from "./combat";
 import { manaSymbols } from "../../match/seat-counters";
 import { manaSectors, manaWheelPosition } from "../../match/mana-wheel";
 import { useAnchors } from "./anchors";
-import { DecisionStage, RulesText, type StageChoice } from "./DecisionStage";
+import { cardDetails } from "./CardCounters";
+import { abilityChoice } from "./AbilityChoice";
+import { DecisionStage } from "./DecisionStage";
 import * as s from "./permanent-actions.css";
 
 type Ability = PlayerObject["abilities"][number];
@@ -117,7 +117,7 @@ export function useAbilityTarget(source: ReadyMatch, blocked: boolean) {
 export function fixedColors(abilities: readonly Ability[]): Choice[] | null {
   const options = abilities.flatMap((ab) =>
     ab.kind === "mana" && ab.manaColor
-      ? [{ handle: ab.handle, ...manaSymbols[ab.manaColor] }]
+      ? [{ handle: ab.handle, ...manaSymbols[ab.manaColor], label: ab.oracleText ?? manaSymbols[ab.manaColor].label }]
       : [],
   );
   return options.length === abilities.length &&
@@ -163,52 +163,6 @@ type Actions =
 
 const tap = manaSymbolUrl("{T}");
 
-/** A generic handle can use printed text only when its line is unambiguous.
- * Never bind the Nth projected ability to the Nth line on the card. */
-function printedAbility(object: PlayerObject, ability: Ability) {
-  if (
-    object.identity.kind !== "known" ||
-    object.abilities.filter((entry) => entry.kind === ability.kind).length !== 1
-  )
-    return;
-  const lines = object.identity.characteristics.rulesText
-    .split("\n")
-    .filter((line) => {
-      if (!/^[^:"“]+: .+/.test(line)) return false;
-      if (ability.kind === "mana") return /: Add\b/i.test(line);
-      if (/: Add\b/i.test(line)) return false;
-      return ability.kind === "activated"
-        ? /\btarget\b/i.test(line)
-        : ability.kind === "activated-untargeted" && !/\btarget\b/i.test(line);
-    });
-  return lines.length === 1 ? lines[0] : undefined;
-}
-
-function abilityText(object: PlayerObject, ability: Ability) {
-  const generic = /^(?:Mana|Activated) ability$/.test(ability.label);
-  const text = (generic && printedAbility(object, ability)) || ability.label;
-  const colon = text.indexOf(":");
-  const cost =
-    ability.activation?.cost.trim() ||
-    (colon > 0
-      ? text.slice(0, colon)
-      : requiresSourceTap(object, ability)
-        ? "{T}"
-        : "");
-  const effect = colon > 0 ? text.slice(colon + 1).trim() : text;
-  const output = ability.manaColor
-    ? manaSymbols[ability.manaColor]
-    : Object.values(manaSymbols).find(
-        (entry) => effect === `Add {${entry.symbol}}.`,
-      );
-  const label =
-    output &&
-    (effect === "Mana ability" || effect === `Add {${output.symbol}}.`)
-      ? `Add one ${output.label.toLowerCase()}.`
-      : abilityActionLabel({ ...ability, label: effect });
-  return { cost, label: label === "Activate" ? "Activate ability" : label };
-}
-
 type PermanentActionsProps = {
   source: string | null;
   origin: DOMRect | null;
@@ -225,23 +179,11 @@ export function PermanentActions(props: PermanentActionsProps): ReactElement {
   if (options) return <ManaWheel {...props} options={options} />;
 
   const object = actions.object;
-  const labels = actions.abilities.map((ability) =>
-    abilityText(object, ability),
-  );
-  const choices: StageChoice[] = actions.abilities.map((ability, index) => {
-    const { cost, label } = labels[index]!;
-    const duplicate = labels.some(
-      (other, i) => i !== index && other.cost === cost && other.label === label,
-    );
-    return {
-      id: ability.handle,
-      label: duplicate ? `${label} ${index + 1}` : label,
-      cost: cost ? <RulesText text={cost} /> : undefined,
-    };
-  });
+  const choices = actions.abilities.map(abilityChoice);
   return (
     <DecisionStage
       title="Choose an ability"
+      details={cardDetails(object, true)}
       face={
         object.identity.kind === "known"
           ? { name: object.identity.characteristics.name, src: actions.face }

@@ -5,26 +5,29 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import runtimeHashes from "./runtime-hashes.json" with { type: "json" };
 import { devMatchRooms } from "./scripts/dev-match-rooms.ts";
-import { DESCRIPTION, renderProductCopy } from "./scripts/product-copy.ts";
+import { crawlFiles, DESCRIPTION, metadata, PLAY } from "./scripts/product-copy.ts";
+import { installSteps } from "./scripts/mobile-install.ts";
+import { webWorker } from "./scripts/web-worker.ts";
 import { defineConfig, type Plugin } from "vite";
 import { designPixels } from "./scripts/design-pixels.ts";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
 const mainEntry = fileURLToPath(new URL("./index.html", import.meta.url));
+const installEntry = fileURLToPath(new URL("./install/index.html", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
 
-const devAppRuntimeDir =
-  process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
-  join(homedir(), ".cache", "sw-app-runtime");
+const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
+const appRuntimeDir = release
+  ? resolve(repoRoot, ".release-assets/app")
+  : process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
+    join(homedir(), ".cache", "sw-app-runtime");
 
 // Texture painters run synchronously. Feed them the two ribbons and their
 // highlights from the same private SVG that ships with this build.
 function emblemPaths(): string[] | null {
-  const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
-  const dir = release ? resolve(repoRoot, ".release-assets/app") : devAppRuntimeDir;
-  const file = join(dir, "logo.svg");
+  const file = join(appRuntimeDir, "logo.svg");
   // Source-only development and browser tests run without private artwork.
   if (!release && !existsSync(file)) return null;
   const svg = readFileSync(file, "utf8");
@@ -77,8 +80,10 @@ function localSceneRoomsDevPlugin(): Plugin {
     apply: "serve",
     configureServer(server) {
       const dracoDir = resolveThreeDracoDir();
-      const roomsDir = process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim() ||
-        join(devAppRuntimeDir, "rooms");
+      // Release checks run a Vite server without a developer's private cache.
+      const roomsDir = release
+        ? resolve(repoRoot, ".release-assets/tabletop/rooms")
+        : process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim() || join(appRuntimeDir, "rooms");
       const devRefsDir = process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
         join(homedir(), ".cache", "sw-ui-refs");
       const matchRooms = devMatchRooms(
@@ -144,16 +149,16 @@ function localSceneRoomsDevPlugin(): Plugin {
         res.end(readFileSync(full));
       });
 
-      // Only the application runtime cache supplies private artwork in development.
+      // Only serve allowlisted files from the selected runtime package.
       server.middlewares.use((req, res, next) => {
-        if (!existsSync(devAppRuntimeDir)) return next();
+        if (!existsSync(appRuntimeDir)) return next();
         const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
         const stripped = rawUrl.replace(/^\/play\//, "/").replace(/^\/+/, "");
         if (!Object.hasOwn(runtimeHashes, stripped) && !/^(?:card-frames|fonts\/cards|builder-preview)\//.test(stripped)) {
           return next();
         }
-        const full = resolve(devAppRuntimeDir, stripped);
-        if (!full.startsWith(resolve(devAppRuntimeDir) + sep)) return next();
+        const full = resolve(appRuntimeDir, stripped);
+        if (!full.startsWith(resolve(appRuntimeDir) + sep)) return next();
         if (!existsSync(full) || !statSync(full).isFile()) return next();
         const mime =
           MIME_BY_EXT[extname(full).toLowerCase()] ??
@@ -168,13 +173,21 @@ function localSceneRoomsDevPlugin(): Plugin {
 
 const SITE_WEBMANIFEST = JSON.stringify(
   {
+    id: "/",
     name: "Spellwake",
     short_name: "Spellwake",
     description: DESCRIPTION,
     start_url: "/",
+    scope: "/",
+    lang: "en",
+    categories: ["games"],
     display: "standalone",
     background_color: "#070d14",
     theme_color: "#070d14",
+    shortcuts: [
+      { name: "Open Play", url: "/open-play/decks" },
+      { name: "Collection Play", url: "/collection/decks" },
+    ],
     icons: [
       {
         src: "/icon-192.png",
@@ -200,7 +213,10 @@ const SITE_WEBMANIFEST = JSON.stringify(
   2,
 );
 
-const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
+const webFiles = {
+  "site.webmanifest": SITE_WEBMANIFEST,
+  ...crawlFiles(PLAY),
+};
 
 /**
  * Serves and emits static web metadata files (`site.webmanifest` and
@@ -210,7 +226,12 @@ const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 function webSeoStaticPlugin(): Plugin {
   return {
     name: "spellwake-web-seo-static",
-    transformIndexHtml: renderProductCopy,
+    transformIndexHtml(html, context) {
+      return html
+        .replace("<!-- METADATA -->", () => metadata(PLAY, context.path === "/install/index.html"))
+        .replace("<!-- IPHONE -->", () => installSteps("iphone", true))
+        .replace("<!-- ANDROID -->", () => installSteps("android", true));
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const clean = (req.url ?? "/").split("?")[0] ?? "/";
@@ -221,23 +242,21 @@ function webSeoStaticPlugin(): Plugin {
         }
         if (clean === "/robots.txt" || clean === "/play/robots.txt") {
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(ROBOTS_TXT);
+          res.end(webFiles["robots.txt"]);
+          return;
+        }
+        if (clean === "/sitemap.xml" || clean === "/play/sitemap.xml") {
+          res.setHeader("Content-Type", "application/xml; charset=utf-8");
+          res.end(webFiles["sitemap.xml"]);
           return;
         }
         next();
       });
     },
     generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: "site.webmanifest",
-        source: SITE_WEBMANIFEST,
-      });
-      this.emitFile({
-        type: "asset",
-        fileName: "robots.txt",
-        source: ROBOTS_TXT,
-      });
+      for (const [fileName, source] of Object.entries(webFiles)) {
+        this.emitFile({ type: "asset", fileName, source });
+      }
     },
   };
 }
@@ -256,6 +275,7 @@ export default defineConfig(({ mode, isPreview }) => ({
     vanillaExtractPlugin(),
     localSceneRoomsDevPlugin(),
     webSeoStaticPlugin(),
+    mode !== "tauri" && mode !== "subpath" && webWorker(),
   ],
   base: mode === "subpath" ? "/play/" : "/",
   clearScreen: false,
@@ -265,6 +285,7 @@ export default defineConfig(({ mode, isPreview }) => ({
     rollupOptions: {
       input: {
         app: mainEntry,
+        ...(mode !== "tauri" && mode !== "subpath" && { install: installEntry }),
       },
     },
   },

@@ -13,6 +13,9 @@ const arrive = cssEase(m.ease.arrive);
 export { shellTokens };
 
 globalStyle("html, body, #root", { height: "100%", margin: 0 });
+globalStyle("html", {
+  "@media": { "(display-mode: standalone)": { overscrollBehaviorY: "none" } },
+});
 globalStyle("body", {
   background: shellTokens.ground,
   color: shellTokens.ink,

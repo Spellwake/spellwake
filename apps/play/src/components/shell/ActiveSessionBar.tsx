@@ -1,14 +1,9 @@
 import { useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { ActionButton, ConfirmationDialog, Dialog, toast } from "@spellwake/ui";
 import { LogOut, Play } from "@spellwake/ui/icons";
-import type {
-  ActiveSessionResponse,
-  ActiveSyncEventSummary,
-} from "@spellwake/application-contracts";
-import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer } from "../../data/account";
+import type { ActiveSyncEventSummary } from "@spellwake/application-contracts";
+import { useActiveSession } from "../../data/active-session";
 import { activeEventPath, matchPath } from "../../routes/events/event-paths";
 import * as s from "../../routes/events/event-surfaces.css";
 import * as activeStyles from "./active-session.css";
@@ -43,36 +38,14 @@ export type ActiveSessionBarProps = {
 export function ActiveSessionBar({
   signOut = null,
 }: ActiveSessionBarProps): ReactElement | null {
-  const { state: accountState, services } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
-  const owner =
-    accountState.status === "ready" && accountState.session.accountId
-      ? { ...accountState.session, accountId: accountState.session.accountId }
-      : null;
-
   const isOnMatchRoute = location.pathname.startsWith("/match");
-
-  const sessionQuery = useQuery<ActiveSessionResponse | null>({
-    queryKey: ["my-active-session", owner?.accountId],
-    enabled: !!owner && !!services && !isOnMatchRoute,
-    staleTime: 15_000,
-    refetchOnWindowFocus: true,
-    refetchInterval: (query) => (query.state.data?.activeMatch ? 10_000 : false),
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return null;
-      const res = await services.api.readMyActiveSession(
-        await ownerBearer(services, owner),
-        signal,
-      );
-      return res.status === "success" ? res.data : null;
-    },
-  });
-
-  if (!owner || !sessionQuery.data) return null;
+  const sessionQuery = useActiveSession(!isOnMatchRoute);
+  if (!sessionQuery.data) return null;
 
   const { activeMatch, activeSyncEvent } = sessionQuery.data;
 
@@ -99,7 +72,14 @@ export function ActiveSessionBar({
     const startingTable = activeMatch.state === "ready" &&
       activeMatch.opening && activeMatch.eventId && activeSyncEvent?.eventId === activeMatch.eventId &&
       activeSyncEvent.tournamentStructure === "single_match";
-    const targetPath = startingTable ? activeEventPath(activeSyncEvent) : matchPath(activeMatch.matchId);
+    const tournamentId =
+      activeSyncEvent?.eventId === activeMatch.eventId &&
+      activeSyncEvent.tournamentStructure !== "single_match"
+        ? activeSyncEvent.eventId
+        : null;
+    const targetPath = startingTable
+      ? activeEventPath(activeSyncEvent)
+      : matchPath(activeMatch.matchId, false, null, null, tournamentId);
     if (location.pathname === targetPath) return null;
     const modeLabel = activeMatch.mode === "open" ? "Open Play" : "Collection";
 

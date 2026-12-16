@@ -4,11 +4,6 @@
   "title": "Wave 8 KIC Zones & Combat: Bilbo+Burglar's Plot Adventure, Day's Undoing Self-Exile, Jumbo Cactuar Blocked, Multiplayer Phased-Out Leave, Threaten+Iroh",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -38,7 +33,7 @@
   },
   "provenance": {
     "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #80 wJcHm3yxkII-01, #91 d5Fe751Peow-01, #81 arcfhVXBxU8-01, #65 0LodbscgYQE-03, #111 VviNIViDS4Y-01).",
-    "scope_notes": "Covers the specified initial states and checkpoints for bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger, days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary, jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero, multiplayer-leaving-exiles-phased-out-reanimated-creature, threaten-plus-iroh-tea-master-expiration-and-recipient-elimination."
+    "scope_notes": "Covers 5 live GameState zones-and-special-actions scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "adventures.cast-during-trigger-resolution-715-4",
@@ -388,7 +383,7 @@
       ],
       "invariants": [
         {
-          "id": "bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger",
+          "id": "bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger-cr-outcome",
           "rules": [
             "608.2g",
             "715.3d",
@@ -648,7 +643,7 @@
       ],
       "invariants": [
         {
-          "id": "days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary",
+          "id": "days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary-cr-outcome",
           "rules": [
             "722.1a"
           ],
@@ -774,7 +769,7 @@
       ],
       "invariants": [
         {
-          "id": "jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero",
+          "id": "jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero-cr-outcome",
           "rules": [
             "509.1h",
             "510.1c"
@@ -926,7 +921,7 @@
       ],
       "invariants": [
         {
-          "id": "multiplayer-leaving-exiles-phased-out-reanimated-creature",
+          "id": "multiplayer-leaving-exiles-phased-out-reanimated-creature-cr-outcome",
           "rules": [
             "800.4a",
             "702.26b"
@@ -1137,7 +1132,7 @@
       ],
       "invariants": [
         {
-          "id": "threaten-plus-iroh-tea-master-expiration-and-recipient-elimination",
+          "id": "threaten-plus-iroh-tea-master-expiration-and-recipient-elimination-cr-outcome",
           "rules": [
             "800.4a",
             "613.1b",
@@ -1147,5 +1142,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

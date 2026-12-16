@@ -471,6 +471,7 @@ export const searchFrame = style({
   paddingInline: "16px",
   gap: "12px",
   borderColor: t.color.fieldEdge,
+  "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
 });
 
 export const headerFrame = style({
@@ -492,6 +493,7 @@ export const input = style({
   outline: "none",
   color: t.color.ink,
   font: "inherit",
+  "@media": { "(pointer: coarse)": { fontSize: "max(16PX, 1em)" } },
   selectors: {
     "&::placeholder": { color: t.color.hint, opacity: 1 },
     "&::-webkit-search-cancel-button": { WebkitAppearance: "none" },
@@ -796,6 +798,7 @@ export const selectSearchInput = style({
   background: "transparent",
   color: t.ink.primary,
   font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  "@media": { "(pointer: coarse)": { fontSize: `max(16PX, ${t.type.sm})` } },
   selectors: {
     "&::placeholder": {
       color: t.ink.quiet,

@@ -6769,19 +6769,26 @@ pub(crate) fn lower_anaphora_to_query(
         | v2::AnaphoraRef::ThoseCards => {
             // Inside a `ForEach` object loop (e.g. "For each of those creatures, its controller
             // reveals cards from the top of their library until they reveal a creature card, puts
-            // that card onto the battlefield"), a reveal performed inside the current loop body
-            // binds `last_reveal_binding` in `acc.instructions`; subsequent `that card` /
-            // `those cards` refers to that newly revealed binding rather than the outer loop object.
-            if matches!(
-                anaph,
-                v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThoseCards
-            ) && ctx.in_loop_object.is_some()
-                && let Some(reveal_slot) = ctx.last_reveal_binding
-                && acc.instructions.iter().any(|ins| {
-                    matches!(ins, Instruction::ZoneOp(spec) if spec.bind_moved == Some(reveal_slot))
+            // that card onto the battlefield"), a reveal or choice performed inside the current
+            // loop body binds `last_moved_binding` in `acc.instructions`; subsequent `that card` /
+            // `those cards` refers to that newly bound card(s) rather than the outer loop object.
+            // Guard strictly on `ctx.in_loop_object.is_some()` and use `ctx.last_moved_binding`
+            // so outside a loop (or after a subsequent `PromptChoice` like Thoughtseize) an
+            // earlier `last_reveal_binding` never shadows a newer chosen-card binding.
+            if ctx.in_loop_object.is_some()
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThoseCards
+                )
+                && let Some(moved_slot) = ctx.last_moved_binding
+                && Some(moved_slot) != ctx.in_loop_object
+                && acc.instructions.iter().any(|ins| match ins {
+                    Instruction::ZoneOp(spec) => spec.bind_moved == Some(moved_slot),
+                    Instruction::PromptChoice(spec) => spec.bind_to == moved_slot,
+                    _ => false,
                 })
             {
-                return Ok(ObjectQuery::Bound(reveal_slot));
+                return Ok(ObjectQuery::Bound(moved_slot));
             }
             if let Some(binding) = ctx.in_loop_object {
                 return Ok(ObjectQuery::Bound(binding));
@@ -7894,10 +7901,13 @@ fn lower_group_filter_to_query(
                 }
             }
             v2::PriorActionKind::TappedThisWay => {
-                if let Some(binding) = ctx.last_moved_binding {
+                // Cost-tapped objects ("the creature tapped to pay this spell's additional cost",
+                // e.g. Swallow Whole) must resolve to `ObjectQuery::TappedCost` rather than being
+                // shadowed by an earlier `ZoneOp` binding in the spell body!
+                if ctx.last_tapped_cost {
+                    Some(ObjectQuery::TappedCost)
+                } else if let Some(binding) = ctx.last_moved_binding {
                     Some(ObjectQuery::Bound(binding))
-                } else if ctx.last_tapped_cost {
-                    Some(ObjectQuery::LastMoved)
                 } else if ctx.in_trigger {
                     None
                 } else {

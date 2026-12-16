@@ -8,12 +8,13 @@ import {
   playmatPattern,
 } from "spellwake-renderer-benchmark/playmat-effects";
 import runtimeHashes from "../runtime-hashes.json";
+import { siteBackgrounds } from "../../site/chapter-art";
 import { appAssets } from "./app-assets";
 import { runtimeAssets } from "./runtime-assets";
 import { checkRuntimeAsset } from "./check-runtime-asset";
 
 test("every packaged runtime path has exactly one SHA-256 entry", () => {
-  expect(Object.keys(runtimeHashes).sort()).toEqual([...appAssets, ...runtimeAssets].sort());
+  expect(Object.keys(runtimeHashes).sort()).toEqual([...appAssets, ...runtimeAssets, ...siteBackgrounds].sort());
   for (const hash of Object.values(runtimeHashes)) expect(hash).toMatch(/^[0-9a-f]{64}$/);
 });
 

@@ -109,5 +109,8 @@ fn land_with_spend_effect(text: &str) -> Option<Program> {
     {
         def.entry_tap = Some(EntryTap::Always);
     }
-    Some(program)
+    Some(super::legacy_oracle::mana_lines(
+        program,
+        text.trim().lines().skip(usize::from(tapped)),
+    ))
 }

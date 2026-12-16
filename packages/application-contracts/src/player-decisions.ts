@@ -181,7 +181,9 @@ const rawDomain = z.discriminatedUnion("kind", [
     objects: handles,
     // Non-object references, such as token previews and trigger instances,
     // need source descriptions without becoming phantom physical objects.
-    labels: options,
+    labels: z.array(playerOptionSchema.extend({
+      oracleText: playerDisplayTextSchema(8192).refine((v) => v.length > 0).optional(),
+    })).max(PLAYER_ITEMS).refine((xs) => uniquePlayerValues(xs, (x) => x.handle)),
   }),
   z.strictObject({
     kind: z.literal("number"),

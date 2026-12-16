@@ -1,20 +1,20 @@
 import lottie, { type AnimationItem } from "lottie-web/build/player/lottie_light";
 
 // Match the app's header: loop the two ribbon passes and take the shorter way home.
-export function bindBrandMotion(button: HTMLElement, reduced: MediaQueryList) {
+export function bindBrandMotion(host: HTMLElement, reduced: MediaQueryList) {
   let animation: AnimationItem | undefined;
   let hovered = false;
+  function destroy() {
+    animation?.destroy();
+    animation = undefined;
+  }
   function update() {
-    if (reduced.matches) {
-      animation?.destroy();
-      animation = undefined;
-      return;
-    }
-    const active = hovered || button.matches(":focus-visible");
+    if (reduced.matches) return destroy();
+    const active = hovered || host.matches(":focus-visible");
     if (!animation) {
       if (!active) return;
       animation = lottie.loadAnimation({
-        container: button.querySelector("span")!,
+        container: host.querySelector("span")!,
         renderer: "svg",
         animationData: JSON.parse(document.getElementById("brand-motion")!.textContent!),
         autoplay: false,
@@ -32,15 +32,19 @@ export function bindBrandMotion(button: HTMLElement, reduced: MediaQueryList) {
     animation.setDirection(active || currentFrame >= totalFrames / 2 ? 1 : -1);
     animation.play();
   }
-  button.addEventListener("pointerenter", (event) => {
+  host.addEventListener("pointerenter", (event) => {
     hovered = event.pointerType !== "touch";
     update();
   });
-  button.addEventListener("pointerleave", () => {
+  host.addEventListener("pointerleave", () => {
     hovered = false;
     update();
   });
-  button.addEventListener("focus", update);
-  button.addEventListener("blur", update);
+  host.addEventListener("focus", update);
+  host.addEventListener("blur", update);
+  host.closest("dialog")?.addEventListener("close", () => {
+    hovered = false;
+    destroy();
+  });
   reduced.addEventListener("change", update);
 }

@@ -5,6 +5,7 @@ import {
   type PlayerSnapshot,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
+import { abilityRulesText } from "../../match/ability-rules";
 import { ColorChoices, Stepper } from "./DecisionCard";
 import { DecisionWorkspace, RulesText } from "./DecisionStage";
 import {
@@ -253,13 +254,12 @@ export function ActionSheet({
   };
 
   let title = "Choose action";
-  let subtitle = "";
+  let subtitle = "ability" in request ? abilityRulesText(request.ability) : "";
   let canConfirm = false;
   let onConfirm: () => void = () => {};
 
   if (request.kind === "target") {
     title = cardTitle(request.object);
-    subtitle = request.ability.label;
     canConfirm = selectedTargets.length > 0;
     onConfirm = () => {
       if (selectedTargets.length === 0) return;
@@ -283,7 +283,6 @@ export function ActionSheet({
     };
   } else if (request.kind === "cycle-x") {
     title = cardTitle(request.object);
-    subtitle = request.ability.label;
     canConfirm = chosenX >= 0;
     onConfirm = () =>
       submitAndClose(
@@ -295,7 +294,6 @@ export function ActionSheet({
       );
   } else if (request.kind === "untargeted-x") {
     title = cardTitle(request.object);
-    subtitle = request.ability.label;
     canConfirm = chosenX >= 0;
     onConfirm = () =>
       submitAndClose(
@@ -307,7 +305,6 @@ export function ActionSheet({
       );
   } else if (request.kind === "loyalty-x") {
     title = cardTitle(request.object);
-    subtitle = request.ability.label;
     canConfirm = chosenX >= 0 && selectedTargets.length > 0;
     onConfirm = () => {
       if (selectedTargets.length === 0) return;
@@ -322,7 +319,6 @@ export function ActionSheet({
     };
   } else if (request.kind === "creatures") {
     title = `${request.actionLabel} — ${cardTitle(request.object)}`;
-    subtitle = request.ability.label;
     canConfirm = selectedHandles.length > 0;
     onConfirm = () =>
       submitAndClose(
@@ -334,7 +330,6 @@ export function ActionSheet({
       );
   } else if (request.kind === "cost-objects") {
     title = cardTitle(request.object);
-    subtitle = request.ability.label;
     canConfirm =
       selectedHandles.length > 0 &&
       (!request.needsTarget || selectedTargets.length > 0);
@@ -349,7 +344,6 @@ export function ActionSheet({
       );
   } else if (request.kind === "ninjutsu") {
     title = `Ninjutsu — ${cardTitle(request.object)}`;
-    subtitle = "Choose an unblocked attacker you control to return to hand.";
     canConfirm = selectedHandles.length === 1;
     onConfirm = () => {
       const attacker = selectedHandles[0];
@@ -440,11 +434,7 @@ export function ActionSheet({
       enabled={canConfirm}
       onConfirm={onConfirm}
     >
-      {subtitle &&
-        !(
-          variable &&
-          /^choose (the )?value (of|for) x\.?$/i.test(subtitle.trim())
-        ) && (
+      {subtitle && (
           <p className={s.sheetSubtitle}>
             <RulesText text={subtitle} />
           </p>

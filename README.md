@@ -5,7 +5,7 @@
   <h1>Spellwake</h1>
   <p>
     An unofficial open-source digital tabletop for MTG.<br />
-    Play any card in Open Play, or collect, trade, and compete with zero pay-to-win.
+    In Open Play, play with friends and bots using any cards and decks you’d like.
   </p>
   <p>
     Our open-source rules engine is written in Rust and runs deterministically.

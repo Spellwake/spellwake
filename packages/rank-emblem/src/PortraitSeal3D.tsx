@@ -291,7 +291,28 @@ function addStudioLights(scene: THREE.Scene, env: THREE.Texture | null): void {
   scene.add(rim);
 }
 
-function loadSealTemplate(url: string): Promise<THREE.Group> {
+/** Share one template's geometry and metals. Each instance owns its aperture and gems. */
+export function createPortraitSealModel(
+  template: THREE.Group,
+  sealId: PortraitSealId,
+  portrait: THREE.Texture | null,
+) {
+  const model = template.clone(true);
+  const aperture = new THREE.MeshBasicMaterial({
+    color: portrait ? 0xffffff : 0x1b212d,
+    map: portrait,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+  });
+  model.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.name === "PortraitAperture") object.material = aperture;
+  });
+  const gems = model.userData.integratedGems === true ? null : buildSealGemOverlays(sealId);
+  if (gems) model.add(gems.group);
+  return { model, aperture, gems };
+}
+
+export function loadSealTemplate(url: string): Promise<THREE.Group> {
   const cached = templateCache.get(url);
   if (cached) {
     templateCache.delete(url);
@@ -396,7 +417,7 @@ function imageDimensions(source: CanvasImageSource): { width: number; height: nu
   return { width: 512, height: 512 };
 }
 
-function buildCroppedPortraitTexture(
+export function buildCroppedPortraitTexture(
   source: CanvasImageSource,
   crop: PortraitCropRect | null | undefined,
 ): THREE.CanvasTexture | null {
@@ -860,37 +881,11 @@ export function PortraitSeal3D({
       releaseCroppedPortraitTexture(ownedPortraitTexRef.current);
       ownedPortraitTexRef.current = avatarHeld;
 
-      const cloned = template.clone(true);
-      let nextApertureMat: THREE.MeshBasicMaterial | null = null;
-      cloned.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.name === "PortraitAperture") {
-            // Render artwork unlit & un-tonemapped so the intense metallic studio rig
-            // illuminates the sculpted 3D bezel and gems without whitewashing the art.
-            const pMat = new THREE.MeshBasicMaterial({
-              color: avatarTex ? 0xffffff : 0x1b212d,
-              map: avatarTex ?? null,
-              toneMapped: false,
-              side: THREE.DoubleSide,
-            });
-            mesh.material = pMat;
-            nextApertureMat = pMat;
-            ownedMatsRef.current.push(pMat);
-          }
-        }
-      });
-      apertureMatRef.current = nextApertureMat;
-
-      const gems = cloned.userData.integratedGems === true
-        ? null
-        : buildSealGemOverlays(sealId);
-      if (gems) {
-        cloned.add(gems.group);
-        gemRef.current = gems;
-      }
-
-      pivot.add(cloned);
+      const { model, aperture, gems } = createPortraitSealModel(template, sealId, avatarTex);
+      apertureMatRef.current = aperture;
+      ownedMatsRef.current.push(aperture);
+      gemRef.current = gems;
+      pivot.add(model);
       loadedRef.current = true;
       dirtyRef.current = true;
       if (entryRef.current && visibleRef.current) {

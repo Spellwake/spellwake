@@ -1,7 +1,7 @@
 name: Rust foundation
 on:
   push:
-    branches: [dev, staging, main]
+    branches: [staging, main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -10,8 +10,27 @@ concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  scope:
+    name: Determine Rust CI scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      rust_workspace: ${{ steps.scope.outputs.rust_workspace }}
+      rust_reference: ${{ steps.scope.outputs.rust_reference }}
+      rust_release_build: ${{ steps.scope.outputs.rust_release_build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        run: python3 scripts/ci_scope.py
+
   workspace:
     name: Rust workspace and fixtures (${{ matrix.shard }})
+    needs: scope
+    if: needs.scope.outputs.rust_workspace == 'true'
     permissions:
       contents: read
       actions: read
@@ -81,7 +100,7 @@ jobs:
           cargo test --locked -p spellwake-card-programs --test v2_lowering_gameplay
           reported_cards:: -- --ignored --test-threads=1
       - name: Build deployable service
-        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining' && needs.scope.outputs.rust_release_build == 'true'
         run: cargo build --locked --release -p spellwake-platform
       - name: Run rules fixtures
         if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
@@ -105,6 +124,8 @@ jobs:
 
   reference-report:
     name: Reference report replay
+    needs: scope
+    if: needs.scope.outputs.rust_reference == 'true'
     # The replay is CPU-only. Keep native ARM64 execution independent of the Apple build queue.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 55
@@ -141,12 +162,32 @@ jobs:
 
   check:
     name: Rust foundation checks
-    needs: [workspace, reference-report]
+    needs: [scope, workspace, reference-report]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require both Rust jobs
+      - name: Require applicable Rust jobs
         env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          FULL: ${{ needs.scope.outputs.full }}
+          RUN_WORKSPACE: ${{ needs.scope.outputs.rust_workspace }}
+          RUN_REFERENCE: ${{ needs.scope.outputs.rust_reference }}
           WORKSPACE_RESULT: ${{ needs.workspace.result }}
           REPORT_RESULT: ${{ needs.reference-report.result }}
-        run: test "$WORKSPACE_RESULT" = success && test "$REPORT_RESULT" = success
+        run: |
+          set -euo pipefail
+          test "$SCOPE_RESULT" = success
+          if [ "$FULL" = "true" ]; then
+            test "$WORKSPACE_RESULT" = success && test "$REPORT_RESULT" = success
+          else
+            if [ "$RUN_WORKSPACE" = "true" ]; then
+              test "$WORKSPACE_RESULT" = success
+            else
+              test "$WORKSPACE_RESULT" = skipped
+            fi
+            if [ "$RUN_REFERENCE" = "true" ]; then
+              test "$REPORT_RESULT" = success
+            else
+              test "$REPORT_RESULT" = skipped
+            fi
+          fi

@@ -5,8 +5,8 @@
   "category": "stack-and-priority",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k6a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:26Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -57,10 +57,9 @@
     "scope_notes": "Declarative rules benchmark covering Slime Against Humanity's 0/0 entry missing Garruk's Uprising vs Endless One entering with counters, Ovika + Zimone's Hypothesis bouncing the chosen parity (not protecting it) vs Perplexing Test mode 2, Sephiroth returning via Undying Malice as a new object before 4 drain triggers resolve (CR 400.7), Doubling Season vs opponent's Vorinclex counter replacement ordering (CR 616.1 / 614.5), and Spacecraft Station thresholds requiring charge counters rather than +1/+1 counters (CR 702.184a)."
   },
   "required_capabilities": [
-    "counters.entry-order",
-    "effects.parity-bounce",
-    "effects.sequential-resolution",
-    "triggers.power-on-entry"
+    "replacement.counter-doubling-vs-vorinclex-616-1",
+    "stack.resolution-entry-timing-and-parity-bounce-608-2c",
+    "zones.new-object-undying-non-transform-400-7"
   ],
   "cards": {
     "garruks_uprising": {

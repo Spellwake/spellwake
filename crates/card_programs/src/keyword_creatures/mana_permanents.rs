@@ -379,7 +379,15 @@ pub(super) fn compile(
     let text = without_reminder(face.oracle_text.as_deref()?)?;
     let mut mana = Vec::new();
     let mut remaining = Vec::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    let mut origins = Vec::new();
+    for (line, original) in text
+        .lines()
+        .zip(super::oracle_paragraphs(face.oracle_text.as_deref()?))
+    {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
         if let Some(output) = line
             .strip_prefix("{T}: Add ")
             .and_then(|s| s.strip_suffix('.'))
@@ -403,7 +411,9 @@ pub(super) fn compile(
                 output: output.sacrifice(spellwake_engine::mana::ManaSacrificeCost::ControlledSubtype { subtype, tap: false }) });
         } else {
             remaining.push(line);
+            continue;
         }
+        origins.push(original);
     }
     if mana.is_empty() {
         return None;
@@ -453,6 +463,13 @@ pub(super) fn compile(
         reduced.faces[0].oracle_text = Some(rest);
         ordinary_triggers::compile(&reduced, vocabulary)
     })?;
+    let texts = std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text);
+    for (ability, paragraph) in mana.iter().zip(origins) {
+        texts.insert(
+            spellwake_engine::characteristics::PrintedAbilityKind::Mana(ability.id),
+            paragraph.into(),
+        );
+    }
     program.mana = mana;
     Some(program)
 }

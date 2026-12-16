@@ -1,5 +1,13 @@
 import { count, particleSeeds, labelTargets, ribbonRanges } from "./fields";
-import { strandVertex, colorFragment, fullVertex, glowFragment, atmosphereFragment } from "./threads";
+import {
+  MARK_RELEASE,
+  markLayout,
+  strandVertex,
+  colorFragment,
+  fullVertex,
+  glowFragment,
+  atmosphereFragment,
+} from "./threads";
 import { trailCapacity, burnRadius } from "./trail";
 import { SCROLL_BURN_END, burnVertex, burnFragment, scrollBurnFragment } from "./burn";
 import { particleVertex, particleFragment, surfaceFragment } from "./particles";
@@ -15,12 +23,7 @@ export type Scene = {
   ignitions: Float32Array | null;
 };
 
-export function createRenderer(
-  canvas: HTMLCanvasElement,
-  mark: HTMLImageElement,
-  still: HTMLImageElement,
-  film: HTMLVideoElement,
-) {
+export function openingContext(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
     alpha: true,
     antialias: true,
@@ -29,6 +32,16 @@ export function createRenderer(
     powerPreference: "high-performance",
   });
   if (!gl) throw new Error("WebGL 2 is unavailable");
+  return gl;
+}
+
+export function createRenderer(
+  gl: WebGL2RenderingContext,
+  mark: HTMLImageElement,
+  still: HTMLImageElement,
+  film: HTMLVideoElement,
+) {
+  const canvas = gl.canvas;
   const compact = matchMedia("(pointer: coarse)").matches || innerWidth < 700;
   function program(vertex: string, fragment: string) {
     const p = gl!.createProgram()!;
@@ -187,12 +200,16 @@ export function createRenderer(
       for (const [k, v] of Object.entries({ time, clockTime, chapter, finish, aspect })) pass.scalar(k, v);
       pass.pair("extent", filmHeight * ratio, filmHeight);
       pass.array("pointer[0]", pointer);
+      if (pass === silk || pass === particles) {
+        const { size, centerY } = markLayout(aspect, chapter);
+        pass.pair("mark", size, centerY);
+      }
     };
     bind(null, width, height);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     const playback = time >= SWEEP && chapter === 0 && !state.ignitions;
     const burning = !playback && time >= SWEEP && chapter < SCROLL_BURN_END;
-    if (burning || (chapter === 0 && time > 5.17)) {
+    if (burning || (chapter === 0 && time > MARK_RELEASE)) {
       const radius = burnRadius(aspect, filmHeight);
       if (burning) {
         bind(trail.fb, smallW, smallH);
@@ -232,7 +249,6 @@ export function createRenderer(
 
       prepare(particles);
       particles.sample("paths", paths, 2);
-      particles.scalar("spacing", Math.sqrt((width * height * Math.min(1, filmHeight)) / (count * 2)));
       particles.scalar("pixelScale", height / innerHeight);
       gl!.enable(gl!.BLEND);
       gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
@@ -245,7 +261,7 @@ export function createRenderer(
     bind(lines.fb, width, height);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     common(silk);
-    if (finish > 0) silk.array4("bursts[0]", state.bursts);
+    silk.array4("bursts[0]", state.bursts);
     silk.sample("paths", paths, 2);
     gl!.enable(gl!.BLEND);
     gl!.blendFunc(gl!.ONE, gl!.ONE);

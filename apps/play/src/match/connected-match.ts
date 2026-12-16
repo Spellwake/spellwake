@@ -64,7 +64,7 @@ import type {
   MatchSeries,
   MatchSource,
 } from "./match-sources";
-import { canReopenStream, streamWatchdog, HEARTBEAT_STALE_MS } from "./connection-heartbeat";
+import { canReopenStream, streamWatchdog, waitToReconnect, HEARTBEAT_STALE_MS } from "./connection-heartbeat";
 import { coversBasis, sameView, staleSnapshot, waitingOnTable } from "./snapshot-progress";
 
 type ActiveGameTarget = {
@@ -467,6 +467,14 @@ export function useConnectedMatch(
       setConnectionState("live");
     };
 
+    // Lock input synchronously when a stale stream is dropped. The result
+    // check below can itself be waiting for the phone to reconnect.
+    const reconnecting = () => {
+      if (stopped || abort.signal.aborted) return;
+      connectionStateRef.current = "reconnecting";
+      setConnectionState("reconnecting");
+    };
+
     const runLoop = async () => {
       let attempt = 0;
       while (!stopped && !abort.signal.aborted) {
@@ -512,7 +520,10 @@ export function useConnectedMatch(
 
           const stream = new AbortController();
           const signal = AbortSignal.any([abort.signal, stream.signal]);
-          const watchdog = streamWatchdog(() => stream.abort());
+          const watchdog = streamWatchdog(() => {
+            reconnecting();
+            stream.abort();
+          }, HEARTBEAT_STALE_MS, document);
           const activity = () => {
             if (signal.aborted) return;
             attempt = 0;
@@ -556,6 +567,7 @@ export function useConnectedMatch(
         } catch {
           if (stopped || abort.signal.aborted) return;
         }
+        reconnecting();
         // A completed game's stream can close before the next result poll.
         // Honor the match record before trying to reopen a retired game.
         if (latestSnapshot.current && target.matchId) {
@@ -569,10 +581,7 @@ export function useConnectedMatch(
           setConnectionState("ended");
           return;
         }
-        setConnectionState("reconnecting");
-        await new Promise((resolve) =>
-          window.setTimeout(resolve, Math.min(5000, 800 * attempt)),
-        );
+        await waitToReconnect(abort.signal, Math.min(5000, 800 * attempt), window);
       }
     };
 
