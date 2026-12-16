@@ -1,9 +1,7 @@
 import { contours, generator } from "./fields";
 
-// Bake a fine drawing for the front card once. Keeping it in the card's
-// coordinate system lets the CSS perspective transform carry it into the deck.
-export async function etchCard(canvas: HTMLCanvasElement) {
-  const source = canvas.previousElementSibling as HTMLImageElement;
+// Bake a fine drawing for the front card once. The print rides on its sleeve during the gather.
+export async function etchCard(canvas: HTMLCanvasElement, source: HTMLImageElement) {
   try {
     await source.decode();
   } catch {

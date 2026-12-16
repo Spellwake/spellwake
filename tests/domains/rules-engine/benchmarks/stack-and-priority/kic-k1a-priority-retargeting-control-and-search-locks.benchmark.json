@@ -5,8 +5,8 @@
   "category": "stack-and-priority",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:04Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -392,7 +392,7 @@
       ],
       "invariants": [
         {
-          "id": "passing-priority-resolves-seething-song-before-copy-vs-holding-priority",
+          "id": "passing-priority-resolves-seething-song-before-copy-vs-holding-priority-cr-outcome",
           "rules": [
             "117.3c",
             "117.4"
@@ -553,7 +553,7 @@
       ],
       "invariants": [
         {
-          "id": "commandeer-inscription-of-abundance-keeps-newly-illegal-fight-targets",
+          "id": "commandeer-inscription-of-abundance-keeps-newly-illegal-fight-targets-cr-outcome",
           "rules": [
             "115.7d",
             "608.2b",
@@ -727,7 +727,7 @@
       ],
       "invariants": [
         {
-          "id": "guardian-sunmare-puts-grand-abolisher-onto-battlefield-before-response",
+          "id": "guardian-sunmare-puts-grand-abolisher-onto-battlefield-before-response-cr-outcome",
           "rules": [
             "101.2",
             "117.2e",
@@ -939,7 +939,7 @@
       ],
       "invariants": [
         {
-          "id": "preacher-and-evangelize-opponent-chosen-target-duration-and-buyback",
+          "id": "preacher-and-evangelize-opponent-chosen-target-duration-and-buyback-cr-outcome",
           "rules": [
             "601.2c",
             "611.2b",
@@ -1219,7 +1219,7 @@
       ],
       "invariants": [
         {
-          "id": "jabaris-influence-postcombat-restriction-and-target-legality",
+          "id": "jabaris-influence-postcombat-restriction-and-target-legality-cr-outcome",
           "rules": [
             "101.2",
             "601.2c"

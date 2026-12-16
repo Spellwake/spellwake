@@ -1186,23 +1186,18 @@ impl EffectWindow {
                 }
             }
             PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
-                out.extend(self.window.participants().iter().copied());
+                // CR 101.4: Multiplayer player-group iteration proceeds in APNAP order.
+                out.extend(self.window.apnap_players()?);
             }
             PlayerSelector::Group(AffectedPlayers::EachOtherPlayer) => {
-                out.extend(
-                    self.window
-                        .participants()
-                        .iter()
-                        .copied()
-                        .filter(|&s| s != controller),
-                );
+                out.extend(self.window.apnap_players()?.filter(|&s| s != controller));
             }
             PlayerSelector::Group(AffectedPlayers::EachOpponent) => {
-                out.extend(
-                    self.opponents_of(controller)?.into_iter().filter(|&s| {
-                        !crate::variants::are_teammates(&self.seat_teams, controller, s)
-                    }),
-                );
+                let opps = self.opponents_of(controller)?;
+                out.extend(self.window.apnap_players()?.filter(|s| {
+                    opps.contains(s)
+                        && !crate::variants::are_teammates(&self.seat_teams, controller, *s)
+                }));
             }
             PlayerSelector::Group(AffectedPlayers::YourTeam) => {
                 for seat in self.window.apnap_players()? {
@@ -1222,21 +1217,14 @@ impl EffectWindow {
             }
             PlayerSelector::Group(AffectedPlayers::OpponentsOf(role)) => {
                 let base = self.resolving_player_at(*role, cursor)?;
-                out.extend(
-                    self.opponents_of(base)?
-                        .into_iter()
-                        .filter(|&s| !crate::variants::are_teammates(&self.seat_teams, base, s)),
-                );
+                let opps = self.opponents_of(base)?;
+                out.extend(self.window.apnap_players()?.filter(|s| {
+                    opps.contains(s) && !crate::variants::are_teammates(&self.seat_teams, base, *s)
+                }));
             }
             PlayerSelector::Group(AffectedPlayers::EachPlayerExcept(role)) => {
                 let base = self.resolving_player_at(*role, cursor)?;
-                out.extend(
-                    self.window
-                        .participants()
-                        .iter()
-                        .copied()
-                        .filter(|&s| s != base),
-                );
+                out.extend(self.window.apnap_players()?.filter(|&s| s != base));
             }
             PlayerSelector::Bound(binding)
             | PlayerSelector::Group(AffectedPlayers::BoundSlot(binding)) => {
@@ -2144,6 +2132,15 @@ impl EffectWindow {
                     _ => None,
                 })
                 .unwrap_or_default(),
+            ObjectQuery::TappedCost => entry
+                .and_then(|entry_ref| self.payloads.get(&entry_ref.id()))
+                .and_then(|payload| match payload {
+                    crate::effects::StackPayload::Instructions(p) => {
+                        Some(p.tapped_cost_objects.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default(),
             ObjectQuery::DestroyedThisWay => cursor
                 .map(|c| c.results.destroyed_cards_to_graveyard.clone())
                 .unwrap_or_default(),
@@ -2864,6 +2861,18 @@ impl EffectWindow {
                     .and_then(|payload| match payload {
                         crate::effects::StackPayload::Instructions(p) => {
                             Some(p.sacrificed_cost_objects.clone())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                Ok(ids.into_iter().map(|id| (Some(id), None, None)).collect())
+            }
+            ObjectQuery::TappedCost => {
+                let ids = entry
+                    .and_then(|entry_ref| self.payloads.get(&entry_ref.id()))
+                    .and_then(|payload| match payload {
+                        crate::effects::StackPayload::Instructions(p) => {
+                            Some(p.tapped_cost_objects.clone())
                         }
                         _ => None,
                     })

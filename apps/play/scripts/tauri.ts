@@ -28,11 +28,20 @@ async function main(): Promise<number> {
   const hmr = new URL(devOrigin);
   hmr.protocol = "ws:";
   if (process.env["TAURI_DEV_HOST"]) hmr.port = "6205";
+  const updaterKey =
+    process.argv[2] === "build"
+      ? process.env["SPELLWAKE_UPDATER_PUBLIC_KEY"]?.trim()
+      : undefined;
+  if (updaterKey && !process.env["TAURI_SIGNING_PRIVATE_KEY"]?.trim()) {
+    console.error("Desktop updates require a signing key.");
+    return 1;
+  }
   const overlay = nativeSecurityOverlay(
     base.app.security.csp,
     selected.status === "ready" ? selected.config : null,
     devOrigin,
     hmr.origin,
+    updaterKey,
   );
   const child = Bun.spawn(
     [
@@ -44,7 +53,11 @@ async function main(): Promise<number> {
     ],
     {
       cwd: root,
-      env: { ...process.env, ...environment },
+      env: {
+        ...process.env,
+        ...environment,
+        VITE_DESKTOP_UPDATES: updaterKey ? "true" : "false",
+      },
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",

@@ -80,7 +80,7 @@ export function TriggeredAbilityFace({
     <div className={s.ability} data-illustrated={illustrated}>
       <div
         role="img"
-        aria-label={`${name} stack ability`}
+        aria-label={[name, typeLabel, effect].filter(Boolean).join(". ")}
         style={{ aspectRatio: "1062 / 1482", width: "100%", userSelect: "none" }}
         // Self-contained SVG built strictly from XML-escaped strings and bundled Scryfall vectors.
         dangerouslySetInnerHTML={{ __html: svgMarkup }}

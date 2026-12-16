@@ -1,6 +1,12 @@
 name: Linux packaged application qualification
 
 on:
+  workflow_call:
+    inputs:
+      candidate_version:
+        description: Version of the Linux packages built by this run
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       artifact_run_id:
@@ -8,6 +14,7 @@ on:
         type: string
         required: false
   pull_request:
+    branches: [staging, main]
     paths:
       - .github/workflows/linux-packages.yml
       - scripts/qualify-linux-package.py
@@ -32,6 +39,7 @@ jobs:
           persist-credentials: false
       - name: Select trusted application artifact
         id: artifact
+        if: inputs.candidate_version == ''
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_RUN: ${{ inputs.artifact_run_id }}
@@ -80,6 +88,8 @@ jobs:
                       if expected or requested:
                           raise SystemExit('The source Linux build failed; no package can be qualified.')
                       continue
+                  if expected and run['status'] == 'completed' and not any(job['name'] == 'Desktop linux-x64' and job['conclusion'] == 'success' for job in jobs):
+                      raise SystemExit('The source application workflow completed without a Linux desktop build.')
                   if not any(job['name'] == 'Desktop linux-x64' and job['conclusion'] == 'success' for job in jobs):
                       continue
                   artifacts = api(f'repos/{repository}/actions/runs/{run_id}/artifacts')['artifacts']
@@ -100,11 +110,18 @@ jobs:
               output.write(f'run_id={selected["id"]}\n')
           print(f'Qualifying Linux artifact from revision {selected["head_sha"]}, run {selected["id"]}')
           PY
+      - name: Record the current application build
+        if: inputs.candidate_version != ''
+        run: |
+          mkdir -p qualification
+          jq -n --arg revision "$GITHUB_SHA" --arg id "$GITHUB_RUN_ID" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{runId: ($id|tonumber), sourceRevision: $revision, url: $url}' > qualification/provenance.json
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           name: spellwake-linux-x64
           path: linux-package
-          run-id: ${{ steps.artifact.outputs.run_id }}
+          run-id: ${{ steps.artifact.outputs.run_id || github.run_id }}
           github-token: ${{ github.token }}
       - name: Install native test runtime
         run: |
@@ -114,6 +131,7 @@ jobs:
       - name: Install and exercise packaged applications
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
+          EXPECTED_VERSION: ${{ inputs.candidate_version }}
         run: |
           mapfile -t debs < <(find "$PWD/linux-package" -name '*.deb' -type f)
           mapfile -t images < <(find "$PWD/linux-package" -name '*.AppImage' -type f)
@@ -124,6 +142,9 @@ jobs:
           sudo apt-get install -y "$deb"
           dpkg-query -W spellwake > qualification/installed-package.txt
           version="$(dpkg-deb -f "$deb" Version)"
+          [[ -z "$EXPECTED_VERSION" || "$version" == "$EXPECTED_VERSION" ]]
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(dpkg-query -W -f='${Version}' spellwake)" = "$version"
           chmod +x "$image"
           ldd /usr/bin/spellwake-app > qualification/dependencies.txt
           if grep -q 'not found' qualification/dependencies.txt; then exit 1; fi

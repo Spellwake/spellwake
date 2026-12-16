@@ -5639,6 +5639,7 @@ fn validate_toolbox_object_query(
         | ObjectQuery::LastMoved
         | ObjectQuery::LastFought
         | ObjectQuery::SacrificedCost
+        | ObjectQuery::TappedCost
         | ObjectQuery::DestroyedThisWay
         | ObjectQuery::CreatedTokens
         | ObjectQuery::Revealed
@@ -13700,6 +13701,10 @@ impl ActivationTargetCostReduction {
 /// parallel `BTreeMap` field sprawl.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActivationTables {
+    /// Face-local IDs overlap between ability families. Share immutable wording
+    /// across evaluated characteristics, last-known appearances and copies.
+    pub oracle_text:
+        std::sync::Arc<BTreeMap<crate::characteristics::PrintedAbilityKind, std::sync::Arc<str>>>,
     /// Restrictions keyed by the printed activated ability instance.
     pub restrictions:
         BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ActivationRestriction>,

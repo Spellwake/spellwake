@@ -321,11 +321,12 @@ const VIEWER_HAND = [
 ];
 
 /** The table at the start of the preview. */
-export function previewSnapshot(): PlayerSnapshot {
+export function previewSnapshot(seatCount: 2 | 6 = 6): PlayerSnapshot {
+  const seats = PREVIEW_SEATS.slice(0, seatCount);
   const objects: PlayerObject[] = [];
   const battlefield: string[] = [];
   const zones: PlayerSnapshot["zones"] = [];
-  PREVIEW_SEATS.forEach(({ seatId }, index) => {
+  seats.forEach(({ seatId }, index) => {
     const board = BOARDS[index]!;
     const tag = `s${index + 1}`;
     const put = (name: string, at: number, tapped = false) => {
@@ -392,7 +393,7 @@ export function previewSnapshot(): PlayerSnapshot {
       revision: "12",
     },
     viewerSeatId: PREVIEW_VIEWER,
-    players: PREVIEW_SEATS.map(({ seatId }, index) => ({
+    players: seats.map(({ seatId }, index) => ({
       seatId,
       life: BOARDS[index]!.life,
       poison: "0",
@@ -620,7 +621,8 @@ function triggerOnto(
         handle: `stack-${snapshot.throughEventSequence}-${snapshot.stack.length + 1}`,
         controllerSeatId: source.controllerSeatId ?? source.ownerSeatId ?? "",
         sourceObject: source.handle,
-        label: `Triggered ability: ${effect}`,
+        label: "Triggered ability",
+        oracleText: effect,
         targets: [],
         unavailableTargets: "0",
       },

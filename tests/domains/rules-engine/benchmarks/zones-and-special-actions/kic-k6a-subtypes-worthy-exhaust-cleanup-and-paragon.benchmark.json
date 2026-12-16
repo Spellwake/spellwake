@@ -5,8 +5,8 @@
   "category": "zones-and-special-actions",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k6a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:26Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -65,11 +65,10 @@
     "scope_notes": "Declarative rules benchmark covering Shrine being ineligible for Arcane Adaptation's creature type choice (CR 205.3e/h/m), Mjölnir, Hammer of Thor's Equip worthy rejecting mono-blue Shu Yun while accepting Adriana, Norin, and Elesh Norn (CR 202.2 vs 903.4), flickering Exchange of Words granting Ramosian Sergeant a fresh instance of Greasewrench Goblin's Exhaust ability (CR 612.5, 400.7, 113.2c, 602.5b, 702.177a), Null Profusion beating older Library of Leng in timestamp order while cleanup hand-size discard bypasses Library of Leng unlike Raven's Crime (CR 402.2, 514.1), and Serra Paragon replaying Evolving Wilds with its granted exile-and-gain-2-life trigger plus once-per-turn limit."
   },
   "required_capabilities": [
-    "abilities.exhaust",
-    "equipment.worthy",
-    "replacement.cleanup-discard",
-    "replacement.graveyard-permanent-exile",
-    "types.creature-type-choice"
+    "characteristics.color-vs-color-identity-202-2",
+    "characteristics.creature-vs-enchantment-subtype-205-3e",
+    "zones.cleanup-discard-replacement-402-2",
+    "zones.flicker-resets-exhaust-instance-702-177a"
   ],
   "cards": {
     "arcane_adaptation": {

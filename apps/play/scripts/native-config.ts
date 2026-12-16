@@ -33,6 +33,7 @@ export function nativeSecurityOverlay(
   config: PublicConfiguration | null,
   devOrigin: string,
   hmrOrigin = devOrigin.replace(/^http:/, "ws:"),
+  updaterKey?: string,
 ) {
   const origins = config ? [config.authOrigin, config.apiOrigin] : [];
   const authPattern = config
@@ -45,28 +46,58 @@ export function nativeSecurityOverlay(
         .join("") + "*"
     : "";
   return {
+    ...(updaterKey && {
+      bundle: { createUpdaterArtifacts: true },
+      plugins: {
+        updater: {
+          pubkey: updaterKey,
+          endpoints: [
+            "https://github.com/Spellwake/spellwake/releases/latest/download/latest.json",
+          ],
+          requireSignedVersion: true,
+          windows: { installMode: "passive" },
+        },
+      },
+    }),
     build: { devUrl: devOrigin },
     app: {
       security: {
         csp: withConnections(csp, origins),
         devCsp: withConnections(csp, [...origins, devOrigin, hmrOrigin]),
-        capabilities: config
-          ? [
-              "main",
-              {
-                identifier: "auth-provider-opener",
-                description:
-                  "Open only the selected Supabase authorization endpoint in the default browser.",
-                windows: ["main"],
-                permissions: [
-                  {
-                    identifier: "opener:allow-open-url",
-                    allow: [{ url: authPattern }],
-                  },
-                ],
-              },
-            ]
-          : ["main"],
+        capabilities: [
+          "main",
+          ...(config
+            ? [
+                {
+                  identifier: "auth-provider-opener",
+                  description:
+                    "Open only the selected Supabase authorization endpoint in the default browser.",
+                  windows: ["main"],
+                  permissions: [
+                    {
+                      identifier: "opener:allow-open-url",
+                      allow: [{ url: authPattern }],
+                    },
+                  ],
+                },
+              ]
+            : []),
+          ...(updaterKey
+            ? [
+                {
+                  identifier: "desktop-update",
+                  windows: ["main"],
+                  permissions: [
+                    "updater:allow-check",
+                    "updater:allow-download",
+                    "updater:allow-install",
+                    "core:resources:allow-close",
+                    "process:allow-restart",
+                  ],
+                },
+              ]
+            : []),
+        ],
       },
     },
   };

@@ -34,7 +34,7 @@ fn n04_simultaneous_noncombat_player_losses_are_a_draw_after_shared_root_checks(
         random: None,
         attack_mana: None,
         conclusion: None,
-        mandatory_state_loop: None,
+        mandatory_event_loop: MandatoryEventLoopTracker::default(),
         fragmented_loop_history: Default::default(),
         #[cfg(debug_assertions)]
         developer_adjusted: false,

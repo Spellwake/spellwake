@@ -3,9 +3,9 @@ import type { FoilFinishId } from "./foil-card-stage";
 
 type Field = Exclude<FoilFinishId, "nonfoil"> | "spectrum" | "mana";
 
-async function loadField(key: Field): Promise<THREE.DataTexture> {
+export async function loadFoilField(key: Field, url?: string): Promise<THREE.DataTexture> {
   const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
-  const response = await fetch(`${base}cosmetics/foils/${key}.bin`, {
+  const response = await fetch(url ?? `${base}cosmetics/foils/${key}.bin`, {
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok || !response.body) throw new Error("Foil map unavailable");
@@ -52,7 +52,7 @@ type Entry = { users: number; pending: Promise<THREE.Texture> };
 // Stills and interactive cards share one renderer. Keep a few warm textures,
 // but never evict a field while another card is waiting for it or drawing it.
 export function createFoilCache(
-  load: (key: Field) => Promise<THREE.Texture> = loadField,
+  load: (key: Field) => Promise<THREE.Texture> = loadFoilField,
 ) {
   const cache = new Map<Field, Entry>();
 

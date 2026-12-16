@@ -4,6 +4,7 @@ import { PLAYMAT_EFFECT_MAPS } from "spellwake-renderer-benchmark/playmat-effect
 import { cardBackPrintAssets } from "@spellwake/game-scene/card-back-prints";
 import { ART_PLAYMAT_MAPS, MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
 import { sleeveAssets } from "./sleeve-assets";
+import { crucibleArtPath, crucibleArtWidths } from "../src/data/crucible-art";
 
 export const portraitSealIds = [
   "default-unbadged",
@@ -59,6 +60,7 @@ export const siteBrandAssets = [
 const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merrowed"] as const;
 
 export const appAssets = [
+  ...crucibleArtWidths.map(crucibleArtPath),
   ...sleeveAssets,
   ...midnightPrintAssets,
   ...patreonPrintAssets,

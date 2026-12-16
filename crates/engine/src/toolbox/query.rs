@@ -533,6 +533,8 @@ pub enum ObjectQuery {
     LastFought,
     /// Post-move incarnations of permanents sacrificed to pay this ability's sacrifice cost.
     SacrificedCost,
+    /// Battlefield incarnations of permanents tapped to pay this spell or ability's tap cost.
+    TappedCost,
     /// Cards destroyed by the preceding destroy instruction in this resolution.
     DestroyedThisWay,
     /// Tokens created earlier during this resolution.
@@ -665,6 +667,7 @@ impl ObjectQuery {
             | Self::LastMoved
             | Self::LastFought
             | Self::SacrificedCost
+            | Self::TappedCost
             | Self::DestroyedThisWay
             | Self::CreatedTokens
             | Self::Revealed
@@ -799,6 +802,7 @@ impl ObjectQuery {
             | Self::LastMoved
             | Self::LastFought
             | Self::SacrificedCost
+            | Self::TappedCost
             | Self::DestroyedThisWay
             | Self::CreatedTokens
             | Self::Revealed
@@ -959,6 +963,7 @@ impl ObjectQuery {
             | Self::LastMoved
             | Self::LastFought
             | Self::SacrificedCost
+            | Self::TappedCost
             | Self::DestroyedThisWay
             | Self::CreatedTokens
             | Self::Revealed

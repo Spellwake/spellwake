@@ -2170,6 +2170,7 @@ impl EffectWindow {
             self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
             let mut resolved_objects = BTreeSet::new();
             resolved_objects.insert(object);
+            let timestamp = self.characteristics.allocate_timestamp();
             self.temporary_rules.push(super::ActiveTemporaryRule {
                 id,
                 controller: entry.controller(),
@@ -2188,6 +2189,7 @@ impl EffectWindow {
                 spell_cast_baselines: BTreeMap::new(),
                 chosen_card_name: None,
                 chosen_damage_sources: None,
+                timestamp,
             });
         }
         if let Some(entry) = spell

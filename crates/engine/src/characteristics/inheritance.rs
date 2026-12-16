@@ -44,6 +44,7 @@ impl ActivationOriginPath {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivationTerms {
+    pub oracle_text: Option<std::sync::Arc<str>>,
     pub restriction: Option<ActivationRestriction>,
     pub loyalty: Option<i32>,
     pub variable_loyalty: bool,
@@ -145,6 +146,7 @@ impl ObjectCharacteristics {
                 })
                 .map(|_| ActivationRestriction::Sorcery);
             return ActivationTerms {
+                oracle_text: None,
                 restriction,
                 loyalty: None,
                 variable_loyalty: false,
@@ -155,6 +157,12 @@ impl ObjectCharacteristics {
             };
         }
         ActivationTerms {
+            oracle_text: self
+                .printed_text
+                .activation_tables
+                .oracle_text
+                .get(&super::PrintedAbilityKind::Activated(id))
+                .cloned(),
             restriction: self
                 .printed_text
                 .activation_tables

@@ -76,6 +76,7 @@ jobs:
           cargo test --locked -p spellwake-content
           cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite
           cargo test --locked -p spellwake-card-programs -- catalog_support cli_support_report
+          python3 -m unittest discover -s tests/catalogue -p test_catalog_refresh_and_health.py -k CatalogRefreshTests
       - name: Run incremental Scryfall refresh and honest support count report
         env:
           REFRESH_MODE: ${{ inputs.mode || 'scryfall-live' }}
@@ -129,6 +130,7 @@ jobs:
           import json
           s = json.load(open("catalog-refresh-out/catalog-support-summary.json"))
           h = s["honestCardSupport"]
+          full = s["fullCatalogSupport"]
           p = s["isolatedPreviewFormats"]
           inc = s["incremental"]
           s3 = h["stage3GameQualification"]
@@ -140,6 +142,9 @@ jobs:
           print("")
           print("| Stage | Count | Notes |")
           print("| --- | ---: | --- |")
+          print(f"| Full catalog | {full['totalCards']:,} | {full['collectibleCards']:,} collectible and {full['inGameOnlyCards']:,} in-game only, deduplicated from {full['printingsScanned']:,} printings |")
+          print(f"| README parser | {full['stage1AstParsed']:,} / {full['totalCards']:,} | Strict parse |")
+          print(f"| README rules engine | {full['stage2EngineBound']:,} / {full['totalCards']:,} | Validated programs |")
           print(f"| Required ordinary base-format cards | {h['requiredBaseFormatCards']:,} | Commander, Standard, Pioneer, Modern, Legacy, Vintage |")
           print(f"| Stage 1: Strict AST parsed | {h['stage1AstParsed']:,} | `spellwake-oracle-compiler` (`allow_tabletop_honor_system=false`) |")
           pa = s.get("parserSemanticAudit")
@@ -160,7 +165,7 @@ jobs:
   publish-badges:
     name: Update live README catalog badges
     needs: catalog-refresh
-    if: always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.mode != 'retained-fixture'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -170,7 +175,6 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Download generated catalog badges
-        continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: catalog-support-report
@@ -178,16 +182,9 @@ jobs:
       - name: Push catalog badges to orphan badges branch
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_RESULT: ${{ needs.catalog-refresh.result }}
         run: |
-          if [ ! -d badges-incoming/badges ] || ! compgen -G "badges-incoming/badges/*.svg" >/dev/null; then
-            if [ "$UPSTREAM_RESULT" = "success" ]; then
-              echo "ERROR: catalog-refresh succeeded but no badge SVGs were downloaded." >&2
-              exit 1
-            fi
-            echo "No badge SVGs available from failed catalog-refresh run; skipping push."
-            exit 0
-          fi
+          test -s badges-incoming/badges/card-support-ast.svg
+          test -s badges-incoming/badges/card-support-engine.svg
           git init badges-repo
           cd badges-repo
           git config user.name "github-actions[bot]"

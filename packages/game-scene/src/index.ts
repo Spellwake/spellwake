@@ -124,6 +124,7 @@ export {
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
   sleeveFilmKind,
+  sleevePigment,
   type CardBack3DStyle,
   type CosmeticSleeve3DHandle,
   type CosmeticSleeve3DSpec,

@@ -653,6 +653,26 @@ fn compile_card_for_profile(
             Ok,
         )
         .map(|mut program| {
+            if let Some(face) = card.faces.first() {
+                legacy_oracle::bind(&mut program, face, vocabulary);
+            }
+            if let Some(back) = card.faces.get(1) {
+                for face in [
+                    &mut program.transform_back,
+                    &mut program.nightbound_back,
+                    &mut program.siege_back,
+                    &mut program.modal_back,
+                    &mut program.flip_back,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    legacy_oracle::bind(face, back, vocabulary);
+                }
+                if let Some(disturb) = &mut program.disturb {
+                    legacy_oracle::bind(&mut disturb.back, back, vocabulary);
+                }
+            }
             if let Some((_, symbols)) = hybrid_face {
                 program.hybrid_symbols = symbols;
             }
@@ -1727,6 +1747,27 @@ struct ParsedKeywords {
 fn keyword_text(raw: &str) -> Option<(BTreeSet<KeywordAbility>, Vec<TriggeredAbility>)> {
     parse_keywords(raw, None, None).map(|parsed| (parsed.keywords, parsed.triggers))
 }
+mod legacy_oracle;
+
+/// Same physical boundaries as without_reminder, retaining full printed wording.
+fn oracle_paragraphs(raw: &str) -> Vec<&str> {
+    let mut depth = 0usize;
+    raw.split(|c| match c {
+        '(' => {
+            depth += 1;
+            false
+        }
+        ')' => {
+            depth = depth.saturating_sub(1);
+            false
+        }
+        '\n' => depth == 0,
+        _ => false,
+    })
+    .map(str::trim)
+    .collect()
+}
+
 fn without_reminder(raw: &str) -> Option<String> {
     let mut rules = String::new();
     let mut depth = 0usize;

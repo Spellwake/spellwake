@@ -41,8 +41,8 @@ function supportsTransparentWebm(): boolean {
   }
   const ua = navigator.userAgent;
   const isSafariWebKit =
-    /AppleWebKit/i.test(ua) &&
-    !/Chrome|Chromium|Edg|OPR|Firefox|FxiOS|CriOS/i.test(ua);
+    /iPhone|iPod|iPad/i.test(ua) ||
+    (/AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg|OPR/i.test(ua));
   if (isSafariWebKit) {
     cachedWebmAlphaSupport = false;
     return false;
@@ -84,15 +84,6 @@ function ensureLoaderVideoBlobUrl(): Promise<string | null> {
       return null;
     });
   return preloadVideoPromise;
-}
-
-if (typeof window !== "undefined") {
-  if (supportsTransparentWebm()) {
-    void ensureLoaderVideoBlobUrl();
-  } else {
-    const preload = new Image();
-    preload.src = asset("logo-morph.webp");
-  }
 }
 
 // The four-second Lottie source and the 60fps loader video both play in 2.4 seconds.
@@ -140,9 +131,7 @@ export function SpellwakeLogo({
   const stepRef = useRef(halfCycleStep);
   const lastPlayedStepRef = useRef<number | undefined>(halfCycleStep);
   const [lottieReady, setLottieReady] = useState(false);
-  const [videoSrc, setVideoSrc] = useState<string>(
-    () => preloadedVideoBlobUrl ?? asset("logo-morph.webm"),
-  );
+  const [videoSrc, setVideoSrc] = useState<string | null>(() => preloadedVideoBlobUrl);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
@@ -150,9 +139,13 @@ export function SpellwakeLogo({
     isContinuousLoader && animate && !videoFailed && supportsTransparentWebm();
 
   useEffect(() => {
-    if (!useVideoLoader) return;
-    void ensureLoaderVideoBlobUrl();
-  }, [useVideoLoader]);
+    if (!useVideoLoader || !active || videoSrc) return;
+    let canceled = false;
+    void ensureLoaderVideoBlobUrl().then((url) => {
+      if (!canceled) setVideoSrc(url ?? asset("logo-morph.webm"));
+    });
+    return () => { canceled = true; };
+  }, [useVideoLoader, active, videoSrc]);
 
   useEffect(() => {
     if (!useVideoLoader) return;
@@ -291,7 +284,7 @@ export function SpellwakeLogo({
             }}
           />
         )}
-        {useVideoLoader && (
+        {useVideoLoader && videoSrc && (
           <video
             ref={videoRef}
             src={videoSrc}

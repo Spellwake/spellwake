@@ -51,9 +51,17 @@ impl RulesSnapshot {
     }
     /// Evaluate an actual registry overlay using this captured mutable context,
     /// never the latest EffectWindow state or a reconstructed journal world.
+    #[cfg(test)]
     pub(super) fn view_with_cards<'a>(
         &'a self,
         cards: &'a GameObjects,
+    ) -> Result<RulesView<'a>, EffectError> {
+        self.view_with_cards_and_state(cards, &self.characteristics)
+    }
+    pub(super) fn view_with_cards_and_state<'a>(
+        &'a self,
+        cards: &'a GameObjects,
+        state: &'a CharacteristicState,
     ) -> Result<RulesView<'a>, EffectError> {
         let evaluated = Arc::new(evaluate(CharacteristicWorld {
             active_player: self.window.active_player(),
@@ -65,12 +73,28 @@ impl RulesSnapshot {
             combat: self.combat.as_ref(),
             cards,
             programs: &self.programs,
-            state: &self.characteristics,
+            state,
             vocabulary: &self.vocabulary,
             name_rules: &self.name_rules,
             step: self.step,
         })?);
-        Ok(self.view_with_evaluated(cards, evaluated))
+        Ok(RulesView {
+            name_rules: &self.name_rules,
+            window: &self.window,
+            cards,
+            programs: &self.programs,
+            characteristics: state,
+            evaluated,
+            marks: &self.marks,
+            mana: &self.mana,
+            life: &self.life,
+            combat: self.combat.as_ref(),
+            step: self.step,
+            turn: self.turn.as_ref(),
+            previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: &self.teams,
+        })
     }
     fn view_with_evaluated<'a>(
         &'a self,
@@ -1778,7 +1802,7 @@ impl EffectWindow {
         super::characteristic_observations::requested(self, player, origin, &amount);
         // This batch changes only the physical registry and failed-draw memory.
         // Its preceding after-result remains exact for the next unchanged before-cut.
-        let context = self.rules_snapshot(None)?;
+        let mut context = self.rules_snapshot(None)?;
         let mut amount = amount;
         if amount.is_positive()
             && matches!(origin, DrawOrigin::Turn { .. })
@@ -2403,14 +2427,26 @@ impl EffectWindow {
                         .entry(player)
                         .or_insert(0);
                     *draw_count = draw_count.saturating_add(1);
+                    if !matches!(origin, DrawOrigin::Opening)
+                        && self.current_step == Some(crate::turn::Step::Draw)
+                    {
+                        let draw_step_count = self
+                            .characteristics
+                            .cards_drawn_in_draw_step_counts
+                            .entry(player)
+                            .or_insert(0);
+                        *draw_step_count = draw_step_count.saturating_add(1);
+                    }
                     if !matches!(origin, DrawOrigin::Opening) {
                         self.characteristics
                             .objects_drawn_this_turn
                             .insert(movement.after.id());
                     }
+                    let updated_characteristics = self.characteristics.clone();
                     let (after_evaluated, state, records) = {
                         let previous = context.view_with_evaluated(&before, before_evaluated);
-                        let current = context.view_with_cards(next.cards())?;
+                        let current = context
+                            .view_with_cards_and_state(next.cards(), &updated_characteristics)?;
                         let value = zone_occurrence_at(
                             &previous,
                             &current,
@@ -2568,9 +2604,19 @@ impl EffectWindow {
                             .into_parts();
                         (current.evaluated.clone(), state, records)
                     };
+                    // Advance the batch snapshot's draw counters so subsequent draws in the
+                    // same multi-draw loop (CR 121.2) see accurate per-card before/after counts.
+                    context.characteristics = *updated_characteristics;
                     let is_turn_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
                         && self.current_step == Some(crate::turn::Step::Draw)
-                        && self.window.active_player() == player;
+                        && self.window.active_player() == player
+                        && self
+                            .characteristics
+                            .cards_drawn_in_draw_step_counts
+                            .get(&player)
+                            .copied()
+                            .unwrap_or(0)
+                            == 1;
                     if !is_turn_first_draw_step {
                         let extra = self
                             .extra_draws_this_turn
@@ -4010,6 +4056,9 @@ impl EffectWindow {
                                 RulesOccurrence::PlayerTargeted { player, .. } => {
                                     !previous.contains(&TargetRef::Player(*player))
                                 }
+                                RulesOccurrence::StackEntryTargeted { target_entry, .. } => {
+                                    !previous.contains(&TargetRef::Stack(*target_entry))
+                                }
                                 _ => false,
                             }),
                     );
@@ -4458,6 +4507,13 @@ impl EffectWindow {
         let mut batch_creature_damage: BTreeMap<ObjectId, RulesInteger> = BTreeMap::new();
         let mut batch_pw_damage: BTreeMap<ObjectId, RulesInteger> = BTreeMap::new();
         let mut batch_battle_damage: BTreeMap<ObjectId, RulesInteger> = BTreeMap::new();
+        let mut crime_entries_counted: BTreeSet<(SeatId, StackEntryId)> = BTreeSet::new();
+        let is_crime_cause = matches!(
+            cause,
+            EventCause::CastAnnouncement { .. }
+                | EventCause::ActivatedAbilityCompleted { .. }
+                | EventCause::TriggerTargetsBound { .. }
+        );
         for value in &values {
             if let Some(permanent) = value.departing_permanent()
                 && let Some(defenders) = self.departed_attack_defenders.as_mut()
@@ -5322,13 +5378,27 @@ impl EffectWindow {
                 }
                 RulesOccurrence::CardDrawOrdinal { .. } => {}
                 RulesOccurrence::PermanentTargeted {
-                    object, controller, ..
+                    object,
+                    entry,
+                    controller,
+                    ..
                 } => {
-                    if before
-                        .evaluated
-                        .get(*object)
-                        .and_then(|o| o.controller)
-                        .is_some_and(|owner| owner != *controller)
+                    if is_crime_cause
+                        && before.evaluated.get(*object).is_some_and(|o| {
+                            let victim = o.controller.unwrap_or(o.owner);
+                            matches!(
+                                o.zone,
+                                ObjectZone::Battlefield
+                                    | ObjectZone::Stack
+                                    | ObjectZone::Graveyard(_)
+                            ) && victim != *controller
+                                && !crate::variants::are_teammates(
+                                    &self.seat_teams,
+                                    *controller,
+                                    victim,
+                                )
+                        })
+                        && crime_entries_counted.insert((*controller, *entry))
                     {
                         self.characteristics
                             .committed_crime_this_turn
@@ -5341,9 +5411,41 @@ impl EffectWindow {
                     }
                 }
                 RulesOccurrence::PlayerTargeted {
-                    player, controller, ..
+                    player,
+                    entry,
+                    controller,
+                    ..
                 } => {
-                    if *player != *controller {
+                    if is_crime_cause
+                        && *player != *controller
+                        && !crate::variants::are_teammates(&self.seat_teams, *controller, *player)
+                        && crime_entries_counted.insert((*controller, *entry))
+                    {
+                        self.characteristics
+                            .committed_crime_this_turn
+                            .insert(*controller);
+                        *self
+                            .characteristics
+                            .crimes_committed_this_turn
+                            .entry(*controller)
+                            .or_insert(0) += 1;
+                    }
+                }
+                RulesOccurrence::StackEntryTargeted {
+                    target_controller,
+                    entry,
+                    controller,
+                    ..
+                } => {
+                    if is_crime_cause
+                        && *target_controller != *controller
+                        && !crate::variants::are_teammates(
+                            &self.seat_teams,
+                            *controller,
+                            *target_controller,
+                        )
+                        && crime_entries_counted.insert((*controller, *entry))
+                    {
                         self.characteristics
                             .committed_crime_this_turn
                             .insert(*controller);
@@ -5566,6 +5668,9 @@ impl EffectWindow {
                     }
                 }
                 RulesOccurrence::KeywordActionPerformed { player, action } => {
+                    if matches!(action, crate::program::PlayerTriggerAction::SearchedLibrary) {
+                        self.characteristics.record_searched_library(*player);
+                    }
                     let bend_bit = match action {
                         crate::program::PlayerTriggerAction::Waterbended => 1u8 << 0,
                         crate::program::PlayerTriggerAction::Earthbent => 1u8 << 1,

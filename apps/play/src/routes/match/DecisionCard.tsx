@@ -13,7 +13,7 @@ import {
   manaOrder,
   splitManaRows,
 } from "../../match/decision-mana";
-import type { ChoiceFace } from "./DecisionStage";
+import { RulesText, type ChoiceFace } from "./DecisionStage";
 import { useCardMove, type CardMove } from "./use-card-move";
 import { handPosition } from "./hand-position";
 import * as opening from "./opening.css";
@@ -65,6 +65,7 @@ export function DecisionCardChoice({
   disabled,
   onClick,
   index,
+  oracleText,
   label,
   hint,
   move,
@@ -75,6 +76,7 @@ export function DecisionCardChoice({
   disabled: boolean;
   onClick: () => void;
   index?: number | undefined;
+  oracleText?: string | undefined;
   label?: string;
   hint?: string;
   move?: CardMove | undefined;
@@ -94,12 +96,14 @@ export function DecisionCardChoice({
       disabled={disabled}
       title={
         move
-          ? [hint, "Drag to move"].filter(Boolean).join(" · ")
+          ? [hint ?? oracleText, "Drag to move"].filter(Boolean).join(" · ")
           : (hint ?? face.name)
       }
       {...movement}
     >
-      {face.src ? (
+      {oracleText ? (
+        <span className={ui.orderText}><RulesText text={oracleText} /></span>
+      ) : face.src ? (
         <OriginalCardFace
           image={{ name: face.name, src: face.src, width: 488, height: 680 }}
         />

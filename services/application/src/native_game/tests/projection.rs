@@ -11,6 +11,7 @@ use spellwake_engine::{
     token::TokenEntryPreview,
 };
 use std::{cell::RefCell, io::Write, sync::Mutex};
+mod ability_wording;
 mod cascade;
 mod face_down;
 mod madness;

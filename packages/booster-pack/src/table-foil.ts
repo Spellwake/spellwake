@@ -3,6 +3,7 @@ import { acquireTablePrint, type TablePrint } from "./foil-card-stage";
 import { FOIL_PRINT_GLSL } from "./foil-material";
 
 export type { TablePrint };
+export { createFoilCache, loadFoilField } from "./foil-fields";
 
 const basis = /* glsl */ `
   varying vec3 vWorldPos;
@@ -21,6 +22,7 @@ export function attachTableFoil(
   texture: THREE.Texture,
   print: TablePrint,
   redraw: () => void,
+  options?: Parameters<typeof acquireTablePrint>[3],
 ): () => void {
   const controller = new AbortController();
   const { signal } = controller;
@@ -28,7 +30,7 @@ export function attachTableFoil(
   const compile = material.onBeforeCompile;
   const cacheKey = material.customProgramCacheKey;
   const baseKey = cacheKey.call(material);
-  void acquireTablePrint(texture, print, signal).then(
+  void acquireTablePrint(texture, print, signal, options).then(
     (lease) => {
       if (signal.aborted) {
         lease.release();

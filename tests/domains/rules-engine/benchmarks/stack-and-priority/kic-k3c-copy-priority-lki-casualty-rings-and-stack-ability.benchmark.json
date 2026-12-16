@@ -5,8 +5,8 @@
   "category": "stack-and-priority",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k3c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:18Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",

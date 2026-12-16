@@ -1,5 +1,6 @@
 import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { siteBackgrounds } from "../../site/chapter-art";
 import { appAssets } from "./app-assets";
 import { checkRuntimeAsset } from "./check-runtime-asset";
 import { runtimeAssets } from "./runtime-assets";
@@ -43,6 +44,7 @@ const files = [
   "logo.svg",
   ...runtimeAssets.map((path) => `tabletop/${path}`),
   ...appAssets.map((path) => `app/${path}`),
+  ...siteBackgrounds.map((path) => `app/${path}`),
 ];
 
 function assetRequest(path: string): { url: URL; headers: Record<string, string> } {

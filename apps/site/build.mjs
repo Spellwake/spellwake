@@ -1,5 +1,5 @@
 /* global Buffer, Bun, Response, URL, console, process */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -21,11 +21,26 @@ import {
   Paintbrush,
   Patreon,
   Volume2,
+  X,
 } from "@spellwake/ui/icons";
 import { faVolumeXmark } from "@fortawesome/free-solid-svg-icons/faVolumeXmark";
-import { appAssetSource, tableAssetSource } from "../play/scripts/release-asset-source";
+import { faMobileScreenButton } from "@fortawesome/free-solid-svg-icons/faMobileScreenButton";
+import { faWindows } from "@fortawesome/free-brands-svg-icons/faWindows";
+import { faApple } from "@fortawesome/free-brands-svg-icons/faApple";
+import { faLinux } from "@fortawesome/free-brands-svg-icons/faLinux";
+import { faAndroid } from "@fortawesome/free-brands-svg-icons/faAndroid";
+import { chapterArt } from "./chapter-art";
+import { cardWearTierSpec } from "spellwake-renderer-benchmark/wear-effects";
+import { sleevePigment } from "@spellwake/game-scene";
+import { deckSleeve, openingHand } from "./hand-cards";
+import { resolveSleeve3DSpec } from "../play/src/cosmetics/sleeve-catalog";
+import { originalFoilFrame } from "../play/src/cosmetics/card-foils";
+import { scryfallImage } from "../play/src/data/scryfall-images";
+import { rankPortraits } from "./rank-portraits";
+import { appAssetSource } from "../play/scripts/release-asset-source";
 import { checkRuntimeAsset } from "../play/scripts/check-runtime-asset";
-import { renderProductCopy } from "../play/scripts/product-copy.ts";
+import { crawlFiles, metadata, renderProductCopy, WEBSITE } from "../play/scripts/product-copy.ts";
+import { installSteps } from "../play/scripts/mobile-install.ts";
 
 const root = import.meta.dir;
 const inline = process.argv.includes("--portable");
@@ -38,22 +53,29 @@ const runtime =
   process.env.SPELLWAKE_RUNTIME_ASSETS ||
   process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR ||
   join(homedir(), ".cache", "sw-app-runtime");
-const video = process.env.SITE_VIDEO ? resolve(process.env.SITE_VIDEO) : join(root, "media", "gameplay.mp4");
+const stagedSiteMedia = resolve(root, "../../.release-assets/site");
+const video = process.env.SITE_VIDEO
+  ? resolve(process.env.SITE_VIDEO)
+  : release && existsSync(join(stagedSiteMedia, "gameplay.mp4"))
+    ? join(stagedSiteMedia, "gameplay.mp4")
+    : join(root, "media", "gameplay.mp4");
 const tmp = join(root, "media");
-if (inline && process.argv.includes("--serve")) throw new Error("Serve the static build without --portable.");
+if (inline && process.argv.includes("--serve"))
+  throw new Error("Serve the static build without --portable.");
 if (release) {
   await import("../play/scripts/public-web-check");
-  if (!process.env.SITE_VIDEO) throw new Error("Supply the release clip explicitly with SITE_VIDEO.");
+  if (!process.env.SITE_VIDEO && !existsSync(join(stagedSiteMedia, "gameplay.mp4")))
+    throw new Error("Supply the release clip explicitly with SITE_VIDEO or run bun run site:release:media.");
 }
 function runtimePath(name) {
-  if (!release && name.startsWith("backgrounds/")) return join(tmp, name);
+  if (!release && name.startsWith("backgrounds/") && existsSync(join(tmp, name))) return join(tmp, name);
   if (name === "fonts/plus-jakarta-sans.woff2") {
     return import.meta.resolveSync(
       "@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
     );
   }
   if (!release) return join(runtime, name);
-  const path = join(name.startsWith("playmats/") ? tableAssetSource() : appAssetSource(), name);
+  const path = join(appAssetSource(), name);
   checkRuntimeAsset(path, name);
   return path;
 }
@@ -61,13 +83,37 @@ mkdirSync(tmp, { recursive: true });
 mkdirSync(dist, { recursive: true });
 if (!existsSync(video)) throw new Error("Provide an MP4 using SITE_VIDEO or media/gameplay.mp4.");
 // Keep the stand-in texture for the particles in sync with the start of the clip.
+const openingFrame = join(tmp, "opening.jpg");
+const preExtractedOpening = process.env.SITE_OPENING_IMAGE
+  ? resolve(process.env.SITE_OPENING_IMAGE)
+  : release && !process.env.SITE_VIDEO && existsSync(join(stagedSiteMedia, "opening.jpg"))
+    ? join(stagedSiteMedia, "opening.jpg")
+    : null;
 const result = spawnSync(
   "ffmpeg",
-  ["-v", "error", "-y", "-i", video, "-frames:v", "1", "-q:v", "2", "-update", "1", join(tmp, "opening.jpg")],
+  [
+    "-v",
+    "error",
+    "-y",
+    "-i",
+    video,
+    "-frames:v",
+    "1",
+    "-q:v",
+    "2",
+    "-update",
+    "1",
+    openingFrame,
+  ],
   { stdio: "inherit" },
 );
-if (result.error || result.status !== 0)
-  throw result.error ?? new Error("Could not extract the first video frame.");
+if (result.error || result.status !== 0) {
+  if (preExtractedOpening && existsSync(preExtractedOpening)) {
+    writeFileSync(openingFrame, readFileSync(preExtractedOpening));
+  } else {
+    throw result.error ?? new Error("Could not extract the first video frame.");
+  }
+}
 const bundle = await Bun.build({
   entrypoints: [join(root, "src/main.ts")],
   format: "iife",
@@ -101,21 +147,24 @@ const policy = output.find((file) => file.type === "chunk" && file.isEntry);
 const policyStyle = output.find((file) => file.fileName.endsWith(".css"));
 if (!policy || !policyStyle || output.length !== 2)
   throw new Error("Expected a standalone policy module and styles");
-const policyUrl = inline
-  ? `data:text/javascript;base64,${Buffer.from(policy.code).toString("base64")}`
-  : "./policy.js";
-if (!inline) {
-  writeFileSync(join(dist, policyUrl), policy.code);
-  assetMap.set("policy.js", "policy.js");
+function script(name, code) {
+  if (inline) return `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  writeFileSync(join(dist, name), code);
+  assetMap.set(name, name);
+  return "./" + name;
 }
+const policyUrl = script("policy.js", policy.code);
 const mediaUrl = (name) => "media/" + name.replaceAll("/", "-");
 function asset(name) {
   if (assetMap.has(name)) return assetMap.get(name);
   if (!/^[a-z0-9./_-]+$/i.test(name) || name.includes("..")) throw new Error("Invalid asset reference");
-  const path = name === "gameplay.mp4" ? video : name === "opening.jpg" ? join(tmp, name) : runtimePath(name);
+  const path =
+    name === "gameplay.mp4" ? video : name === "opening.jpg" ? join(tmp, name) : runtimePath(name);
   const bytes = readFileSync(path);
   const type = {
     mp4: "video/mp4",
+    bin: "application/octet-stream",
+    glb: "model/gltf-binary",
     webp: "image/webp",
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
@@ -132,47 +181,189 @@ function asset(name) {
   assetMap.set(name, url);
   return url;
 }
-// Keep each review image and its credit together. Releases use the checked playmats.
-const chapterArt = {
-  everyone: {
-    review: ["backgrounds/the-prismatic-bridge.jpg", "Johannes Voss"],
-    standard: ["playmats/northeaster.webp", "Winslow Homer"],
-  },
-  free: {
-    review: ["backgrounds/promise-of-tomorrow.jpg", "Seb McKinnon"],
-    standard: ["playmats/dragon-and-tiger.webp", "Sesson Shūkei"],
-  },
-  open: {
-    review: ["backgrounds/master-transmuter.jpg", "Chippy"],
-    standard: ["playmats/mount-vesuvius-at-midnight.webp", "Albert Bierstadt"],
-  },
+// The opening animation never waits on Three.js or the cosmetic maps.
+const sleeve = resolveSleeve3DSpec(deckSleeve);
+if (sleeve?.finishKind !== "charcoal-default-matte") throw new Error("Missing matte deck sleeve");
+// Paint from the back forward so the lead card also owns the frontmost hit area.
+const handCards = openingHand.toReversed();
+const prints = handCards.map(({ finish, set, condition }) => ({
+  finish,
+  condition,
+  originalFrame: originalFoilFrame(finish, set),
+}));
+const finishes = new Set(prints.map(({ finish }) => finish).filter((finish) => finish !== "nonfoil"));
+if (finishes.size) finishes.add("spectrum");
+const handMaps = {
+  foil: Object.fromEntries([...finishes].map((key) => [key, asset(`cosmetics/foils/${key}.bin`)])),
+  film: asset("cosmetics/wear/film.webp"),
+  paper: asset("cosmetics/wear/paper.webp"),
 };
-function chapterImage({ review, standard }) {
-  const local = !release && existsSync(runtimePath(review[0]));
-  const [file, artist] = local ? review : standard;
+const materials = await Bun.build({
+  entrypoints: [join(root, "src/models.ts")],
+  format: "esm",
+  target: "browser",
+  minify: true,
+  define: {
+    HAND_MAPS: JSON.stringify(handMaps),
+    HAND_PRINTS: JSON.stringify(prints),
+    SLEEVE_PIGMENT: JSON.stringify(sleevePigment(sleeve)),
+  },
+});
+if (!materials.success) throw new AggregateError(materials.logs, "Hand materials build failed");
+const handUrl = script("models.js", await materials.outputs[0].text());
+function renderHand() {
   return renderToStaticMarkup(
-    createElement("img", { fetchPriority: "low", src: asset(file), "data-artist": artist, alt: "" }),
+    handCards.map(({ name, printing, finish, condition }, i) => {
+      const src = scryfallImage(printing, "normal");
+      if (!src) throw new Error(`Invalid printing for ${name}`);
+      const treatment =
+        finish === "nonfoil"
+          ? "nonfoil"
+          : prints[i].originalFrame
+            ? "original frame foil"
+            : `${finish} foil`;
+      return createElement(
+        "button",
+        {
+          key: printing,
+          className: "card",
+          hidden: true,
+          "aria-label": `${name}, ${treatment}, ${cardWearTierSpec(condition).label} card, Lightly Played ${sleeve.name} sleeve`,
+          "aria-pressed": false,
+        },
+        createElement("img", {
+          "data-face": src,
+          alt: name,
+          hidden: true,
+          crossOrigin: "anonymous",
+          referrerPolicy: "no-referrer",
+          decoding: "async",
+          fetchPriority: "low",
+        }),
+      );
+    }),
+  );
+}
+function chapterImage({ sources, sizes, artist, artistUrl }) {
+  const available = release ? sources : sources.filter(({ file }) => existsSync(runtimePath(file)));
+  const largest = available.at(-1)?.file;
+  if (!largest) return "";
+  return renderToStaticMarkup(
+    createElement("img", {
+      fetchPriority: "low",
+      decoding: "async",
+      src: inline ? asset(largest) : undefined,
+      sizes: inline ? undefined : sizes,
+      "data-srcset": inline
+        ? undefined
+        : available.map(({ file, width }) => `${asset(file)} ${width}w`).join(", "),
+      "data-artist": artist,
+      "data-artist-url": artistUrl,
+      alt: "",
+    }),
+  );
+}
+function renderRanks() {
+  const canvas = createElement("canvas", {
+    key: "canvas",
+    role: "img",
+    "aria-label": rankPortraits.map(({ rank }) => rank).join(", "),
+  });
+  const seals = rankPortraits.map(({ seal, rank, card, printing }) => {
+    const src = scryfallImage(printing, "art_crop");
+    if (!src) throw new Error(`Invalid printing for ${card}`);
+    return createElement("img", {
+      key: seal,
+      className: "portrait",
+      "data-model": asset(`seals/glb/${seal}.glb`),
+      "data-crop": src,
+      alt: `${rank} · ${card}`,
+      hidden: true,
+      crossOrigin: "anonymous",
+      referrerPolicy: "no-referrer",
+      decoding: "async",
+      fetchPriority: "low",
+    });
+  });
+  const credits = createElement(
+    "div",
+    { className: "portrait-credits", key: "credits", inert: true },
+    rankPortraits.map(({ artist, card, artistUrl, printing }) =>
+      createElement(
+        "a",
+        {
+          key: printing,
+          href: artistUrl,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          title: `${card} by ${artist}`,
+          "aria-label": `${artist}’s website (opens in a new tab)`,
+          hidden: true,
+        },
+        artist,
+      ),
+    ),
+    createElement("span", null, "© Wizards of the Coast LLC"),
+  );
+  return renderToStaticMarkup([canvas, ...seals, credits]);
+}
+// Only link published installers explicitly selected for this build. No release API at page load.
+const packages = {
+  windows: { windowsX64: ["Windows (64-bit)", ".exe"] },
+  mac: { macArm64: ["Apple silicon", ".dmg"], macX64: ["Intel", ".dmg"] },
+  linux: { appImage: ["AppImage", ".AppImage"], deb: ["Debian / Ubuntu", ".deb"] },
+};
+const unavailable = {
+  windows: "The 64-bit Windows installer isn’t available yet.",
+  mac: "Downloads for Apple silicon and Intel Macs aren’t available yet.",
+  linux: "AppImage and .deb downloads aren’t available yet.",
+};
+const installers = JSON.parse(process.env.SITE_INSTALLERS || "{}");
+const formats = { ...packages.windows, ...packages.mac, ...packages.linux };
+for (const [key, url] of Object.entries(installers)) {
+  if (
+    !Object.hasOwn(formats, key) ||
+    typeof url !== "string" ||
+    !/^https:\/\/github\.com\/Spellwake\/spellwake\/releases\/download\/[\w.-]+\/[\w.%+-]+$/.test(url) ||
+    !url.endsWith(formats[key][1])
+  )
+    throw new Error("Invalid desktop installer for " + key);
+}
+function renderInstallers(platform) {
+  const links = Object.entries(packages[platform])
+    .filter(([key]) => installers[key])
+    .map(([key, [label]]) =>
+      createElement(
+        "a",
+        { className: "action primary", href: installers[key] },
+        createElement(Download),
+        label,
+      ),
+    );
+  if (!links.length) return renderToStaticMarkup(createElement("p", null, unavailable[platform]));
+  const help = platform === "mac" ? "Check your chip in the Apple menu under About This Mac." : null;
+  return renderToStaticMarkup(
+    createElement("div", { className: "installers" }, help && createElement("p", null, help), ...links),
   );
 }
 // Keep the font notices with both distributions, including the single-file copy.
 const notices = [
   readFileSync(runtimePath("fonts/lora-OFL.txt"), "utf8"),
   readFileSync(import.meta.resolveSync("@fontsource-variable/plus-jakarta-sans/LICENSE"), "utf8"),
-  "Volume Xmark by Fonticons, Inc. · Font Awesome Free https://fontawesome.com/icons/volume-xmark · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
+  "Volume Xmark, Mobile Screen Button, Arrow Up From Bracket, Square Plus, Windows, Apple, Linux and Android by Fonticons, Inc. · Font Awesome Free https://fontawesome.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
 ];
 // Render shared application icons once for the static page.
-function VolumeMuted() {
-  // Center the free glyph in the same square as the app's volume-high icon.
-  const [width, height, , , path] = faVolumeXmark.icon;
-  return createElement(
-    "svg",
-    {
-      viewBox: `${(width - 640) / 2} ${(height - 640) / 2} 640 640`,
-      fill: "currentColor",
-      "aria-hidden": true,
-    },
-    createElement("path", { d: path }),
-  );
+function glyph({ icon: [width, height, , , path] }, size = Math.max(width, height)) {
+  return () =>
+    createElement(
+      "svg",
+      {
+        viewBox: `${(width - size) / 2} ${(height - size) / 2} ${size} ${size}`,
+        fill: "currentColor",
+        "aria-hidden": true,
+      },
+      createElement("path", { d: path }),
+    );
 }
 const icons = {
   ArrowDown,
@@ -186,21 +377,37 @@ const icons = {
   Paintbrush,
   Patreon,
   Volume2,
-  VolumeMuted,
+  VolumeMuted: glyph(faVolumeXmark, 640),
+  Windows: glyph(faWindows),
+  Apple: glyph(faApple),
+  Linux: glyph(faLinux),
+  Phone: glyph(faMobileScreenButton),
+  Android: glyph(faAndroid),
+  X,
 };
 // The same animation data is available offline without a separate fetch on first hover.
 const brandMotion = readFileSync(runtimePath("logo-morph.json"), "utf8").replaceAll("<", "\\u003c");
 const css = [
-  `:root { --divider-cut-x: ${dividerTokens.cutX}; }`,
+  `:root { --divider-cut-x: ${dividerTokens.cutX}; --divider-cut-y: ${dividerTokens.cutY}; }`,
   readFileSync(join(root, "src/style.css"), "utf8"),
+  readFileSync(join(root, "src/downloads.css"), "utf8"),
   policyStyle.source,
   "/*!",
   ...notices,
   "*/",
 ].join("\n");
 const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
-  .replace("@policyPage", `${policyOrigin}/${DEFAULT_POLICY_SECTION}`)
+  .replace("<!-- METADATA -->", () => metadata(WEBSITE))
+  .replaceAll("@policyPage", `${policyOrigin}/${DEFAULT_POLICY_SECTION}`)
   .replace("@policyModule", () => policyUrl)
+  .replace("@handModule", () => handUrl)
+  .replace("@handMaps", () =>
+    inline ? "" : [handMaps.film, handMaps.paper, ...Object.values(handMaps.foil)].join(" "),
+  )
+  .replace("@handCards", renderHand)
+  .replace("@ranks", renderRanks)
+  .replace(/@installers\((\w+)\)/g, (_, platform) => renderInstallers(platform))
+  .replace(/@installSteps\((iphone|android)\)/g, (_, platform) => installSteps(platform))
   .replace(/@art\((\w+)\)/g, (_, chapter) => chapterImage(chapterArt[chapter]))
   .replace(/@icon\((\w+)\)/g, (_, name) => renderToStaticMarkup(createElement(icons[name])))
   .replace("/* STYLE */", () => css)
@@ -208,24 +415,47 @@ const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
   .replace("/* BRAND MOTION */", () => brandMotion)
   .replace("/* ENGINE */", () => js);
 const target = join(dist, inline ? "Spellwake.html" : "index.html");
-// A previous local preview can share the same output directory with a release.
+const crawl = crawlFiles(WEBSITE);
 if (!inline) {
-  for (const { review } of Object.values(chapterArt)) {
-    const [file] = review;
-    if (!assetMap.has(file)) rmSync(join(dist, mediaUrl(file)), { force: true });
+  writeFileSync(join(dist, "og-image.png"), readFileSync(runtimePath("og-image.png")));
+  for (const [name, content] of Object.entries(crawl)) writeFileSync(join(dist, name), content);
+}
+// Retire generated artwork from previous builds that share the output directory.
+if (!inline) {
+  const current = new Set(assetMap.values());
+  for (const name of readdirSync(join(dist, "media"))) {
+    if (
+      /^(backgrounds-|seals-(2d|glb)-|playmats-|cosmetics-(backs|foils|wear)-).+\.(jpg|webp|bin|glb)$/.test(
+        name,
+      ) &&
+      !current.has("media/" + name)
+    ) {
+      rmSync(join(dist, "media", name));
+    }
   }
 }
 writeFileSync(target, html);
 console.log("Built", target, assetMap.size, "assets");
 if (process.argv.includes("--serve")) {
-  const allowed = new Set(["index.html", ...assetMap.values()]);
+  const allowed = new Set(["index.html", "og-image.png", ...Object.keys(crawl), ...assetMap.values()]);
+  const playPort = !release && Number(process.env.SITE_PREVIEW_PLAY_PORT);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(process.env.PORT || 6236),
-    fetch(request) {
+    async fetch(request) {
       const name = new URL(request.url).pathname.slice(1) || "index.html";
       if (!allowed.has(name)) return new Response("Not found", { status: 404 });
-      return new Response(Bun.file(join(dist, name)), { headers: { "cache-control": "no-cache" } });
+      const file = Bun.file(join(dist, name));
+      const headers = { "cache-control": "no-cache" };
+      // Only the local install links change. Keep canonical and social URLs public.
+      if (name === "index.html" && playPort) {
+        const local = (await file.text()).replaceAll(
+          'href="https://app.spellwake.com/install/',
+          `href="http://127.0.0.1:${playPort}/install/`,
+        );
+        return new Response(local, { headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
+      }
+      return new Response(file, { headers });
     },
   });
   console.log(server.url.href);

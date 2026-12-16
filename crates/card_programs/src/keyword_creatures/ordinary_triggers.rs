@@ -24,10 +24,12 @@ pub(super) fn compile(
     let mut triggers = Vec::new();
     let mut once_each_turn = BTreeSet::new();
     let mut other = Vec::new();
+    let mut origins = Vec::new();
     let mut lines = text
         .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
+        .zip(super::oracle_paragraphs(face.oracle_text.as_deref()?))
+        .map(|(line, original)| (line.trim(), original))
+        .filter(|(line, _)| !line.is_empty())
         .peekable();
     if let Some((kicker, remaining)) = text.trim().split_once('\n')
         && let Some(cost) = kicker.trim().strip_prefix("Kicker ")
@@ -89,7 +91,9 @@ pub(super) fn compile(
         });
         return Some(program);
     }
-    while let Some(line) = lines.next() {
+    while let Some((line, original)) = lines.next() {
+        let before = triggers.len();
+        let mut paragraph = original.to_owned();
         let line = line
             .strip_prefix("Undergrowth — ")
             .or_else(|| line.strip_prefix("Constellation — "))
@@ -314,8 +318,11 @@ pub(super) fn compile(
                 body(effect, &card.name, vocabulary)?));
         } else if let Some((condition, minimum, maximum, distinct_targets)) = modal {
             let mut modes = Vec::new();
-            while lines.peek().is_some_and(|line| line.starts_with("• ")) {
-                let effect = lines.next()?.strip_prefix("• ")?;
+            while lines.peek().is_some_and(|(line, _)| line.starts_with("• ")) {
+                let (bullet, raw) = lines.next()?;
+                paragraph.push('\n');
+                paragraph.push_str(raw);
+                let effect = bullet.strip_prefix("• ")?;
                 modes.push(modal_body(effect, &card.name, vocabulary)?);
             }
             let maximum = maximum.or_else(|| u8::try_from(modes.len()).ok())?;
@@ -560,6 +567,9 @@ pub(super) fn compile(
         } else {
             other.push(line);
         }
+        if triggers.len() > before {
+            origins.resize(triggers.len(), std::sync::Arc::<str>::from(paragraph));
+        }
     }
     if triggers.is_empty() {
         return None;
@@ -621,6 +631,12 @@ pub(super) fn compile(
         .max()
         .map_or(Some(0), |v| v.checked_add(1))?;
     for (index, (condition, body)) in triggers.into_iter().enumerate() {
+        std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text).insert(
+            spellwake_engine::characteristics::PrintedAbilityKind::Triggered(TriggeredAbilityId(
+                id,
+            )),
+            origins[index].clone(),
+        );
         program.triggered.push(TriggeredAbility {
             id: TriggeredAbilityId(id),
             grouping: if once_each_turn.contains(&index) {

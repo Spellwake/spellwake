@@ -179,7 +179,7 @@ impl GameState {
         true
     }
 
-    /// CR 104.4b / 732.4: Conclude the game in a draw when a mandatory loop repeats without
+    /// CR 104.4b / 733.4: Conclude the game in a draw when a mandatory loop repeats without
     /// player intervention or bound (e.g. Endangered Armodon + Assault Suit, Transcendence +
     /// Lich's Mastery, or an uninterruptible triggered mana ability loop).
     pub(super) fn finalize_mandatory_loop_draw(&mut self, facts: &mut TransitionFacts) {

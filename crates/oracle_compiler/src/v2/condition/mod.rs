@@ -2430,6 +2430,9 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(cp);
     }
+    if ts.eat_phrase(&["it", "emerged"]) {
+        return Ok(ConditionExpr::Flag(ConditionFlag::ItEmerged));
+    }
     if ts.eat_any_phrase(&[
         &["it", "was", "kicked"],
         &["that", "spell", "was", "kicked"],

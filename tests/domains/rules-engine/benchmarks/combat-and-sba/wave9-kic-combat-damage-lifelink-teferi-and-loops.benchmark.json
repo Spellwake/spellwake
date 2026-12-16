@@ -4,11 +4,6 @@
   "title": "Wave 9 KIC Combat & SBAs: Post-Foundations 510.1c Nonlethal Split & Trample, Deathtouch+Trample+Double Strike vs Indestructible (8 not 9), Unpreventable Infect vs Teferi's Protection, Lifelink Per-Source 119.9, Lich's Mirror+Vortex SBA Loop, Endrek Sahr 732.5, EoC Ninjutsu & Maze of Ith",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -50,7 +45,7 @@
   },
   "provenance": {
     "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #376/#482 3zE3R-HbAvc-02 & dxK2ss8TuJ8-01, #505 rvgjBKVfpws-01, #414/#446 MLPX_WTlRSU-02 & SzjmiL3MMbI-02, #432 Q1CdFhgDb8Q-02, #258/#479/#513 52z48EF4Pjo-01 & cl8SqujS1g4-01, #153 UgDeobIZgdI-01, #434 QXoDjSKIdiE-01).",
-    "scope_notes": "Covers the specified initial states and checkpoints for post-foundations-510-1c-multi-blocker-reassignment-nonlethal-split-and-trample, deathtouch-trample-double-strike-vs-high-toughness-indestructible-deals-8, unpreventable-combat-damage-and-infect-vs-teferis-protection, lifelink-events-counted-per-damage-source-119-9, lichs-mirror-donated-plus-sulfuric-vortex-mandatory-sba-draw-loop, boros-reckoner-self-lethal-exit-and-endrek-sahr-732-5-external-action, end-of-combat-ninjutsu-702-49a-and-maze-of-ith-after-damage."
+    "scope_notes": "Covers 7 live GameState combat-and-sba scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "combat.deathtouch-trample-double-strike-indestructible-needs-1-twice",
@@ -436,7 +431,7 @@
       ],
       "invariants": [
         {
-          "id": "post-foundations-510-1c-multi-blocker-reassignment-nonlethal-split-and-trample",
+          "id": "post-foundations-510-1c-multi-blocker-reassignment-nonlethal-split-and-trample-cr-outcome",
           "rules": [
             "510.1c",
             "702.19b"
@@ -618,7 +613,7 @@
       ],
       "invariants": [
         {
-          "id": "deathtouch-trample-double-strike-vs-high-toughness-indestructible-deals-8",
+          "id": "deathtouch-trample-double-strike-vs-high-toughness-indestructible-deals-8-cr-outcome",
           "rules": [
             "702.2c",
             "702.4b",
@@ -758,7 +753,7 @@
       ],
       "invariants": [
         {
-          "id": "unpreventable-combat-damage-and-infect-vs-teferis-protection",
+          "id": "unpreventable-combat-damage-and-infect-vs-teferis-protection-cr-outcome",
           "rules": [
             "101.2",
             "615.12",
@@ -979,7 +974,7 @@
       ],
       "invariants": [
         {
-          "id": "lifelink-events-counted-per-damage-source-119-9",
+          "id": "lifelink-events-counted-per-damage-source-119-9-cr-outcome",
           "rules": [
             "119.9",
             "702.15b"
@@ -1081,7 +1076,7 @@
       ],
       "invariants": [
         {
-          "id": "lichs-mirror-donated-plus-sulfuric-vortex-mandatory-sba-draw-loop",
+          "id": "lichs-mirror-donated-plus-sulfuric-vortex-mandatory-sba-draw-loop-cr-outcome",
           "rules": [
             "104.4b",
             "119.5",
@@ -1217,7 +1212,7 @@
       ],
       "invariants": [
         {
-          "id": "boros-reckoner-self-lethal-exit-and-endrek-sahr-732-5-external-action",
+          "id": "boros-reckoner-self-lethal-exit-and-endrek-sahr-732-5-external-action-cr-outcome",
           "rules": [
             "104.4b",
             "603.8",
@@ -1408,7 +1403,7 @@
       ],
       "invariants": [
         {
-          "id": "end-of-combat-ninjutsu-702-49a-and-maze-of-ith-after-damage",
+          "id": "end-of-combat-ninjutsu-702-49a-and-maze-of-ith-after-damage-cr-outcome",
           "rules": [
             "508.1k",
             "511.1",
@@ -1418,5 +1413,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

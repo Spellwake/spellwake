@@ -952,6 +952,20 @@ pub(super) fn compile(
             body: ExecutableBody::new(target, vec![instruction]),
         });
     }
+    // This parser uses the paragraph index, including non-loyalty paragraphs.
+    use spellwake_engine::characteristics::PrintedAbilityKind as Id;
+    let lines = super::oracle_paragraphs(face.oracle_text.as_deref()?);
+    let texts = std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text);
+    for a in &program.activated {
+        if let Some(line) = lines.get(a.id.0 as usize) {
+            texts.insert(Id::Activated(a.id), (*line).into());
+        }
+    }
+    for a in &program.triggered {
+        if let Some(line) = lines.get(a.id.0 as usize) {
+            texts.insert(Id::Triggered(a.id), (*line).into());
+        }
+    }
     (!program.activated.is_empty()).then_some(program)
 }
 

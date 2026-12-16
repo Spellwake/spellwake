@@ -5,8 +5,8 @@
   "category": "casting-and-costs",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:04Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -359,7 +359,7 @@
       ],
       "invariants": [
         {
-          "id": "beseech-the-mirror-bargain-sacrifices-oppression-before-cast-triggers",
+          "id": "beseech-the-mirror-bargain-sacrifices-oppression-before-cast-triggers-cr-outcome",
           "rules": [
             "601.2h",
             "601.2i",
@@ -451,7 +451,7 @@
       ],
       "invariants": [
         {
-          "id": "incomplete-lightning-bolt-cast-reversed-without-activating-mana-abilities",
+          "id": "incomplete-lightning-bolt-cast-reversed-without-activating-mana-abilities-cr-outcome",
           "rules": [
             "118.3",
             "601.2g",
@@ -663,7 +663,7 @@
       ],
       "invariants": [
         {
-          "id": "iroh-flashback-allows-optional-kicker-and-requires-mandatory-sacrifice",
+          "id": "iroh-flashback-allows-optional-kicker-and-requires-mandatory-sacrifice-cr-outcome",
           "rules": [
             "118.8",
             "118.9d",
@@ -777,7 +777,7 @@
       ],
       "invariants": [
         {
-          "id": "temur-battlecrier-reduces-iroh-lesson-flashback-to-zero",
+          "id": "temur-battlecrier-reduces-iroh-lesson-flashback-to-zero-cr-outcome",
           "rules": [
             "118.9d",
             "601.2f",
@@ -1052,7 +1052,7 @@
       ],
       "invariants": [
         {
-          "id": "iroh-turn-restricted-flashback-casts-questing-druid-adventure-into-exile",
+          "id": "iroh-turn-restricted-flashback-casts-questing-druid-adventure-into-exile-cr-outcome",
           "rules": [
             "601.3e",
             "616.1",

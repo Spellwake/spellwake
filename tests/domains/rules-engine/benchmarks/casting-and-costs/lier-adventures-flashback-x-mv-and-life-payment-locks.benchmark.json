@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -711,7 +711,8 @@
           "action": {
             "kind": "resolve-all",
             "actor": "game",
-            "description": "Ad Nauseam reveals Grizzly Bears, puts it into Player A's hand, and attempts to cause 2 life loss (prevented to 0 by Flare of Fortitude)."
+            "choice": "stop",
+            "description": "Ad Nauseam reveals Grizzly Bears, puts it into Player A's hand, attempts to cause 2 life loss (prevented to 0 by Flare of Fortitude), and Player A chooses Stop."
           },
           "checkpoint": {
             "id": "ad-nauseam-resolves-with-zero-life-lost",
@@ -725,6 +726,9 @@
                 "kind": "player-life",
                 "player": "A",
                 "life": 20
+              },
+              {
+                "kind": "stack-empty"
               }
             ]
           }

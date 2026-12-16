@@ -285,6 +285,11 @@ pub enum SpellTargetShape {
     TargetingPlayer,
     /// Targets only a single player (CR 115.7, e.g. Rebound).
     TargetingOnlyPlayer,
+    /// Targets a player matching `player` (e.g. "targets you" on Mirror Sheen or "targets an opponent").
+    TargetingPlayerRelation {
+        player: super::PlayerRelation,
+        single_target_only: bool,
+    },
     /// Targets the player enchanted by the ability source Aura (e.g. Infectious Curse).
     TargetingEnchantedPlayer,
     /// Targets only the ability source permanent (and at least one target).

@@ -8243,7 +8243,10 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
         }
         // When replacing `CreateToken { spec: base_spec, .. }` with an anaphoric token copy
         // (e.g. Adipose Offspring: "create a 2/2 white Alien creature token. If this creature's
-        // emerge cost was paid, instead create X of those tokens"), carry `base_spec` forward.
+        // emerge cost was paid, instead create X of those tokens"; or Mythos of Illuna: "create
+        // a token that's a copy of target permanent. If {R}{G} was spent, instead create a token
+        // that's a copy of that permanent, except the token has '...'"), carry `base_spec` forward
+        // while preserving any `exceptions` on `alt_spec` when both are `CopyOf`.
         if let v2::Effect::CreateToken {
             spec: base_spec, ..
         } = &current
@@ -8253,7 +8256,19 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                     && let v2::TokenSpec::CopyOf { source, .. } = alt_spec
                     && matches!(source.as_ref(), v2::SubjectRef::Anaphora(_))
                 {
-                    *alt_spec = base_spec.clone();
+                    if let v2::TokenSpec::CopyOf {
+                        source: base_src, ..
+                    } = base_spec
+                    {
+                        // Keep anaphoric `that permanent` when `base_src` is a `TargetObject`
+                        // so we do NOT duplicate the spell's target slot across both branch arms
+                        // (e.g. Mythos of Illuna has ONE target permanent, not two!).
+                        if !matches!(base_src.as_ref(), v2::SubjectRef::TargetObject { .. }) {
+                            **source = (**base_src).clone();
+                        }
+                    } else {
+                        *alt_spec = base_spec.clone();
+                    }
                 }
             }
         }
@@ -8298,9 +8313,154 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                 }
             }
         }
-        let base_mutate_subject_and_dur = match &current {
+        // Carry base `ZoneOp` filter predicates/actor/from into anaphoric `ReplacePrevious`
+        // `ZoneOp` arms (e.g. Gideon's Triumph: "Target opponent sacrifices a creature that
+        // attacked or blocked this turn. If you control a Gideon planeswalker, that player
+        // sacrifices two of those creatures instead.").
+        if let v2::Effect::ZoneOp {
+            actor: base_actor,
+            op: base_op,
+            subject: base_subject,
+            from: base_from,
+            ..
+        } = &current
+        {
+            let base_filter = match base_subject {
+                v2::SubjectRef::Group(f)
+                | v2::SubjectRef::All(f)
+                | v2::SubjectRef::Each(f)
+                | v2::SubjectRef::Counted { filter: f, .. }
+                | v2::SubjectRef::TargetObject { filter: f, .. } => Some(f.as_ref()),
+                _ => None,
+            };
+            for alt_eff in &mut merged_then {
+                // Propagate `TargetOpponent` / `TargetPlayer` into leading `ThatPlayer`
+                // steps in `merged_then` (e.g. Devour Intellect: "Target opponent discards a card.
+                // If mana from a Treasure was spent, instead that player reveals their hand...").
+                if matches!(
+                    base_actor,
+                    v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+                ) {
+                    match alt_eff {
+                        v2::Effect::ZoneOp { actor, .. } if *actor == v2::PlayerRef::ThatPlayer => {
+                            *actor = *base_actor;
+                        }
+                        v2::Effect::MutatePlayer { player, .. }
+                            if *player == v2::PlayerRef::ThatPlayer =>
+                        {
+                            *player = *base_actor;
+                        }
+                        v2::Effect::PromptChoice { chooser, .. }
+                            if *chooser == v2::PlayerRef::ThatPlayer =>
+                        {
+                            *chooser = *base_actor;
+                        }
+                        _ => {}
+                    }
+                }
+                if let v2::Effect::ZoneOp {
+                    actor: alt_actor,
+                    op: alt_op,
+                    subject: alt_subject,
+                    from: alt_from,
+                    ..
+                } = alt_eff
+                    && alt_op == base_op
+                {
+                    if *alt_actor == v2::PlayerRef::ThatPlayer
+                        && matches!(
+                            base_actor,
+                            v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+                        )
+                    {
+                        *alt_actor = *base_actor;
+                    }
+                    if alt_from.is_empty() && !base_from.is_empty() {
+                        *alt_from = base_from.clone();
+                    }
+                    if let Some(bf) = base_filter {
+                        match alt_subject {
+                            v2::SubjectRef::OneOfThem(val_expr) => {
+                                *alt_subject = v2::SubjectRef::Counted {
+                                    filter: Box::new(bf.clone()),
+                                    count: v2::CountSpec {
+                                        count: val_expr.clone(),
+                                        up_to: false,
+                                        any_number: false,
+                                    },
+                                };
+                            }
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::ThoseCreatures
+                                | v2::AnaphoraRef::ThosePermanents
+                                | v2::AnaphoraRef::ThoseCards
+                                | v2::AnaphoraRef::Them,
+                            ) => {
+                                *alt_subject = v2::SubjectRef::Group(Box::new(bf.clone()));
+                            }
+                            v2::SubjectRef::Counted {
+                                filter: alt_flt, ..
+                            }
+                            | v2::SubjectRef::Group(alt_flt)
+                                if (alt_flt.all_types == bf.all_types
+                                    && alt_flt.any_types == bf.any_types)
+                                    || alt_flt.any_card =>
+                            {
+                                // Carry forward base qualifiers dropped by anaphoric "of those creatures".
+                                if alt_flt.combat.is_none() && bf.combat.is_some() {
+                                    alt_flt.combat = bf.combat;
+                                }
+                                if alt_flt.tapped.is_none() && bf.tapped.is_some() {
+                                    alt_flt.tapped = bf.tapped;
+                                }
+                                if alt_flt.token.is_none() && bf.token.is_some() {
+                                    alt_flt.token = bf.token;
+                                }
+                                if alt_flt.subtypes.is_empty() && !bf.subtypes.is_empty() {
+                                    alt_flt.subtypes = bf.subtypes.clone();
+                                }
+                                if alt_flt.any_colors.is_empty() && !bf.any_colors.is_empty() {
+                                    alt_flt.any_colors = bf.any_colors;
+                                }
+                                if alt_flt.forbidden_colors.is_empty()
+                                    && !bf.forbidden_colors.is_empty()
+                                {
+                                    alt_flt.forbidden_colors = bf.forbidden_colors;
+                                }
+                                if alt_flt.required_keywords.is_empty()
+                                    && !bf.required_keywords.is_empty()
+                                {
+                                    alt_flt.required_keywords = bf.required_keywords.clone();
+                                }
+                                if alt_flt.stat_bounds.is_empty() && !bf.stat_bounds.is_empty() {
+                                    alt_flt.stat_bounds = bf.stat_bounds.clone();
+                                }
+                                if alt_flt.forbidden_types.is_empty()
+                                    && !bf.forbidden_types.is_empty()
+                                {
+                                    alt_flt.forbidden_types = bf.forbidden_types;
+                                }
+                                if alt_flt.controller.is_none() && bf.controller.is_some() {
+                                    alt_flt.controller = bf.controller;
+                                }
+                                if alt_flt.owner.is_none() && bf.owner.is_some() {
+                                    alt_flt.owner = bf.owner;
+                                }
+                                if alt_flt.predicates.is_empty() && !bf.predicates.is_empty() {
+                                    alt_flt.predicates = bf.predicates.clone();
+                                }
+                                alt_flt.flags = alt_flt.flags.union(bf.flags);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        let base_mutate_info = match &current {
             v2::Effect::MutateObject {
                 subject: base_subject,
+                mutation: base_mut,
                 ..
             } if matches!(
                 base_subject,
@@ -8311,7 +8471,7 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                     | v2::SubjectRef::TargetObject { .. }
             ) =>
             {
-                Some((base_subject.clone(), None))
+                Some((base_subject.clone(), None, base_mut.clone()))
             }
             v2::Effect::ScopedDuration {
                 duration: base_dur,
@@ -8319,6 +8479,7 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
             } => body.first().and_then(|first| match first {
                 v2::Effect::MutateObject {
                     subject: base_subject,
+                    mutation: base_mut,
                     ..
                 } if matches!(
                     base_subject,
@@ -8329,18 +8490,22 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                         | v2::SubjectRef::TargetObject { .. }
                 ) =>
                 {
-                    Some((base_subject.clone(), Some(base_dur.clone())))
+                    Some((
+                        base_subject.clone(),
+                        Some(base_dur.clone()),
+                        base_mut.clone(),
+                    ))
                 }
                 _ => None,
             }),
             _ => None,
         };
-        if let Some((base_subject, base_dur)) = base_mutate_subject_and_dur {
+        if let Some((base_subject, base_dur, base_mut)) = base_mutate_info {
             for alt_eff in &mut merged_then {
                 if let v2::Effect::MutateObject {
                     subject: alt_subject,
+                    mutation: alt_mut,
                     duration: alt_dur,
-                    ..
                 } = alt_eff
                     && matches!(
                         alt_subject,
@@ -8360,6 +8525,46 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                         && matches!(alt_dur, v2::Duration::Permanent)
                     {
                         *alt_dur = dur.clone();
+                    }
+                    // Carry forward non-overridden type/subtype/keyword animation fields when
+                    // the `instead` branch overrides only base P/T (e.g. Behind the Mask:
+                    // "becomes an artifact creature with base P/T 4/3. If evidence was collected,
+                    // it has base P/T 1/1 instead.").
+                    if let v2::ObjectMutation::BecomeCreatureTypes {
+                        subtypes: ref base_sub,
+                        add_types: base_add,
+                        keep_existing_types: base_keep,
+                        keywords: ref base_kw,
+                        ..
+                    } = base_mut
+                    {
+                        match alt_mut {
+                            v2::ObjectMutation::BecomeCreatureTypes {
+                                subtypes: alt_sub,
+                                add_types: alt_add,
+                                keep_existing_types: alt_keep,
+                                base_pt: alt_pt,
+                                keywords: alt_kw,
+                            } if alt_pt.is_some()
+                                && alt_add.is_empty()
+                                && alt_sub.is_empty()
+                                && alt_kw.is_empty() =>
+                            {
+                                *alt_add = base_add;
+                                *alt_keep = base_keep;
+                                *alt_sub = base_sub.clone();
+                                *alt_kw = base_kw.clone();
+                            }
+                            v2::ObjectMutation::SetDynamicBasePT {
+                                add_types: alt_add,
+                                keep_existing_types: alt_keep,
+                                ..
+                            } if alt_add.is_empty() && !base_add.is_empty() => {
+                                *alt_add = base_add;
+                                *alt_keep = base_keep;
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -13374,7 +13579,24 @@ fn lower_optional_with_reflexive(
     if body_is_self_sac && ctx.in_trigger && ctx.trigger_has_object_subject {
         ctx.last_moved_binding = prev_moved;
     }
-    let sub_body = lower_effect_body(follow, ctx)?;
+    // In a reflexive trigger following repeated payments, "that many" refers
+    // to the completed payments, even if one zone change started the ability.
+    let sub_body = if matches!(
+        body,
+        [v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::PayCost(
+                v2::Cost::PayCostAnyNumberOfTimes(_) | v2::Cost::PayCostUpToTimes { .. }
+            ),
+            ..
+        }]
+    ) {
+        let outer_event = ctx.trigger_event_kind.take();
+        let result = lower_effect_body(follow, ctx);
+        ctx.trigger_event_kind = outer_event;
+        result?
+    } else {
+        lower_effect_body(follow, ctx)?
+    };
     let after_emit = acc.instructions.len() + 2;
     acc.push(Instruction::BranchCondition {
         condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
@@ -44423,7 +44645,10 @@ fn lower_for_each_color_among(
                             },
                     }
                     | v2::SubjectRef::All(obj_filter)
-                    | v2::SubjectRef::Each(obj_filter),
+                    | v2::SubjectRef::Each(obj_filter)
+                    | v2::SubjectRef::Counted {
+                        filter: obj_filter, ..
+                    },
                 mutation,
                 duration,
             },

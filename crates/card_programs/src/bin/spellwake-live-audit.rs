@@ -988,6 +988,7 @@ fn is_engine_invariant_fault(err: &GameError) -> bool {
                 | EffectError::Trigger(TriggerError::InvalidWorld)
                 | EffectError::WrongResolutionFrame
                 | EffectError::UnknownObject
+                | EffectError::CharacteristicInvariant(_)
         ) | GameError::UnexpectedKernelPhase
             | GameError::RevisionExhausted
             | GameError::DecisionIdentityExhausted
@@ -1097,6 +1098,7 @@ fn build_exhaustive_replies(
                 ec.chooser(),
                 ec.rule(),
                 ec.card_names().len(),
+                ec.eligible_reveals(),
                 vocab,
                 false,
                 &mut out,
@@ -1108,6 +1110,7 @@ fn build_exhaustive_replies(
                 tc.chooser(),
                 tc.rule(),
                 tc.card_names().len(),
+                tc.eligible_reveals(),
                 vocab,
                 true,
                 &mut out,
@@ -1461,13 +1464,39 @@ fn build_exhaustive_replies(
                     slot_targets,
                     target_division,
                 });
-            } else if let Some((min, max)) = tgt.permanent_target_bounds() {
-                let mut cands = tgt.domain().to_vec();
+            } else if let Some((min, max)) = tgt
+                .permanent_target_bounds()
+                .or_else(|| tgt.ordered_any_target_bounds())
+            {
+                let dom = tgt.domain();
+                let mut cands = dom.to_vec();
                 cands.truncate(max.min(cands.len()).max(min.min(cands.len())));
                 out.push(DecisionReply::TriggerPermanentTargets(cands));
-                let mut min_cands = tgt.domain().to_vec();
+                let mut min_cands = dom.to_vec();
                 min_cands.truncate(min.min(min_cands.len()));
                 out.push(DecisionReply::TriggerPermanentTargets(min_cands));
+                // Also try distinct pairs (including head+tail for cross-controller/player pairs)
+                // when multi-target constraints reject the prefix slice.
+                if min <= 2 && max >= 2 && dom.len() >= 2 {
+                    out.push(DecisionReply::TriggerPermanentTargets(vec![
+                        dom[0],
+                        dom[dom.len() - 1],
+                    ]));
+                    out.push(DecisionReply::TriggerPermanentTargets(vec![
+                        dom[dom.len() - 1],
+                        dom[0],
+                    ]));
+                    for i in 0..dom.len().min(6) {
+                        for j in (i + 1)..dom.len().min(6) {
+                            out.push(DecisionReply::TriggerPermanentTargets(vec![dom[i], dom[j]]));
+                        }
+                    }
+                }
+                if min <= 1 && max >= 1 {
+                    for &t in dom.iter().take(6) {
+                        out.push(DecisionReply::TriggerPermanentTargets(vec![t]));
+                    }
+                }
             } else if let Some(&pick) = tgt.domain().first() {
                 out.push(DecisionReply::TriggerTarget(pick));
             }
@@ -1887,11 +1916,13 @@ fn build_exhaustive_replies(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_entry_choice_replies(
     game: &GameState,
     chooser: SeatId,
     rule: EntryTap,
     card_name_count: usize,
+    eligible_reveals: &[ObjectId],
     vocab: &CreatureTypeVocabulary,
     is_token: bool,
     out: &mut Vec<DecisionReply>,
@@ -1915,9 +1946,18 @@ fn push_entry_choice_replies(
             };
             out.push(wrap(EntryChoice::Color(pick)));
         }
-        EntryTap::ChooseOpponent | EntryTap::SiegeProtector => {
+        EntryTap::ChooseOpponent | EntryTap::ChoosePlayer | EntryTap::SiegeProtector => {
             let opp = if chooser == ALICE { BOB } else { ALICE };
             out.push(wrap(EntryChoice::Opponent(opp)));
+            out.push(wrap(EntryChoice::Opponent(chooser)));
+        }
+        EntryTap::ChoosePermanent { optional, .. } => {
+            if let Some(&obj) = eligible_reveals.first() {
+                out.push(wrap(EntryChoice::Reveal(Some(obj))));
+            }
+            if optional || eligible_reveals.is_empty() {
+                out.push(wrap(EntryChoice::Reveal(None)));
+            }
         }
         EntryTap::ChooseTwoPlayers => {
             out.push(wrap(EntryChoice::Players([ALICE, BOB])));
@@ -2495,30 +2535,267 @@ struct LiveAuditSummary {
 
 struct SemanticProbeSnapshot {
     alice_life: RulesInteger,
+    bob_life: RulesInteger,
+    alice_poison: RulesInteger,
+    bob_poison: RulesInteger,
+    alice_xp: RulesInteger,
+    bob_xp: RulesInteger,
     alice_library_len: usize,
+    bob_library_len: usize,
     bf_count: usize,
+    continuous_effects_len: usize,
+    waiting_triggers_len: usize,
+    next_effect: u64,
+    next_shield: u64,
+    next_multiplier: u64,
+    next_batch: u64,
+    next_attempt: u64,
+    next_world_tenure: u64,
+    outcome_present: bool,
+    alice_mana: BTreeMap<ManaType, RulesInteger>,
+    bob_mana: BTreeMap<ManaType, RulesInteger>,
+    #[allow(clippy::type_complexity)]
+    other_objects: Vec<(
+        ObjectId,
+        ObjectZone,
+        Option<SeatId>,
+        Option<bool>,
+        bool,
+        bool,
+        bool,
+        RulesInteger,
+    )>,
 }
 
 fn capture_probe_snapshot(game: &GameState) -> SemanticProbeSnapshot {
-    let cards = game.execution().window().cards();
-    let alice_life = game
-        .execution()
+    let exec = game.execution();
+    let cards = exec.window().cards();
+    let alice_life = exec
         .life_total(ALICE)
         .cloned()
         .unwrap_or_else(|| RulesInteger::from(20));
+    let bob_life = exec
+        .life_total(BOB)
+        .cloned()
+        .unwrap_or_else(|| RulesInteger::from(20));
+    let alice_poison = exec.poison_counters(ALICE);
+    let bob_poison = exec.poison_counters(BOB);
+    let alice_xp = exec.experience_counters(ALICE);
+    let bob_xp = exec.experience_counters(BOB);
     let alice_library_len = cards
         .iter()
         .filter(|o| o.zone() == ObjectZone::Library(ALICE))
+        .count();
+    let bob_library_len = cards
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Library(BOB))
         .count();
     let bf_count = cards
         .iter()
         .filter(|o| o.zone() == ObjectZone::Battlefield)
         .count();
+    let continuous_effects_len = exec.continuous_effects().count();
+    let waiting_triggers_len = exec.waiting_triggers().count();
+    let counters = exec.operational_counters();
+    let outcome_present = game.outcome().is_some();
+    let mana_types = [
+        ManaType::White,
+        ManaType::Blue,
+        ManaType::Black,
+        ManaType::Red,
+        ManaType::Green,
+        ManaType::Colourless,
+    ];
+    let alice_mana = mana_types
+        .iter()
+        .map(|&mt| (mt, exec.mana(ALICE, mt)))
+        .collect();
+    let bob_mana = mana_types
+        .iter()
+        .map(|&mt| (mt, exec.mana(BOB, mt)))
+        .collect();
+    let mut other_objects: Vec<_> = cards
+        .iter()
+        .filter(|o| o.card_id() != Some(CardId(1)))
+        .map(|o| {
+            (
+                o.id(),
+                o.zone(),
+                o.controller(),
+                o.tapped(),
+                o.transformed(),
+                o.face_down().is_some(),
+                cards.phased_out_under(o.id()).is_some(),
+                exec.permanent_total_counters(o.id()),
+            )
+        })
+        .collect();
+    other_objects.sort_by_key(|entry| entry.0);
     SemanticProbeSnapshot {
         alice_life,
+        bob_life,
+        alice_poison,
+        bob_poison,
+        alice_xp,
+        bob_xp,
         alice_library_len,
+        bob_library_len,
         bf_count,
+        continuous_effects_len,
+        waiting_triggers_len,
+        next_effect: counters.next_effect,
+        next_shield: counters.next_shield,
+        next_multiplier: counters.next_multiplier,
+        next_batch: counters.next_batch,
+        next_attempt: counters.next_attempt,
+        next_world_tenure: counters.next_world_tenure,
+        outcome_present,
+        alice_mana,
+        bob_mana,
+        other_objects,
     }
+}
+
+fn has_observable_spell_delta(
+    before: &SemanticProbeSnapshot,
+    after: &SemanticProbeSnapshot,
+) -> bool {
+    if before.alice_life != after.alice_life
+        || before.bob_life != after.bob_life
+        || before.alice_poison != after.alice_poison
+        || before.bob_poison != after.bob_poison
+        || before.alice_xp != after.alice_xp
+        || before.bob_xp != after.bob_xp
+        || before.alice_library_len != after.alice_library_len
+        || before.bob_library_len != after.bob_library_len
+        || before.bf_count != after.bf_count
+        || before.continuous_effects_len != after.continuous_effects_len
+        || before.waiting_triggers_len != after.waiting_triggers_len
+        || before.next_effect != after.next_effect
+        || before.next_shield != after.next_shield
+        || before.next_multiplier != after.next_multiplier
+        || before.next_batch != after.next_batch
+        || before.next_attempt != after.next_attempt
+        || before.next_world_tenure != after.next_world_tenure
+        || before.outcome_present != after.outcome_present
+        || before.other_objects != after.other_objects
+        || before.bob_mana != after.bob_mana
+    {
+        return true;
+    }
+    // Check if Alice's floating mana increased in any color (e.g., rituals)
+    for (mt, after_amt) in &after.alice_mana {
+        if let Some(before_amt) = before.alice_mana.get(mt)
+            && after_amt > before_amt
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn strip_reminder_text_live(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut depth = 0u32;
+    for ch in text.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn check_noop_spell(
+    card: &InventoryCard,
+    prog: &Program,
+    before: &SemanticProbeSnapshot,
+    after: &GameState,
+) -> Result<(), (String, String)> {
+    if card.faces.len() != 1 {
+        return Ok(());
+    }
+    let ProgramKind::Spell(spell) = &prog.kind else {
+        return Ok(());
+    };
+    let Some(oracle_raw) = card.faces[0].oracle_text.as_deref() else {
+        return Ok(());
+    };
+    let oracle_clean = strip_reminder_text_live(oracle_raw);
+    let trimmed = oracle_clean.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    // Only inspect spells that actually finished resolving (CardId(1) is no longer on the stack or in hand).
+    if let Some(obj_id) = find_card_object(after, CardId(1))
+        && let Some(obj) = after.execution().window().cards().get(obj_id)
+        && matches!(obj.zone(), ObjectZone::Hand(_) | ObjectZone::Stack)
+    {
+        return Ok(());
+    }
+    let after_snap = capture_probe_snapshot(after);
+    if has_observable_spell_delta(before, &after_snap) {
+        return Ok(());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let is_conditional = [
+        "if ",
+        "unless ",
+        "may ",
+        "when ",
+        "whenever ",
+        "counter target",
+        "instead",
+        "prevent ",
+        "look at",
+        "reveal ",
+        "scry ",
+        "surveil ",
+        "shuffle ",
+        "target spell",
+        "choose ",
+        "x ",
+        "untap ",
+        "can't ",
+        "until ",
+        "for each ",
+        "at the beginning",
+        "next time",
+        "extra turn",
+        "additional combat",
+        "end the turn",
+        "you win",
+        "you can't lose",
+        "players can't",
+        "spells you cast",
+        "creatures you control",
+        "creatures can't",
+        "this turn",
+        "until end of turn",
+        "take ",
+        "search ",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+    let category = if is_conditional {
+        "noop_suspect:conditional"
+    } else {
+        "noop_suspect:unconditional"
+    };
+    Err((
+        category.to_owned(),
+        format!(
+            "Resolved spell produced zero observable state delta (ir_insns={}): {}",
+            spell.body.instructions.len(),
+            trimmed
+                .replace('\n', " / ")
+                .chars()
+                .take(140)
+                .collect::<String>()
+        ),
+    ))
 }
 
 fn check_semantic_probes(
@@ -2657,6 +2934,42 @@ fn check_semantic_probes(
             ));
         }
     }
+    // Probe 5: Unconditional "each opponent loses N life" / "target opponent loses N life"
+    // (sentence-scoped so multi-sentence cards like Blood Tithe / Bump in the Night are evaluated).
+    for sentence in lower.split(['\n', '.']).map(str::trim) {
+        let rest = sentence
+            .strip_prefix("each opponent loses ")
+            .or_else(|| sentence.strip_prefix("target opponent loses "));
+        if let Some(rest) = rest
+            && let Some(num_str) = rest.strip_suffix(" life")
+            && let Ok(n) = num_str.parse::<i64>()
+            && n > 0
+            && after_snap.bob_life >= before.bob_life
+        {
+            return Err((
+                "semantic_probe:opponent_loses_life".to_owned(),
+                format!(
+                    "expected Bob life < {:?} (delta -{n}), got {:?}",
+                    before.bob_life, after_snap.bob_life
+                ),
+            ));
+        }
+    }
+    // Probe 6: Unconditional "destroy target creature."
+    if lower
+        .lines()
+        .any(|l| l.trim() == "destroy target creature.")
+        && !lower.contains("create ")
+        && after_snap.bf_count >= before.bf_count
+    {
+        return Err((
+            "semantic_probe:destroy_target_creature".to_owned(),
+            format!(
+                "expected battlefield count < {} after destroying target creature, got {}",
+                before.bf_count, after_snap.bf_count
+            ),
+        ));
+    }
     Ok(())
 }
 
@@ -2664,6 +2977,7 @@ fn check_semantic_probes(
 struct AuditRunModes {
     stress_boards: bool,
     semantic_probes: bool,
+    noop_detector: bool,
 }
 
 struct LiveAuditConfig<'a> {
@@ -2701,6 +3015,7 @@ fn audit_single_card(
     let AuditRunModes {
         stress_boards,
         semantic_probes,
+        noop_detector,
     } = *modes;
     let prog = match compile_card_program_for_audit(card, inventory, vocab, nonland_names) {
         Ok(p) => *p,
@@ -2757,11 +3072,12 @@ fn audit_single_card(
                     preset,
                 )
                 .map_err(|e| (format!("setup_error:{}", preset.tag()), e))?;
-                let probe_before = if semantic_probes && preset == StressBoardPreset::Neutral {
-                    Some(capture_probe_snapshot(&game))
-                } else {
-                    None
-                };
+                let probe_before =
+                    if (semantic_probes || noop_detector) && preset == StressBoardPreset::Neutral {
+                        Some(capture_probe_snapshot(&game))
+                    } else {
+                        None
+                    };
                 let (after_cast, did_cast) = try_cast_or_play_from_hand(game, &prog, vocab)
                     .map_err(|(c, d)| {
                         if preset == StressBoardPreset::Neutral {
@@ -2773,7 +3089,12 @@ fn audit_single_card(
                 if did_cast {
                     cast_ok = true;
                     if let Some(before) = probe_before {
-                        check_semantic_probes(card, &prog, &before, &after_cast)?;
+                        if semantic_probes {
+                            check_semantic_probes(card, &prog, &before, &after_cast)?;
+                        }
+                        if noop_detector {
+                            check_noop_spell(card, &prog, &before, &after_cast)?;
+                        }
                     }
                     if is_permanent {
                         let _ = exercise_battlefield_permanent(after_cast, &prog, vocab).map_err(
@@ -2868,6 +3189,7 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
     let AuditRunModes {
         stress_boards,
         semantic_probes,
+        noop_detector,
     } = modes;
     let start = Instant::now();
     let vocabulary = load_creature_vocabulary(vocab_path)?;
@@ -3032,6 +3354,7 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
                             modes: AuditRunModes {
                                 stress_boards,
                                 semantic_probes,
+                                noop_detector,
                             },
                         };
                         let (comp, cast, bf, fail) =
@@ -3137,6 +3460,7 @@ fn main() -> ExitCode {
         .unwrap_or(4);
     let mut stress_boards = false;
     let mut semantic_probes = false;
+    let mut noop_detector = false;
     let mut sample_every: usize = 1;
 
     let mut i = 0;
@@ -3178,6 +3502,10 @@ fn main() -> ExitCode {
                 semantic_probes = true;
                 i += 1;
             }
+            "--noop-detector" => {
+                noop_detector = true;
+                i += 1;
+            }
             "--sample-every" if i + 1 < args.len() => {
                 if let Ok(n) = args[i + 1].parse::<usize>()
                     && n >= 1
@@ -3214,6 +3542,7 @@ fn main() -> ExitCode {
                 modes: AuditRunModes {
                     stress_boards,
                     semantic_probes,
+                    noop_detector,
                 },
                 sample_every,
             };

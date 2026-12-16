@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { BatchedMesh, Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { RoomManifestSchema } from "./room-manifest";
 import { batchTableProps, fitRoomTable } from "./room-table";
-import { MAT_CENTER, MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
+import { MAT_CENTER, MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH, THREE_SEAT_GAP } from "./table-dimensions";
 
 test.each([2.816, 3])("fit both axes of a %dm table and preserve chair setback and prop scale", (length) => {
   const room = new Group();
@@ -29,6 +29,8 @@ test.each([2.816, 3])("fit both axes of a %dm table and preserve chair setback a
   expect(chair.position.z).toBe(0.637);
   expect(cup.position.x + 0.05).toBeLessThan(size.x / 2);
   expect(cup.scale.toArray()).toEqual([1, 1, 1]);
+  expect(cup.userData.spellwakeTableEdge * manifest.worldScale * ROOM_SCALE)
+    .toBeCloseTo(MAT_DEPTH * 24 / 14 + THREE_SEAT_GAP);
 });
 
 test.each([-1, 1])("guest cups sit on the lip on chair side %i", (side) => {
