@@ -12,7 +12,7 @@ export function useActiveSession(enabled: boolean, fresh = false) {
     enabled: enabled && !!owner && !!services,
     staleTime: 15_000,
     refetchOnMount: fresh ? "always" : true,
-    retry: fresh ? 1 : false,
+    retry: 1,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       query.state.data?.activeMatch ? 10_000 : false,
@@ -22,10 +22,9 @@ export function useActiveSession(enabled: boolean, fresh = false) {
         await ownerBearer(services, owner),
         signal,
       );
-      // A dropped read during launch is not confirmation that the table ended.
+      // A dropped read can hide Rejoin on launch or after reconnecting.
       // Retry the read once, never a rejected session or a game action.
-      if (fresh && res.status === "error")
-        throw new Error("Table check unavailable");
+      if (res.status === "error") throw new Error("Table check unavailable");
       return res.status === "success" ? res.data : null;
     },
   });

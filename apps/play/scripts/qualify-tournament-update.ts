@@ -60,7 +60,7 @@ function eventFrame(round: number, won: boolean, complete: boolean) {
             tournamentStructure: "swiss",
             currentRound: round,
             totalRounds: 3,
-            isHost: true,
+            isHost: false,
             hostIsSpectator: false,
             participantId,
             seatIndex: 0,
@@ -76,7 +76,7 @@ function eventFrame(round: number, won: boolean, complete: boolean) {
         tournament_structure: "swiss",
         play_mode: "open",
         origin: "player",
-        host_account_id: accountId,
+        host_account_id: makeUuid(102),
         card_source: "constructed",
         target_seats: 8,
       },
@@ -410,7 +410,9 @@ export async function verifyTournamentUpdate(
         await page.goto(runtime.origin + "/");
         const rejoin = page.getByRole("button", { name: button, exact: true });
         downloads++;
-        await expect.poll(() => count("plugin:updater|download")).toBe(downloads);
+        await expect
+          .poll(() => count("plugin:updater|download"))
+          .toBe(downloads);
         await expect(rejoin).toBeVisible({ timeout: 8000 });
         assert(!interruptSeatRead);
         await page.clock.fastForward(35_000);
@@ -502,6 +504,27 @@ export async function verifyTournamentUpdate(
             "Rejoin match lost the tournament return route",
           );
           await expect.poll(() => gameStreams().length).toBe(2);
+          // Recovery does not grant access to another lobby or the queue.
+          const blocked = await page.evaluate(
+            async ({ origin, token, other }) => {
+              const path = "/src/data/application-api.ts";
+              const { ApplicationApi } = await import(path);
+              const api = ApplicationApi.create(origin, async () => {
+                throw new Error("Unexpected admission after reconnect");
+              });
+              return [
+                await api.joinEventLobby(token, other),
+                await api.enqueueMatchmaking(token, {}),
+              ];
+            },
+            {
+              origin: runtime.apiOrigin,
+              token: desktop.token,
+              other: makeUuid(81),
+            },
+          );
+          const required = { status: "fail", data: { update: "required" } };
+          assert.deepEqual(blocked, [required, required]);
           await uninterrupted();
           console.log(
             "Reopened Spellwake and rejoined the same round-two match",
