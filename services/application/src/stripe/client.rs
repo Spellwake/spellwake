@@ -90,6 +90,19 @@ pub(crate) struct StripeConfig {
     base: String,
 }
 impl StripeConfig {
+    // The production API and its reconciliation process run in the same Fly app.
+    // Local, preview and staging processes must never use a live credential.
+    fn check_deployment(live: bool, fly_app: Option<&str>) -> Result<(), ClientError> {
+        if live != (fly_app == Some("spellwake-api")) {
+            return Err(ClientError::Configuration);
+        }
+        Ok(())
+    }
+
+    pub(super) fn accepts_checkout(&self, id: &str) -> bool {
+        provider_id(id, if self.live { "cs_live_" } else { "cs_test_" })
+    }
+
     pub fn from_env() -> Result<Self, ClientError> {
         let get = |key| std::env::var(key).map_err(|_| ClientError::Configuration);
         let secret = get("SPELLWAKE_STRIPE_SECRET_KEY")?;
@@ -116,6 +129,7 @@ impl StripeConfig {
             get("SPELLWAKE_STRIPE_CANCEL_URL")?,
             fixture_base.as_deref().unwrap_or("https://api.stripe.com/"),
         )?;
+        Self::check_deployment(config.live, std::env::var("FLY_APP_NAME").ok().as_deref())?;
         config.evidence_bucket = get("SPELLWAKE_PAYMENT_EVIDENCE_BUCKET")?;
         if config.evidence_bucket.is_empty()
             || config.evidence_bucket.len() > 100
@@ -415,6 +429,9 @@ pub(super) struct StripeClient {
 }
 impl StripeClient {
     pub fn find_checkout(&self, purchase: &Purchase) -> Result<Option<Checkout>, ClientError> {
+        if purchase.terms.live != self.config.live {
+            return Err(ClientError::Contract);
+        }
         let Some(deadline) = purchase.deadline else {
             return Ok(None);
         };
@@ -702,7 +719,7 @@ impl StripeClient {
         Ok(checkout)
     }
     pub fn checkout(&self, id: &str) -> Result<Checkout, ClientError> {
-        if !provider_id(id, "cs_") {
+        if !self.config.accepts_checkout(id) {
             return Err(ClientError::Contract);
         }
         let c: Checkout = self.get(&format!("v1/checkout/sessions/{id}"), &[])?;
@@ -717,7 +734,8 @@ impl StripeClient {
     }
     pub fn match_checkout(&self, c: &Checkout, p: &Purchase) -> Result<(), ClientError> {
         if c.object != "checkout.session"
-            || !provider_id(&c.id, "cs_")
+            || !self.config.accepts_checkout(&c.id)
+            || c.livemode != self.config.live
             || c.livemode != p.terms.live
             || c.mode != "payment"
             || c.client_reference_id.as_deref() != Some(p.id.to_string().as_str())
@@ -852,7 +870,7 @@ impl StripeClient {
         Err(ClientError::Contract)
     }
     pub fn expire(&self, id: &str, key: &str) -> Result<Checkout, ClientError> {
-        if !provider_id(id, "cs_") {
+        if !self.config.accepts_checkout(id) {
             return Err(ClientError::Contract);
         }
         let response = self
