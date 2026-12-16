@@ -18,16 +18,16 @@ const installEntry = fileURLToPath(new URL("./install/index.html", import.meta.u
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
 
-const devAppRuntimeDir =
-  process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
-  join(homedir(), ".cache", "sw-app-runtime");
+const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
+const appRuntimeDir = release
+  ? resolve(repoRoot, ".release-assets/app")
+  : process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
+    join(homedir(), ".cache", "sw-app-runtime");
 
 // Texture painters run synchronously. Feed them the two ribbons and their
 // highlights from the same private SVG that ships with this build.
 function emblemPaths(): string[] | null {
-  const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
-  const dir = release ? resolve(repoRoot, ".release-assets/app") : devAppRuntimeDir;
-  const file = join(dir, "logo.svg");
+  const file = join(appRuntimeDir, "logo.svg");
   // Source-only development and browser tests run without private artwork.
   if (!release && !existsSync(file)) return null;
   const svg = readFileSync(file, "utf8");
@@ -80,8 +80,10 @@ function localSceneRoomsDevPlugin(): Plugin {
     apply: "serve",
     configureServer(server) {
       const dracoDir = resolveThreeDracoDir();
-      const roomsDir = process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim() ||
-        join(devAppRuntimeDir, "rooms");
+      // Release checks run a Vite server without a developer's private cache.
+      const roomsDir = release
+        ? resolve(repoRoot, ".release-assets/tabletop/rooms")
+        : process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim() || join(appRuntimeDir, "rooms");
       const devRefsDir = process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
         join(homedir(), ".cache", "sw-ui-refs");
       const matchRooms = devMatchRooms(
@@ -147,16 +149,16 @@ function localSceneRoomsDevPlugin(): Plugin {
         res.end(readFileSync(full));
       });
 
-      // Only the application runtime cache supplies private artwork in development.
+      // Only serve allowlisted files from the selected runtime package.
       server.middlewares.use((req, res, next) => {
-        if (!existsSync(devAppRuntimeDir)) return next();
+        if (!existsSync(appRuntimeDir)) return next();
         const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
         const stripped = rawUrl.replace(/^\/play\//, "/").replace(/^\/+/, "");
         if (!Object.hasOwn(runtimeHashes, stripped) && !/^(?:card-frames|fonts\/cards|builder-preview)\//.test(stripped)) {
           return next();
         }
-        const full = resolve(devAppRuntimeDir, stripped);
-        if (!full.startsWith(resolve(devAppRuntimeDir) + sep)) return next();
+        const full = resolve(appRuntimeDir, stripped);
+        if (!full.startsWith(resolve(appRuntimeDir) + sep)) return next();
         if (!existsSync(full) || !statSync(full).isFile()) return next();
         const mime =
           MIME_BY_EXT[extname(full).toLowerCase()] ??
