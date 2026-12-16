@@ -23,6 +23,7 @@
     "app:frontend:build": "bun run app:icons && bun run play:check && bun run --cwd apps/play build --mode tauri",
     "site:dev": "bun apps/site/build.mjs --serve",
     "site:build": "bun apps/site/build.mjs",
+    "site:release:media": "bun apps/site/scripts/fetch-site-media.ts",
     "site:portable": "bun apps/site/build.mjs --portable",
     "site:verify": "tsc -p apps/site && bun run site:build && bun run site:portable && node apps/site/verify.mjs",
     "play:dev": "bun run --cwd apps/play dev",
