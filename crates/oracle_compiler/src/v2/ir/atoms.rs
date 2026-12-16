@@ -2301,6 +2301,8 @@ pub enum ConditionFlag {
     FirstTimeEachTurn,
     IsFirstCombatPhase,
     PaidEmergeCost,
+    /// The entering permanent, which need not be the ability source, was cast via emerge.
+    ItEmerged,
     ControlsSelf,
     IsYourTurn,
     IsDay,

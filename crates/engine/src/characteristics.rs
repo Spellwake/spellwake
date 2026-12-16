@@ -4320,8 +4320,13 @@ impl CharacteristicState {
         self.paid_alternative_objects
             .retain(|object| live.contains(object));
         self.impending_paid.retain(|object| live.contains(object));
-        self.emerge_sacrificed_pt
-            .retain(|object, _| live.contains(object));
+        // Payment belongs to the spell until resolution transfers it to the entering permanent.
+        self.emerge_sacrificed_pt.retain(|object, _| {
+            live.contains(object)
+                || cards
+                    .get(*object)
+                    .is_some_and(|card| card.zone() == ObjectZone::Stack)
+        });
         self.saddled.retain(|object| live.contains(object));
         self.ring_bearer.retain(|_, object| live.contains(object));
         self.unlocked_doors
