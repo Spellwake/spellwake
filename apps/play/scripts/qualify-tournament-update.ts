@@ -410,6 +410,48 @@ export async function verifyTournamentUpdate(
           !value,
         );
       };
+      // Under page.clock.install(), TanStack Query's 3s hub refetchInterval does
+      // not tick on its own and skips ticks while an older fetch is still in
+      // flight. Poll the fake clock until a fresh /v1/events/:id response with
+      // the expected state actually lands in the browser.
+      const waitForEventHubRefresh = async (
+        predicate: (data: ReturnType<typeof eventFrame>["detail"]) => boolean,
+      ) => {
+        let matched = false;
+        const onResponse = async (
+          response: import("@playwright/test").Response,
+        ) => {
+          if (
+            response.request().method() !== "GET" ||
+            new URL(response.url()).pathname !== `/v1/events/${eventId}` ||
+            response.status() !== 200
+          ) {
+            return;
+          }
+          try {
+            const json = (await response.json()) as {
+              data?: ReturnType<typeof eventFrame>["detail"];
+            };
+            if (json.data && predicate(json.data)) matched = true;
+          } catch {
+            // Ignore aborted or navigated responses.
+          }
+        };
+        page.on("response", onResponse);
+        try {
+          await expect
+            .poll(
+              async () => {
+                if (!matched) await page.clock.fastForward(3_500);
+                return matched;
+              },
+              { timeout: 20_000, intervals: [200, 300, 500] },
+            )
+            .toBe(true);
+        } finally {
+          page.off("response", onResponse);
+        }
+      };
       const reopen = async (button: "Rejoin match" | "Rejoin Event") => {
         // Destroy the entire app, including its in-memory updater and queries.
         // Only the saved sign-in and the server's seat survive a new launch.
@@ -439,7 +481,16 @@ export async function verifyTournamentUpdate(
         round = currentRound;
         won = false;
         revision = snapshot.basis.revision;
-        await page.clock.fastForward(4_000);
+        await waitForEventHubRefresh(
+          (detail) =>
+            detail.event.current_round === round &&
+            detail.pairings.some(
+              (p) =>
+                p.round_number === round &&
+                p.participant_a_id === participantId &&
+                p.state === "playing",
+            ),
+        );
         await expect(current).toContainText(`Round ${round} of 3`);
         await current.getByRole("button", { name: "Join Match" }).click();
         await page.waitForURL(
@@ -558,8 +609,16 @@ export async function verifyTournamentUpdate(
           .getByRole("button", { name: "Leave table", exact: true })
           .click();
         await page.waitForURL(runtime.origin + hub);
+        await waitForEventHubRefresh((detail) =>
+          detail.pairings.some(
+            (p) =>
+              p.round_number === round &&
+              p.participant_a_id === participantId &&
+              p.state === "completed",
+          ),
+        );
         await expect(current.getByRole("heading")).toHaveText("Victory", {
-          timeout: 10000,
+          timeout: 20_000,
         });
         if (round === 3)
           await expect(current).toContainText("Waiting for final results");
@@ -585,7 +644,9 @@ export async function verifyTournamentUpdate(
         );
       }
       complete = true;
-      await page.clock.fastForward(4_000);
+      await waitForEventHubRefresh(
+        (detail) => detail.event.state === "completed",
+      );
       await expect(current).toContainText("Event complete");
       await expect(current.getByRole("heading")).toHaveText("First place");
       await shot("standings");
