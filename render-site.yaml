@@ -1,0 +1,39 @@
+# Public marketing and downloads landing page for spellwake.com.
+services:
+  - type: web
+    name: spellwake-site
+    runtime: static
+    branch: main
+    domains:
+      - spellwake.com
+      - www.spellwake.com
+    autoDeployTrigger: checksPass
+    buildCommand: bun install --frozen-lockfile && bun run web:release:check && bun run release:assets && bun run site:release:media && bun run site:build
+    staticPublishPath: ./apps/site/dist
+    envVars:
+      - key: BUN_VERSION
+        value: 1.3.11
+      - key: SPELLWAKE_RELEASE_ASSETS
+        value: "true"
+      - key: SPELLWAKE_ASSETS_TOKEN
+        sync: false
+      - key: RELEASE_ASSETS_APPROVED
+        value: "true"
+      - key: SITE_INSTALLERS
+        sync: false
+    headers:
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
