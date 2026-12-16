@@ -12,10 +12,14 @@ concurrency:
   group: domain-health-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 jobs:
-  health-checks:
-    name: Real domain health checks and honest badges
+  partitions:
+    name: Domain checks (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app-a, app-b, rules]
     runs-on: ubuntu-24.04
-    # Allow cold Rust builds and the complete serial database and browser checks.
+    # Allow cold Rust builds and the isolated database and browser checks.
     timeout-minutes: 90
     env:
       RUST_MIN_STACK: "67108864"
@@ -35,7 +39,7 @@ jobs:
           workspaces: |
             .
             services/application
-          shared-key: domain-health-v1
+          shared-key: domain-health-v2-${{ matrix.part }}
           cache-on-failure: true
       - name: Prepare the pinned CI creature vocabulary
         run: |
@@ -67,6 +71,7 @@ jobs:
       - name: Validate test registry and Rules Engine benchmarks
         run: python3 scripts/rules_benchmarks.py --list
       - name: Run preview-format isolation checks in application service
+        if: matrix.part == 'app-b'
         run: |
           cargo test --locked --manifest-path services/application/Cargo.toml --lib formats
           cargo test --locked --manifest-path services/application/Cargo.toml --test formats
@@ -86,15 +91,10 @@ jobs:
             sleep 2
           done
           exit 1
-      - name: Run all domain health checks (including browser E2E) and generate badges
-        run: |
-          mkdir -p domain-health-out/badges
-          python3 scripts/health_checks.py \
-            --include-browser-e2e \
-            --output domain-health-out/health-status.json \
-            --badges-dir domain-health-out/badges
+      - name: Run domain partition
+        run: python3 scripts/ci_domains.py "${{ matrix.part }}"
       - name: Run full-system black-box journeys and generate journey badges
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'app-b' }}
         env:
           SPELLWAKE_CANARY_API_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_API_URL || '' }}
           SPELLWAKE_SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_SUPABASE_URL || '' }}
@@ -118,8 +118,9 @@ jobs:
             --output domain-health-out/journeys-status.json \
             --badges-dir domain-health-out/badges
       - name: Run catalog-refresh, health-check, and journey canary unit tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'app-b' }}
         run: |
+          python3 -m unittest discover -s scripts -p 'test_ci_*.py'
           python3 -m unittest discover -s tests/catalogue -p 'test_catalog_refresh_and_health.py'
           python3 -m unittest discover -s tests/journeys/live-staging-canary -p 'test_*.py'
       - name: Stop the job's Postgres container
@@ -130,6 +131,38 @@ jobs:
           if [ -s "$cidfile" ]; then
             docker stop "$(cat "$cidfile")" || true
           fi
+      - name: Upload partition results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: domain-part-${{ matrix.part }}
+          path: domain-health-out/
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
+  health-checks:
+    name: Real domain health checks and honest badges
+    needs: partitions
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: domain-part-*
+          path: domain-health-out
+          merge-multiple: true
+      - name: Check coverage and generate combined badges
+        run: python3 scripts/ci_domains.py combine
+      - name: Require every partition and the journey report
+        if: always()
+        env:
+          RESULT: ${{ needs.partitions.result }}
+        run: test "$RESULT" = success && test -s domain-health-out/journeys-status.json
       - name: Publish domain health summary
         if: always()
         run: |
@@ -170,6 +203,7 @@ jobs:
           name: domain-health-report
           path: domain-health-out/
           retention-days: 30
+          overwrite: true
 
   publish-badges:
     name: Update live README health badges
