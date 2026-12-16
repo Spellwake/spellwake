@@ -83,6 +83,83 @@ def _write_snapshot(directory: Path, prefix: str, updated_at: str, cards: list[d
 
 
 class CatalogRefreshTests(unittest.TestCase):
+    def test_incomplete_badge_never_rounds_to_100_percent(self) -> None:
+        self.assertEqual(catalog_refresh._coverage_message(39999, 40000), "39,999 / 40,000 (>99.9%)")
+        self.assertEqual(catalog_refresh._coverage_message(40000, 40000), "40,000 / 40,000 (100.0%)")
+
+    def test_reject_empty_or_partial_catalog_audit(self) -> None:
+        for total, parsed, bound in ((0, 0, 0), (1, 1, 1), (2, 3, 2), (2, 2, -1)):
+            audit = {
+                "unique_cards_by_bucket": {"collectible": 1, "in_game_only": 1},
+                "overall": {"total": total, "stage1_parsed": parsed, "stage2_playable": bound},
+            }
+            with self.subTest(audit=audit), patch.object(catalog_refresh, "_run_audit", return_value=audit):
+                with self.assertRaisesRegex(ValueError, "Invalid full catalog"):
+                    catalog_refresh.run_full_catalog_audit(Path("cards"), Path("vocab"))
+
+    def test_live_badges_follow_new_printings_independent_of_base_formats(self) -> None:
+        release = ROOT / "target" / "release"
+        binary = release / ("spellwake-card-programs.exe" if sys.platform == "win32" else "spellwake-card-programs")
+        if not binary.is_file():
+            self.skipTest("requires the release catalog CLIs built by catalog-refresh")
+        bear = _make_card("s1", "11111111-1111-1111-1111-111111111111", "Grizzly Bears",
+                          "Creature — Bear", "{1}{G}", "", power="2", toughness="2")
+        token = _make_card("s2", "22222222-2222-2222-2222-222222222222", "Soldier",
+                           "Token Creature — Soldier", "", "", power="1", toughness="1",
+                           commander="not_legal", modern="not_legal")
+        token["layout"] = "token"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            meta, oracle = _write_snapshot(root, "oracle", "2026-11-05T00:00:00Z", [bear])
+            headers = {catalog_refresh.DEFAULT_BULK_API_URL: meta.read_bytes()}
+            downloads = {json.loads(meta.read_bytes())["jsonl_download_uri"]: oracle.read_bytes()}
+
+            def download(url, destination, expected_size, *, full_catalog):
+                self.assertEqual(full_catalog, "default-cards/" in url)
+                self.assertEqual(len(downloads[url]), expected_size)
+                destination.write_bytes(downloads[url])
+
+            def refresh():
+                return catalog_refresh.run_catalog_refresh(
+                    metadata_path=None, snapshot_path=None, fetch_scryfall=True,
+                    vocab_path=catalog_refresh.DEFAULT_VOCAB_PATH, state_dir=root / "state",
+                    qualifications_path=root / "absent.json", game_log_path=None,
+                    output_path=root / "report.json", badges_dir=root / "badges",
+                    binary_override=binary, skip_parser_audit=True,
+                )
+
+            with (
+                patch.object(catalog_refresh, "_http_get_bytes", side_effect=lambda url, _: headers[url]),
+                patch.object(catalog_refresh, "_http_download_to_file", side_effect=download) as fetch,
+            ):
+                cards = [bear, dict(bear, id="reprint"), dict(token, digital=True, id="digital")]
+                for count in (1, 2):
+                    if count == 2:
+                        cards.append(token)
+                    path, snap = _write_snapshot(root, f"full-{count}", f"2026-11-0{count}T00:00:00Z", cards)
+                    descriptor = json.loads(path.read_bytes())
+                    uri = f"https://data.scryfall.io/default-cards/{snap.name}"
+                    descriptor.update(type="default_cards", jsonl_download_uri=uri)
+                    headers[catalog_refresh.FULL_CATALOG_API_URL] = json.dumps(descriptor).encode()
+                    downloads[uri] = snap.read_bytes()
+                    report = refresh()
+                    self.assertEqual(report["honestCardSupport"]["requiredBaseFormatCards"], 1)
+                    self.assertEqual(report["fullCatalogSupport"]["inGameOnlyCards"], count - 1)
+                    for badge in ("ast", "engine"):
+                        svg = (root / "badges" / f"card-support-{badge}.svg").read_text(encoding="utf-8")
+                        self.assertIn(f"{count} / {count} (100.0%)", svg)
+                self.assertFalse(refresh()["fullCatalogSupport"]["downloadedNewSnapshot"])
+                self.assertEqual(fetch.call_count, 3)  # One Oracle file and two versions of default-cards.
+
+                # Lowering can fail even when the parser accepted every card.
+                partial = dict(report["fullCatalogSupport"], stage2EngineBound=1)
+                with patch.object(catalog_refresh, "run_full_catalog_audit", return_value=partial):
+                    refresh()
+                ast = root / "badges" / "card-support-ast.svg"
+                engine = root / "badges" / "card-support-engine.svg"
+                self.assertIn("2 / 2 (100.0%)", ast.read_text(encoding="utf-8"))
+                self.assertIn("1 / 2 (50.0%)", engine.read_text(encoding="utf-8"))
+
     def test_live_vocabulary_preserves_verified_input_on_regression(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.object(catalog_refresh.subprocess, "run") as run:
             root = Path(tmp)
