@@ -462,9 +462,9 @@ jobs:
     name: iPhone Safari PWA
     needs: [scope, validate]
     if: needs.scope.outputs.mobile_emulators == 'true'
-    # The iOS simulator needs Xcode but does not need an Apple silicon host.
-    # Reserve that capacity for the native ARM64 app.
-    runs-on: ${{ github.run_attempt > 1 && 'macos-26-intel' || 'macos-15-intel' }}
+    # Keep the simulator on Apple silicon. Try a different image from
+    # the native ARM64 build first, then swap images on allocation retries.
+    runs-on: ${{ github.run_attempt == 2 && 'macos-15' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
