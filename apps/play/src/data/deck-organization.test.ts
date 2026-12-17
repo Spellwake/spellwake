@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { groupSection, sectionCount, type DeckLine } from "./deck-draft";
-import { tagKey, updateTags } from "./deck-tags";
 import { labelsFromMetadata } from "./deck-labels";
 import type { CardMetadata } from "@spellwake/application-contracts";
 const card: DeckLine = {
@@ -20,40 +19,27 @@ const lookup = (name: string) =>
   name === land.name
     ? { type: "Artifact Land", manaValue: 0, colors: [] }
     : { type: "Instant", manaValue: 1, colors: ["R"] };
-test("tags follow printings and moves, preserve partial selections and never inflate deck totals", () => {
-  const tags = updateTags({}, [card], [], ["Damage", "Removal", "Removal"]);
-  const reprint: DeckLine = {
-    ...card,
-    section: "sideboard",
-    card: { definitionId: "shock", printingId: "two" },
-  };
-  expect(tags[tagKey(reprint)]).toEqual(["Damage", "Removal"]);
-  const tagsOf = (line: DeckLine) => tags[tagKey(line)] ?? [];
-  const rows = [card, land, reprint];
-  const groups = groupSection(
-    rows,
-    "main",
-    { groupBy: "tags", sortBy: "type", tagsOf },
-    lookup,
-  );
-  expect(groups.map((g) => [g.label, g.count])).toEqual([
-    ["#Damage", 2n],
-    ["#Removal", 2n],
-    ["Untagged", 1n],
-  ]);
-  expect(sectionCount(rows, "main")).toBe(3n);
-  expect(
-    groupSection(
+test("each grouping includes every card in the section exactly once", () => {
+  const rows: DeckLine[] = [
+    card,
+    land,
+    { ...card, id: "3", section: "sideboard" },
+  ];
+  for (const groupBy of ["type", "mana", "color", "none"] as const) {
+    const groups = groupSection(
       rows,
       "main",
-      { groupBy: "typeTags", sortBy: "color", tagsOf },
+      { groupBy, sortBy: "type" },
       lookup,
-    ).map((g) => g.label),
-  ).toEqual(["Instants · #Damage", "Instants · #Removal", "Lands · Untagged"]);
-  expect(updateTags(tags, [land, card], ["Damage"], ["Keep"])).toEqual({
-    "official:shock": ["Removal", "Keep"],
-    "name:ancient den": ["Keep"],
-  });
+    );
+    expect(groups.flatMap((g) => g.entries.map((e) => e.id)).sort()).toEqual([
+      "1",
+      "2",
+    ]);
+    expect(groups.reduce((sum, group) => sum + group.count, 0n)).toBe(
+      sectionCount(rows, "main"),
+    );
+  }
 });
 test("mana grouping separates lands from free spells and color grouping uses actual colors", () => {
   const rows = [card, land, { ...card, id: "3", name: "Free" }];

@@ -18,7 +18,6 @@ import {
   MoreVertical,
   Plus,
   SlidersHorizontal,
-  Tag,
   X,
 } from "@spellwake/ui/icons";
 import { dividerBottom } from "@spellwake/ui/tokens";
@@ -46,7 +45,6 @@ export type DeckBoardActions = {
   selecting: boolean;
   mark: (ids: string[] | null) => void;
   move: (ids: readonly string[], to: string) => void;
-  tag: (ids: readonly string[]) => void;
   hover: (id: string | null) => void;
 };
 
@@ -134,13 +132,9 @@ export function SelectionToolbar({
   "board" | "groups" | "sections" | "activeSection"
 >) {
   const { marked, mark } = board;
-  const ids = [
-    ...new Set(
-      groups.flatMap((g) =>
-        g.entries.filter((e) => !e.hideStepper).map((e) => e.id),
-      ),
-    ),
-  ];
+  const ids = groups.flatMap((g) =>
+    g.entries.filter((e) => !e.hideStepper).map((e) => e.id),
+  );
   const all = ids.length > 0 && ids.every((id) => marked.includes(id));
   return (
     <div className={b.bulk} role="group" aria-label="Multi-select actions">
@@ -154,14 +148,6 @@ export function SelectionToolbar({
         onClick={() => mark(all ? [] : ids)}
       >
         {all ? "Clear all" : "Select all"}
-      </ActionButton>
-      <ActionButton
-        treatment="compact-form"
-        icon={<Tag />}
-        disabled={!marked.length}
-        onClick={() => board.tag(marked)}
-      >
-        Tags
       </ActionButton>
       <ActionMenu
         label="Move selected cards"
@@ -513,12 +499,7 @@ export function DeckBoard<T extends BuilderListItem>({
                     dividerBefore: i === 0,
                   })),
                   {
-                    id: "tags",
-                    label: "Edit tags",
                     dividerBefore: true,
-                    trailing: "T",
-                  },
-                  {
                     id: "mark",
                     label: "Select multiple",
                     trailing: "Ctrl click",
@@ -535,9 +516,6 @@ export function DeckBoard<T extends BuilderListItem>({
                       break;
                     case "subtract":
                       onDecreaseEntry(entry);
-                      break;
-                    case "tags":
-                      board.tag(ids);
                       break;
                     case "mark":
                       toggle(id);

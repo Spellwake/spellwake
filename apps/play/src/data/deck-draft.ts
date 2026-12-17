@@ -48,8 +48,7 @@ export type CardFacts = {
   manaValue: number | null;
   colors?: readonly string[];
 };
-export type DeckGrouping =
-  "type" | "mana" | "color" | "tags" | "typeTags" | "none";
+export type DeckGrouping = "type" | "mana" | "color" | "none";
 export type DeckSort = "name" | "mana" | "color" | "type";
 export type DeckGroup = {
   label: string;
@@ -740,14 +739,12 @@ function classifyCard(facts: CardFacts | undefined) {
   };
 }
 
-/** Tags are a projection. A line may appear in several groups but stays one deck entry. */
 export function groupSection(
   entries: readonly DeckLine[],
   section: BuilderSection,
   options: {
     groupBy: DeckGrouping;
     sortBy: DeckSort;
-    tagsOf?: (line: DeckLine) => readonly string[];
   },
   lookup: (name: string) => CardFacts | undefined,
 ): DeckGroup[] {
@@ -758,50 +755,38 @@ export function groupSection(
     const facts = classifyCard(lookup(entry.name));
     info.set(entry, facts);
     const { type, typeOrder, color, mana } = facts;
-    let labels: readonly string[];
+    let label: string;
     let order = 0;
     switch (options.groupBy) {
       case "type":
-        labels = [type];
+        label = type;
         order = typeOrder;
         break;
       case "mana":
-        labels = [
+        label =
           type === "Lands"
             ? type
             : Number.isFinite(mana)
               ? `Mana value ${mana}`
-              : "Unknown mana value",
-        ];
+              : "Unknown mana value";
         order = type === "Lands" ? Number.MAX_SAFE_INTEGER : mana;
         break;
       case "color":
-        labels = [color];
+        label = color;
         break;
       case "none":
-        labels = ["All cards"];
+        label = "All cards";
         break;
-      case "tags":
-      case "typeTags": {
-        const tags = options.tagsOf?.(entry) ?? [];
-        const combined = options.groupBy === "typeTags";
-        const names = tags.length ? tags.map((tag) => `#${tag}`) : ["Untagged"];
-        labels = combined ? names.map((tag) => `${type} · ${tag}`) : names;
-        order = (combined ? typeOrder * 2 : 0) + (tags.length ? 0 : 1);
-        break;
-      }
     }
-    for (const label of new Set(labels)) {
-      const group = groups.get(label) ?? {
-        label,
-        order,
-        count: 0n,
-        entries: [],
-      };
-      group.entries.push(entry);
-      group.count += copiesOf(entry);
-      groups.set(label, group);
-    }
+    const group = groups.get(label) ?? {
+      label,
+      order,
+      count: 0n,
+      entries: [],
+    };
+    group.entries.push(entry);
+    group.count += copiesOf(entry);
+    groups.set(label, group);
   }
   return [...groups.values()]
     .sort((a, b) => a.order - b.order || byName.compare(a.label, b.label))

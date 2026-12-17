@@ -92,7 +92,6 @@ export type DeckShelfSource =
     };
 
 export type DeckDraft = {
-  tags?: import("../data/deck-tags").DeckTags;
   name: string;
   formatId: string;
   lines: DeckLine[];
@@ -135,7 +134,6 @@ export type DeckBuilderSource =
       status: "ready";
       /** The deck as last saved. A new object each time a save lands. */
       deck: {
-        tagOwner?: string;
         id: string;
         name: string;
         formatId: string;

@@ -240,7 +240,7 @@ export const bulk = style({
   "@container": {
     "deck (inline-size < 31rem)": {
       display: "grid",
-      gridTemplateColumns: "repeat(3, minmax(0,1fr))",
+      gridTemplateColumns: "repeat(2, minmax(0,1fr))",
       gridTemplateRows: "minmax(44px,auto) auto",
     },
   },
@@ -257,12 +257,12 @@ globalStyle(`${bulk} strong`, {
   color: t.ink.goldBright,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
-  "@container": { "deck (inline-size < 31rem)": { gridColumn: "1/3" } },
+  "@container": { "deck (inline-size < 31rem)": { gridColumn: 1 } },
 });
 globalStyle(`${bulk} > :last-child`, {
   "@container": {
     "deck (inline-size < 31rem)": {
-      gridColumn: 3,
+      gridColumn: 2,
       gridRow: 1,
       justifySelf: "end",
     },
@@ -305,12 +305,6 @@ globalStyle(`${toolbar} ${s.sortBox} > button`, {
 globalStyle(`${toolbar} [data-segment-label]`, {
   "@container": { "deck (inline-size < 48rem)": { display: "none" } },
 });
-export const tags = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: t.space.xs,
-  marginBlock: t.space.md,
-});
 export const note = style({
   font: `500 ${t.type.sm}/1.5 ${t.font.face}`,
   color: t.ink.secondary,
@@ -334,11 +328,4 @@ globalStyle(`${filterRow} ${s.filterBox}:last-child`, { flex: "0 0 24%" });
 globalStyle(`${filterRow} ${s.filterBox} > button`, {
   fontSize: t.type.md,
   paddingInline: t.space.sm,
-});
-export const tagLabel = style({
-  whiteSpace: "nowrap",
-  textOverflow: "ellipsis",
-  overflow: "hidden",
-  minWidth: 0,
-  maxWidth: "15rem",
 });

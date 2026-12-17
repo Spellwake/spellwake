@@ -10,10 +10,13 @@ const draft: DeckDraft = {
 };
 
 test("undo and redo keep a bulk edit atomic and a new edit invalidates redo", () => {
-  const change = {
+  const change: DeckDraft = {
     ...draft,
     name: "After",
-    tags: { "name:shock": ["Burn", "Removal"] },
+    lines: [
+      { id: "1", name: "Shock", quantity: "2", section: "sideboard" },
+      { id: "2", name: "Island", quantity: "1", section: "sideboard" },
+    ],
   };
   const first = deckHistory(
     { past: [], draft, future: [] },

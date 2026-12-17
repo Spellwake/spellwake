@@ -17,8 +17,6 @@ import {
 import type { MtgColorFilterValue } from "../components/ColorSelector";
 import { useAccount } from "../auth/AccountProvider";
 import { useConnectedCards } from "../collection/connected-cards";
-import { toast } from "@spellwake/ui";
-import { writeDeckTags } from "../data/deck-tags";
 import { ownerBearer, useDeckLibrary } from "../data/account";
 import { cardKey, type BuilderCard } from "../data/builder-catalogue";
 import { isExcludedCatalogueCard } from "../data/catalogue-policy";
@@ -74,7 +72,6 @@ import {
   failed,
   succeeded,
   type DeckBuilderSource,
-  type DeckDraft,
   type DeckShelfSource,
   type FormatChoice,
   type Outcome,
@@ -92,12 +89,6 @@ type CommandDraft = Extract<
   Parameters<Command["run"]["mutateAsync"]>[0],
   { type: "submit" }
 >["draft"];
-
-function saveTags(owner: string, id: string, draft: DeckDraft): void {
-  if (draft.tags && !writeDeckTags(owner, id, draft.tags, draft.lines)) {
-    toast("Deck saved, but this device couldn’t store the tags.");
-  }
-}
 
 const SEARCH_PAUSE_MS = 180;
 const MIN_SEARCH_CHARS = 2;
@@ -1386,7 +1377,6 @@ export function useConnectedDeckBuilder(
           await queries.invalidateQueries({
             queryKey: ["deck-library", owner.accountId],
           });
-          saveTags(owner.accountId, newDeckId, draft);
           void navigate(`/decks/${newDeckId}`, {
             replace: true,
             state: { savedDraftDeckId: newDeckId },
@@ -1428,7 +1418,6 @@ export function useConnectedDeckBuilder(
     status: "ready",
     deck: {
       id: opened.deck.id,
-      ...(owner?.accountId ? { tagOwner: owner.accountId } : {}),
       name: opened.deck.name,
       formatId: opened.deck.format.id,
       mode: opened.deck.mode,
@@ -1709,7 +1698,6 @@ export function useConnectedDeckBuilder(
         );
         await rebase();
       }
-      if (owner?.accountId) saveTags(owner.accountId, id, draft);
       return succeeded(undefined);
     },
     duplicate:
@@ -1732,7 +1720,6 @@ export function useConnectedDeckBuilder(
               if (res.status !== "success") {
                 return failed("Couldn’t duplicate deck.");
               }
-              saveTags(owner.accountId, res.data.resourceId, draft);
               await queries.invalidateQueries({
                 queryKey: ["deck-library", owner.accountId],
               });
@@ -1762,7 +1749,6 @@ export function useConnectedDeckBuilder(
               if (res.status !== "success") {
                 return failed("Couldn’t delete deck.");
               }
-              writeDeckTags(owner.accountId, id, {}, []);
               await queries.invalidateQueries({
                 queryKey: ["deck-library", owner.accountId],
               });

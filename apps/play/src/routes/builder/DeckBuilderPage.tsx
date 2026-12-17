@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
-import { DeckTagDialog } from "../../components/builder/DeckTagDialog";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
 import { useDeckHistory } from "../../components/builder/use-deck-history";
-import { readDeckTags, tagKey, updateTags } from "../../data/deck-tags";
 import * as boardStyle from "../../components/builder/deck-board.css";
-import { Circle, Gauge, RotateCcw, RotateCw, Tag } from "@spellwake/ui/icons";
+import { Circle, Gauge, RotateCcw, RotateCw } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
@@ -120,8 +118,6 @@ const ROLE_LABEL: Record<DeckRole, string> = {
 const GROUP_OPTIONS = [
   { value: "type", label: "Type" },
   { value: "mana", label: "Mana value" },
-  { value: "tags", label: "Tags" },
-  { value: "typeTags", label: "Type & tags" },
   { value: "color", label: "Color" },
   { value: "none", label: "None" },
 ] as const;
@@ -193,13 +189,22 @@ export function DeckBuilderPage({
   return <Workbench key={source.deck.id} source={source} />;
 }
 
+function deckMatchKey(entry: {
+  name: string;
+  card?: { definitionId: string } | undefined;
+  customCardRevisionId?: string | undefined;
+}): string {
+  if (entry.card) return `official:${entry.card.definitionId}`;
+  if (entry.customCardRevisionId) return `custom:${entry.customCardRevisionId}`;
+  return `name:${cardKey(entry.name)}`;
+}
+
 function Workbench({ source }: { source: ReadySource }): ReactElement {
   const { deck, search } = source;
   const [saved, setSaved] = useState<DeckDraft>(() => ({
     name: deck.name,
     formatId: deck.formatId,
     lines: [...deck.lines],
-    tags: deck.tagOwner ? readDeckTags(deck.tagOwner, deck.id) : {},
     appearance: deck.appearance,
     faceCard: deck.faceCard,
     facePrintingId: deck.facePrintingId ?? null,
@@ -209,7 +214,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [density, setDensity] = useState<Density>("Standard");
   const [mana, setMana] = useState("MV");
   const [markedIds, mark] = useState<string[] | null>(null);
-  const [tagIds, tag] = useState<readonly string[]>([]);
   const [hover, setHover] = useState<Selection>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [section, setSection] = useState<BuilderSection>("main");
@@ -498,7 +502,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const isDirty = useMemo(
     () =>
       draft.name !== saved.name ||
-      JSON.stringify(draft.tags) !== JSON.stringify(saved.tags) ||
       draft.formatId !== saved.formatId ||
       JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
       JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
@@ -897,18 +900,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   );
 
   const groups = useMemo(
-    () =>
-      groupSection(
-        draft.lines,
-        section,
-        {
-          groupBy,
-          sortBy,
-          tagsOf: (line) => draft.tags?.[tagKey(line)] ?? [],
-        },
-        find,
-      ),
-    [draft.lines, draft.tags, section, groupBy, sortBy, find],
+    () => groupSection(draft.lines, section, { groupBy, sortBy }, find),
+    [draft.lines, section, groupBy, sortBy, find],
   );
 
   const shownGroups: DeckGroup[] = useMemo(
@@ -1084,7 +1077,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const marked = (markedIds ?? []).filter((id) =>
     draft.lines.some((line) => line.id === id && line.section === section),
   );
-  const tagLines = draft.lines.filter((line) => tagIds.includes(line.id));
   const move = (ids: readonly string[], destination: string) => {
     const to = BUILDER_SECTIONS.find((value) => value === destination);
     if (!to || to === section) return;
@@ -1139,7 +1131,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         event.defaultPrevented ||
         event.altKey ||
         isShellModalOpen ||
-        tagIds.length ||
         (event.target as HTMLElement | null)?.closest?.(
           "input,textarea,select,[contenteditable=true]",
         ) ||
@@ -1160,13 +1151,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         mark(null);
         return;
       }
-      if (key === "t" && marked.length) {
-        tag(marked);
-        return;
-      }
       if (markedIds || !selectedEntry || selectedEntry.section !== section)
         return;
-      if (key === "t") tag([selectedEntry.id]);
       if (key === "+" || key === "=" || key === "-") {
         event.preventDefault();
         handleEntryStep(
@@ -1193,7 +1179,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }));
   }, [shownGroups]);
   useBuilderArrowNavigation({
-    disabled: isShellModalOpen || tagIds.length > 0,
+    disabled: isShellModalOpen,
     view,
     groups: navigationGroups,
     selectedEntryId: selection?.origin === "deck" ? selection.entryId : null,
@@ -1407,7 +1393,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : null;
 
   const matchingLines = useMemo(
-    () => new Map(draft.lines.map((line) => [tagKey(line), line])),
+    () => new Map(draft.lines.map((line) => [deckMatchKey(line), line])),
     [draft.lines],
   );
   const searchItems = useMemo(
@@ -1431,11 +1417,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           artUrl: found.facts?.artUrl ?? null,
           faceUrl: found.facts?.faceUrl ?? null,
           ...(found.facts?.cost ? { cost: found.facts.cost } : {}),
-          inDeck: matchingLines.get(
-            found.card
-              ? `official:${found.card.definitionId}`
-              : `custom:${found.customCardRevisionId}`,
-          ),
+          inDeck: matchingLines.get(deckMatchKey(found)),
           raw: found,
         })),
     [search.results, mana, matchingLines],
@@ -2026,20 +2008,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   ) : null;
                 })()
               : null}
-          {selectedEntry && !isRole(selectedEntry.section) && (
-            <div className={s.moves}>
-              <ActionButton
-                treatment="compact-form"
-                icon={<Tag />}
-                onClick={() => tag([selectedEntry.id])}
-              >
-                <span className={boardStyle.tagLabel}>
-                  {draft.tags?.[tagKey(selectedEntry)]?.join(" · ") ||
-                    "Edit tags"}
-                </span>
-              </ActionButton>
-            </div>
-          )}
         </div>
       </BuilderInspectorPane>
 
@@ -2074,7 +2042,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           selecting: markedIds !== null,
           marked,
           mark,
-          tag,
           move,
           hover: (id) =>
             setHover(
@@ -2211,21 +2178,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           )
         }
       />
-      {tagLines.length > 0 && (
-        <DeckTagDialog
-          tags={draft.tags ?? {}}
-          lines={tagLines}
-          close={() => tag([])}
-          apply={(remove, add) => {
-            setDraft((current) => ({
-              ...current,
-              tags: updateTags(current.tags ?? {}, tagLines, remove, add),
-            }));
-            tag([]);
-            mark(null);
-          }}
-        />
-      )}
     </BuilderShell>
   );
 }
