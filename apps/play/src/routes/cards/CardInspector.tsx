@@ -15,6 +15,7 @@ import {
   parseTreatmentTags,
 } from "../../cosmetics/card-foils";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import type { ArtState } from "./CardFace";
 import { CardPreviewStage } from "./CardPreviewStage";
 import * as s from "./cards.css";
@@ -154,16 +155,33 @@ export function CardInspector({
   inDialog?: boolean;
   onArtState?: (state: ArtState) => void;
 }): ReactElement {
-  const [isBack, setIsBack] = useState(false);
-  const [rotated, setRotated] = useState(false);
-  useEffect(() => {
-    setIsBack(false);
-    setRotated(false);
-  }, [printing.id]);
-  const shown =
-    isBack && printing.backUrl ? printing.backUrl : printing.faceUrl;
-  const rotationStep = layoutRotationStep(printing.layout, card.type);
+  const [viewState, setViewState] = useState<{
+    printingId: string;
+    isBack: boolean;
+    rotated: boolean;
+  }>({ printingId: printing.id, isBack: false, rotated: false });
+  const isBack = viewState.printingId === printing.id ? viewState.isBack : false;
+  const rotated =
+    viewState.printingId === printing.id ? viewState.rotated : false;
+  const rotationStep = layoutRotationStep(printing.layout, card.type, isBack);
   const activeRotation = rotated && rotationStep ? rotationStep : 0;
+  const display = resolveCardDisplayName(card.name, printing.flavorName);
+  const handleToggleFlip = (nextBack: boolean): void => {
+    const keepRotated =
+      rotated && Boolean(layoutRotationStep(printing.layout, card.type, nextBack));
+    setViewState({
+      printingId: printing.id,
+      isBack: nextBack,
+      rotated: keepRotated,
+    });
+  };
+  const handleSetRotated = (nextRotated: boolean): void => {
+    setViewState({
+      printingId: printing.id,
+      isBack,
+      rotated: nextRotated,
+    });
+  };
 
   return (
     <div
@@ -172,8 +190,9 @@ export function CardInspector({
     >
       <InspectorArtStage>
         <CardPreviewStage
-          url={shown}
-          name={card.name}
+          url={printing.faceUrl}
+          backUrl={printing.backUrl}
+          name={display.inlineText}
           finish={printing.finish}
           setCode={printing.setCode}
           collectorNumber={printing.number}
@@ -185,6 +204,8 @@ export function CardInspector({
           squareCorners={printing.squareCorners}
           rotation={activeRotation}
           flipped={isBack}
+          onFlippedChange={printing.backUrl ? handleToggleFlip : undefined}
+          onRotationChange={(next) => handleSetRotated(next !== 0)}
           size={inDialog ? "dialog" : "default"}
           reportStatus
           {...(onArtState ? { onStateChange: onArtState } : {})}
@@ -196,16 +217,16 @@ export function CardInspector({
             <ActionButton
               treatment="compact-form"
               icon={<RefreshCw />}
-              onClick={() => setIsBack((back) => !back)}
+              onClick={() => handleToggleFlip(!isBack)}
             >
-              Flip card
+              {isBack ? "Show front" : "Flip card"}
             </ActionButton>
           )}
           {rotationStep && (
             <ActionButton
               treatment="compact-form"
               icon={<RotateCw />}
-              onClick={() => setRotated((value) => !value)}
+              onClick={() => handleSetRotated(!rotated)}
             >
               {rotated ? "Reset orientation" : `Rotate ${rotationStep}°`}
             </ActionButton>
@@ -214,7 +235,14 @@ export function CardInspector({
       )}
       {!inDialog && (
         <div className={s.inspectorHeader}>
-          <h2 className={stageStyles.inspectorTitle}>{card.name}</h2>
+          <div className={s.inspectorTitleGroup}>
+            <h2 className={stageStyles.inspectorTitle}>{display.primary}</h2>
+            {display.oracleSubtitle && (
+              <p className={s.inspectorOracleSubtitle}>
+                {display.oracleSubtitle}
+              </p>
+            )}
+          </div>
           <span
             className={s.copiesBadge}
             aria-label={
@@ -244,6 +272,10 @@ export function CardInspector({
                 ]
               : []),
           ];
+          const rowFlavor = resolveCardDisplayName(
+            card.name,
+            owned.flavorName,
+          );
           return {
             id: owned.id,
             primaryLabel: (
@@ -263,6 +295,12 @@ export function CardInspector({
                   </>
                 ) : !hasSet ? (
                   <span>{printingLabel(owned)}</span>
+                ) : null}
+                {rowFlavor.oracleSubtitle ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className={s.rowFlavorName}>{rowFlavor.primary}</span>
+                  </>
                 ) : null}
               </span>
             ),

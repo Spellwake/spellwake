@@ -8,6 +8,7 @@ import {
   type CardQuery,
   type Rarity,
 } from "../collection/card-sources";
+import { resolveCardDisplayName } from "../data/card-display-name";
 import { stripLeadingSetName } from "../data/sealed-product-name";
 import { isUniversesBeyondSet } from "../data/universes-beyond";
 
@@ -24,6 +25,8 @@ export type ListingCard = {
   /** The card's identity, for search and the filters. */
   cardId: string;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   setCode: string | null;
   setName: string;
   number: string | null;
@@ -285,11 +288,13 @@ export type ListingsSource =
 export type ReadyListings = Extract<ListingsSource, { status: "ready" }>;
 
 export const listingName = (item: ListingItem): string =>
-  item.kind === "card" ? item.name : item.product;
+  item.kind === "card"
+    ? resolveCardDisplayName(item.name, item.flavorName).inlineText
+    : item.product;
 /** Product display name when the set name is already rendered alongside it. */
 export const displayListingName = (item: ListingItem): string =>
   item.kind === "card"
-    ? item.name
+    ? resolveCardDisplayName(item.name, item.flavorName).inlineText
     : stripLeadingSetName(item.setName, item.product);
 export const quantityLabel = (item: ListingItem, quantity: number): string =>
   item.kind === "pack"

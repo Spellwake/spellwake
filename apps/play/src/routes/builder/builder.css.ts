@@ -514,6 +514,10 @@ export const cardName = style({
     },
   },
 });
+export const cardOracleAlias = style({
+  color: t.ink.muted,
+  fontWeight: 400,
+});
 export const cardType = style({
   "@container": {
     [ONE_PANE]: { display: "none" },

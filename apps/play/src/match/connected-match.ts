@@ -784,8 +784,15 @@ export function useConnectedMatch(
     if (!customFaceByRevisionId.size) return cataloguePrints;
     const combined = new Map(cataloguePrints);
     for (const [id, url] of customFaceByRevisionId) {
+      if (id.endsWith(":1")) continue;
       const finish = customFinishes.current.get(id);
-      if (finish) combined.set("custom:" + id, customMatchPrint(finish, url));
+      const backUrl = customFaceByRevisionId.get(`${id}:1`) ?? null;
+      if (finish || backUrl) {
+        combined.set(
+          "custom:" + id,
+          customMatchPrint(finish ?? "nonfoil", url, backUrl),
+        );
+      }
     }
     return combined;
   }, [cataloguePrints, customFaceByRevisionId]);

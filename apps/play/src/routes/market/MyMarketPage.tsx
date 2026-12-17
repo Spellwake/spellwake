@@ -29,6 +29,7 @@ import {
   type OpenPredictionOrder,
   type PredictionsSource,
 } from "../../market/prediction-sources";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import { SetBadge } from "../../components/SetBadge";
 import {
@@ -832,7 +833,13 @@ export function MyMarketPage({
                     <>
                       Cancel your{" "}
                       {cancellingPredictionOrder.side === "yes" ? "Yes" : "No"}{" "}
-                      order on {cancellingPredictionOrder.prediction.card.name}{" "}
+                      order on{" "}
+                      {
+                        resolveCardDisplayName(
+                          cancellingPredictionOrder.prediction.card.name,
+                          cancellingPredictionOrder.prediction.card.flavorName,
+                        ).inlineText
+                      }{" "}
                       and refund{" "}
                       <span className={s.inlineCoin}>
                         <CoinAmount

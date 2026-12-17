@@ -313,6 +313,13 @@ export const name = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
 });
+export const oracleSubtitle = style({
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: t.ink.muted,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
 /** Top-right sparkle notification dot for newly acquired cards in the grid. */
 export const newCardDot = style({
   top: "-3px",
@@ -608,6 +615,27 @@ export const inspectorHeader = style({
   selectors: {
     [`${inspectorBody}[data-in-dialog] &`]: { display: "none" },
   },
+});
+export const inspectorTitleGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "3px",
+  minWidth: 0,
+});
+export const inspectorOracleSubtitle = style({
+  margin: 0,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: t.ink.muted,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+export const rowFlavorName = style({
+  font: `400 ${t.type.xs}/1.25 ${t.font.face}`,
+  color: t.ink.secondary,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
 export const copiesBadge = style({
   flexShrink: 0,

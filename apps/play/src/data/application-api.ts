@@ -608,6 +608,7 @@ export class ApplicationApi {
         name: string;
         state: "resolved" | "missing" | "ambiguous";
         definitionId: string | null;
+        printingId?: string | null | undefined;
       }>;
     }>
   > {
@@ -620,6 +621,7 @@ export class ApplicationApi {
           name: z.string(),
           state: z.enum(["resolved", "missing", "ambiguous"]),
           definitionId: identifierSchema.nullable(),
+          printingId: identifierSchema.nullable().optional(),
         }),
       ),
     });

@@ -43,6 +43,7 @@ import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import {
   deckPrintingChoices,
   printingChoice,
@@ -1269,9 +1270,21 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           count: String(group.count),
           entries: group.entries.map((entry) => {
             const card = find(entry.name);
-            const printingFace = entry.card?.printingId
-              ? deckPrintings.get(entry.card.printingId)?.faceUrl
-              : null;
+            const printingChoiceEntry = entry.card?.printingId
+              ? deckPrintings.get(entry.card.printingId)
+              : undefined;
+            const matchingSearchPrinting = entry.card?.printingId
+              ? search.results.find(
+                  (found) => found.card?.printingId === entry.card?.printingId,
+                )
+              : undefined;
+            const printingFace =
+              printingChoiceEntry?.faceUrl ??
+              matchingSearchPrinting?.facts?.faceUrl ??
+              null;
+            const flavorName = printingChoiceEntry
+              ? (printingChoiceEntry.flavorName ?? null)
+              : (matchingSearchPrinting?.facts?.flavorName ?? null);
             const artUrl =
               (printingFace ? toArtCropUrl(printingFace) : null) ??
               card?.artUrl ??
@@ -1280,6 +1293,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             return {
               id: entry.id,
               name: entry.name,
+              ...(flavorName ? { flavorName } : {}),
               quantity: entry.quantity,
               removeOnDecrease: copiesOf(entry) === 1n,
               canIncrease:
@@ -1309,6 +1323,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         shownGroups,
         find,
         deckPrintings,
+        search.results,
         section,
         format,
         draft.lines,
@@ -1419,6 +1434,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             found.customCardRevisionId ??
             found.name,
           name: found.name,
+          ...(found.facts?.flavorName
+            ? { flavorName: found.facts.flavorName }
+            : {}),
           type: found.facts?.type ?? "",
           artUrl: found.facts?.artUrl ?? null,
           faceUrl: found.facts?.faceUrl ?? null,
@@ -1735,6 +1753,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           previewCard || (inspectorCardUrl && previewName)
             ? {
                 url: inspectorCardUrl,
+                backUrl:
+                  matchedPrinting?.backUrl ?? previewCard?.backUrl ?? null,
                 name: previewCard?.name ?? previewName ?? "",
                 setCode: matchedPrinting
                   ? matchedPrinting.setCode
@@ -1758,7 +1778,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       >
         {hover && (
           <div className={boardStyle.hoverInfo}>
-            {previewName}
+            {resolveCardDisplayName(
+              previewName ?? "",
+              matchedPrinting?.flavorName ?? previewCard?.flavorName,
+            ).inlineText}
             <div className={boardStyle.note}>{previewCard?.type}</div>
           </div>
         )}
@@ -2183,14 +2206,40 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           setQuantityError(null);
           if (source === "click") setPane("inspector");
         }}
-        onAdd={(item, destination = section) =>
+        onAdd={(item, destination = section) => {
+          if (item.raw.card?.printingId && item.raw.facts) {
+            const defId = item.raw.card.definitionId;
+            const pid = item.raw.card.printingId;
+            const facts = item.raw.facts;
+            const syntheticChoice: PrintingChoice = {
+              printingId: pid,
+              flavorName: facts.flavorName ?? null,
+              faceUrl: facts.faceUrl ?? null,
+              backUrl: facts.backUrl ?? null,
+              finish: facts.finish ?? "Nonfoil",
+              promoTypes: facts.promoTypes ?? null,
+              setCode: facts.printing?.set ?? null,
+              layout: facts.layout ?? null,
+              setName: null,
+              collectorNumber: facts.printing?.number ?? null,
+              ownedCopies: null,
+            };
+            setChoicesByDefId((prev) => {
+              const existing = prev[defId];
+              if (existing?.some((c) => c.printingId === pid)) return prev;
+              return {
+                ...prev,
+                [defId]: existing ? [...existing, syntheticChoice] : [syntheticChoice],
+              };
+            });
+          }
           add(
             item.name,
             destination,
             item.raw.card,
             item.raw.customCardRevisionId,
-          )
-        }
+          );
+        }}
       />
     </BuilderShell>
   );

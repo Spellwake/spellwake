@@ -116,11 +116,13 @@ function toBuyOrderTargets(
         kind: "card",
         cardId: card.definitionId,
         name: card.name,
+        ...(card.flavorName ? { flavorName: card.flavorName } : {}),
         setName: card.setName || card.setCode.toUpperCase() || "MTG",
         setCode: card.setCode ? card.setCode.toUpperCase() : null,
         number: null,
         finish: fullFinishLabel,
         promoTypes: null,
+        layout: card.layout ?? null,
         rarity:
           card.rarity === "common" ||
           card.rarity === "uncommon" ||

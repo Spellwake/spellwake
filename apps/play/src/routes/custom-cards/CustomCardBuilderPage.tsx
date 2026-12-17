@@ -1672,9 +1672,14 @@ export function CustomCardBuilderPage({
                   name={activeFace.name || "Untitled Card"}
                   finish={activePrinting.finish}
                   layout={layout}
-                  typeLine={activeFace.typeLine}
+                  typeLine={faces.map((f) => f.typeLine).filter(Boolean).join(" // ") || activeFace.typeLine}
                   rotation={previewRotation}
                   flipped={isFlippable && faceIndex === 1}
+                  onFlippedChange={
+                    isFlippable
+                      ? (next) => setFaceIndex(next ? 1 : 0)
+                      : undefined
+                  }
                   size="builder"
                 />
                 {isFlippable && (

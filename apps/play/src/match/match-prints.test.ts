@@ -87,6 +87,30 @@ describe("match printings", () => {
     expect(print("foil", ["manafoil"]).treatment.patternKind).toBe("mana_foil");
     expect(print("foil", ["stepandcompleat"]).treatment.patternKind).toBe("step_and_compleat");
   });
+
+  test("resolves Scryfall backUrl for DFC and Battle layouts and preserves custom backUrl", () => {
+    const battle = matchPrint({
+      externalPrintingRef: "scryfall:12345678-1234-1234-1234-123456789abc",
+      layout: "transform",
+      finish: "nonfoil",
+    });
+    expect(battle.url).toBe(
+      "https://cards.scryfall.io/normal/front/1/2/12345678-1234-1234-1234-123456789abc.jpg",
+    );
+    expect(battle.backUrl).toBe(
+      "https://cards.scryfall.io/normal/back/1/2/12345678-1234-1234-1234-123456789abc.jpg",
+    );
+    expect(
+      matchPrint({
+        externalPrintingRef: "scryfall:12345678-1234-1234-1234-123456789abc",
+        layout: "normal",
+        finish: "nonfoil",
+      }).backUrl,
+    ).toBeNull();
+    expect(
+      customMatchPrint("nonfoil", "blob:front", "blob:back").backUrl,
+    ).toBe("blob:back");
+  });
 });
 
 describe("materialized token scans", () => {

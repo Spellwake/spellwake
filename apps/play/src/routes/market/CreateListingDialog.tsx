@@ -214,7 +214,7 @@ export function CreateListingDialog({
     for (const target of localMatches) {
       const key =
         target.item.kind === "card"
-          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
+          ? `${target.item.name.toLowerCase()}::${(target.item.flavorName ?? "").toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
           : target.assetId;
       seenKeys.add(key);
       combined.push(target);
@@ -222,7 +222,7 @@ export function CreateListingDialog({
     for (const target of catalogSearch.results) {
       const key =
         target.item.kind === "card"
-          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
+          ? `${target.item.name.toLowerCase()}::${(target.item.flavorName ?? "").toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
           : target.assetId;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);

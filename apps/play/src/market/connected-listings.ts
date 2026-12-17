@@ -358,10 +358,15 @@ export function useConnectedListings(): ListingsSource {
           legality[k.toLowerCase()] = v.toLowerCase();
         }
       }
+      const flavorName =
+        printing.flavorName ??
+        metadataIndex.byPrinting.get(printing.id)?.flavorName ??
+        null;
       return {
         kind: "card",
         cardId: printing.definitionId,
         name: cardMeta.name,
+        ...(flavorName ? { flavorName } : {}),
         setCode: printing.set.code?.toUpperCase() ?? null,
         setName: printing.set.name,
         number: printing.collectorNumber,

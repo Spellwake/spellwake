@@ -14,6 +14,7 @@ export const cardMetadataSchema = z.object({
   definitionId: identifierSchema,
   oracleRef: z.string(),
   name: z.string(),
+  flavorName: z.string().nullable().optional(),
   externalPrintingRef: z.string(),
   rarity: z.string(),
   finish: z.string(),

@@ -25,7 +25,11 @@ const fixtureCardSchema = z.object({
 
 export type BuilderCard = {
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   faceUrl: string;
+  /** Optional back-face URL for double-faced cards (Transform, MDFC, Battle, Reversible). */
+  backUrl?: string | null;
   artUrl: string;
   /** Mana symbols in printed order, such as ["1", "R"]. */
   cost: readonly string[];

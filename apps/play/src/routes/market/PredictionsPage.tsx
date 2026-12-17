@@ -36,6 +36,7 @@ import {
   type CardQuery,
 } from "../../collection/card-sources";
 import { CONSTRUCTED_FORMAT_NAMES } from "../../data/formats";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
@@ -277,6 +278,7 @@ function PredictionInspector({
             typeLine={prediction.card.type}
             collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
+            showControls
             hideFinishTag
           />
         </div>
@@ -1192,7 +1194,10 @@ export function PredictionsPage({
       {isCompact && ready && selected && (
         <Dialog
           open={isInspecting}
-          title={selected.card.name}
+          title={
+            resolveCardDisplayName(selected.card.name, selected.card.flavorName)
+              .inlineText
+          }
           onClose={() => {
             ready.dismissCommandFailure();
             setIsInspecting(false);

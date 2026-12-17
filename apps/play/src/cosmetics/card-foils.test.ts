@@ -5,6 +5,8 @@ import {
   layoutRotationStep,
   originalFoilFrame,
   parseCardTreatment,
+  resolveBackFaceUrl,
+  splitFaceNames,
   visibleFinishLabel,
   zoomAutoRotation,
 } from "./card-foils";
@@ -149,7 +151,61 @@ describe("18-shader card foil treatment mapper", () => {
     expect(layoutRotationStep("split")).toBe(90);
     expect(layoutRotationStep("planar")).toBe(90);
     expect(layoutRotationStep("normal", "Battle - Siege")).toBe(90);
+    expect(
+      layoutRotationStep(
+        "transform",
+        "Battle — Siege // Legendary Creature — Dinosaur",
+        false,
+      ),
+    ).toBe(90);
+    expect(
+      layoutRotationStep(
+        "transform",
+        "Battle — Siege // Legendary Creature — Dinosaur",
+        true,
+      ),
+    ).toBeNull();
     expect(layoutRotationStep("normal", "Instant")).toBeNull();
+  });
+
+  test("resolveBackFaceUrl and splitFaceNames handle official DFCs, Battles, and custom backs", () => {
+    expect(
+      resolveBackFaceUrl({
+        layout: "transform",
+        externalPrintingRef: "scryfall:0f7585c8-9e21-4eef-afc1-2852de23db2f",
+      }),
+    ).toBe(
+      "https://cards.scryfall.io/normal/back/0/f/0f7585c8-9e21-4eef-afc1-2852de23db2f.jpg",
+    );
+    expect(
+      resolveBackFaceUrl({
+        layout: "modal_dfc",
+        imageUrl:
+          "https://cards.scryfall.io/normal/front/a/b/ab7585c8-9e21-4eef-afc1-2852de23db2f.jpg?123",
+      }),
+    ).toBe(
+      "https://cards.scryfall.io/normal/back/a/b/ab7585c8-9e21-4eef-afc1-2852de23db2f.jpg?123",
+    );
+    expect(
+      resolveBackFaceUrl({
+        backImageRef: "blob:custom-back",
+        layout: "normal",
+      }),
+    ).toBe("blob:custom-back");
+    expect(
+      resolveBackFaceUrl({
+        layout: "normal",
+        externalPrintingRef: "scryfall:0f7585c8-9e21-4eef-afc1-2852de23db2f",
+      }),
+    ).toBeNull();
+    expect(splitFaceNames("Invasion of Ikoria // Zilortha, Apex of Ikoria")).toEqual({
+      front: "Invasion of Ikoria",
+      back: "Zilortha, Apex of Ikoria",
+    });
+    expect(splitFaceNames("Rhystic Study")).toEqual({
+      front: "Rhystic Study",
+      back: null,
+    });
   });
 
   test("zoomAutoRotation rotates sideways layouts 90 degrees and keeps upright faces at 0", () => {

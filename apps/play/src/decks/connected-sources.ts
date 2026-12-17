@@ -379,17 +379,25 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         ) {
           const ownedPrintingsByDef = new Map<
             string,
-            { printingId: string; available: number }[]
+            { printingId: string; available: number; flavorName?: string | null }[]
           >();
           const unlimitedBasicPrintingByDef = new Map<string, string>();
           for (const card of collectionCardsForImport.cards) {
-            const ownedList: { printingId: string; available: number }[] = [];
+            const ownedList: {
+              printingId: string;
+              available: number;
+              flavorName?: string | null;
+            }[] = [];
             for (const p of card.printings) {
               if (p.isUnlimitedBasic) {
                 unlimitedBasicPrintingByDef.set(card.id, p.id);
               }
               if (p.copies > 0) {
-                ownedList.push({ printingId: p.id, available: p.copies });
+                ownedList.push({
+                  printingId: p.id,
+                  available: p.copies,
+                  flavorName: p.flavorName ?? null,
+                });
               }
             }
             if (ownedList.length > 0) {
@@ -400,6 +408,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             found.entries,
             { ownedPrintingsByDef, unlimitedBasicPrintingByDef },
             found.totalCount,
+            found.flexibleFlavorPrintings,
           );
           entriesToImport = reconciled.entries;
           importedCount = reconciled.importedCount;
@@ -499,9 +508,41 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                 if (deckMeta.faceCard) {
                   const needle = deckMeta.faceCard.name.trim().toLowerCase();
                   for (const [defId, card] of metaByDef.entries()) {
-                    if (card.name.trim().toLowerCase() === needle) {
+                    if (
+                      card.name.trim().toLowerCase() === needle ||
+                      card.flavorName?.trim().toLowerCase() === needle
+                    ) {
                       faceCardId = defId;
                       break;
+                    }
+                  }
+                  if (!faceCardId && typeof services.api.resolveCardNames === "function") {
+                    const resolvedFace = await services.api.resolveCardNames(
+                      bearer,
+                      [deckMeta.faceCard.name],
+                    );
+                    const faceItem =
+                      resolvedFace.status === "success"
+                        ? resolvedFace.data.items[0]
+                        : undefined;
+                    if (
+                      faceItem?.state === "resolved" &&
+                      faceItem.definitionId &&
+                      entriesToImport.some(
+                        (entry) => entry.definitionId === faceItem.definitionId,
+                      )
+                    ) {
+                      faceCardId = faceItem.definitionId;
+                      if (
+                        faceItem.printingId &&
+                        entriesToImport.some(
+                          (entry) =>
+                            entry.definitionId === faceItem.definitionId &&
+                            entry.printingId === faceItem.printingId,
+                        )
+                      ) {
+                        facePrintingId = faceItem.printingId;
+                      }
                     }
                   }
                   if (faceCardId && deckMeta.faceCard.setCode) {

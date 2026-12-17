@@ -1,5 +1,6 @@
 import type { CardMetadata } from "@spellwake/application-contracts";
 import type { CardColor } from "../collection/card-sources";
+import { resolveBackFaceUrl } from "../cosmetics/card-foils";
 import type { BuilderCard } from "./builder-catalogue";
 import { scryfallImage, toArtCropUrl } from "./scryfall-images";
 
@@ -179,9 +180,17 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
     legalities[formatKey.toLowerCase()] = value.toLowerCase();
   }
 
+  const backUrl = resolveBackFaceUrl({
+    externalPrintingRef: meta.externalPrintingRef,
+    layout: meta.layout,
+    imageUrl: faceUrl,
+  });
+
   return {
     name: meta.name,
+    ...(meta.flavorName ? { flavorName: meta.flavorName } : {}),
     faceUrl,
+    ...(backUrl ? { backUrl } : {}),
     artUrl,
     cost: chars.cost,
     manaValue: chars.manaValue ?? 0,

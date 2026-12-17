@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Minus, Plus, Trash2 } from "@spellwake/ui/icons";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import { CardCostPips } from "../CardSearchPane";
 import type { BuilderListItem, BuilderListPaneProps } from "./BuilderListPane";
 import * as s from "../../routes/builder/builder.css";
@@ -13,6 +14,7 @@ export function BuilderListRowContent<T extends BuilderListItem>({
   entry: T;
   selectionControl?: ReactNode;
 }) {
+  const display = resolveCardDisplayName(entry.name, entry.flavorName);
   return (
     <>
       {selectionControl ??
@@ -72,7 +74,12 @@ export function BuilderListRowContent<T extends BuilderListItem>({
         <span className={s.thumb} aria-hidden="true" />
       )}
       <span className={s.cardNameGroup}>
-        <span className={s.cardName}>{entry.name}</span>
+        <span className={s.cardName} title={display.inlineText}>
+          {display.primary}
+          {display.oracleSubtitle ? (
+            <span className={s.cardOracleAlias}> ({display.oracleSubtitle})</span>
+          ) : null}
+        </span>
         {!entry.invalidMark && entry.statusMark}
       </span>
       <span className={s.cardType}>{entry.subLabel ?? ""}</span>

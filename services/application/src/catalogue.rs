@@ -38,6 +38,8 @@ pub struct PrintingSummary {
     #[serde(deserialize_with = "Option::deserialize")]
     pub language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flavor_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promo_types: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_effects: Option<Vec<String>>,
@@ -123,6 +125,10 @@ impl PrintingSummary {
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
             })
+            || self
+                .flavor_name
+                .as_ref()
+                .is_some_and(|value| !text(value, 256))
             || self
                 .promo_types
                 .as_ref()
@@ -322,6 +328,12 @@ pub struct CardNameResolutionItem {
     pub state: CardNameResolutionState,
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     pub definition_id: Option<Uuid>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::identifiers::nullable_uuid"
+    )]
+    pub printing_id: Option<Uuid>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -339,12 +351,14 @@ impl CardNameResolutionPage {
             }
             match item.state {
                 CardNameResolutionState::Resolved => {
-                    if item.definition_id.is_none_or(|id| id.is_nil()) {
+                    if item.definition_id.is_none_or(|id| id.is_nil())
+                        || item.printing_id.is_some_and(|id| id.is_nil())
+                    {
                         return Err("invalid");
                     }
                 }
                 CardNameResolutionState::Missing | CardNameResolutionState::Ambiguous => {
-                    if item.definition_id.is_some() {
+                    if item.definition_id.is_some() || item.printing_id.is_some() {
                         return Err("invalid");
                     }
                 }
@@ -377,6 +391,7 @@ mod tests {
                 finish: "\\".repeat(64),
                 collector_number: Some("💠".repeat(128)),
                 language: Some("a".repeat(16)),
+                flavor_name: Some("Godzilla, King of the Monsters".to_owned()),
                 promo_types: Some(vec!["galaxyfoil".to_owned()]),
                 frame_effects: Some(vec!["extendedart".to_owned()]),
                 border_color: Some("borderless".to_owned()),
@@ -436,5 +451,89 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn name_resolution_page_accepts_optional_printing_id_for_flavor_matches_only_when_resolved() {
+        let def_id = Uuid::new_v4();
+        let printing_id = Uuid::new_v4();
+        let request = CardNameLookup {
+            names: vec![
+                "Godzilla, King of the Monsters".into(),
+                "Lightning Bolt".into(),
+                "Missing".into(),
+            ],
+        };
+        let valid = CardNameResolutionPage {
+            items: vec![
+                CardNameResolutionItem {
+                    name: "Godzilla, King of the Monsters".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: Some(printing_id),
+                },
+                CardNameResolutionItem {
+                    name: "Lightning Bolt".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Missing".into(),
+                    state: CardNameResolutionState::Missing,
+                    definition_id: None,
+                    printing_id: None,
+                },
+            ],
+        };
+        assert!(valid.validate(&request).is_ok());
+
+        let invalid_nil = CardNameResolutionPage {
+            items: vec![
+                CardNameResolutionItem {
+                    name: "Godzilla, King of the Monsters".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: Some(Uuid::nil()),
+                },
+                CardNameResolutionItem {
+                    name: "Lightning Bolt".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Missing".into(),
+                    state: CardNameResolutionState::Missing,
+                    definition_id: None,
+                    printing_id: None,
+                },
+            ],
+        };
+        assert!(invalid_nil.validate(&request).is_err());
+
+        let invalid_missing_with_printing = CardNameResolutionPage {
+            items: vec![
+                CardNameResolutionItem {
+                    name: "Godzilla, King of the Monsters".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Lightning Bolt".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Missing".into(),
+                    state: CardNameResolutionState::Missing,
+                    definition_id: None,
+                    printing_id: Some(printing_id),
+                },
+            ],
+        };
+        assert!(invalid_missing_with_printing.validate(&request).is_err());
     }
 }

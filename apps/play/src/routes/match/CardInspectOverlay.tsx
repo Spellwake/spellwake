@@ -1,6 +1,11 @@
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { RefreshCw, RotateCw } from "@spellwake/ui/icons";
+import {
+  layoutRotationStep,
+  resolveBackFaceUrl,
+} from "../../cosmetics/card-foils";
 import {
   StageZoomOverlay,
   ZoomCardFace,
@@ -95,13 +100,82 @@ export function CardInspectOverlay({
       ? object.identity.characteristics.typeLine
       : undefined;
   const print = object ? visiblePrint(prints, object) : undefined;
+  // Prefer the full combined card definition typeLine (e.g. "Battle — Siege // Creature")
+  // so flipping preview back to the front face of a transformed Battle still knows it is a Battle.
+  const fullTypeLine = print?.typeLine ?? knownTypeLine;
+  const isTransformedOnTable = Boolean(object?.transformFace?.backFaceUp);
+  const [inspectFaceState, setInspectFaceState] = useState<{
+    handle: string | undefined;
+    tableBack: boolean;
+    peekFlipped: boolean;
+    manualRotation: 0 | 90 | 180 | 270 | undefined;
+  }>({
+    handle,
+    tableBack: isTransformedOnTable,
+    peekFlipped: isTransformedOnTable,
+    manualRotation: undefined,
+  });
+  const faceStateMatches =
+    inspectFaceState.handle === handle &&
+    inspectFaceState.tableBack === isTransformedOnTable;
+  const peekFlipped = faceStateMatches
+    ? inspectFaceState.peekFlipped
+    : isTransformedOnTable;
+  const manualRotation = faceStateMatches
+    ? inspectFaceState.manualRotation
+    : undefined;
+
+  // Resolve front & back face URLs so players can preview the other side of any
+  // double-faced card or Battle without mutating game state.
+  const frontArtUrl =
+    object?.identity.kind === "concealed"
+      ? (artUrl ?? faceDownScryfallUrl(object.faceDown))
+      : (print?.url ?? artUrl);
+  const backArtUrl =
+    object?.identity.kind === "known"
+      ? (print?.backUrl ??
+          resolveBackFaceUrl({
+            layout: print?.layout,
+            imageUrl: frontArtUrl,
+          }))
+      : null;
+  const hasBackFace = Boolean(backArtUrl && backArtUrl !== frontArtUrl);
+  const effectiveFlipped = hasBackFace && peekFlipped;
+  const rotationStep = object
+    ? layoutRotationStep(print?.layout, fullTypeLine, effectiveFlipped)
+    : null;
   const autoRotation = object
     ? resolveZoomCardRotation({
+        rotation: manualRotation,
         layout: print?.layout,
-        typeLine: knownTypeLine,
+        typeLine: fullTypeLine,
+        flipped: effectiveFlipped,
       })
     : 0;
   const isSideways = autoRotation === 90 || autoRotation === 270;
+  const hasInspectTools = hasBackFace || rotationStep !== null;
+  const hasBottomBar = hasActions || hasInspectTools;
+
+  const togglePeekFlip = (): void => {
+    if (!hasBackFace || !object) return;
+    setInspectFaceState({
+      handle,
+      tableBack: isTransformedOnTable,
+      peekFlipped: !effectiveFlipped,
+      manualRotation: undefined,
+    });
+  };
+
+  const toggleInspectRotate = (): void => {
+    if (rotationStep === null) return;
+    setInspectFaceState({
+      handle,
+      tableBack: isTransformedOnTable,
+      peekFlipped: effectiveFlipped,
+      manualRotation: autoRotation === rotationStep ? 0 : rotationStep,
+    });
+  };
+
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) {
@@ -121,9 +195,9 @@ export function CardInspectOverlay({
           80,
           112,
         );
-      const stack = (hasDetails || hasActions) && window.matchMedia(s.stackDetails).matches;
+      const stack = (hasDetails || hasBottomBar) && window.matchMedia(s.stackDetails).matches;
       setStacked(stack);
-      const clearance = hasActions ? Math.min(184, 124 + window.innerHeight * 0.085) : 100;
+      const clearance = hasBottomBar ? Math.min(184, 124 + window.innerHeight * 0.085) : 100;
       const next = computeZoomOrigin(rect, {
         maxWidth: hasDetails && !stack
           ? isSideways
@@ -141,7 +215,7 @@ export function CardInspectOverlay({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [handle, sourceRect, hasActions, hasDetails, panelHeight, isSideways]);
+  }, [handle, sourceRect, hasBottomBar, hasDetails, panelHeight, isSideways]);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -160,16 +234,42 @@ export function CardInspectOverlay({
 
   useEffect(() => {
     if (!handle) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!origin) onClose();
-      else setClosing(true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!origin) onClose();
+        else setClosing(true);
+        return;
+      }
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        (event.target instanceof HTMLElement &&
+          (event.target.tagName === "INPUT" ||
+            event.target.tagName === "TEXTAREA" ||
+            event.target.tagName === "SELECT" ||
+            event.target.isContentEditable))
+      ) {
+        return;
+      }
+      const lower = event.key.toLowerCase();
+      if (lower === "f" && hasBackFace) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) togglePeekFlip();
+        return;
+      }
+      if (lower === "r" && rotationStep !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleInspectRotate();
+      }
     };
-    window.addEventListener("keydown", onEscape, true);
-    return () => window.removeEventListener("keydown", onEscape, true);
-  }, [handle, origin, onClose]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  });
 
   if (!object) return null;
   const dismiss = () => {
@@ -221,7 +321,7 @@ export function CardInspectOverlay({
         </div>
       )}
 
-      {origin && hasActions && (
+      {origin && hasBottomBar && (
         <div
           className={sheet.inspectActionRow}
           style={stacked ? undefined : {
@@ -260,6 +360,32 @@ export function CardInspectOverlay({
                 {item.label}
               </button>
             ))}
+          {hasBackFace && (
+            <button
+              type="button"
+              className={sheet.inspectActionButton}
+              aria-pressed={effectiveFlipped}
+              onClick={togglePeekFlip}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              <span>{effectiveFlipped ? "Show front" : "Flip preview"}</span>
+            </button>
+          )}
+          {rotationStep !== null && (
+            <button
+              type="button"
+              className={sheet.inspectActionButton}
+              aria-pressed={autoRotation === rotationStep}
+              onClick={toggleInspectRotate}
+            >
+              <RotateCw size={16} aria-hidden="true" />
+              <span>
+                {autoRotation === rotationStep
+                  ? "Upright"
+                  : `Rotate ${rotationStep}°`}
+              </span>
+            </button>
+          )}
         </div>
       )}
     </>
@@ -336,24 +462,22 @@ export function CardInspectOverlay({
           ariaLabel={title}
           isOpen={!closing}
           origin={origin}
+          initialRotateOffset={-(autoRotation === 270 ? -90 : autoRotation)}
           onClose={dismiss}
           onExitComplete={onClose}
           onArrive={() => setArrived(true)}
         >
           {(() => {
-            const resolvedArtUrl =
-              artUrl ??
-              (object.identity.kind === "concealed"
-                ? faceDownScryfallUrl(object.faceDown)
-                : undefined);
-            return resolvedArtUrl ? (
+            return frontArtUrl ? (
             <ZoomCardFace card={{
-              url: resolvedArtUrl,
+              url: frontArtUrl,
+              backUrl: backArtUrl,
               name: title,
               finish: print?.finish,
               setCode: print?.setCode,
               layout: print?.layout,
-              typeLine: knownTypeLine,
+              typeLine: fullTypeLine,
+              flipped: effectiveFlipped,
               rotation: autoRotation,
               collectorNumber: print?.collectorNumber,
               promoTypes: print?.promoTypes,

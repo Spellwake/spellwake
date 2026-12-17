@@ -23,6 +23,7 @@ import {
 } from "@spellwake/ui/icons";
 import { dividerBottom } from "@spellwake/ui/tokens";
 import { BuilderListRowContent } from "./BuilderListRowContent";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import { CardCostPips } from "../CardSearchPane";
 import type {
   BuilderListGroup,
@@ -282,6 +283,7 @@ export function DeckBoard<T extends BuilderListItem>({
         {checked && <Check />}
       </span>
     ) : null;
+    const display = resolveCardDisplayName(name, entry.flavorName);
     const matches = bucket !== null && entryCurveBucketIndex(entry) === bucket;
     const ids = targets(id);
     const actions = (
@@ -404,7 +406,15 @@ export function DeckBoard<T extends BuilderListItem>({
             ) : (
               <span />
             )}
-            <span className={s.cardName}>{name}</span>
+            <span className={s.cardName} title={display.inlineText}>
+              {display.primary}
+              {display.oracleSubtitle ? (
+                <span className={s.cardOracleAlias}>
+                  {" "}
+                  ({display.oracleSubtitle})
+                </span>
+              ) : null}
+            </span>
             <span className={b.cost}>
               {entry.invalidMark ?? entry.statusMark}
               <CardCostPips cost={entry.cost} />
@@ -413,7 +423,7 @@ export function DeckBoard<T extends BuilderListItem>({
         ) : (
           <>
             <span aria-hidden="true" className={s.stackCardFallback}>
-              {name}
+              {display.inlineText}
             </span>
             {entry.faceUrl && (
               <img

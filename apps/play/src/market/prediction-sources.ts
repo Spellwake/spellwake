@@ -11,6 +11,7 @@ import {
   type CardQuery,
   type Rarity,
 } from "../collection/card-sources";
+import { resolveCardDisplayName } from "../data/card-display-name";
 import type { BookSummary } from "./prediction-book-quote";
 
 export type Side = "yes" | "no";
@@ -21,6 +22,8 @@ export type Outcome = "yes" | "no" | "void";
 export interface PrintingLabel {
   printingId: string;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   setCode: string | null;
   setName?: string | null;
   collectorNumber?: string | null;
@@ -134,16 +137,20 @@ export function usd(text: string): string {
 
 /** The question in words, from the exact card and terms. */
 export function questionOf(prediction: {
-  card: { name: string };
+  card: { name: string; flavorName?: string | null };
   targetUsd: string;
   condition: Condition;
   deadline: string;
 }): string {
+  const cardLabel = resolveCardDisplayName(
+    prediction.card.name,
+    prediction.card.flavorName,
+  ).inlineText;
   const price = usd(prediction.targetUsd);
   const day = shortDay(prediction.deadline);
   return prediction.condition === "reached_by"
-    ? `Will ${prediction.card.name} reach ${price} by ${day}?`
-    : `Will ${prediction.card.name} be at least ${price} on ${day}?`;
+    ? `Will ${cardLabel} reach ${price} by ${day}?`
+    : `Will ${cardLabel} be at least ${price} on ${day}?`;
 }
 
 /** "DMU #369 · Borderless · Textured Foil" or "M11 · Nonfoil". */
@@ -226,6 +233,7 @@ export function matchPredictions(
   return predictions.filter((prediction) =>
     [
       prediction.card.name,
+      prediction.card.flavorName ?? "",
       prediction.card.setCode ?? "",
       prediction.card.setName ?? "",
       questionOf(prediction),

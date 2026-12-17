@@ -693,6 +693,7 @@ export function ListingsPage({
               typeLine={selected.item.type}
               collectorNumber={selected.item.number}
               promoTypes={selected.item.promoTypes ?? null}
+              showControls
               hideFinishTag
             />
           ) : (

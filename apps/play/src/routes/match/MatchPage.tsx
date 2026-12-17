@@ -857,21 +857,26 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     }
   }, [combat.confirmed, snapshot.turn?.step]);
 
-  const artFor = (obj: PlayerObject): string | undefined =>
-    obj.identity.kind !== "known"
-      ? undefined
-      : ((obj.identity.customCardRevisionId
-          ? ((obj.transformFace?.backFaceUp
-              ? source.customFaceByRevisionId?.get(
-                  `${obj.identity.customCardRevisionId}:1`,
-                )
-              : undefined) ??
-            source.customFaceByRevisionId?.get(
-              obj.identity.customCardRevisionId,
-            ))
+  const artFor = (obj: PlayerObject): string | undefined => {
+    if (obj.identity.kind !== "known") return undefined;
+    const customUrl = obj.identity.customCardRevisionId
+      ? ((obj.transformFace?.backFaceUp
+          ? source.customFaceByRevisionId?.get(
+              `${obj.identity.customCardRevisionId}:1`,
+            )
           : undefined) ??
-        visiblePrint(prints, obj)?.url ??
-        source.faceByName?.get(obj.identity.characteristics.name));
+        source.customFaceByRevisionId?.get(obj.identity.customCardRevisionId))
+      : undefined;
+    if (customUrl) return customUrl;
+    const print = visiblePrint(prints, obj);
+    if (obj.transformFace?.backFaceUp && print?.backUrl) {
+      return print.backUrl;
+    }
+    return (
+      print?.url ??
+      source.faceByName?.get(obj.identity.characteristics.name)
+    );
+  };
 
   const damage = useDamage(activeDecision ?? null, source, (handle) => {
     const object = objectByHandle.get(handle);

@@ -3,6 +3,7 @@ import {
   originalFoilFrame,
   parseBorderColor,
   parseCardTreatment,
+  resolveBackFaceUrl,
 } from "../cosmetics/card-foils";
 import { tokenKey } from "../data/token-key";
 import tokenPrints from "../data/token-prints.json";
@@ -20,17 +21,28 @@ export function matchPrint(
     | "layout"
   > & {
     set?: Pick<PrintingSummary["set"], "code">;
-    collectorNumber?: string | null;
+    collectorNumber?: string | null | undefined;
+    backImageRef?: string | null | undefined;
+    typeLine?: string | null | undefined;
   },
 ) {
   const borderColor = parseBorderColor(printing.borderColor);
   const treatment = parseCardTreatment(printing.finish, printing.promoTypes);
   const setCode = printing.set?.code;
+  const url = scryfallImage(printing.externalPrintingRef, "normal");
+  const backUrl = resolveBackFaceUrl({
+    backImageRef: printing.backImageRef,
+    externalPrintingRef: printing.externalPrintingRef,
+    layout: printing.layout,
+    imageUrl: url,
+  });
   return {
     setCode,
     layout: printing.layout,
+    typeLine: printing.typeLine ?? null,
     collectorNumber: printing.collectorNumber,
-    url: scryfallImage(printing.externalPrintingRef, "normal"),
+    url,
+    backUrl,
     finish: printing.finish,
     promoTypes: printing.promoTypes,
     squareCorners: printing.squareCorners === true,
@@ -49,11 +61,22 @@ export function matchPrint(
 
 export type MatchPrints = ReadonlyMap<string, ReturnType<typeof matchPrint>>;
 
-export function customMatchPrint(finish: string, url: string): ReturnType<typeof matchPrint> {
+export function customMatchPrint(
+  finish: string,
+  url: string,
+  backUrl: string | null = null,
+): ReturnType<typeof matchPrint> {
   const treatment = parseCardTreatment(finish);
   return {
-    url, finish, promoTypes: undefined, layout: undefined, setCode: undefined,
-    collectorNumber: undefined, squareCorners: false,
+    url,
+    backUrl,
+    finish,
+    promoTypes: undefined,
+    layout: undefined,
+    typeLine: null,
+    setCode: undefined,
+    collectorNumber: undefined,
+    squareCorners: false,
     treatment: { ...treatment, originalFrame: treatment.originalFrame ?? null },
   };
 }

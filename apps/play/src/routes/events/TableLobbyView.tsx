@@ -2176,13 +2176,11 @@ export function TableLobbyView({
         />
       )}
 
-      {zoomedCard && (
-        <CardZoomOverlay
-          card={zoomedCard.card}
-          origin={zoomedCard.origin}
-          onClose={() => setZoomedCard(null)}
-        />
-      )}
+      <CardZoomOverlay
+        card={zoomedCard?.card ?? null}
+        origin={zoomedCard?.origin ?? null}
+        onClose={() => setZoomedCard(null)}
+      />
 
       {zoomedSealed && (
         <StageZoomOverlay

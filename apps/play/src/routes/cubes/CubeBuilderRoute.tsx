@@ -49,6 +49,7 @@ function cubeCardFromMetadata(meta: CardMetadata): CubeCard {
     definitionId: meta.definitionId,
     printingId: meta.printingId,
     name: facts.name,
+    ...(facts.flavorName ? { flavorName: facts.flavorName } : {}),
     type: facts.type,
     manaValue: facts.manaValue,
     colors: facts.colors,

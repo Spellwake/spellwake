@@ -364,8 +364,10 @@ export function useConnectedCards(enabled = true): CardsSource {
               : null) ?? scryfallImage(printing.externalPrintingRef, "normal", "back")
           );
         };
+        const flavorName = printing.flavorName ?? meta?.flavorName ?? null;
         list.push({
           id: printing.id,
+          ...(flavorName ? { flavorName } : {}),
           setCode,
           setName: printing.set.name,
           number: printing.collectorNumber,

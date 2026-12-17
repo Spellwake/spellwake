@@ -193,7 +193,9 @@ type LimitedEntry = {
   color: LimitedColor;
   typeLine: string;
   cost: readonly string[];
+  layout?: string | null;
   faceUrl: string | null;
+  backUrl?: string | null;
   artUrl: string | null;
 };
 
@@ -942,7 +944,9 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const inspectorPreview = selectedEntry
     ? {
         url: selectedEntry.faceUrl,
+        backUrl: selectedEntry.backUrl ?? null,
         name: selectedEntry.name,
+        layout: selectedEntry.layout ?? null,
         typeLine: selectedEntry.typeLine,
         hideFinishTag: true,
       }

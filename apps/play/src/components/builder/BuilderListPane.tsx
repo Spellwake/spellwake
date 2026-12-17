@@ -53,6 +53,8 @@ export type BuilderStepperModifiers = {
 export type BuilderListItem = {
   id: string;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   quantity: string;
   removeOnDecrease: boolean;
   canIncrease?: boolean;

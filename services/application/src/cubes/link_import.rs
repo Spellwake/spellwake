@@ -219,8 +219,19 @@ struct CubeCobraCard {
 }
 
 #[derive(Deserialize)]
+struct CubeCobraCardFace {
+    name: Option<String>,
+    #[serde(alias = "flavorName")]
+    flavor_name: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CubeCobraCardDetails {
     name: Option<String>,
+    #[serde(alias = "flavorName")]
+    flavor_name: Option<String>,
+    #[serde(alias = "cardFaces")]
+    card_faces: Option<Vec<CubeCobraCardFace>>,
     set: Option<String>,
     collector_number: Option<String>,
 }
@@ -285,18 +296,6 @@ type CardKey = (String, Option<String>, Option<String>, Vec<String>);
 fn format_board_lines(cards: &[CubeCobraCard]) -> Vec<String> {
     let mut merged: BTreeMap<CardKey, (String, u16)> = BTreeMap::new();
     for card in cards {
-        // Prefer canonical Scryfall name in `details.name` when present, falling back to
-        // top-level `name` (which can hold custom nicknames or legacy shapes).
-        let raw_name = card
-            .details
-            .as_ref()
-            .and_then(|d| d.name.as_deref())
-            .or(card.name.as_deref())
-            .map(str::trim)
-            .unwrap_or("");
-        if raw_name.is_empty() {
-            continue;
-        }
         let set_raw = card
             .details
             .as_ref()
@@ -308,6 +307,63 @@ fn format_board_lines(cards: &[CubeCobraCard]) -> Vec<String> {
             .and_then(|d| d.collector_number.as_deref())
             .or(card.collector_number.as_deref());
         let (set_code, collector_number) = sanitize_printing_hint(set_raw, cn_raw);
+        let details_face_flavor = card
+            .details
+            .as_ref()
+            .and_then(|d| d.card_faces.as_deref())
+            .and_then(|faces| {
+                if !faces.iter().any(|f| {
+                    f.flavor_name
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                }) {
+                    return None;
+                }
+                let parts: Vec<&str> = faces
+                    .iter()
+                    .filter_map(|f| {
+                        f.flavor_name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| f.name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+                    })
+                    .collect();
+                if parts.is_empty() {
+                    None
+                } else {
+                    Some(parts.join(" // "))
+                }
+            });
+        let details_flavor = card
+            .details
+            .as_ref()
+            .and_then(|d| d.flavor_name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(details_face_flavor.as_deref());
+        let details_name = card
+            .details
+            .as_ref()
+            .and_then(|d| d.name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let top_name = card
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // Prefer canonical Scryfall name in `details.name` when printing hints are present;
+        // when printing hints are absent, prefer `details.flavor_name` so alternate printings
+        // resolve directly to the reskin.
+        let raw_name = if set_code.is_none() || collector_number.is_none() {
+            details_flavor.or(details_name).or(top_name).unwrap_or("")
+        } else {
+            details_name.or(details_flavor).or(top_name).unwrap_or("")
+        };
+        if raw_name.is_empty() {
+            continue;
+        }
         let tags = sanitize_tags(card.tags.as_deref());
         let key = (
             raw_name.to_ascii_lowercase(),
@@ -472,6 +528,52 @@ mod tests {
         assert_eq!(
             resolved.text,
             "Main\n2 Healer's Hawk (FDN) 142 [flyers, lifegain]\n1 Lightning Bolt (STA) 105\n\nConsidering\n1 Time Vault (VMA) 287 [combo]"
+        );
+    }
+
+    #[test]
+    fn preserves_alternate_flavor_name_when_cubecobra_printing_hint_is_missing() {
+        let payload = br#"{
+            "name": "Reskin Cube",
+            "cards": {
+                "mainboard": [
+                    {
+                        "name": "Stay with Me",
+                        "tags": [],
+                        "details": {
+                            "name": "Rhystic Study",
+                            "flavor_name": "Stay with Me"
+                        }
+                    },
+                    {
+                        "name": "Godzilla, King of the Monsters",
+                        "tags": [],
+                        "details": {
+                            "name": "Zilortha, Strength Incarnate",
+                            "flavor_name": "Godzilla, King of the Monsters",
+                            "set": "iko",
+                            "collector_number": "375"
+                        }
+                    },
+                    {
+                        "name": "Lucy Westenra",
+                        "tags": [],
+                        "details": {
+                            "name": "Innocent Traveler // Malicious Invader",
+                            "card_faces": [
+                                { "name": "Innocent Traveler", "flavor_name": "Lucy Westenra" },
+                                { "name": "Malicious Invader", "flavor_name": "Lucy, Arisen Vampire" }
+                            ]
+                        }
+                    }
+                ],
+                "maybeboard": []
+            }
+        }"#;
+        let resolved = parse_cubecobra_json(payload).unwrap();
+        assert_eq!(
+            resolved.text,
+            "Main\n1 Lucy Westenra // Lucy, Arisen Vampire\n1 Stay with Me\n1 Zilortha, Strength Incarnate (IKO) 375"
         );
     }
 }

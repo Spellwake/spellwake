@@ -179,6 +179,7 @@ function useCardSearch(query: string | null) {
           (item): PrintingLabel => ({
             printingId: item.printingId,
             name: item.name,
+            ...(item.flavorName ? { flavorName: item.flavorName } : {}),
             setCode: item.setCode ? item.setCode.toUpperCase() : null,
             collectorNumber: null,
             finish: formatPrintingTreatment({
@@ -503,11 +504,16 @@ export function useConnectedPredictions(): PredictionsSource {
           legality[k.toLowerCase()] = v.toLowerCase();
         }
       }
+      const flavorName =
+        printing.flavorName ??
+        metadataIndex.byPrinting.get(printing.id)?.flavorName ??
+        null;
       return {
         id: terms.id,
         card: {
           printingId: terms.printingId,
           name: cardMeta.name,
+          ...(flavorName ? { flavorName } : {}),
           setCode: printing.set.code?.toUpperCase() ?? null,
           setName: printing.set.name,
           collectorNumber: printing.collectorNumber,

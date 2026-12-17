@@ -16,6 +16,7 @@ import {
 } from "@spellwake/ui";
 import { ColorSelector, type MtgColorFilterValue } from "./ColorSelector";
 import { manaSymbolUrl } from "../data/builder-catalogue";
+import { resolveCardDisplayName } from "../data/card-display-name";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { useScrollTopOnChange } from "../lib/use-scroll-top-on-change";
 import type { BuilderSection } from "../data/deck-draft";
@@ -38,6 +39,8 @@ export const CARD_SEARCH_TYPES = [
 export type CardSearchItem = {
   id: string;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   type: string;
   artUrl?: string | null;
   faceUrl: string | null;
@@ -335,6 +338,7 @@ export function CardSearchPane<T extends CardSearchItem>({
           </div>
         ) : (
           results.map((card, index) => {
+            const display = resolveCardDisplayName(card.name, card.flavorName);
             const block = addBlock?.(card) ?? null;
             const findInDeck = block && locate?.(card);
             const isSelected = selectedId != null && selectedId === card.id;
@@ -372,7 +376,7 @@ export function CardSearchPane<T extends CardSearchItem>({
                 <button
                   type="button"
                   className={s.rowSelect}
-                  aria-label={`Inspect ${card.name}`}
+                  aria-label={`Inspect ${display.inlineText}`}
                   aria-pressed={isSelected}
                   data-inspect-card
                   onFocus={() => activate(card.id)}
@@ -394,7 +398,15 @@ export function CardSearchPane<T extends CardSearchItem>({
                   <span className={s.resultArt} aria-hidden="true" />
                 )}
                 <div className={s.resultMeta}>
-                  <span className={s.resultName}>{card.name}</span>
+                  <span className={s.resultName} title={display.inlineText}>
+                    {display.primary}
+                    {display.oracleSubtitle ? (
+                      <span className={s.cardOracleAlias}>
+                        {" "}
+                        ({display.oracleSubtitle})
+                      </span>
+                    ) : null}
+                  </span>
                   {card.type && (
                     <span className={s.resultType}>{card.type}</span>
                   )}

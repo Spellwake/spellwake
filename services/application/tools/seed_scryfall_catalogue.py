@@ -237,6 +237,66 @@ def extract_colors(card: dict[str, Any]) -> list[str]:
     return []
 
 
+def extract_flavor_name(card: dict[str, Any]) -> str:
+    oracle_name = (card.get("name") or "").replace("\0", "").strip().lower()
+    is_reversible = (card.get("layout") or "").strip().lower() == "reversible_card"
+
+    def _extract_field(field: str) -> str:
+        root = card.get(field)
+        if isinstance(root, str):
+            cleaned = root.replace("\0", "").strip()
+            if cleaned and cleaned.lower() != oracle_name:
+                return cleaned[:256]
+        faces = card.get("card_faces")
+        if isinstance(faces, list):
+            has_face_val = any(
+                isinstance(face, dict)
+                and isinstance(face.get(field), str)
+                and face[field].replace("\0", "").strip()
+                for face in faces
+            )
+            if has_face_val:
+                parts: list[str] = []
+                if is_reversible:
+                    seen: set[str] = set()
+                    for face in faces:
+                        if not isinstance(face, dict):
+                            continue
+                        raw = face.get(field)
+                        face_name = (face.get("name") or "").replace("\0", "").strip().lower()
+                        if isinstance(raw, str):
+                            cleaned = raw.replace("\0", "").strip()
+                            if (
+                                cleaned
+                                and cleaned.lower() != face_name
+                                and cleaned.lower() not in seen
+                            ):
+                                seen.add(cleaned.lower())
+                                parts.append(cleaned)
+                else:
+                    for face in faces:
+                        if not isinstance(face, dict):
+                            continue
+                        raw = face.get(field) or face.get("name")
+                        if isinstance(raw, str):
+                            cleaned = raw.replace("\0", "").strip()
+                            if cleaned:
+                                parts.append(cleaned)
+                if parts:
+                    joined = " // ".join(parts)[:256]
+                    if joined.lower() != oracle_name:
+                        return joined
+        return ""
+
+    flavor = _extract_field("flavor_name")
+    if flavor:
+        return flavor
+    lang = (card.get("lang") or "en").strip().lower()
+    if lang == "en":
+        return _extract_field("printed_name")
+    return ""
+
+
 def run_psql(container: str, sql: str) -> str:
     proc = subprocess.run(
         [
@@ -401,6 +461,7 @@ def main() -> int:
         frame_effects = [f for f in (card.get("frame_effects") or []) if isinstance(f, str)]
         border_color = (card.get("border_color") or "").strip() or ""
         square_corners = set_code in SQUARE_CORNER_CODES
+        flavor_name = extract_flavor_name(card)
         front_img, back_img = extract_images(card)
 
         prices = card.get("prices") if isinstance(card.get("prices"), dict) else {}
@@ -439,6 +500,8 @@ def main() -> int:
                 back_img or "",
                 pg_array(frame_effects),
                 price_str,
+                flavor_name,
+                name.replace("\0", "").strip()[:256],
             ))
 
     print(
@@ -536,7 +599,9 @@ def main() -> int:
       square_corners boolean,
       back_image_ref text,
       frame_effects text[],
-      reference_price_usd numeric(12,2)
+      reference_price_usd numeric(12,2),
+      flavor_name text,
+      printing_name text
     ) ON COMMIT DROP;
 
     \copy stg_sets FROM '/tmp/sw_seed_sets.csv' WITH (FORMAT csv, NULL '');
@@ -594,7 +659,7 @@ def main() -> int:
       definition_id, set_id, external_printing_ref, rarity, finish,
       image_ref, collector_number, language, is_universes_beyond,
       promo_types, border_color, layout, square_corners, back_image_ref,
-      frame_effects, reference_price_usd
+      frame_effects, reference_price_usd, flavor_name
     )
     SELECT
       cd.id,
@@ -612,19 +677,56 @@ def main() -> int:
       p.square_corners,
       p.back_image_ref,
       p.frame_effects,
-      p.reference_price_usd
+      p.reference_price_usd,
+      CASE
+        WHEN NULLIF(btrim(p.flavor_name), '') IS NOT NULL
+          AND lower(btrim(p.flavor_name)) <> lower(cd.name)
+        THEN btrim(p.flavor_name)
+        WHEN NULLIF(btrim(p.printing_name), '') IS NOT NULL
+          AND COALESCE(p.layout, '') <> 'reversible_card'
+          AND lower(btrim(p.printing_name)) <> lower(cd.name)
+        THEN btrim(p.printing_name)
+        ELSE NULL
+      END
     FROM stg_printings p
     JOIN app.card_definition cd ON cd.oracle_ref = p.oracle_ref
     JOIN app.card_set cs ON lower(cs.code) = lower(p.set_code)
     ON CONFLICT (external_printing_ref, finish) DO NOTHING;
 
     UPDATE app.printing e
-    SET reference_price_usd = p.reference_price_usd
+    SET
+      reference_price_usd = COALESCE(p.reference_price_usd, e.reference_price_usd),
+      flavor_name = CASE
+        WHEN NULLIF(btrim(p.flavor_name), '') IS NOT NULL
+          AND lower(btrim(p.flavor_name)) <> lower(cd.name)
+        THEN btrim(p.flavor_name)
+        WHEN NULLIF(btrim(p.printing_name), '') IS NOT NULL
+          AND COALESCE(p.layout, '') <> 'reversible_card'
+          AND lower(btrim(p.printing_name)) <> lower(cd.name)
+        THEN btrim(p.printing_name)
+        ELSE NULL
+      END
     FROM stg_printings p
+    JOIN app.card_definition cd ON cd.oracle_ref = p.oracle_ref
     WHERE e.external_printing_ref = p.external_printing_ref
       AND e.finish = p.finish
-      AND p.reference_price_usd IS NOT NULL
-      AND e.reference_price_usd IS DISTINCT FROM p.reference_price_usd;
+      AND (
+        (p.reference_price_usd IS NOT NULL AND e.reference_price_usd IS DISTINCT FROM p.reference_price_usd)
+        OR (
+          e.flavor_name IS DISTINCT FROM (
+            CASE
+              WHEN NULLIF(btrim(p.flavor_name), '') IS NOT NULL
+                AND lower(btrim(p.flavor_name)) <> lower(cd.name)
+              THEN btrim(p.flavor_name)
+              WHEN NULLIF(btrim(p.printing_name), '') IS NOT NULL
+                AND COALESCE(p.layout, '') <> 'reversible_card'
+                AND lower(btrim(p.printing_name)) <> lower(cd.name)
+              THEN btrim(p.printing_name)
+              ELSE NULL
+            END
+          )
+        )
+      );
 
     COMMIT;
 
