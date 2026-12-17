@@ -7,7 +7,7 @@ from pathlib import Path
 
 ALLOCATION_ERROR = "The job was not acquired by Runner of type hosted even after multiple attempts"
 PLATFORM_JOBS = {"Desktop macos-arm64", "Desktop macos-x64", "Desktop linux-x64",
-                 "Desktop windows-x64", "Android Chrome PWA"}
+                 "Desktop windows-x64", "Android Chrome PWA", "iPhone Safari PWA"}
 
 
 def get(path):
