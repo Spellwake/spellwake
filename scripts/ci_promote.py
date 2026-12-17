@@ -1,9 +1,9 @@
-"""Create or update exact-tree promotion branches and PRs (dev -> staging, staging -> main).
+"""Create or update release promotion branches and PRs (dev -> staging, staging -> main).
 
 Policy:
-- dev -> staging: creates/updates `promote/dev-to-staging` PR, NEVER enables auto-merge.
+- dev -> staging: sets the release version and creates/updates `promote/dev-to-staging` PR, NEVER enables auto-merge.
 - staging -> main: verifies all required protected `staging` push workflows succeeded for
-  the exact `staging` head SHA, creates/updates `promote/staging-to-main` PR with the exact
+  the exact `staging` head SHA, sets the release version and creates/updates `promote/staging-to-main` PR with the exact
   same Git tree SHA (preserving `ci_staging.py` Rust evidence reuse), and enables squash
   auto-merge so `main` merges once its required checks pass.
 """
@@ -15,8 +15,12 @@ import json
 import os
 import subprocess
 import sys
+
 from dataclasses import dataclass
 from typing import Callable
+
+from ci_production import check_append_only
+from ci_version import versioned_tree
 
 
 STAGING_REQUIRED_WORKFLOWS = (
@@ -224,7 +228,7 @@ def promote(
     enable_auto_merge = resolve_auto_merge(spec, auto_merge)
 
     if spec.require_protected_source_checks:
-        ready, reason, _ = verify_staging_push_workflows(
+        ready, reason, verified_sha = verify_staging_push_workflows(
             repo,
             expected_sha=expected_staging_sha,
             get=lambda path: gh_api(repo, path, run=run),
@@ -239,6 +243,13 @@ def promote(
     target_sha = run(["git", "rev-parse", f"origin/{spec.target}"])
     source_tree = run(["git", "rev-parse", f"origin/{spec.source}^{{tree}}"])
     target_tree = run(["git", "rev-parse", f"origin/{spec.target}^{{tree}}"])
+
+    if spec.require_protected_source_checks and source_sha != verified_sha:
+        raise RuntimeError("Staging moved after qualification")
+    before, after = check_append_only(target_sha, source_sha)
+    version = None
+    if direction == "dev-to-staging":
+        source_tree, version = versioned_tree(source_sha, target_sha)
 
     existing_parent: str | None = None
     existing_tree: str | None = None
@@ -267,9 +278,15 @@ def promote(
         _write_summary([f"### Promotion `{direction}` skipped", "", msg])
         return 0
 
-    diff_stat = run(["git", "diff", "--stat", target_sha, source_sha])
+    diff_stat = run(["git", "diff", "--stat", target_sha, source_tree])
     title = build_pr_title(spec, source_sha)
     body = build_pr_body(spec, source_sha, target_sha, source_tree, diff_stat)
+
+    if version:
+        title += f" (v{version})"
+        body = (f"Release **{version}** with **{len(after)-len(before)}** new database migrations. The promotion sets the application version before testing. "
+                "Merging authorizes production migrations and signed distribution after qualification.\n\n"
+                + body.replace("Automated exact-tree promotion", "Automated versioned promotion"))
 
     if action == "update":
         commit_message = f"{title}\n\nSource: {source_sha}\nTree: {source_tree}\n"
