@@ -26,10 +26,10 @@ async function paint({ layout, fonts, scale, dark }) {
   canvas.height = height * scale;
   const c = canvas.getContext("2d");
   c.scale(scale, scale);
-  c.fillStyle = dark ? "#18191e" : "#f9f6ef";
+  c.fillStyle = dark ? "#202125" : "#f1f2f4";
   c.fillRect(0, 0, width, height);
   const inset = 14.5;
-  c.strokeStyle = dark ? "#655841" : "#d7c6a8";
+  c.strokeStyle = dark ? "#48494f" : "#cdced2";
   c.beginPath();
   c.roundRect(inset, inset, width - 2 * inset, height - 2 * inset, 12);
   c.stroke();
@@ -39,11 +39,11 @@ async function paint({ layout, fonts, scale, dark }) {
     document.fonts.add(await face.load());
   }
   c.textAlign = "center";
-  c.fillStyle = dark ? "#ffffff" : "#262321";
+  c.fillStyle = dark ? "#ffffff" : "#222328";
   c.font = "550 35px Lora";
   c.fillText("Install Spellwake", mid, 99);
   c.font = "500 17px Albert";
-  c.fillStyle = dark ? "#ffffff" : "#59534b";
+  c.fillStyle = dark ? "#ffffff" : "#51535b";
   c.fillText("Drag Spellwake to Applications", mid, 133);
 
   // Finder draws black filenames over custom backgrounds, even in Dark Mode.
@@ -56,47 +56,47 @@ async function paint({ layout, fonts, scale, dark }) {
     }
   }
 
-  // Keep the title, art, type and rules of CardFace's loading frame legible
-  // in fourteen points. The stepped rows leave both Finder icons unobstructed.
-  const body = c.createLinearGradient(0, 0, 14, 20);
-  body.addColorStop(0, dark ? "#ffffff" : "#383a44");
-  body.addColorStop(1, dark ? "#e9e7e3" : "#12141b");
-  const art = c.createLinearGradient(2, 4, 12, 12);
-  art.addColorStop(0, dark ? "#a3a1a0" : "#6b6a6b");
-  art.addColorStop(1, dark ? "#cfcfcf" : "#3c3e48");
-  const line = dark ? "#97979b" : "#6a6b72";
-  const cards = new Path2D();
-  function card(column, row) {
-    const x = mid - 83 + column * 17;
-    const top = y - 10 + row * 23;
-    cards.roundRect(x, top, 14, 20, 2);
-    c.save();
-    c.translate(x, top);
-    c.fillStyle = body;
+  // Five CardFace loading frames form the shaft. Keep the head continuous
+  // so that the direction is clear even at Finder's non-Retina scale.
+  c.translate(mid, y);
+  const arrow = new Path2D(`
+    M 30 -26 C 30 -32 36 -34 40 -30
+    L 66 -5 Q 71 0 66 5
+    L 40 30 C 36 34 30 32 30 26 Z
+  `);
+  const cardCount = 5;
+  const cardLeft = (index) => -70 + index * 20;
+  for (let i = 0; i < cardCount; i++) arrow.roundRect(cardLeft(i), -13, 18, 26, 3);
+
+  const face = c.createLinearGradient(0, -19, 0, 19);
+  face.addColorStop(0, dark ? "#d3d5db" : "#545761");
+  face.addColorStop(1, dark ? "#a6a9b2" : "#343640");
+  c.fillStyle = face;
+  c.fill(arrow);
+  for (let i = 0; i < cardCount; i++) {
+    const x = cardLeft(i) + 2;
+    c.fillStyle = dark ? "#22263261" : "#ffffff51";
+    c.fillRect(x, -11, 14, 1);
+    c.fillRect(x, 3, 9, 1);
+    c.fillRect(x, 6, 12, 1);
+    c.fillRect(x, 9, 8, 1);
+    c.fillStyle = dark ? "#22263242" : "#ffffff38";
     c.beginPath();
-    c.roundRect(0, 0, 14, 20, 2);
+    c.roundRect(x, -8, 14, 9, 1);
     c.fill();
-    c.fillStyle = art;
-    c.fillRect(2, 4, 10, 8);
-    c.fillStyle = line;
-    c.fillRect(2, 2, 10, 1);
-    c.fillRect(2, 13, 7, 1);
-    c.fillRect(2, 15, 9, 1);
-    c.fillRect(2, 17, 6, 1);
-    c.restore();
   }
-  for (let col = 0; col < 10; col++) card(col, 0);
-  for (const row of [-2, -1, 1, 2]) {
-    card(8 - Math.abs(row), row);
-    card(9 - Math.abs(row), row);
-  }
-  // Finder displays a still image. Capture one frame of the diagonal sheen.
-  const sheen = c.createLinearGradient(mid - 42, y - 8, mid + 2, y + 8);
-  sheen.addColorStop(0, "#ffcc7800");
-  sheen.addColorStop(0.5, dark ? "#ffbc55a0" : "#ffd07a99");
-  sheen.addColorStop(1, "#ffcc7800");
+
+  // One diagonal reflection crosses the frames, including their inner detail.
+  // Finder displays one still frame of the sweep.
+  const sheen = c.createLinearGradient(-53, -10, 11, 10);
+  sheen.addColorStop(0, "#ffefd300");
+  sheen.addColorStop(0.32, "#ffefd326");
+  sheen.addColorStop(0.48, "#fff0cd68");
+  sheen.addColorStop(0.55, "#fffaf0aa");
+  sheen.addColorStop(0.65, "#ffe4b340");
+  sheen.addColorStop(1, "#ffe4b300");
   c.fillStyle = sheen;
-  c.fill(cards);
+  c.fill(arrow);
   return canvas.toDataURL().split(",")[1];
 }
 
