@@ -44,6 +44,32 @@ export async function openSimulatorUrlWithRetry(
   }
 }
 
+// Recover only from a simulator that never navigated. Once Safari requests
+// the page, every assertion and timeout from that run is authoritative.
+export async function launchSafariDevice<T>(
+  candidates: T[],
+  launch: (phone: T) => Promise<void>,
+  shutdown: (phone: T) => Promise<void>,
+  started: () => boolean,
+): Promise<T> {
+  const phones = candidates.slice(0, 2);
+  assert(phones.length, "Install an iPhone simulator runtime on the runner");
+  for (const [index, phone] of phones.entries()) {
+    try {
+      await launch(phone);
+      return phone;
+    } catch (error) {
+      if (started()) return phone;
+      await shutdown(phone);
+      if (started() || index === phones.length - 1) throw error;
+      console.warn(
+        "Safari never reached the server. Booting a fresh simulator.",
+      );
+    }
+  }
+  throw new Error("No available iPhone simulator");
+}
+
 // This function runs in Mobile Safari. The iframe loads the unmodified build.
 async function probe() {
   function progress(step: string) {
@@ -110,15 +136,23 @@ export async function safari(root: string, outDir: string) {
     string,
     { name: string; udid: string; state: string }[]
   > = JSON.parse(await sim("list", "devices", "available", "--json")).devices;
-  const phone = Object.entries(devices)
+  const phones = Object.entries(devices)
     .filter(([runtime]) => runtime.includes(".iOS-"))
     .sort(([a], [b]) => b.localeCompare(a, "en", { numeric: true }))
     .flatMap(([, list]) => list)
-    .find(
+    .filter(
       (device) =>
         device.name.startsWith("iPhone") && device.state === "Shutdown",
     );
-  assert(phone, "Install an iPhone simulator runtime on the runner");
+  type Phone = (typeof phones)[number];
+  const shutdown = async (phone: Phone) => {
+    try {
+      await sim("shutdown", phone.udid);
+    } catch {
+      // A failed boot can leave the simulator stopped.
+    }
+  };
+  let active: Phone | undefined;
   const path = "/" + randomUUID();
   let started = false;
   let settled = false;
@@ -180,17 +214,24 @@ export async function safari(root: string, outDir: string) {
     ],
   });
   try {
-    console.log("Launching Safari on", phone.name);
-    await sim("bootstatus", phone.udid, "-b");
     const targetUrl = new URL(path, server.resolvedUrls!.local[0]).href;
-    await openSimulatorUrlWithRetry(
-      async () => {
-        await sim("openurl", phone.udid, targetUrl);
+    active = await launchSafariDevice(
+      phones,
+      async (phone) => {
+        console.log("Launching Safari on", phone.name);
+        await sim("bootstatus", phone.udid, "-b");
+        // Boot completion alone does not mean the browser can accept a URL.
+        // Warm it separately so a slow first launch cannot lose the request.
+        await sim("launch", phone.udid, "com.apple.mobilesafari");
+        await openSimulatorUrlWithRetry(
+          async () => {
+            await sim("openurl", phone.udid, targetUrl);
+          },
+          { isStarted: () => started || settled },
+        );
       },
-      {
-        attempts: 3,
-        isStarted: () => started || settled,
-      },
+      shutdown,
+      () => started || settled,
     );
     // Three sequential page checks each allow 60s. Leave time for initial
     // script startup, manifest fetching and icon decoding on a cold simulator.
@@ -203,10 +244,6 @@ export async function safari(root: string, outDir: string) {
     );
   } finally {
     await server.close();
-    try {
-      await sim("shutdown", phone.udid);
-    } catch {
-      // Ignore cleanup errors if the simulator never finished booting.
-    }
+    if (active) await shutdown(active);
   }
 }
