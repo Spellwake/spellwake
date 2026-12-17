@@ -31,7 +31,9 @@ Each desktop build has its own download row. On Macs, the browser’s architectu
 
 Build the playable client with `bun run web:build` and run `bun run web:qualify` to check both mobile install flows, offline recovery and the generated search and sharing tags. Set `SITE_PREVIEW_PLAY_PORT` to the local web preview port when running `site:dev` to try the install handoff locally. The published links stay unchanged.
 
-After a desktop release goes public, run `bun apps/play/scripts/desktop-installers.ts --links <tag> <artifact-directory>` from the repository root. Supply the directory containing the four original `spellwake-<platform>` artifacts from the release run. The command downloads the public release assets without credentials, checks their sizes and SHA-256 hashes against the tested files, and prints a JSON object for `SITE_INSTALLERS`. It rejects draft releases and mismatched files.
+Production builds after 1.0.0 use the app version and the same installer URLs as the release publisher. The publisher checks all seven downloads, including both Mac appearances for each chip.
+
+For a local preview or the original 1.0.0 release, run `bun apps/play/scripts/desktop-installers.ts --links <tag> <artifact-directory>` from the repository root after publication. Supply the directory containing the four original `spellwake-<platform>` artifacts from the release run. The command downloads the public release assets without credentials, checks their sizes and SHA-256 hashes against the tested files, and prints a JSON object for `SITE_INSTALLERS`. It rejects draft releases and mismatched files.
 
 Set `SITE_INSTALLERS` to the verified JSON and rebuild the site. Only configured links appear. Omit the variable for browser-only builds. Platforms without installers show an availability message. The browser link stays on the final section.
 

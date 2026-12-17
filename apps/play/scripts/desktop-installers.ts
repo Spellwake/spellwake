@@ -24,7 +24,7 @@ const updateTargets = {
 } as const;
 
 export function releaseVersion(tag: string, previous?: string) {
-  const version = /^app-v(\d+\.\d+\.\d+)-build-\d+-\d+$/.exec(tag)?.[1];
+  const version = /^app-v(\d+\.\d+\.\d+)(?:-build-\d+-\d+)?$/.exec(tag)?.[1];
   if (!version || !Bun.semver.satisfies(version, ">=0.0.0"))
     throw new Error("Invalid desktop release tag.");
   if (previous && Bun.semver.order(version, releaseVersion(previous)) <= 0)
