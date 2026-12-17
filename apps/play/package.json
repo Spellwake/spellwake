@@ -1,4 +1,4 @@
-﻿{
+{
     "name":  "@spellwake/play",
     "private":  true,
     "type":  "module",
@@ -53,6 +53,6 @@
                             "@vanilla-extract/vite-plugin":  "5.2.6",
                             "@vitejs/plugin-react":  "latest",
                             "postcss":  "8.5.32",
-                            "vite":  "8.3.5"
+                            "vite":  "8.3.7"
                         }
 }
