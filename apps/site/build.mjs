@@ -37,6 +37,7 @@ import { resolveSleeve3DSpec } from "../play/src/cosmetics/sleeve-catalog";
 import { originalFoilFrame } from "../play/src/cosmetics/card-foils";
 import { scryfallImage } from "../play/src/data/scryfall-images";
 import { rankPortraits } from "./rank-portraits";
+import { installerLinks } from "../play/scripts/installer-links";
 import { appAssetSource } from "../play/scripts/release-asset-source";
 import { checkRuntimeAsset } from "../play/scripts/check-runtime-asset";
 import { crawlFiles, metadata, renderProductCopy, WEBSITE } from "../play/scripts/product-copy.ts";
@@ -318,7 +319,10 @@ const unavailable = {
   mac: "Downloads for Apple silicon and Intel Macs aren’t available yet.",
   linux: "AppImage and .deb downloads aren’t available yet.",
 };
-const installers = JSON.parse(process.env.SITE_INSTALLERS || "{}");
+const version = JSON.parse(readFileSync(resolve(root, "../../src-tauri/tauri.conf.json"), "utf8")).version;
+const installers = release && version !== "1.0.0"
+  ? installerLinks(version)
+  : JSON.parse(process.env.SITE_INSTALLERS || "{}");
 const formats = { ...packages.windows, ...packages.mac, ...packages.linux };
 for (const [key, url] of Object.entries(installers)) {
   if (
