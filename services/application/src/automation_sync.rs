@@ -1159,6 +1159,91 @@ fn sync_crucible_releases(backend: &BackendClient) -> Result<Option<String>, Str
     Ok(Some(fingerprint))
 }
 
+// Each card expands into up to 18 indexed rows. Bound the work of one
+// statement independently of the total number of cards in the snapshot.
+const LEGALITY_BATCH_SIZE: usize = 256;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegalityReceipt {
+    legality_revision_id: String,
+    inserted_rows: u64,
+    carried_canlander_points: u64,
+}
+
+#[derive(Default)]
+struct LegalityPublication {
+    revision: Option<String>,
+    rows: u64,
+    carried_points: u64,
+    chunks: usize,
+}
+
+fn publish_legality_batches(
+    entries: &[Value],
+    mut publish: impl FnMut(
+        Option<&str>,
+        &[Value],
+        bool,
+    ) -> Result<LegalityReceipt, crate::backend::RpcDiagnosticError>,
+) -> Result<LegalityPublication, String> {
+    use crate::backend::RpcDiagnosticError;
+    let mut result = LegalityPublication::default();
+    let mut batch_size = LEGALITY_BATCH_SIZE;
+    let mut offset = 0;
+    let mut retries = 0;
+    while offset < entries.len() {
+        let end = (offset + batch_size).min(entries.len());
+        let receipt = match publish(
+            result.revision.as_deref(),
+            &entries[offset..end],
+            end == entries.len(),
+        ) {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                // A cancelled PostgreSQL statement rolled back. Retry the same
+                // offset with less work, keeping successful chunks and revision.
+                if matches!(&error, RpcDiagnosticError::Http { pg_code: Some(code), .. } if code == "57014")
+                    && end - offset > 32
+                {
+                    batch_size = (end - offset).div_ceil(2);
+                    tracing::warn!(
+                        offset,
+                        batch_size,
+                        "reducing legality batch after database cancellation"
+                    );
+                    continue;
+                }
+                if error.is_retryable() && retries + 1 < CATALOG_RPC_BACKOFF_MS.len() {
+                    retries += 1;
+                    std::thread::sleep(Duration::from_millis(CATALOG_RPC_BACKOFF_MS[retries]));
+                    continue;
+                }
+                return Err(format!(
+                    "rpc_publish_dynamic_card_legalities_failed:{}:offset={offset}:size={}",
+                    error.safe_tag(),
+                    end - offset
+                ));
+            }
+        };
+        if receipt.legality_revision_id.trim().is_empty()
+            || result
+                .revision
+                .as_ref()
+                .is_some_and(|id| id != &receipt.legality_revision_id)
+        {
+            return Err("invalid_legality_revision_receipt".to_owned());
+        }
+        result.revision = Some(receipt.legality_revision_id);
+        result.rows += receipt.inserted_rows;
+        result.carried_points += receipt.carried_canlander_points;
+        result.chunks += 1;
+        retries = 0;
+        offset = end;
+    }
+    Ok(result)
+}
+
 fn sync_scryfall_catalog(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
@@ -1276,40 +1361,21 @@ fn sync_scryfall_catalog(
 
     let mut legality_rows_published = 0u64;
     if !legality_entries.is_empty() {
-        const LEGALITY_CHUNK_SIZE: usize = 2_000;
-        let total_chunks = legality_entries.len().div_ceil(LEGALITY_CHUNK_SIZE);
         let source_ref = format!("scryfall:dynamic:{bulk_updated}");
-        let mut legality_revision_id: Option<String> = None;
-        let mut carried_points = 0u64;
-        for (chunk_idx, chunk) in legality_entries.chunks(LEGALITY_CHUNK_SIZE).enumerate() {
-            let is_final = chunk_idx + 1 == total_chunks;
-            let published: Value = rpc_with_retry(
-                backend,
-                "publish_dynamic_card_legalities_chunk",
-                &json!({
-                    "p_legality_revision_id": legality_revision_id,
-                    "p_source_ref": source_ref,
-                    "p_format_keys": DYNAMIC_LEGALITY_FORMATS,
-                    "p_entries": chunk,
-                    "p_finalize": is_final,
-                }),
-                "rpc_publish_dynamic_card_legalities_failed",
-            )?;
-            if legality_revision_id.is_none() {
-                legality_revision_id = published
-                    .get("legalityRevisionId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-            }
-            legality_rows_published += published
-                .get("insertedRows")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            carried_points += published
-                .get("carriedCanlanderPoints")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-        }
+        let publication =
+            publish_legality_batches(&legality_entries, |revision, entries, finalize| {
+                backend.rpc_diagnostic(
+                    "publish_dynamic_card_legalities_chunk",
+                    &json!({
+                        "p_legality_revision_id": revision,
+                        "p_source_ref": source_ref,
+                        "p_format_keys": DYNAMIC_LEGALITY_FORMATS,
+                        "p_entries": entries,
+                        "p_finalize": finalize,
+                    }),
+                )
+            })?;
+        legality_rows_published = publication.rows;
         membership::publish(
             backend,
             "crucible",
@@ -1321,10 +1387,10 @@ fn sync_scryfall_catalog(
             observed_at,
         )?;
         tracing::info!(
-            legality_revision_id = legality_revision_id.as_deref().unwrap_or("none"),
+            legality_revision_id = publication.revision.as_deref().unwrap_or("none"),
             legality_rows_published,
-            carried_points,
-            total_chunks,
+            carried_points = publication.carried_points,
+            total_chunks = publication.chunks,
             "published all-format dynamic card legalities from scryfall catalog"
         );
     }
@@ -3339,6 +3405,73 @@ mod tests {
         })
         .expect("stream gz jsonl");
         assert_eq!(gz_seen, vec!["Swamp", "Forest"]);
+    }
+
+    #[test]
+    fn legality_timeout_shrinks_only_the_uncommitted_slice_and_finalizes_once() {
+        let cards: Vec<_> = (0..400).map(Value::from).collect();
+        let mut calls = Vec::new();
+        let result = publish_legality_batches(&cards, |revision, chunk, finalize| {
+            calls.push((chunk[0].as_u64().unwrap(), chunk.len(), finalize));
+            assert_eq!(revision, (calls.len() > 1).then_some("revision"));
+            if calls.len() == 2 {
+                return Err(crate::backend::RpcDiagnosticError::Http {
+                    status: 500,
+                    pg_code: Some("57014".into()),
+                });
+            }
+            Ok(LegalityReceipt {
+                legality_revision_id: "revision".into(),
+                inserted_rows: chunk.len() as u64,
+                carried_canlander_points: if finalize { 20 } else { 0 },
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            calls,
+            [
+                (0, 256, false),
+                (256, 144, true),
+                (256, 72, false),
+                (328, 72, true)
+            ]
+        );
+        assert_eq!(
+            (result.rows, result.carried_points, result.chunks),
+            (400, 20, 3)
+        );
+    }
+
+    #[test]
+    fn legality_publication_stops_on_revision_drift_or_permanent_failure() {
+        let cards = vec![Value::Null; 600];
+        let mut calls = 0;
+        let result = publish_legality_batches(&cards, |_, _, finalize| {
+            calls += 1;
+            assert!(!finalize);
+            Ok(LegalityReceipt {
+                legality_revision_id: calls.to_string(),
+                inserted_rows: 0,
+                carried_canlander_points: 0,
+            })
+        });
+        assert_eq!(
+            result.err().as_deref(),
+            Some("invalid_legality_revision_receipt")
+        );
+        assert_eq!(calls, 2);
+        let result = publish_legality_batches(&cards, |_, _, _| {
+            Err(crate::backend::RpcDiagnosticError::Http {
+                status: 400,
+                pg_code: Some("23514".into()),
+            })
+        });
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .ends_with("http_400_pg_23514:offset=0:size=256")
+        );
     }
 
     #[test]
