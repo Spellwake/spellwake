@@ -16,7 +16,7 @@ const fonts = await Promise.all(
 );
 
 async function paint({ layout, fonts, scale, dark }) {
-  const { document, FontFace, Path2D } = globalThis;
+  const { document, FontFace } = globalThis;
   const { width, height, positions, iconSize } = layout;
   const [left, y] = positions["Spellwake.app"];
   const [right] = positions.Applications;
@@ -26,7 +26,8 @@ async function paint({ layout, fonts, scale, dark }) {
   canvas.height = height * scale;
   const c = canvas.getContext("2d");
   c.scale(scale, scale);
-  c.fillStyle = dark ? "#202125" : "#f1f2f4";
+  const background = dark ? "#202125" : "#f1f2f4";
+  c.fillStyle = background;
   c.fillRect(0, 0, width, height);
   const inset = 14.5;
   c.strokeStyle = dark ? "#48494f" : "#cdced2";
@@ -56,47 +57,43 @@ async function paint({ layout, fonts, scale, dark }) {
     }
   }
 
-  // Five CardFace loading frames form the shaft. Keep the head continuous
-  // so that the direction is clear even at Finder's non-Retina scale.
+  // Keep the loading frames readable at Finder's non-Retina scale.
   c.translate(mid, y);
-  const arrow = new Path2D(`
-    M 30 -26 C 30 -32 36 -34 40 -30
-    L 66 -5 Q 71 0 66 5
-    L 40 30 C 36 34 30 32 30 26 Z
-  `);
-  const cardCount = 5;
-  const cardLeft = (index) => -70 + index * 20;
-  for (let i = 0; i < cardCount; i++) arrow.roundRect(cardLeft(i), -13, 18, 26, 3);
-
-  const face = c.createLinearGradient(0, -19, 0, 19);
+  const face = c.createLinearGradient(0, -11, 0, 11);
   face.addColorStop(0, dark ? "#d3d5db" : "#545761");
   face.addColorStop(1, dark ? "#a6a9b2" : "#343640");
-  c.fillStyle = face;
-  c.fill(arrow);
-  for (let i = 0; i < cardCount; i++) {
-    const x = cardLeft(i) + 2;
-    c.fillStyle = dark ? "#22263261" : "#ffffff51";
-    c.fillRect(x, -11, 14, 1);
-    c.fillRect(x, 3, 9, 1);
-    c.fillRect(x, 6, 12, 1);
-    c.fillRect(x, 9, 8, 1);
-    c.fillStyle = dark ? "#22263242" : "#ffffff38";
+  function card(x, offset, angle = 0, w = 16, h = 22) {
+    c.save();
+    c.translate(x, offset);
+    c.rotate(angle);
+    c.scale(w / 16, h / 22);
     c.beginPath();
-    c.roundRect(x, -8, 14, 9, 1);
+    c.roundRect(-8, -11, 16, 22, 2);
+    c.lineWidth = 4;
+    c.strokeStyle = background;
+    c.stroke();
+    c.fillStyle = face;
     c.fill();
+    c.fillStyle = dark ? "#22263261" : "#ffffff51";
+    c.fillRect(-6, -9, 12, 1);
+    c.fillRect(-6, 3, 8, 1);
+    c.fillRect(-6, 5, 11, 1);
+    c.fillRect(-6, 7, 7, 1);
+    c.fillStyle = dark ? "#22263242" : "#ffffff38";
+    c.fillRect(-6, -7, 12, 8);
+    c.restore();
   }
 
-  // One diagonal reflection crosses the frames, including their inner detail.
-  // Finder displays one still frame of the sweep.
-  const sheen = c.createLinearGradient(-53, -10, 11, 10);
-  sheen.addColorStop(0, "#ffefd300");
-  sheen.addColorStop(0.32, "#ffefd326");
-  sheen.addColorStop(0.48, "#fff0cd68");
-  sheen.addColorStop(0.55, "#fffaf0aa");
-  sheen.addColorStop(0.65, "#ffe4b340");
-  sheen.addColorStop(1, "#ffe4b300");
-  c.fillStyle = sheen;
-  c.fill(arrow);
+  for (let i = 0; i < 6; i++) card(-64 + i * 18, 0);
+  // Two mirrored rows meet under a slightly wider card at the point.
+  const turn = Math.PI / 4;
+  for (const side of [-1, 1]) {
+    for (let step = 3; step > 0; step--) {
+      const distance = step * 13;
+      card(60 - distance, side * (distance + 1), -side * turn);
+    }
+  }
+  card(60, 0, turn, 18, 20);
   return canvas.toDataURL().split(",")[1];
 }
 
