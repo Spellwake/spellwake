@@ -114,9 +114,18 @@ async function check() {
         [size, size],
       );
     }
-    await page.getByRole("textbox", { name: "Email" }).fill("invalid@");
+    const email = page.getByRole("textbox", { name: "Email" });
+    const visibleHeight = () =>
+      page.evaluate(() => Math.round(visualViewport?.height ?? innerHeight));
+    const initialHeight = await visibleHeight();
+    await email.fill("invalid@");
     await page.getByRole("button", { name: "Login with Email" }).tap();
     await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+    // Validation refocuses the field. Dismiss the keyboard before scrolling
+    // to Sign up so the entry scroller doesn't pan back to the email field.
+    await expect(email).toBeFocused();
+    await email.blur();
+    await expect.poll(visibleHeight).toBeGreaterThanOrEqual(initialHeight);
     await page.getByRole("button", { name: /Sign up$/i }).tap();
     await expect(
       page.getByRole("heading", { name: "Sign up for Spellwake" }),
