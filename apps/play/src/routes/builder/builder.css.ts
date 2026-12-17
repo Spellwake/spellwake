@@ -331,7 +331,7 @@ globalStyle(`${groupHead} svg`, {
     [standardMotion]: { transition: `rotate ${m.duration.settle}s ${arrive}` },
   },
 });
-globalStyle(`${groupHead}[aria-expanded=false] svg`, { rotate: "-90deg" });
+globalStyle(`${groupHead}[aria-expanded=false] > svg:first-child`, { rotate: "-90deg" });
 export const groupCount = style({
   marginLeft: "auto",
   display: "inline-flex",

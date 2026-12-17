@@ -699,7 +699,7 @@ export function addCopyWithSpillover(params: {
   return { entries: res.entries, added: res.added };
 }
 
-const TYPE_GROUPS = [
+export const TYPE_GROUPS = [
   ["Creature", "Creatures"],
   ["Artifact", "Artifacts"],
   ["Instant", "Instants"],

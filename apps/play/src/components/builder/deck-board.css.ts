@@ -61,7 +61,7 @@ globalStyle(`${heading} svg`, {
   flexShrink: 0,
   color: t.ink.muted,
 });
-globalStyle(`${heading}[aria-expanded=false] svg`, { rotate: "-90deg" });
+globalStyle(`${heading}[aria-expanded=false] > svg:first-child`, { rotate: "-90deg" });
 export const count = style({
   marginLeft: "auto",
   color: t.ink.muted,

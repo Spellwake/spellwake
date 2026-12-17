@@ -167,6 +167,12 @@ export const option = style({
   },
 });
 
+export const optionLabel = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.5em",
+});
+
 export const checkIcon = style({
   width: "15px",
   height: "15px",

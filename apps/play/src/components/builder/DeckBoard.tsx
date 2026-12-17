@@ -5,6 +5,7 @@ import {
   type ReactElement,
   type PointerEvent,
 } from "react";
+import { DeckGroupIcon } from "./DeckGroupIcon";
 import { createPortal } from "react-dom";
 import { ActionButton, ActionMenu, RadioGroup } from "@spellwake/ui";
 import {
@@ -562,6 +563,7 @@ export function DeckBoard<T extends BuilderListItem>({
                     onClick={() => onToggleGroup(group.label)}
                   >
                     <ChevronDown />
+                    <DeckGroupIcon label={group.label} />
                     <span>{group.label}</span>
                     <span className={fullList ? s.groupCount : b.count}>
                       {group.count}

@@ -1,26 +1,23 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   Cards,
-  Dragon,
   Fire,
-  Gem,
   HatWizard,
   Heart,
   LayerGroup,
   Meteor,
   Moon,
-  Mountain,
-  MountainSun,
   ShieldHalved,
   Skull,
   Sparkles,
   Swords,
   Trophy,
-  WandSparkles,
 } from "@spellwake/ui/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { sortMagicColors } from "@spellwake/application-contracts";
 import { toast, useAllowsControlMotion } from "@spellwake/ui";
+import { cardTypes, cardIcons } from "@spellwake/card-renderer/card-icons";
+import { CardIcon } from "../../components/CardIcon";
 import { AstrolabeMedallion } from "../../components/medallion/AstrolabeMedallion";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { questManaSymbols } from "../../play/quests";
@@ -57,6 +54,10 @@ function writeCelebratedIds(ids: ReadonlySet<string>): void {
   }
 }
 
+const questTypes = cardTypes.map(name => [
+  name, name === "sorcery" ? /\bsorcer(?:y|ies)\b/ : new RegExp("\\b" + name + "s?\\b"),
+] as const);
+
 function QuestCrest({ text }: { text: string }): ReactElement {
   const mana = sortMagicColors(questManaSymbols(text));
   if (mana.length > 0) {
@@ -75,39 +76,26 @@ function QuestCrest({ text }: { text: string }): ReactElement {
     );
   }
   const lower = text.toLowerCase();
-  const Glyph = lower.includes("nonbasic land")
-    ? MountainSun
-    : lower.includes("land")
-      ? Mountain
-      : lower.includes("instant") || lower.includes("sorcery")
-        ? WandSparkles
-        : lower.includes("artifact") || lower.includes("enchantment")
-          ? Gem
-          : lower.includes("multicolor")
-            ? HatWizard
-            : lower.includes("opponent's turn")
-              ? Moon
-              : lower.includes("mana value")
-                ? Meteor
-                : lower.includes("draw")
-                  ? Cards
-                  : lower.includes("token")
-                    ? LayerGroup
-                    : lower.includes("life")
-                      ? Heart
-                      : lower.includes("combat damage")
-                        ? Fire
-                        : lower.includes("counter") || lower.includes("nonland")
-                          ? ShieldHalved
-                          : lower.includes("destroy") || lower.includes("exile")
-                            ? Skull
-                            : lower.includes("attack")
-                              ? Swords
-                              : lower.includes("creature")
-                                ? Dragon
-                                : lower.includes("win")
-                                  ? Trophy
-                                  : Sparkles;
+  const type = questTypes.find(([, pattern]) => pattern.test(lower))?.[0];
+  if (type && cardIcons) {
+    return (
+      <span className={s.crest} aria-hidden="true">
+        <CardIcon name={type} className={s.crestGlyph} />
+      </span>
+    );
+  }
+  const Glyph = lower.includes("multicolor") ? HatWizard
+    : lower.includes("opponent's turn") ? Moon
+    : lower.includes("mana value") ? Meteor
+    : lower.includes("draw") ? Cards
+    : lower.includes("token") ? LayerGroup
+    : lower.includes("life") ? Heart
+    : lower.includes("combat damage") ? Fire
+    : lower.includes("counter") || lower.includes("nonland") ? ShieldHalved
+    : lower.includes("destroy") || lower.includes("exile") ? Skull
+    : lower.includes("attack") ? Swords
+    : lower.includes("win") ? Trophy
+    : Sparkles;
   return (
     <span className={s.crest} aria-hidden="true">
       <Glyph className={s.crestGlyph} />

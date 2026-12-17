@@ -1663,6 +1663,9 @@ export function MatchTable({
                 }}
                 canTarget={canTarget}
                 isTargeted={isTargeted}
+                visibleObjects={snapshot.visibleObjects}
+                focusedSeatId={view.kind === "seat" ? view.seatId : snapshot.viewerSeatId}
+                seatNames={seatNames}
                 ariaLabel={
                   canTarget
                     ? `${isTargeted ? "Remove target" : "Target"} ${isViewer ? "yourself" : name}`

@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { useSeatPreview } from "./use-seat-preview";
 import { AnimatePresence, motion } from "motion/react";
+import { CardIcon } from "../../components/CardIcon";
+import { CommanderDamageIcon } from "./CommanderDamageIcon";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
 import {
   Bolt,
   CircleDot,
-  Radiation,
   Skull,
   Sparkles,
   Ticket,
@@ -98,7 +99,10 @@ function SeatCounterIcon({
     case "energy":
       return <Bolt size={size} aria-hidden="true" />;
     case "rad":
-      return <Radiation size={size} aria-hidden="true" />;
+      return <CardIcon name="rad" size={size} />;
+    case "commander":
+    case "commander-danger":
+      return <CommanderDamageIcon direction={counter.direction} size={size} />;
     default:
       if (counter.key.includes("ticket")) {
         return <Ticket size={size} aria-hidden="true" />;
@@ -125,9 +129,15 @@ const revealItem = {
 const instant = { duration: 0 };
 
 /** Only the glass resizes. Each keyed symbol and amount travel together at their natural size. */
-function ResourceStrip({ counters, mana, seatId }: SeatResources & { seatId: string }): ReactElement {
+function ResourceStrip({
+  commanderDamage,
+  counters,
+  mana,
+  seatId,
+}: SeatResources & { seatId: string }): ReactElement {
   const reduced = !useAllowsControlMotion();
-  const count = counters.length + mana.length;
+  const hasTop = commanderDamage.length > 0 || counters.length > 0;
+  const count = commanderDamage.length + counters.length + mana.length;
   const dense = count > 4;
   const transition = reduced ? instant : settle;
   const movement = {
@@ -158,24 +168,54 @@ function ResourceStrip({ counters, mana, seatId }: SeatResources & { seatId: str
             layout={!reduced}
             transition={transition}
           />
-          {counters.length > 0 && (
-            <span key="counters" className={s.resourceGroup}>
-              {counters.map((counter) => (
+          {hasTop && (
+            <span key="status" className={s.resourceRow}>
+              {commanderDamage.length > 0 && (
+                <span key="commander" className={s.resourceGroup}>
+                  {commanderDamage.map((entry) => (
+                    <motion.span
+                      {...movement}
+                      key={entry.key}
+                      className={s.seatMicroChip}
+                      title={entry.detail ?? `${entry.count} ${entry.label}`}
+                    >
+                      <span className={s.seatMicroIcon} data-tone={entry.tone}>
+                        <SeatCounterIcon counter={entry} />
+                      </span>
+                      {entry.count}
+                    </motion.span>
+                  ))}
+                </span>
+              )}
+              {commanderDamage.length > 0 && counters.length > 0 && (
                 <motion.span
-                  {...movement}
-                  key={counter.key}
-                  className={s.seatMicroChip}
-                  title={`${counter.count} ${counter.label}`}
-                >
-                  <span className={s.seatMicroIcon} data-tone={counter.tone}>
-                    <SeatCounterIcon counter={counter} />
-                  </span>
-                  {counter.count}
-                </motion.span>
-              ))}
+                  key="cmd-divider"
+                  className={s.resourceSlitDivider}
+                  initial={reduced ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={reduced ? instant : revealItem}
+                />
+              )}
+              {counters.length > 0 && (
+                <span key="counters" className={s.resourceGroup}>
+                  {counters.map((counter) => (
+                    <motion.span
+                      {...movement}
+                      key={counter.key}
+                      className={s.seatMicroChip}
+                      title={counter.detail ?? `${counter.count} ${counter.label}`}
+                    >
+                      <span className={s.seatMicroIcon} data-tone={counter.tone}>
+                        <SeatCounterIcon counter={counter} />
+                      </span>
+                      {counter.count}
+                    </motion.span>
+                  ))}
+                </span>
+              )}
             </span>
           )}
-          {counters.length > 0 && mana.length > 0 && (
+          {hasTop && mana.length > 0 && (
             <motion.span
               key={dense ? "horizontal" : "vertical"}
               className={s.resourceDivider}
@@ -247,6 +287,8 @@ export function MatchSeatBar({
   const portraitDiameter = 54;
   const strip = useRef<HTMLDivElement>(null);
   const focusedSeat = tableView.kind === "seat" ? tableView.seatId : snapshot.turn?.activeSeatIds[0];
+  const relativeSeatId =
+    tableView.kind === "seat" ? tableView.seatId : snapshot.viewerSeatId;
   useLayoutEffect(() => {
     const row = strip.current;
     if (!row || !focusedSeat) return;
@@ -291,7 +333,12 @@ export function MatchSeatBar({
               tableView.seatId === player.seatId &&
               !isViewer;
             const recipient = seatMarks?.get(player.seatId);
-            const resources = collectSeatResources(player);
+            const resources = collectSeatResources(
+              player,
+              snapshot.visibleObjects,
+              relativeSeatId,
+              seatNames,
+            );
             const badge = seatBadges?.get(player.seatId);
 
             const isTargetCandidate =
@@ -309,9 +356,15 @@ export function MatchSeatBar({
                     ? `View ${name}’s board`
                     : "View board";
 
-            const summaryParts = [...resources.counters, ...resources.mana].map(
-              ({ count, label }) => `${count} ${label}`,
-            );
+            const summaryParts = [
+              ...resources.commanderDamage.map(
+                (entry) => entry.detail ?? `${entry.count} ${entry.label}`,
+              ),
+              ...resources.counters.map(
+                (entry) => entry.detail ?? `${entry.count} ${entry.label}`,
+              ),
+              ...resources.mana.map(({ count, label }) => `${count} ${label}`),
+            ];
             const resourceSummary =
               summaryParts.length > 0 ? `, ${summaryParts.join(", ")}` : "";
 

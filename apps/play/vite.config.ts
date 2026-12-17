@@ -10,6 +10,8 @@ import { installSteps } from "./scripts/mobile-install.ts";
 import { webWorker } from "./scripts/web-worker.ts";
 import { defineConfig, type Plugin } from "vite";
 import { designPixels } from "./scripts/design-pixels.ts";
+import { checkRuntimeAsset } from "./scripts/check-runtime-asset.ts";
+import { parseCardIcons } from "@spellwake/card-renderer/card-icons";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
@@ -41,6 +43,13 @@ function emblemPaths(): string[] | null {
     throw new Error("Expected two Spellwake ribbons with highlights in logo.svg");
   }
   return paths.map((p) => p[2]!.trim());
+}
+
+function cardIcons() {
+  const file = join(appRuntimeDir, "card-icons.json");
+  if (!release && !existsSync(file)) return null;
+  checkRuntimeAsset(file, "card-icons.json");
+  return parseCardIcons(JSON.parse(readFileSync(file, "utf8")));
 }
 
 function resolveThreeDracoDir(): string {
@@ -264,6 +273,7 @@ function webSeoStaticPlugin(): Plugin {
 export default defineConfig(({ mode, isPreview }) => ({
   define: isPreview ? {} : {
     __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()),
+    __SPELLWAKE_CARD_ICONS__: JSON.stringify(cardIcons()),
     // The card compositor typefaces are local study inputs only.
     __SPELLWAKE_LOCAL_PRINT_FONTS__: process.env.SPELLWAKE_RELEASE_ASSETS !== "true" &&
       ["beleren-sc", "beleren-bold", "mplantin-italic", "gotham-medium"].every((file) =>

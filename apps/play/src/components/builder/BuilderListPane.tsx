@@ -1,3 +1,4 @@
+import { DeckGroupIcon } from "./DeckGroupIcon";
 import {
   memo,
   useEffect,
@@ -735,6 +736,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                         onClick={() => onToggleGroup(group.label)}
                       >
                         <ChevronDown aria-hidden="true" />
+                        <DeckGroupIcon label={group.label} />
                         <span>{group.label}</span>
                         <span className={s.groupCount}>
                           {String(group.count)}
