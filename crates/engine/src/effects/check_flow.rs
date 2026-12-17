@@ -3579,11 +3579,12 @@ impl EffectWindow {
                 losses.insert(player);
             }
         }
+        let poison_threshold: RulesInteger = self.table_variant.poison_loss_threshold().into();
         for &player in self.window.participants() {
             if self
                 .poison
                 .get(&player)
-                .is_some_and(|count| count >= &10.into())
+                .is_some_and(|count| count >= &poison_threshold)
                 && !self.player_cannot_lose(&current, player, false)?
             {
                 losses.insert(player);
@@ -3996,10 +3997,12 @@ impl EffectWindow {
                                 continue;
                             }
                             let mut reasons = BTreeSet::new();
+                            let poison_threshold: RulesInteger =
+                                self.table_variant.poison_loss_threshold().into();
                             if self
                                 .poison
                                 .get(&player)
-                                .is_some_and(|count| count >= &10.into())
+                                .is_some_and(|count| count >= &poison_threshold)
                             {
                                 reasons.insert(PlayerLossReason::TenPoisonCounters);
                             }

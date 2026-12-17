@@ -190,6 +190,9 @@ impl OpeningState {
     pub fn mulligans_taken(&self, player: SeatId) -> u8 {
         *self.taken.get(&player).unwrap_or(&0)
     }
+    pub fn has_free_mulligan(&self) -> bool {
+        self.free
+    }
     pub fn charged(&self, player: SeatId) -> usize {
         usize::from(
             self.mulligans_taken(player)

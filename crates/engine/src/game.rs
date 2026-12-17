@@ -928,10 +928,58 @@ impl MandatoryEventLoopTracker {
     }
 }
 
+/// Owns `EffectWindow` inside `GameState`, unsealing its characteristic cache on any mutable
+/// borrow so stale cached evaluations are impossible across mutations.
+#[derive(Debug, PartialEq, Eq)]
+struct SealedExecution(Box<EffectWindow>);
+
+impl SealedExecution {
+    fn from_box(mut inner: Box<EffectWindow>) -> Self {
+        inner.unseal_evaluated_cache();
+        Self(inner)
+    }
+
+    fn from_window(mut inner: EffectWindow) -> Self {
+        inner.unseal_evaluated_cache();
+        Self(Box::new(inner))
+    }
+
+    fn seal(&mut self) {
+        self.0.seal_evaluated_cache();
+    }
+
+    fn clone_window(&self) -> EffectWindow {
+        (*self.0).clone()
+    }
+}
+
+impl Clone for SealedExecution {
+    fn clone(&self) -> Self {
+        Self(Box::new(self.0.clone_for_game_state()))
+    }
+}
+
+impl std::ops::Deref for SealedExecution {
+    type Target = EffectWindow;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SealedExecution {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.unseal_evaluated_cache();
+        &mut self.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameState {
     basis: GameBasis,
-    execution: Box<EffectWindow>,
+    execution: SealedExecution,
     attack_mana: Option<std::sync::Arc<attack_mana::AttackManaHistory>>,
     pending: Option<Box<DecisionState>>,
     pending_turn_draw_queue: Option<std::collections::VecDeque<(SeatId, usize)>>,
@@ -1684,7 +1732,7 @@ impl GameState {
                 epoch: 0,
                 revision: 0,
             },
-            execution: Box::new(execution),
+            execution: SealedExecution::from_window(execution),
             search_reveal: None,
             face_down_reveals: Vec::new(),
             library_reveals: Vec::new(),
@@ -1716,6 +1764,7 @@ impl GameState {
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
+        next.execution.seal();
         Ok(NativeCandidate { base, next, facts })
     }
     pub fn basis(&self) -> &GameBasis {
@@ -2811,7 +2860,7 @@ impl GameState {
                 None
             }
             (None, GameCommand::Pass) => {
-                next.execution = Box::new(
+                next.execution = SealedExecution::from_window(
                     self.execution
                         .pass(self.execution.revision(), input.actor)?,
                 );
@@ -3578,6 +3627,7 @@ impl GameState {
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
+        next.execution.seal();
         Ok(NativeCandidate {
             base: CandidateBase::Advance(self.basis.clone()),
             next,
@@ -3802,7 +3852,7 @@ impl GameState {
         if let Some(entropy) = state.take_cost_entropy() {
             self.random = Some(entropy);
         }
-        self.execution = state;
+        self.execution = SealedExecution::from_box(state);
         result
     }
     fn accept_rule_progress(
@@ -3951,7 +4001,7 @@ impl GameState {
                     facts.shuffle_journal.push(shuffle);
                     return self.accept_rule_progress(next, facts);
                 }
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
                 self.pending = None;
                 if let Some((deferred_schedule, preselected_active)) =
                     self.execution.take_deferred_turn_schedule()
@@ -3993,7 +4043,7 @@ impl GameState {
                     return self.accept_rule_progress(next, facts);
                 }
                 self.bind_decision(frame.into())?;
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
             }
         }
         Ok(())
@@ -4032,17 +4082,17 @@ impl GameState {
         }
         match result {
             ManaActivationResult::Complete { production } => {
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
                 self.pending = None;
                 facts.mana_production = Some(production);
             }
             ManaActivationResult::Pending { frame } => {
                 self.bind_decision(RuleFrame::ManaColor(frame))?;
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
             }
             ManaActivationResult::PendingRule { frame } => {
                 self.bind_decision(frame.into())?;
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
             }
         }
         Ok(())
@@ -4209,7 +4259,7 @@ impl GameState {
                     .preflight_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                 let (next, entropy, shuffle) = self
                     .execution
-                    .clone()
+                    .clone_window()
                     .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                 self.random = Some(entropy);
                 facts.shuffle_journal.push(shuffle);
@@ -4224,7 +4274,7 @@ impl GameState {
                     if self.execution.graveyard_shuffle_ready() {
                         let (next, entropy, shuffle) = self
                             .execution
-                            .clone()
+                            .clone_window()
                             .finish_graveyard_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                         self.random = Some(entropy);
                         facts.shuffle_journal.push(shuffle);
@@ -4239,7 +4289,7 @@ impl GameState {
                     )?;
                     let (next, entropy, shuffle) = self
                         .execution
-                        .clone()
+                        .clone_window()
                         .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                     self.random = Some(entropy);
                     facts.shuffle_journal.push(shuffle);
@@ -4250,7 +4300,7 @@ impl GameState {
                     let empty = EntropyTape::new(vec![]);
                     let (next, entropy) = self
                         .execution
-                        .clone()
+                        .clone_window()
                         .finish_random_resolution(self.random.as_ref().unwrap_or(&empty))?;
                     self.random = Some(entropy);
                     self.accept_rule_progress(next, facts)?;
@@ -4336,11 +4386,14 @@ impl GameState {
                         PriorityCompleted::Ordinary
                     };
                     let active_player = self.execution.window().active_player();
-                    let skip_draw = turn.position().step == Step::Upkeep
+                    let effect_skip_draw = turn.position().step == Step::Upkeep
                         && self.execution.should_skip_step(active_player, Step::Draw)?;
+                    let team_first_draw_skip = turn.position().step == Step::Upkeep
+                        && self.execution.is_starting_team_first_turn(active_player);
+                    let skip_draw = effect_skip_draw || team_first_draw_skip;
                     let mut skip_err: Option<crate::effects::EffectError> = None;
                     let mut consumed_skips: Vec<Step> = Vec::new();
-                    if skip_draw {
+                    if effect_skip_draw {
                         consumed_skips.push(Step::Draw);
                     }
                     let reverse_phases = self.execution.has_static_modifier(|rule| {
@@ -4782,7 +4835,7 @@ mod tests {
                 epoch: 0,
                 revision: 0,
             },
-            execution: Box::new(execution),
+            execution: SealedExecution::from_window(execution),
             search_reveal: None,
             face_down_reveals: Vec::new(),
             library_reveals: Vec::new(),

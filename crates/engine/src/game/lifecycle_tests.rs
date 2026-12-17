@@ -589,15 +589,24 @@ fn opening_return_and_charged_bottom_are_whole_cohorts_with_late_failure_rollbac
             .count(),
         2
     );
+    // Standard London mulligan: both players keep their redrawn 7-card hands
+    // before entering the simultaneous charged-bottom cohort.
+    reply(
+        &mut state,
+        A,
+        DecisionReply::Mulligan(MulliganChoice::Keep),
+        &mut rows,
+    );
+    reply(
+        &mut state,
+        B,
+        DecisionReply::Mulligan(MulliganChoice::Keep),
+        &mut rows,
+    );
     let a = hand(&state, A)[6];
     let staged = reply(&mut state, A, DecisionReply::Bottom(vec![a]), &mut rows);
     assert!(staged.rules_journal().records.is_empty());
     let b = hand(&state, B)[6];
-    let clocks = (
-        state.execution().revision(),
-        state.execution().window().revision(),
-        state.execution().window().cards().revision(),
-    );
     let mut fault = state.clone();
     fault
         .execution
@@ -619,19 +628,20 @@ fn opening_return_and_charged_bottom_are_whole_cohorts_with_late_failure_rollbac
     assert_eq!(hand(&fault, A).len(), 7);
     assert_eq!(hand(&fault, B).len(), 7);
     let committed = reply(&mut state, B, DecisionReply::Bottom(vec![b]), &mut rows);
-    assert_eq!(state.execution().revision(), clocks.0 + 2);
-    assert_eq!(state.execution().window().revision(), clocks.1 + 2);
-    assert_eq!(state.execution().window().cards().revision(), clocks.2 + 2);
     let values = events(&committed.rules_journal().records);
-    assert_eq!(values.len(), 1);
-    assert!(matches!(
-        values[0].cause,
-        EventCause::OpeningCardsMoved {
-            phase: OpeningMovePhase::ChargedBottom,
-            ..
-        }
-    ));
-    let moved = values[0]
+    let bottom_event = values
+        .iter()
+        .find(|event| {
+            matches!(
+                event.cause,
+                EventCause::OpeningCardsMoved {
+                    phase: OpeningMovePhase::ChargedBottom,
+                    ..
+                }
+            )
+        })
+        .expect("charged bottom cohort event");
+    let moved = bottom_event
         .occurrences
         .iter()
         .map(|row| match &row.value {

@@ -1861,6 +1861,74 @@ pub(crate) struct HalfDamagePreventionShield {
     pub duration: crate::characteristics::ResolvedDuration,
 }
 
+/// Sealed lazy cache for `EffectWindow::evaluated_characteristics_shared`.
+///
+/// - Starts unsealed (`sealed: false`) on construction and after every `EffectWindow::clone()`,
+///   so in-flight mutations inside `crates/engine/src/effects/**` never read or populate stale
+///   evaluated characteristics.
+/// - Only sealed by `GameState` at immutable state boundaries (after `GameState::open` /
+///   `GameState::advance` finish), and automatically unsealed on any `&mut EffectWindow` through
+///   `SealedExecution::deref_mut`.
+struct EvaluatedCacheCell {
+    sealed: bool,
+    cell: std::sync::OnceLock<Arc<EvaluatedCharacteristics>>,
+}
+
+impl EvaluatedCacheCell {
+    const fn unsealed() -> Self {
+        Self {
+            sealed: false,
+            cell: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn seal(&mut self) {
+        self.cell = std::sync::OnceLock::new();
+        self.sealed = true;
+    }
+
+    fn unseal(&mut self) {
+        self.cell = std::sync::OnceLock::new();
+        self.sealed = false;
+    }
+
+    fn clone_preserving_seal(&self) -> Self {
+        let cell = std::sync::OnceLock::new();
+        if self.sealed
+            && let Some(cached) = self.cell.get()
+        {
+            let _ = cell.set(Arc::clone(cached));
+        }
+        Self {
+            sealed: self.sealed,
+            cell,
+        }
+    }
+}
+
+impl std::fmt::Debug for EvaluatedCacheCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EvaluatedCacheCell")
+            .field("sealed", &self.sealed)
+            .field("cached", &self.cell.get().is_some())
+            .finish()
+    }
+}
+
+impl Clone for EvaluatedCacheCell {
+    fn clone(&self) -> Self {
+        Self::unsealed()
+    }
+}
+
+impl PartialEq for EvaluatedCacheCell {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for EvaluatedCacheCell {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectWindow {
     revision: u64,
@@ -2186,6 +2254,7 @@ pub struct EffectWindow {
     /// Per-player CRANK! counter position (`0` = not yet placed, `1..=3` = active sprocket) (CR 701.39).
     crank_counters: BTreeMap<SeatId, u8>,
     choice_history: Vec<crate::toolbox::ChoiceRecord>,
+    evaluated_cache: EvaluatedCacheCell,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct SpellCastPositions {
@@ -4230,6 +4299,7 @@ impl EffectWindow {
             contraption_sprockets: BTreeMap::new(),
             crank_counters: BTreeMap::new(),
             choice_history: Vec::new(),
+            evaluated_cache: EvaluatedCacheCell::unsealed(),
         };
         result.characteristics.ext.turn_start_snapshot_turn = Some(1);
         result.characteristics.ext.turn_start_card_zones = result
@@ -6292,24 +6362,68 @@ impl EffectWindow {
     }
     /// Update a player's poison counter total and mirror it into `characteristics.player_counters`
     /// so static/world evaluators reading `CounterKind::Poison` stay in sync with `self.poison`.
+    /// In shared-team variants (2HG / 3HG, CR 810.10), poison counters are synchronized across
+    /// every teammate on the same team.
     pub(super) fn set_poison_counters(&mut self, player: SeatId, after: RulesInteger) {
-        if after.is_positive() {
-            self.poison.insert(player, after.clone());
-            self.characteristics
-                .player_counters
-                .entry(CounterKind::Poison)
-                .or_default()
-                .insert(player, after);
+        let seats: Vec<SeatId> = if self.table_variant.uses_shared_team_turns()
+            && let Some(&team) = self.seat_teams.get(&player)
+        {
+            self.seat_teams
+                .iter()
+                .filter_map(|(&seat, &t)| (t == team).then_some(seat))
+                .collect()
         } else {
-            self.poison.remove(&player);
-            if let Some(map) = self
-                .characteristics
-                .player_counters
-                .get_mut(&CounterKind::Poison)
-            {
-                map.remove(&player);
+            vec![player]
+        };
+        for seat in seats {
+            if after.is_positive() {
+                self.poison.insert(seat, after.clone());
+                self.characteristics
+                    .player_counters
+                    .entry(CounterKind::Poison)
+                    .or_default()
+                    .insert(seat, after.clone());
+            } else {
+                self.poison.remove(&seat);
+                if let Some(map) = self
+                    .characteristics
+                    .player_counters
+                    .get_mut(&CounterKind::Poison)
+                {
+                    map.remove(&seat);
+                }
             }
         }
+    }
+
+    /// Whether `seat` is on the starting side (starting player in normal games, or any member of
+    /// the starting team in Two-Headed Giant / Three-Headed Giant, CR 103.6 / 810.6).
+    #[must_use]
+    pub(crate) fn is_on_starting_side(&self, seat: SeatId, starting_player: SeatId) -> bool {
+        seat == starting_player
+            || (self.table_variant.uses_shared_team_turns()
+                && !self.seat_teams.is_empty()
+                && crate::variants::are_teammates(&self.seat_teams, seat, starting_player))
+    }
+
+    /// CR 103.8b: In Two-Headed Giant / Three-Headed Giant, the starting team skips the draw step
+    /// of its first turn. Returns `true` during each starting-team seat's first turn.
+    #[must_use]
+    pub(crate) fn is_starting_team_first_turn(&self, active: SeatId) -> bool {
+        if !self.table_variant.uses_shared_team_turns() || self.seat_teams.is_empty() {
+            return false;
+        }
+        let Some(starting_player) = self.characteristics.starting_player_seat else {
+            return false;
+        };
+        crate::variants::are_teammates(&self.seat_teams, active, starting_player)
+            && self
+                .characteristics
+                .turns_started_by_seat
+                .get(&active)
+                .copied()
+                .unwrap_or(1)
+                <= 1
     }
     pub(crate) fn take_end_turn_jump(&mut self) -> bool {
         std::mem::take(&mut self.ending_turn)
@@ -7105,10 +7219,41 @@ impl EffectWindow {
             .printed_pt
             .clone()
     }
+    /// Seal this `EffectWindow` at an immutable `GameState` boundary so subsequent read-only
+    /// calls to `evaluated_characteristics_shared` memoize layer evaluation.
+    pub(crate) fn seal_evaluated_cache(&mut self) {
+        self.evaluated_cache.seal();
+    }
+    /// Invalidate and unseal the cached evaluation before any mutable access on `GameState`.
+    pub(crate) fn unseal_evaluated_cache(&mut self) {
+        self.evaluated_cache.unseal();
+    }
+    /// Clone an immutable `GameState`'s `EffectWindow` while preserving its sealed `Arc` cache.
+    pub(crate) fn clone_for_game_state(&self) -> Self {
+        let mut cloned = self.clone();
+        cloned.evaluated_cache = self.evaluated_cache.clone_preserving_seal();
+        cloned
+    }
+    /// Shared memoized characteristic evaluation for this exact immutable state cut.
+    pub fn evaluated_characteristics_shared(
+        &self,
+    ) -> Result<Arc<EvaluatedCharacteristics>, EffectError> {
+        if self.evaluated_cache.sealed {
+            if let Some(cached) = self.evaluated_cache.cell.get() {
+                return Ok(Arc::clone(cached));
+            }
+            let computed = Arc::new(self.evaluate_for_participants(self.window.participants())?);
+            let _ = self.evaluated_cache.cell.set(Arc::clone(&computed));
+            return Ok(computed);
+        }
+        Ok(Arc::new(
+            self.evaluate_for_participants(self.window.participants())?,
+        ))
+    }
     /// A fresh, pure result for this exact physical/definition/effect cut.
     /// Batch consumers compute it once and perform lookups in the returned map.
     pub fn evaluated_characteristics(&self) -> Result<EvaluatedCharacteristics, EffectError> {
-        self.evaluate_for_participants(self.window.participants())
+        Ok((*self.evaluated_characteristics_shared()?).clone())
     }
     /// Stored die roll results `(sides, value)` attached to `object`.
     #[must_use]
@@ -7449,8 +7594,8 @@ impl EffectWindow {
         &self,
         object: ObjectId,
     ) -> Result<Option<ObjectCharacteristics>, EffectError> {
-        let mut evaluated = self.evaluated_characteristics()?;
-        Ok(evaluated.objects.remove(&object))
+        let evaluated = self.evaluated_characteristics_shared()?;
+        Ok(evaluated.objects.get(&object).cloned())
     }
     /// A noncreature permanent has no current PT even when it has a literal pair.
     /// Current numeric PT in any represented zone (CR 208.3).

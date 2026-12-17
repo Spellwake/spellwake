@@ -16,6 +16,15 @@ pub const TWO_HEADED_GIANT_STARTING_LIFE: i64 = 30;
 /// Default shared team starting life total in Three-Headed Giant (3v3, 15 per head).
 pub const THREE_HEADED_GIANT_STARTING_LIFE: i64 = 45;
 
+/// Standard poison counter loss threshold (CR 704.5c).
+pub const STANDARD_POISON_LOSS_THRESHOLD: i64 = 10;
+
+/// Shared team poison counter loss threshold in Two-Headed Giant (CR 810.8d).
+pub const TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD: i64 = 15;
+
+/// Shared team poison counter loss threshold in Three-Headed Giant (CR 810.8d scaling).
+pub const THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD: i64 = 20;
+
 /// Default starting life total for the revealed King in Kingdoms (5–6p).
 pub const KINGDOMS_KING_STARTING_LIFE: i64 = 50;
 
@@ -77,6 +86,18 @@ impl TableVariant {
             Self::TwoHeadedGiant => Some(TWO_HEADED_GIANT_STARTING_LIFE),
             Self::ThreeHeadedGiant => Some(THREE_HEADED_GIANT_STARTING_LIFE),
             Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => None,
+        }
+    }
+
+    /// Poison counter loss threshold for this variant (CR 704.5c / CR 810.8d).
+    #[must_use]
+    pub const fn poison_loss_threshold(self) -> i64 {
+        match self {
+            Self::TwoHeadedGiant => TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD,
+            Self::ThreeHeadedGiant => THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD,
+            Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => {
+                STANDARD_POISON_LOSS_THRESHOLD
+            }
         }
     }
 
