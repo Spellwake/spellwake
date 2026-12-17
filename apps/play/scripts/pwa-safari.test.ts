@@ -15,7 +15,7 @@ test("openSimulatorUrlWithRetry retries transient openurl timeouts until success
     },
     {
       attempts: 3,
-      delayMs: 25,
+      isStarted: () => calls === 3,
       sleep: async (ms) => {
         delays.push(ms);
       },
@@ -26,7 +26,7 @@ test("openSimulatorUrlWithRetry retries transient openurl timeouts until success
   );
 
   expect(calls).toBe(3);
-  expect(delays).toEqual([25, 25]);
+  expect(delays).toHaveLength(60);
   expect(logs).toHaveLength(2);
 });
 
@@ -42,8 +42,7 @@ test("openSimulatorUrlWithRetry stops immediately once the Safari probe settles"
     },
     {
       attempts: 3,
-      delayMs: 25,
-      isSettled: () => settled,
+      isStarted: () => settled,
       sleep: async () => {
         throw new Error("should not sleep once settled");
       },
@@ -67,7 +66,7 @@ test("openSimulatorUrlWithRetry rethrows after exhausting attempts", async () =>
       },
       {
         attempts: 2,
-        delayMs: 10,
+        isStarted: () => false,
         sleep: async () => {},
         log: () => {},
       },
@@ -75,4 +74,47 @@ test("openSimulatorUrlWithRetry rethrows after exhausting attempts", async () =>
   ).rejects.toThrow("Simulator device failed to open URL");
 
   expect(calls).toBe(2);
+});
+
+test("a successful openurl with no browser request is retried", async () => {
+  let calls = 0;
+  await openSimulatorUrlWithRetry(
+    async () => {
+      calls++;
+    },
+    {
+      isStarted: () => calls === 2,
+      sleep: async () => {},
+      log: () => {},
+    },
+  );
+  expect(calls).toBe(2);
+});
+
+test("a late browser request after a timeout prevents a second navigation", async () => {
+  let calls = 0;
+  let started = false;
+  await openSimulatorUrlWithRetry(
+    async () => {
+      calls++;
+      throw Error("Operation timed out");
+    },
+    {
+      isStarted: () => started,
+      sleep: async () => {
+        started = true;
+      },
+    },
+  );
+  expect(calls).toBe(1);
+});
+
+test("successful commands alone cannot pass the Safari probe", async () => {
+  await expect(
+    openSimulatorUrlWithRetry(async () => {}, {
+      isStarted: () => false,
+      sleep: async () => {},
+      log: () => {},
+    }),
+  ).rejects.toThrow("Safari did not request the probe URL");
 });

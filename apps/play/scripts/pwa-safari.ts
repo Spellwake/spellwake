@@ -9,43 +9,49 @@ const execFileAsync = promisify(execFile);
 
 export interface OpenSimulatorUrlOptions {
   attempts?: number;
-  delayMs?: number;
-  isSettled?: () => boolean;
+  isStarted: () => boolean;
   sleep?: (ms: number) => Promise<void>;
   log?: (message: string) => void;
 }
 
 export async function openSimulatorUrlWithRetry(
   openUrl: () => Promise<void>,
-  options: OpenSimulatorUrlOptions = {},
+  options: OpenSimulatorUrlOptions,
 ): Promise<void> {
   const attempts = options.attempts ?? 3;
-  const delayMs = options.delayMs ?? 5000;
-  const isSettled = options.isSettled ?? (() => false);
+  const { isStarted } = options;
   const sleep =
     options.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const log = options.log ?? ((message: string) => console.warn(message));
 
   for (let attempt = 1; attempt <= attempts; ++attempt) {
-    if (isSettled()) return;
+    if (isStarted()) return;
+    let failure: unknown = new Error("Safari did not request the probe URL");
     try {
       await openUrl();
-      return;
     } catch (error) {
-      if (isSettled()) return;
-      if (attempt >= attempts) throw error;
-      const detail = error instanceof Error ? error.message : String(error);
-      log(
-        `Safari openurl attempt ${attempt}/${attempts} failed; retrying in ${delayMs}ms: ${detail}`,
-      );
-      await sleep(delayMs);
+      failure = error;
     }
+    // simctl can report success before navigation or time out while Safari
+    // is still launching. Only retry if the browser never reached the server.
+    for (let i = 0; i < 30 && !isStarted(); i++) {
+      await sleep(1000);
+    }
+    if (isStarted()) return;
+    if (attempt === attempts) throw failure;
+    log(`Safari openurl attempt ${attempt}/${attempts}: ${String(failure)}`);
   }
 }
 
 // This function runs in Mobile Safari. The iframe loads the unmodified build.
 async function probe() {
+  function progress(step: string) {
+    void fetch(location.pathname + "?step=" + encodeURIComponent(step)).catch(
+      () => {},
+    );
+  }
+  progress("running");
   const frame = document.querySelector("iframe")!;
   async function waitFor(text: string) {
     for (let i = 0; i < 240; ++i) {
@@ -62,6 +68,7 @@ async function probe() {
   if (!/iPhone.*Safari/.test(navigator.userAgent))
     throw Error("Expected iPhone Safari");
   await waitFor("Sign in to Spellwake");
+  progress("sign-in");
   const doc = frame.contentDocument!;
   if (doc.documentElement.scrollWidth > frame.clientWidth + 1)
     throw Error("Sign-in overflow");
@@ -76,12 +83,14 @@ async function probe() {
   await icon.decode();
   if (icon.naturalWidth !== 180 || icon.naturalHeight !== 180)
     throw Error("Invalid touch icon");
+  progress("metadata");
   const button = [...doc.querySelectorAll("button")].find((el) =>
     el.textContent?.includes("Sign up"),
   );
   if (!button) throw Error("No sign-up button");
   button.click();
   await waitFor("Sign up for Spellwake");
+  progress("sign-up");
   frame.src = "/privacy";
   await waitFor("Privacy Policy");
 }
@@ -111,6 +120,7 @@ export async function safari(root: string, outDir: string) {
     );
   assert(phone, "Install an iPhone simulator runtime on the runner");
   const path = "/" + randomUUID();
+  let started = false;
   let settled = false;
   let resolveResult!: (result: string) => void;
   const result = new Promise<string>((resolve) => {
@@ -131,7 +141,21 @@ export async function safari(root: string, outDir: string) {
         name: "safari-loopback-check",
         configurePreviewServer(server) {
           server.middlewares.use((req, res, next) => {
+            if (req.method === "GET" && req.url?.startsWith(path + "?step=")) {
+              const step = req.url.slice(path.length + 6);
+              if (
+                ["running", "sign-in", "metadata", "sign-up"].includes(step)
+              ) {
+                console.log("Safari progress:", step);
+              }
+              res.writeHead(204).end();
+              return;
+            }
             if (req.url !== path) return next();
+            if (req.method === "GET" && !started) {
+              started = true;
+              console.log("Safari requested the probe page");
+            }
             if (req.method === "POST") {
               let message = "";
               req.on("data", (data) => {
@@ -165,11 +189,12 @@ export async function safari(root: string, outDir: string) {
       },
       {
         attempts: 3,
-        delayMs: 5000,
-        isSettled: () => settled,
+        isStarted: () => started || settled,
       },
     );
-    const timeout = setTimeout(() => done("Safari probe timed out"), 150000);
+    // Three sequential page checks each allow 60s. Leave time for initial
+    // script startup, manifest fetching and icon decoding on a cold simulator.
+    const timeout = setTimeout(() => done("Safari probe timed out"), 240_000);
     const outcome = await result;
     clearTimeout(timeout);
     assert.equal(outcome, "pass", outcome);
