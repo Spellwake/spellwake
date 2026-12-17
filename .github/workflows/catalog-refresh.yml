@@ -212,9 +212,42 @@ jobs:
           done
           exit 1
 
+  # The hosted hourly worker and the scheduled daily backstop own writes.
+  # Deployments audit the live corpus above and check the last published
+  # revision here, without racing the worker or publishing on a code push.
+  verify-prod-catalogue:
+    name: Verify production catalog freshness
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check published snapshot via the read-only revision RPC
+        env:
+          SUPABASE_URL: ${{ secrets.SPELLWAKE_SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SPELLWAKE_SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 --retry 2 --proto '=https' \
+            -H "apikey: ${SUPABASE_SECRET_KEY:?}" \
+            -H "Content-Profile: app" -H "Accept-Profile: app" \
+            -H "Content-Type: application/json" \
+            -d '{"p_domain":"scryfall_catalog"}' \
+            "${SUPABASE_URL%/}/rest/v1/rpc/read_automation_sync_revision" |
+          python3 -c '
+          import datetime as dt, json, sys
+          source = json.load(sys.stdin)
+          if not isinstance(source, str) or not source.startswith("scryfall:"):
+              sys.exit("Missing production Scryfall revision")
+          snapshot = dt.datetime.fromisoformat(source.split("|", 1)[0].removeprefix("scryfall:"))
+          age = dt.datetime.now(dt.timezone.utc) - snapshot
+          if not dt.timedelta(0) <= age <= dt.timedelta(hours=24):
+              sys.exit("Production Scryfall snapshot is stale or future-dated")
+          print("Production Scryfall snapshot:", snapshot.isoformat())
+          '
+
   reconcile-prod-catalogue:
     name: Sync Scryfall catalog support to production DB
-    if: github.ref == 'refs/heads/main' && inputs.mode != 'retained-fixture'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.mode != 'retained-fixture'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
