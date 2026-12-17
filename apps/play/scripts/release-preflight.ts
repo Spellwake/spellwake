@@ -28,7 +28,7 @@ export function releaseErrors(
       ]
     : [];
   if (publish) {
-    required.push("RENDER_WEB_DEPLOY_HOOK", "WEB_RELEASE_URL");
+    required.push("WEB_RELEASE_URL");
   }
   const errors: string[] = [];
   if (signed) {
@@ -73,22 +73,6 @@ export function releaseErrors(
   for (const name of required) {
     if (!environment[name]?.trim())
       errors.push(`Missing release setting: ${name}`);
-  }
-  if (publish && environment.RENDER_WEB_DEPLOY_HOOK) {
-    try {
-      const hook = new URL(environment.RENDER_WEB_DEPLOY_HOOK);
-      if (
-        hook.protocol !== "https:" ||
-        hook.hostname !== "api.render.com" ||
-        !hook.pathname.startsWith("/deploy/")
-      ) {
-        errors.push(
-          "RENDER_WEB_DEPLOY_HOOK must be the frontend static site's HTTPS Render hook.",
-        );
-      }
-    } catch {
-      errors.push("RENDER_WEB_DEPLOY_HOOK is not a valid URL.");
-    }
   }
   if (publish && environment.WEB_RELEASE_URL) {
     try {
