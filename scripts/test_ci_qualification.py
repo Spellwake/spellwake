@@ -140,6 +140,12 @@ class RetryTests(unittest.TestCase):
     def eligible(self):
         return retry.eligible({"workflow_run": self.run_data}, "repo", self.get)
 
+    def test_independent_safari_job_only_retries_unassigned_runners(self):
+        self.job["name"] = "iPhone Safari PWA"
+        self.assertTrue(self.eligible())
+        self.job["steps"] = [{"name": "Exercise the web app in Safari on an iPhone simulator"}]
+        self.assertFalse(self.eligible())
+
     def test_retry_cap_and_current_head(self):
         self.assertTrue(self.eligible())
         self.run_data["run_attempt"] = 2
