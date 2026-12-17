@@ -376,11 +376,26 @@ try {
         baseURL,
       });
       await context.route("https://**", (route) => route.abort());
-      // A canceled cross-origin fetch can surface as a WebKit page error.
-      // Supply a successful card lookup without optional backdrop art.
-      await context.route("https://api.scryfall.com/cards/random**", (route) =>
-        route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: {} }),
-      );
+      // Service-worker-controlled pages can bypass Playwright's request routes.
+      // Keep the optional artwork lookup local across reloads and leave the
+      // real service worker in place for the offline and update checks.
+      await context.addInitScript(() => {
+        const browser: Window = window;
+        const fetch = browser.fetch.bind(browser);
+        browser.fetch = (input, init) => {
+          const url = new URL(
+            input instanceof Request ? input.url : input,
+            location.href,
+          );
+          if (
+            url.origin === "https://api.scryfall.com" &&
+            url.pathname === "/cards/random"
+          ) {
+            return Promise.resolve(Response.json({}));
+          }
+          return fetch(input, init);
+        };
+      });
       const page = await context.newPage();
       page.setDefaultTimeout(12000);
       const errors: string[] = [];
