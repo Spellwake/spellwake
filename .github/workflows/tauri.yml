@@ -399,18 +399,36 @@ jobs:
           $application = @($executables | Where-Object { $_.Name -ne 'uninstall.exe' })[0]
           $app = Start-Process -FilePath $application.FullName -WorkingDirectory $installation -PassThru
           try {
-            $deadline = (Get-Date).AddSeconds(30)
+            # The native window exists before WebView2 finishes starting. Wait
+            # for its renderer and message loop before sending the close request.
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $ready = $false
             do {
               Start-Sleep -Milliseconds 500
               $app.Refresh()
               if ($app.HasExited) { throw 'The installed Windows app exited during startup.' }
-            } while ($app.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline)
-            if ($app.MainWindowHandle -eq 0) { throw 'The installed Windows app did not create a window.' }
+              if ($app.MainWindowHandle -eq 0 -or -not $app.Responding) { continue }
+              $webviews = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -Property ProcessId,ParentProcessId,CommandLine)
+              $browsers = @($webviews | Where-Object { $_.ParentProcessId -eq $app.Id })
+              $renderers = @($webviews | Where-Object {
+                $_.ParentProcessId -in $browsers.ProcessId -and $_.CommandLine -match '--type=renderer'
+              })
+              $ready = $renderers.Count -gt 0 -and $app.WaitForInputIdle(1000)
+            } while (-not $ready -and $timer.Elapsed.TotalSeconds -lt 90)
+            if (-not $ready) {
+              throw "Windows startup timed out. Window=$($app.MainWindowHandle) browsers=$($browsers.Count) renderers=$($renderers.Count)"
+            }
+            Write-Host "Window and WebView2 renderer ready after $($timer.Elapsed)."
             Start-Sleep -Seconds 5
             $app.Refresh()
-            if ($app.HasExited) { throw 'The installed Windows app exited after creating its window.' }
+            if ($app.HasExited -or -not $app.Responding) { throw 'The installed Windows app did not stay responsive.' }
             if (-not $app.CloseMainWindow()) { throw 'The installed Windows app could not close its window.' }
-            if (-not $app.WaitForExit(15000)) { throw 'The installed Windows app did not exit after closing.' }
+            if (-not $app.WaitForExit(45000)) {
+              $app.Refresh()
+              throw "Windows shutdown timed out. Window=$($app.MainWindowHandle) responding=$($app.Responding)"
+            }
+            if ($app.ExitCode -ne 0) { throw "Windows app exited with code $($app.ExitCode)." }
+            Write-Host "Graceful exit confirmed after $($timer.Elapsed)."
           } finally {
             $app.Refresh()
             if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
