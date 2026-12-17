@@ -41,8 +41,14 @@ async function check() {
   const origin = server.resolvedUrls!.local[0]!;
   const navigation = { waitUntil: "domcontentloaded" } as const;
 
+  // Page timeouts do not cover Playwright assertions. Give interactions
+  // their own deadline, and cold app launches the emulator startup budget.
+  const interactionMs = 15_000;
+  const launchMs = 30_000;
+  const mobileExpect = expect.configure({ timeout: interactionMs });
+
   async function fits(page: Page) {
-    await expect
+    await mobileExpect
       .poll(() =>
         page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
@@ -57,28 +63,50 @@ async function check() {
     rotate: boolean,
   ) {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.setDefaultTimeout(15000);
-    await page.goto(origin + "sign-in", navigation);
-    await expect(
-      page.getByRole("heading", { name: "Sign in to Spellwake" }),
-    ).toBeVisible();
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      console.error(platform, "page error:", error.message);
+    });
+    page.on("requestfailed", (request) => {
+      if (
+        ["document", "script", "stylesheet"].includes(request.resourceType())
+      ) {
+        console.warn(
+          platform,
+          request.resourceType(),
+          new URL(request.url()).pathname,
+          request.failure()?.errorText,
+        );
+      }
+    });
+    page.setDefaultTimeout(interactionMs);
+    page.setDefaultNavigationTimeout(launchMs);
+    const signIn = page.getByRole("heading", { name: "Sign in to Spellwake" });
+    async function launch(path: string) {
+      const start = Date.now();
+      const response = await page.goto(origin + path, navigation);
+      assert(response?.ok(), `Launch /${path} returned ${response?.status()}`);
+      // DOMContentLoaded precedes lazy route loading and the first app render.
+      await mobileExpect(signIn).toBeVisible({ timeout: launchMs });
+      console.log(`${platform} /${path} ready in ${Date.now() - start}ms`);
+    }
+    await launch("sign-in");
     await fits(page);
     const ua = await page.evaluate(() => navigator.userAgent);
     assert(ua.includes(platform), ua);
     assert(await page.evaluate(() => isSecureContext));
-    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+    await mobileExpect(page.locator('meta[name="viewport"]')).toHaveAttribute(
       "content",
       /viewport-fit=cover/,
     );
-    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    await mobileExpect(page.locator('link[rel="manifest"]')).toHaveAttribute(
       "href",
       "/site.webmanifest",
     );
-    await expect(
+    await mobileExpect(
       page.locator('meta[name="apple-mobile-web-app-capable"]'),
     ).toHaveAttribute("content", "yes");
-    await expect(
+    await mobileExpect(
       page.locator('meta[name="apple-mobile-web-app-title"]'),
     ).toHaveAttribute("content", "Spellwake");
     const manifest = await page.evaluate(async () => {
@@ -120,14 +148,18 @@ async function check() {
     const initialHeight = await visibleHeight();
     await email.fill("invalid@");
     await page.getByRole("button", { name: "Login with Email" }).tap();
-    await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+    await mobileExpect(
+      page.getByText("Enter a valid email address."),
+    ).toBeVisible();
     // Validation refocuses the field. Dismiss the keyboard before scrolling
     // to Sign up so the entry scroller doesn't pan back to the email field.
-    await expect(email).toBeFocused();
+    await mobileExpect(email).toBeFocused();
     await email.blur();
-    await expect.poll(visibleHeight).toBeGreaterThanOrEqual(initialHeight);
+    await mobileExpect
+      .poll(visibleHeight)
+      .toBeGreaterThanOrEqual(initialHeight);
     await page.getByRole("button", { name: /Sign up$/i }).tap();
-    await expect(
+    await mobileExpect(
       page.getByRole("heading", { name: "Sign up for Spellwake" }),
     ).toBeVisible();
     await fits(page);
@@ -136,7 +168,7 @@ async function check() {
       name: "Privacy policy",
       selected: true,
     });
-    await expect(privacy).toBeVisible();
+    await mobileExpect(privacy).toBeVisible();
     if (rotate) {
       const { width, height } = page.viewportSize()!;
       await page.setViewportSize({ width: height, height: width });
@@ -145,15 +177,12 @@ async function check() {
     await page.getByRole("tab", { name: "Terms & conditions" }).tap();
     await page.waitForURL("**/terms", navigation);
     await page.reload(navigation);
-    await expect(
+    await mobileExpect(
       page.getByRole("tab", { name: "Terms & conditions", selected: true }),
     ).toBeVisible();
     await page.goBack(navigation);
-    await expect(privacy).toBeVisible();
-    await page.goto(origin, navigation);
-    await expect(
-      page.getByRole("heading", { name: "Sign in to Spellwake" }),
-    ).toBeVisible();
+    await mobileExpect(privacy).toBeVisible();
+    await launch("");
     assert.deepEqual(errors, []);
     console.log(
       `${platform} passed manifest, icons, launch, forms, touch navigation and reload. ${ua}`,
