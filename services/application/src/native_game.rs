@@ -436,6 +436,10 @@ impl NativeBinding {
     pub fn public_basis(&self) -> &PlayerBasis {
         &self.public_basis
     }
+    /// Native seat corresponding to the verified viewer.
+    pub(crate) fn actor(&self) -> SeatId {
+        self.actor
+    }
 }
 
 /// One immutable source/viewer scope. Native state is never serialized here.

@@ -216,6 +216,25 @@ impl NativePlayerAuthority<'_> {
             }
         }
     }
+    pub(super) fn submit_cast_batch(
+        &self,
+        repo: &NativeSourceRepository,
+        final_original: &PlayerCommand,
+        steps: &serde_json::Value,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        match self {
+            Self::Human(actor, _) => {
+                repo.submit_human_cast_batch(actor, self.viewer(), final_original, steps)
+            }
+            Self::Controller(store, proof, _) => repo.submit_controller_cast_batch(
+                store,
+                proof,
+                self.viewer(),
+                final_original,
+                steps,
+            ),
+        }
+    }
     pub(super) fn stale(
         &self,
         repo: &NativeSourceRepository,
@@ -306,6 +325,7 @@ pub(super) struct NativePlayerCommit<'a, 'g> {
     pub original: &'a PlayerCommand,
     pub next: &'a NativeCheckpoint,
     pub candidate: &'a HostCandidate,
+    pub skip_original_lookup: bool,
 }
 /// Actual executed/retained player proposal and qualified host frame inputs.
 /// Exact native Event/result/participation and clock evidence is checked before
@@ -423,6 +443,7 @@ impl NativeSourceRepository {
                 original,
                 next,
                 candidate,
+                skip_original_lookup: false,
             },
         )
     }
@@ -438,9 +459,10 @@ impl NativeSourceRepository {
             original,
             next,
             candidate,
+            skip_original_lookup,
         } = request;
         original.validate().map_err(|_| invalid())?;
-        if let Some(response) = authority.original(self, original)? {
+        if !skip_original_lookup && let Some(response) = authority.original(self, original)? {
             return Ok(response);
         }
         authority.validate_frame(recovered, issued, original)?;
@@ -477,6 +499,105 @@ impl NativeSourceRepository {
         let prepared = json!({"version":"native-player-accept-v1","basis":original.basis,"actorSeatId":authority.viewer(),"viewReceiptId":issued.receipt_id(),
             "runtimeId":recovered.opening().runtime_id(),"programSourceId":recovered.opening().program_source_id(),"owner":owner,"fenceEpoch":fence,"inputRef":input,"candidate":raw});
         authority.submit(self, original, &prepared)
+    }
+
+    /// Viewless player commit strictly for handle-free `Pass` and `Concede` commands.
+    /// Avoids View projection, Storage View upload, and `publish_native_view_source`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn commit_player_viewless(
+        &self,
+        store: &NativeArtifactStore,
+        authority: NativePlayerAuthority<'_>,
+        recovered: &RecoveredNativeGame,
+        binding: &NativeBinding,
+        original: &PlayerCommand,
+        next: &NativeCheckpoint,
+        candidate: &HostCandidate,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        if !matches!(
+            original.action,
+            crate::player_wire::PlayerAction::Pass {}
+                | crate::player_wire::PlayerAction::Concede {}
+        ) {
+            return Err(invalid());
+        }
+        original.validate().map_err(|_| invalid())?;
+        if !authority.valid()?
+            || !authority.matches_source(recovered)
+            || original.basis != *recovered.checkpoint().basis()
+        {
+            return Err(invalid());
+        }
+        let (input, _) = lifecycle::proposal_input(
+            store,
+            recovered,
+            next,
+            candidate,
+            NativeCheckpointInput::Player,
+        )?;
+        let artifact = store
+            .read(
+                input,
+                original.basis.game_id,
+                original.basis.context_id,
+                NativeArtifactRole::Input,
+            )
+            .map_err(|error| NativeSourceError(Failure::Artifact(error)))?;
+        let restored = restore_input(
+            recovered.checkpoint().state(),
+            binding.clone(),
+            artifact.bytes(),
+        )
+        .map_err(|error| NativeSourceError(Failure::Input(error)))?;
+        if restored.original() != original
+            || restored.viewer_seat_id() != authority.viewer()
+            || restored.candidate() != next.candidate()
+        {
+            return Err(invalid());
+        }
+        let raw: &serde_json::value::RawValue = serde_json::from_str(candidate.original_json())
+            .map_err(|error| backend_error("candidate", error))?;
+        let (owner, fence, _, _, _) = recovered.source().operational_basis();
+        let prepared = json!({
+            "version": "native-player-accept-v1",
+            "basis": original.basis,
+            "actorSeatId": authority.viewer(),
+            "runtimeId": recovered.opening().runtime_id(),
+            "programSourceId": recovered.opening().program_source_id(),
+            "owner": owner,
+            "fenceEpoch": fence,
+            "inputRef": input,
+            "candidate": raw,
+        });
+        authority.submit(self, original, &prepared)
+    }
+
+    fn submit_human_cast_batch(
+        &self,
+        actor: &RequestActor,
+        viewer: Uuid,
+        final_original: &PlayerCommand,
+        steps: &serde_json::Value,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        let response = self
+            .backend
+            .rpc::<ObjectResponse<Ack>>(
+                "submit_native_human_cast_batch",
+                &json!({
+                    "p_subject": actor.subject(),
+                    "p_session": actor.session(),
+                    "p_steps": steps,
+                }),
+            )
+            .map_err(|error| NativeSourceError(Failure::Backend(error)))
+            .and_then(|response| decode_submission(response.0, final_original, viewer));
+        match response {
+            Ok(response) => Ok(response),
+            Err(error) => match self.human_original(actor, final_original) {
+                Ok(Some(response)) => Ok(response),
+                _ => Err(error),
+            },
+        }
     }
     fn submit_human(
         &self,

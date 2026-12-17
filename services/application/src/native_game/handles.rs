@@ -247,9 +247,11 @@ impl NativeScope<'_> {
             | NativeReference::ContinuousAbility { source, .. } => self
                 .source
                 .execution()
-                .current_characteristics(source)
+                .evaluated_characteristics_shared()
                 .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?
-                .is_some_and(|current| ability_matches(value, &current)),
+                .objects
+                .get(&source)
+                .is_some_and(|current| ability_matches(value, current)),
             NativeReference::Decision(id) => {
                 self.frame()?;
                 self.source

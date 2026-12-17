@@ -308,6 +308,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
             face_down_reveals: vec![],
             cascade_reveals: vec![],
             seat_id: viewer,
+            team_id: None,
             life: crate::player_wire::RulesInteger::try_from("20".to_owned()).unwrap(),
             poison: RulesCount::try_from("0".to_owned()).unwrap(),
             counters: vec![],

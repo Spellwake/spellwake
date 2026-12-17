@@ -1908,6 +1908,7 @@ mod tests {
             face_down_reveals: vec![],
             cascade_reveals: vec![],
             seat_id,
+            team_id: None,
             life: ri("20"),
             poison: rc("0"),
             counters: vec![],

@@ -818,9 +818,14 @@ pub fn prepare_reserved_commander_opening(
             }));
             entry_ids.extend(std::iter::repeat_n(entry.entry_id, quantity));
         }
+        let commander_starting_life: i64 = match TableVariant::from_profile_key(&r.profile.key) {
+            TableVariant::TwoHeadedGiant => 60,
+            TableVariant::ThreeHeadedGiant => 90,
+            _ => 40,
+        };
         participants.push(NativeInitialParticipant {
             seat_id: seat.seat_id,
-            life: 40.into(),
+            life: commander_starting_life.into(),
             cards,
         });
         selection.push(NativeInitialSelection {

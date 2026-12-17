@@ -249,6 +249,7 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         tier: work.ai_tier,
         game_id: work.event_id,
         seat_id: work.participant_id,
+        basis: None,
         cache_key: format!("spellwake:draft:{}:{}", work.event_id, work.participant_id),
         prompt,
         schema,
@@ -480,6 +481,7 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
         tier: work.ai_tier,
         game_id: work.event_id,
         seat_id: work.participant_id,
+        basis: None,
         cache_key: format!(
             "spellwake:deckbuild:{}:{}",
             work.event_id, work.participant_id
@@ -759,6 +761,7 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
         tier: work.ai_tier,
         game_id: work.match_id,
         seat_id: work.seat_id,
+        basis: None,
         cache_key: format!("spellwake:sideboard:{}:{}", work.match_id, work.seat_id),
         prompt,
         schema,

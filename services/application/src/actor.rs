@@ -912,6 +912,19 @@ impl ActorClient {
             |page: &crate::catalogue::CardPage| page.validate_after(after, limit),
         )
     }
+    pub(crate) fn resolve_card_names(
+        &self,
+        bearer: &str,
+        request: &crate::catalogue::CardNameLookup,
+    ) -> Result<ApiResponse<crate::catalogue::CardNameResolutionPage>, ActorError> {
+        request.validate().map_err(|_| ActorError::Configuration)?;
+        self.owner_projection(
+            bearer,
+            "resolve_my_card_names",
+            &json!({"p_names":request.names}),
+            |page: &crate::catalogue::CardNameResolutionPage| page.validate(request),
+        )
+    }
     pub(crate) fn printings(
         &self,
         bearer: &str,
@@ -1521,6 +1534,12 @@ fn ensure_bearer_deadline(expiry: u64) -> Result<(), ActorError> {
         Ok(())
     }
 }
+/// Extract an authenticated subject UUID for per-account general rate limiting.
+/// Unverified tokens never bypass the shared per-IP ceiling.
+pub(crate) fn rate_limit_subject(bearer: &str, issuer: &str) -> Option<Uuid> {
+    parse_claims(bearer, issuer).ok().map(|claims| claims.sub)
+}
+
 fn parse_claims(bearer: &str, issuer: &str) -> Result<Claims, ActorError> {
     let invalid = || ActorError::Unauthorized;
     if bearer.len() > MAX_BEARER || bearer.is_empty() {

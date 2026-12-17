@@ -174,6 +174,34 @@ impl NativeGameRuntime {
         }
     }
 
+    /// Check whether a seat has already been eliminated (e.g. conceded or lost
+    /// in a multiplayer pod) using the shared verified checkpoint cache.
+    pub(crate) fn is_seat_eliminated(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+        seat_id: Uuid,
+    ) -> Option<bool> {
+        let recovered = repository
+            .recover_cached(
+                game_id,
+                &self.store,
+                &self.programs,
+                self.recovery.clone(),
+                &self.checkpoints,
+            )
+            .ok()??;
+        let checkpoint = recovered.checkpoint();
+        let binding = checkpoint.binding(seat_id).ok()?;
+        let native = binding.actor();
+        let state = checkpoint.state();
+        let eliminated = !state.execution().window().participants().contains(&native)
+            || state
+                .conclusion()
+                .is_some_and(|c| c.losing_players().any(|s| s == native));
+        Some(eliminated)
+    }
+
     /// Compose a seat-filtered live player View using actual local possession and the
     /// shared verified checkpoint cache.
     /// Current SQL authority/source are refreshed after all recovery, issuance
@@ -210,6 +238,68 @@ impl NativeGameRuntime {
         request: &PlayerViewRequest,
     ) -> Result<NativeControllerViewOutcome, NativeSourceError> {
         self.controller_view_for_step(repository, secrets, proof, request, None)
+    }
+
+    /// Lightweight in-memory snapshot preview for AI scheduler evaluation before any
+    /// legal-surface probing, Storage View upload, or `publish_native_view_source` RPC.
+    /// Returns the snapshot together with the same `ActingViewSource` cut so a wake-up
+    /// immediately proceeds to `controller_view_for_step` without re-recovering.
+    pub(crate) fn controller_step_preview(
+        &self,
+        repository: &NativeSourceRepository,
+        secrets: &ControllerSecretStore,
+        proof: &PossessedController,
+        request: &PlayerViewRequest,
+        observed: Option<ActingViewSource>,
+    ) -> Result<Option<(Box<PlayerSnapshot>, ActingViewSource)>, NativeSourceError> {
+        request.validate().map_err(|_| invalid())?;
+        let access = match repository.controller_access(
+            secrets,
+            proof,
+            request.game_id,
+            request.context_id,
+        )? {
+            NativeControllerAccessOutcome::Granted(access) => access,
+            NativeControllerAccessOutcome::Unavailable => return Ok(None),
+        };
+        let cut = match observed {
+            Some(source) if source.seat == access.viewer_seat_id() => source,
+            Some(_) => return Ok(None),
+            None => {
+                let Some(recovered) = repository.recover_cached(
+                    request.game_id,
+                    &self.store,
+                    &self.programs,
+                    self.recovery.clone(),
+                    &self.checkpoints,
+                )?
+                else {
+                    return Ok(None);
+                };
+                ActingViewSource {
+                    seat: access.viewer_seat_id(),
+                    cut: Box::new(recovered),
+                }
+            }
+        };
+        if !access.matches_source(&cut.cut) {
+            return Ok(None);
+        }
+        let provenance = cut.cut.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|e| NativeSourceError(Failure::Initial(e)))?;
+        let binding = access.bind(&cut.cut)?;
+        let mut scope = NativeScope::new(cut.cut.checkpoint().state(), binding)
+            .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
+        let metadata = NativeProjectionMetadata {
+            through_event_sequence: cut.cut.source().last_event_sequence().clone(),
+            deadline_at: None,
+            disclosure: NativeDisclosure::LiveParticipant,
+        };
+        let snapshot = scope
+            .project_lightweight(&metadata, &display)
+            .map_err(|_| invalid())?;
+        Ok(Some((Box::new(snapshot), cut)))
     }
 
     /// Consume the acting-seat observation once. Possession and SQL authority
@@ -373,6 +463,84 @@ impl NativeGameRuntime {
             owner,
             original,
             None,
+            false,
+        )
+    }
+
+    /// Execute a freshly minted internal controller command (`Uuid::new_v4()` request_id)
+    /// without redundant pre-commit `read_native_controller_receipts` RPCs. Error recovery
+    /// in `command_after_original` and SQL idempotency remain intact.
+    /// # Errors
+    /// Returns safe source/runtime failures; no arbitrary prepared input is accepted.
+    pub fn controller_command_fresh(
+        &self,
+        repository: &NativeSourceRepository,
+        secrets: &ControllerSecretStore,
+        proof: &PossessedController,
+        owner: &NativeHostOwner,
+        original: &PlayerCommand,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        #[cfg(debug_assertions)]
+        if matches!(original.action, PlayerAction::Developer { .. }) {
+            return Err(invalid());
+        }
+        let access = match repository.controller_access(
+            secrets,
+            proof,
+            original.basis.game_id,
+            original.basis.context_id,
+        )? {
+            NativeControllerAccessOutcome::Granted(access) => access,
+            NativeControllerAccessOutcome::Unavailable => {
+                return Ok(ApiResponse::Fail {
+                    data: std::collections::BTreeMap::from([(
+                        "actor".to_owned(),
+                        "unavailable".to_owned(),
+                    )]),
+                });
+            }
+        };
+        self.command_after_original(
+            repository,
+            super::super::command::NativePlayerAuthority::Controller(secrets, proof, &access),
+            owner,
+            original,
+            None,
+            true,
+        )
+    }
+
+    /// Viewless controller commit fast path strictly for handle-free `Pass` and `Concede`
+    /// commands (zero View projection, Storage View upload, or `publish_native_view_source`).
+    pub fn controller_command_viewless(
+        &self,
+        repository: &NativeSourceRepository,
+        secrets: &ControllerSecretStore,
+        proof: &PossessedController,
+        owner: &NativeHostOwner,
+        original: &PlayerCommand,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        let access = match repository.controller_access(
+            secrets,
+            proof,
+            original.basis.game_id,
+            original.basis.context_id,
+        )? {
+            NativeControllerAccessOutcome::Granted(access) => access,
+            NativeControllerAccessOutcome::Unavailable => {
+                return Ok(ApiResponse::Fail {
+                    data: std::collections::BTreeMap::from([(
+                        "actor".to_owned(),
+                        "unavailable".to_owned(),
+                    )]),
+                });
+            }
+        };
+        self.command_viewless_pass_or_concede(
+            repository,
+            super::super::command::NativePlayerAuthority::Controller(secrets, proof, &access),
+            owner,
+            original,
         )
     }
 
@@ -477,6 +645,150 @@ impl NativeGameRuntime {
             let scope = NativeScope::new(recovered.checkpoint().state(), binding)
                 .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
             probe_candidates_on_scope(&scope, &request.candidates)
+        };
+        Ok(NativeProbeOutcome::Results(results))
+    }
+
+    /// Strictly read-only dry-run probe accepting raw JSON candidates with either compact
+    /// Dynamic Worker handles (`"h1"`, `"b1"`, `"opp"`, `"cast-batch"`) or native `n1.*`
+    /// handles. Translates compact handles via the exact same `HandleCodec` as `compact_state`.
+    /// # Errors
+    /// Returns `NativeSourceError` if authoritative source recovery or artifact loading fails.
+    pub fn probe_candidates_json(
+        &self,
+        repository: &NativeSourceRepository,
+        request: &crate::ai_runtime::worker_provider::AiWorkerRawProbeRequest,
+    ) -> Result<NativeProbeOutcome, NativeSourceError> {
+        request.validate().map_err(|_| invalid())?;
+        let Some(recovered) = repository.recover_cached(
+            request.game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(NativeProbeOutcome::NotFound);
+        };
+        let is_ai_seat = recovered
+            .source()
+            .controllers()
+            .any(|(seat_id, _, kind)| seat_id == request.seat_id && kind == ControllerKind::Ai);
+        if !is_ai_seat {
+            return Ok(NativeProbeOutcome::NotFound);
+        }
+        let (game_phase, match_phase) = recovered.source().phases();
+        if game_phase != GamePhase::Active
+            || match_phase != MatchPhase::Active
+            || *recovered.checkpoint().basis() != request.basis
+        {
+            return Ok(NativeProbeOutcome::StaleBasis);
+        }
+        let binding = recovered
+            .checkpoint()
+            .binding(request.seat_id)
+            .map_err(|e| NativeSourceError(Failure::Checkpoint(e)))?;
+        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|e| NativeSourceError(Failure::Initial(e)))?;
+
+        let probe_with_codec = |scope: &NativeScope<'_>, snapshot: &PlayerSnapshot| {
+            let codec = crate::ai_runtime::compact::compact_prompt_with_knowledge(
+                snapshot,
+                &PriorityAffordances::default(),
+                None,
+                &[],
+                None,
+            )
+            .map(|(_, codec)| codec)
+            .ok();
+            request
+                .candidates
+                .iter()
+                .enumerate()
+                .map(|(index, raw)| {
+                    let index = u32::try_from(index).unwrap_or(u32::MAX);
+                    let plan = if let Some(codec) = codec.as_ref() {
+                        codec.expand_probe_candidate(raw)
+                    } else {
+                        serde_json::from_value::<PlayerAction>(raw.clone())
+                            .map(crate::ai_runtime::compact::ProbeCandidatePlan::Single)
+                            .map_err(|e| {
+                                crate::ai_runtime::compact::CompactError::InvalidNativeCommand(
+                                    e.to_string(),
+                                )
+                            })
+                    };
+                    match plan {
+                        Ok(crate::ai_runtime::compact::ProbeCandidatePlan::Single(action)) => {
+                            let command = PlayerCommand {
+                                request_id: Uuid::new_v4(),
+                                basis: scope.basis().clone(),
+                                action,
+                            };
+                            if command.validate().is_err() {
+                                return crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                    index,
+                                    legal: false,
+                                    reason: Some("invalid candidate action".to_owned()),
+                                };
+                            }
+                            match scope.propose(&command) {
+                                Ok(_) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                    index,
+                                    legal: true,
+                                    reason: None,
+                                },
+                                Err(error) => {
+                                    crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                        index,
+                                        legal: false,
+                                        reason: Some(probe_rejection_reason(&error)),
+                                    }
+                                }
+                            }
+                        }
+                        Ok(crate::ai_runtime::compact::ProbeCandidatePlan::CastBatch {
+                            taps,
+                            cast,
+                        }) => {
+                            let legal = !scope.probe_cast_candidates(&taps, &[cast]).is_empty();
+                            crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                index,
+                                legal,
+                                reason: (!legal)
+                                    .then(|| "cast-batch rejected by rules engine".to_owned()),
+                            }
+                        }
+                        Err(err) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                            index,
+                            legal: false,
+                            reason: Some(err.to_string()),
+                        },
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let results = if let Some(view) = repository.read_existing_live_view(
+            &self.store,
+            binding.clone(),
+            &recovered,
+            &display,
+        )? {
+            probe_with_codec(view.scope(), view.snapshot())
+        } else {
+            let mut scope = NativeScope::new(recovered.checkpoint().state(), binding)
+                .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
+            let metadata = NativeProjectionMetadata {
+                through_event_sequence: recovered.source().last_event_sequence().clone(),
+                deadline_at: None,
+                disclosure: NativeDisclosure::LiveParticipant,
+            };
+            let snapshot = scope
+                .project_lightweight(&metadata, &display)
+                .map_err(|_| invalid())?;
+            probe_with_codec(&scope, &snapshot)
         };
         Ok(NativeProbeOutcome::Results(results))
     }

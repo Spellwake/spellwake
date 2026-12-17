@@ -29,9 +29,10 @@ You are a strong Magic: The Gathering player competing on Spellwake's native rul
 Return one JSON object matching the output schema: {\"action\": ..., \"delegate_pass\": bool, \"wake\": [...], \"max_skips\": int}.\n\
 \n\
 HANDLE GRAMMAR (use ONLY short handles from this snapshot):\n\
-- \"you\" = your seat; \"opp\" (or \"opp1\", \"opp2\", ...) = opponent seat.\n\
+- \"you\" = your seat; \"ally\" (or \"ally1\", ...) = your Two-Headed Giant teammate; \"opp\" (or \"opp1\", \"opp2\", ...) = opponent seat.\n\
 - Hand cards: \"h1\", \"h2\", ...; revealed opponent hand: \"oh1\", ...; your battlefield: \"b1\", ...; your mana abilities: \"m1\", ...;\n\
-  opponent battlefield: \"e1\", ...; graveyards: \"g1\" / \"eg1\"; visible library: \"lib1\" / \"elib1\"; stack: \"st1\", ...;\n\
+  teammate battlefield: \"ab1\", ...; opponent battlefield: \"e1\", ...; graveyards: \"g1\" / \"eg1\"; visible library: \"lib1\" / \"elib1\"; stack: \"st1\", ...;\n\
+- TEAM GAMES (Two-Headed Giant): You share life and win/lose together with any \"ally\" seat (\"role\":\"teammate\" in players, permanents in \"ally_board\" with prefix \"ab\"). NEVER cast harmful removal/burn/debuffs on your teammate or your teammate's creatures, and NEVER attack your teammate.\n\
   decisions: \"d1\", ...; options: \"opt1\", ...; exile/other: \"x1\", ....\n\
 \n\
 REVEALED-CARD KNOWLEDGE (seat-scoped):\n\
@@ -114,6 +115,16 @@ impl Error for CompactError {
 pub enum AiActionPlan {
     Single(Box<PlayerCommand>),
     CastBatch(Vec<PlayerCommand>),
+}
+
+/// Expanded read-only dry-run probe candidate (either a single action or a mana+cast batch).
+#[derive(Clone)]
+pub enum ProbeCandidatePlan {
+    Single(PlayerAction),
+    CastBatch {
+        taps: Vec<PlayerAction>,
+        cast: PlayerAction,
+    },
 }
 
 /// Complete decoded and validated AI reply.
@@ -385,6 +396,53 @@ impl HandleCodec {
             max_skips,
         })
     }
+
+    /// Expand a single read-only probe candidate JSON object (supporting both compact handles
+    /// such as `"h1"` / `"b1"` / `"opp"` and already-expanded native `n1.*` / UUID handles,
+    /// plus `"cast-batch"` mana+cast sequences).
+    /// # Errors
+    /// Returns `CompactError` when the candidate JSON shape, compact handle, or native action is invalid.
+    pub fn expand_probe_candidate(&self, raw: &Value) -> Result<ProbeCandidatePlan, CompactError> {
+        let action_obj = raw
+            .as_object()
+            .ok_or_else(|| CompactError::InvalidReplyShape("candidate must be an object".into()))?;
+        let kind = action_obj
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CompactError::InvalidReplyShape("candidate missing kind".into()))?;
+        if kind == "cast-batch" {
+            let mana_arr = action_obj
+                .get("mana")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    CompactError::InvalidReplyShape("cast-batch missing mana array".into())
+                })?;
+            let cast_val = action_obj
+                .get("cast")
+                .ok_or_else(|| CompactError::InvalidReplyShape("cast-batch missing cast".into()))?;
+            if mana_arr.len() > MAX_CAST_BATCH_TAPS {
+                return Err(CompactError::InvalidReplyShape(format!(
+                    "cast-batch supports at most {MAX_CAST_BATCH_TAPS} mana activations"
+                )));
+            }
+            let mut taps = Vec::with_capacity(mana_arr.len());
+            for step in mana_arr {
+                let expanded = self.expand_value_to_native(step, None)?;
+                let action: PlayerAction = serde_json::from_value(expanded)
+                    .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))?;
+                taps.push(action);
+            }
+            let expanded_cast = self.expand_value_to_native(cast_val, None)?;
+            let cast: PlayerAction = serde_json::from_value(expanded_cast)
+                .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))?;
+            Ok(ProbeCandidatePlan::CastBatch { taps, cast })
+        } else {
+            let expanded = self.expand_value_to_native(raw, None)?;
+            let action: PlayerAction = serde_json::from_value(expanded)
+                .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))?;
+            Ok(ProbeCandidatePlan::Single(action))
+        }
+    }
 }
 
 /// Free-text and metadata JSON keys whose string values must NEVER be rewritten or expanded
@@ -481,12 +539,36 @@ pub fn compact_prompt_with_knowledge(
     let viewer = snapshot.viewer_seat_id.to_string();
     codec.bind_exact(&viewer, "you");
 
-    let mut opp_ids: Vec<String> = snapshot
+    let viewer_team = snapshot
         .players
         .iter()
-        .map(|p| p.seat_id.to_string())
-        .filter(|id| id != &viewer)
-        .collect();
+        .find(|p| p.seat_id == snapshot.viewer_seat_id)
+        .and_then(|p| p.team_id);
+
+    let mut ally_ids: Vec<String> = Vec::new();
+    let mut opp_ids: Vec<String> = Vec::new();
+    for p in &snapshot.players {
+        let id = p.seat_id.to_string();
+        if id == viewer {
+            continue;
+        }
+        if viewer_team.is_some() && p.team_id == viewer_team {
+            ally_ids.push(id);
+        } else {
+            opp_ids.push(id);
+        }
+    }
+    ally_ids.sort();
+    ally_ids.dedup();
+    if ally_ids.len() == 1 {
+        codec.bind_exact(&ally_ids[0], "ally");
+    } else {
+        for (idx, ally) in ally_ids.iter().enumerate() {
+            codec.bind_exact(ally, &format!("ally{}", idx + 1));
+        }
+    }
+    let ally_set: BTreeSet<String> = ally_ids.iter().cloned().collect();
+
     opp_ids.sort();
     opp_ids.dedup();
     if opp_ids.len() == 1 {
@@ -513,6 +595,7 @@ pub fn compact_prompt_with_knowledge(
     let mut card_identities: BTreeMap<String, String> = BTreeMap::new();
     let mut hand = Vec::new();
     let mut your_board = Vec::new();
+    let mut ally_board = Vec::new();
     let mut opp_board = Vec::new();
     let mut your_gy = Vec::new();
     let mut opp_gy = Vec::new();
@@ -537,17 +620,21 @@ pub fn compact_prompt_with_knowledge(
                 .and_then(Value::as_str)
                 .unwrap_or(owner);
             let is_mine = ctrl == viewer || (matches!(zone, "hand" | "library") && owner == viewer);
+            let is_ally = !is_mine
+                && (ally_set.contains(ctrl)
+                    || (matches!(zone, "hand" | "library") && ally_set.contains(owner)));
 
-            let prefix = match (zone, is_mine) {
-                ("hand", true) => "h",
-                ("hand", false) => "oh",
-                ("battlefield", true) => "b",
-                ("battlefield", false) => "e",
-                ("graveyard", true) => "g",
-                ("graveyard", false) => "eg",
-                ("library", true) => "lib",
-                ("library", false) => "elib",
-                ("stack", _) => "so",
+            let prefix = match (zone, is_mine, is_ally) {
+                ("hand", true, _) => "h",
+                ("hand", false, _) => "oh",
+                ("battlefield", true, _) => "b",
+                ("battlefield", false, true) => "ab",
+                ("battlefield", false, false) => "e",
+                ("graveyard", true, _) => "g",
+                ("graveyard", false, _) => "eg",
+                ("library", true, _) => "lib",
+                ("library", false, _) => "elib",
+                ("stack", _, _) => "so",
                 _ => "x",
             };
             let short = codec.alias(handle, prefix);
@@ -649,11 +736,39 @@ pub fn compact_prompt_with_knowledge(
             let mut entry = Map::new();
             entry.insert("id".into(), Value::String(short));
             entry.insert("card".into(), Value::String(name));
+            if !is_mine && !ctrl.is_empty() {
+                let short_ctrl = codec.short_of(ctrl).unwrap_or(ctrl);
+                entry.insert("controller".into(), Value::String(short_ctrl.to_owned()));
+            }
+            if !owner.is_empty() && !ctrl.is_empty() && owner != ctrl {
+                let short_owner = codec.short_of(owner).unwrap_or(owner);
+                entry.insert("owner".into(), Value::String(short_owner.to_owned()));
+            }
             if obj.get("tapped").and_then(Value::as_bool) == Some(true) {
                 entry.insert("tapped".into(), Value::Bool(true));
             }
             if obj.get("summoningSick").and_then(Value::as_bool) == Some(true) {
                 entry.insert("sick".into(), Value::Bool(true));
+            }
+            if let Some(attached) = obj.get("attachedTo").and_then(Value::as_str)
+                && !attached.is_empty()
+            {
+                let short_attached = codec.short_of(attached).unwrap_or(attached);
+                entry.insert(
+                    "attached_to".into(),
+                    Value::String(short_attached.to_owned()),
+                );
+            }
+            if let Some(face_down) = obj.get("faceDown").and_then(Value::as_str)
+                && !face_down.is_empty()
+            {
+                entry.insert("face_down".into(), Value::String(face_down.to_owned()));
+            }
+            if let Some(cmd) = obj.get("commander").and_then(Value::as_object) {
+                entry.insert(
+                    "commander".into(),
+                    codec.rewrite_value_to_short(&Value::Object(cmd.clone())),
+                );
             }
             if let Some(dmg) = obj.get("damageMarked").and_then(Value::as_str)
                 && dmg != "0"
@@ -676,6 +791,16 @@ pub fn compact_prompt_with_knowledge(
                     && !kws.is_empty()
                 {
                     entry.insert("kw".into(), Value::Array(kws.clone()));
+                }
+                if let Some(types) = props.get("cardTypes").and_then(Value::as_array)
+                    && !types.is_empty()
+                {
+                    entry.insert("types".into(), Value::Array(types.clone()));
+                }
+                if let Some(colors) = props.get("colors").and_then(Value::as_array)
+                    && !colors.is_empty()
+                {
+                    entry.insert("colors".into(), Value::Array(colors.clone()));
                 }
             }
             if (is_mine || owner == viewer)
@@ -704,15 +829,16 @@ pub fn compact_prompt_with_knowledge(
             }
 
             let val = Value::Object(entry);
-            match (zone, is_mine) {
-                ("hand", true) => hand.push(val),
-                ("battlefield", true) => your_board.push(val),
-                ("battlefield", false) => opp_board.push(val),
-                ("graveyard", true) => your_gy.push(val),
-                ("graveyard", false) => opp_gy.push(val),
-                ("exile", _) => exile.push(val),
-                ("command", _) => command.push(val),
-                ("stack", _) => stack_objs.push(val),
+            match (zone, is_mine, is_ally) {
+                ("hand", true, _) => hand.push(val),
+                ("battlefield", true, _) => your_board.push(val),
+                ("battlefield", false, true) => ally_board.push(val),
+                ("battlefield", false, false) => opp_board.push(val),
+                ("graveyard", true, _) => your_gy.push(val),
+                ("graveyard", false, _) => opp_gy.push(val),
+                ("exile", _, _) => exile.push(val),
+                ("command", _, _) => command.push(val),
+                ("stack", _, _) => stack_objs.push(val),
                 _ => {}
             }
         }
@@ -741,6 +867,17 @@ pub fn compact_prompt_with_knowledge(
             }
             if let Some(lbl) = item.get("label").and_then(Value::as_str) {
                 st_obj.insert("label".into(), Value::String(lbl.to_owned()));
+            }
+            if let Some(kind) = item.get("kind").and_then(Value::as_str) {
+                st_obj.insert("kind".into(), Value::String(kind.to_owned()));
+            }
+            if let Some(chosen_x) = item.get("chosenX").filter(|v| !v.is_null()) {
+                st_obj.insert("x".into(), chosen_x.clone());
+            }
+            if let Some(modes) = item.get("modes").and_then(Value::as_array)
+                && !modes.is_empty()
+            {
+                st_obj.insert("modes".into(), Value::Array(modes.clone()));
             }
             if let Some(targets) = item.get("targets").and_then(Value::as_array)
                 && !targets.is_empty()
@@ -882,28 +1019,86 @@ pub fn compact_prompt_with_knowledge(
         for p in p_arr {
             let sid = p.get("seatId").and_then(Value::as_str).unwrap_or("");
             let short_seat = codec.short_of(sid).unwrap_or(sid).to_owned();
-            if short_seat == "you"
-                && let Some(mp) = p.get("manaPool").and_then(Value::as_array)
-            {
-                let nonzero: Vec<Value> = mp
-                    .iter()
-                    .filter(|entry| {
-                        entry
-                            .get("amount")
-                            .and_then(Value::as_str)
-                            .is_some_and(|amt| amt != "0")
-                    })
-                    .cloned()
-                    .collect();
-                mana_pool = Value::Array(nonzero);
+            let seat_nonzero_mana: Vec<Value> = p
+                .get("manaPool")
+                .and_then(Value::as_array)
+                .map(|mp| {
+                    mp.iter()
+                        .filter(|entry| {
+                            entry
+                                .get("amount")
+                                .and_then(Value::as_str)
+                                .is_some_and(|amt| amt != "0")
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if short_seat == "you" {
+                mana_pool = Value::Array(seat_nonzero_mana.clone());
             }
-            players.push(json!({
-                "seat": short_seat,
-                "life": p.get("life"),
-                "hand": p.get("handCount"),
-                "lib": p.get("libraryCount"),
-                "gy": gy_counts.get(sid).copied().unwrap_or(0).to_string(),
-            }));
+            let mut player_entry = Map::new();
+            player_entry.insert("seat".into(), Value::String(short_seat.clone()));
+            if let Some(team) = p.get("teamId") {
+                player_entry.insert("team".into(), team.clone());
+                let role = if short_seat == "you" {
+                    "you"
+                } else if ally_set.contains(sid) {
+                    "teammate"
+                } else {
+                    "opponent"
+                };
+                player_entry.insert("role".into(), Value::String(role.to_owned()));
+            }
+            if p.get("eliminated").and_then(Value::as_bool) == Some(true) {
+                player_entry.insert("eliminated".into(), Value::Bool(true));
+            }
+            player_entry.insert("life".into(), p.get("life").cloned().unwrap_or(Value::Null));
+            if let Some(poison) = p.get("poison").and_then(Value::as_str)
+                && poison != "0"
+            {
+                player_entry.insert("poison".into(), Value::String(poison.to_owned()));
+            }
+            if let Some(counters) = p.get("counters").and_then(Value::as_array)
+                && !counters.is_empty()
+            {
+                player_entry.insert("counters".into(), Value::Array(counters.clone()));
+            }
+            if p.get("monarch").and_then(Value::as_bool) == Some(true) {
+                player_entry.insert("monarch".into(), Value::Bool(true));
+            }
+            if let Some(emblems) = p.get("emblems").and_then(Value::as_array)
+                && !emblems.is_empty()
+            {
+                player_entry.insert(
+                    "emblems".into(),
+                    codec.rewrite_value_to_short(&Value::Array(emblems.clone())),
+                );
+            }
+            if let Some(phased) = p.get("phasedOut").and_then(Value::as_array)
+                && !phased.is_empty()
+            {
+                player_entry.insert(
+                    "phased_out".into(),
+                    codec.rewrite_value_to_short(&Value::Array(phased.clone())),
+                );
+            }
+            if !seat_nonzero_mana.is_empty() {
+                player_entry.insert("mana_pool".into(), Value::Array(seat_nonzero_mana));
+            }
+            player_entry.insert(
+                "hand".into(),
+                p.get("handCount").cloned().unwrap_or(Value::Null),
+            );
+            player_entry.insert(
+                "lib".into(),
+                p.get("libraryCount").cloned().unwrap_or(Value::Null),
+            );
+            player_entry.insert(
+                "gy".into(),
+                Value::String(gy_counts.get(sid).copied().unwrap_or(0).to_string()),
+            );
+            players.push(Value::Object(player_entry));
         }
     }
 
@@ -1162,6 +1357,9 @@ pub fn compact_prompt_with_knowledge(
         state.insert("visible_library".into(), Value::Array(visible_library));
     }
     state.insert("your_board".into(), Value::Array(your_board));
+    if !ally_board.is_empty() {
+        state.insert("ally_board".into(), Value::Array(ally_board));
+    }
     state.insert("opp_board".into(), Value::Array(opp_board));
     if !your_gy.is_empty() {
         state.insert("your_gy".into(), Value::Array(your_gy));
@@ -2036,7 +2234,6 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                 ("payment", opt_payment),
             ],
         ),
-        variant("concede", vec![]),
         variant(
             "cast-batch",
             vec![
@@ -2282,6 +2479,7 @@ mod tests {
             face_down_reveals: vec![],
             cascade_reveals: vec![],
             seat_id,
+            team_id: None,
             life: RulesInteger::from(20),
             poison: rc("0"),
             counters: vec![],
@@ -2547,17 +2745,20 @@ mod tests {
             "augment",
             "pass",
             "choose",
-            "concede",
             "cast-batch",
         ];
-        assert_eq!(expected_actions.len(), 38);
+        assert_eq!(expected_actions.len(), 37);
         for k in expected_actions {
             assert!(
                 action_kinds.contains(k),
                 "missing action kind in schema: {k}"
             );
         }
-        assert_eq!(action_kinds.len(), 38);
+        assert!(
+            !action_kinds.contains("concede"),
+            "LLM priority schema must not expose concede"
+        );
+        assert_eq!(action_kinds.len(), 37);
 
         let dec_schema = compact_decision_reply_schema();
         let choice_variants = dec_schema["properties"]["action"]["properties"]["response"]["anyOf"]
@@ -2971,6 +3172,10 @@ mod tests {
                 pay_sources: vec![],
                 taps: vec![],
                 payment: None,
+                modes: None,
+                choose: None,
+                kicker_options: None,
+                x_choices: None,
                 sample_action: Some(PlayerAction::CastWithResources {
                     adventure: false,
                     face: None,
@@ -3004,5 +3209,70 @@ mod tests {
         assert!(prompt.contains("\"kind\":\"foretell\""));
         assert!(prompt.contains("\"zone\":\"graveyard\""));
         assert!(prompt.contains("\"sample_action\""));
+    }
+
+    #[test]
+    fn expand_probe_candidate_translates_compact_and_preserves_native_handles() {
+        let viewer = Uuid::from_u128(801);
+        let opp = Uuid::from_u128(802);
+        let mut codec = HandleCodec::default();
+        codec.bind_exact(&viewer.to_string(), "you");
+        codec.bind_exact(&opp.to_string(), "opp");
+        let card_native = h(810);
+        let land_native = h(811);
+        let ability_native = h(812);
+        codec.bind_exact(card_native.as_str(), "h1");
+        codec.bind_exact(land_native.as_str(), "b1");
+        codec.bind_exact(ability_native.as_str(), "m1");
+
+        // 1. Compact single action with shorthand seat target ("opp")
+        let compact_single = json!({
+            "kind": "cast-targeted",
+            "source": "h1",
+            "target": "opp",
+            "payment": null
+        });
+        match codec.expand_probe_candidate(&compact_single).unwrap() {
+            ProbeCandidatePlan::Single(PlayerAction::CastTargeted { source, target, .. }) => {
+                assert!(source == card_native);
+                assert!(target == crate::player_wire::PlayerTarget::Seat { seat_id: opp });
+            }
+            _ => panic!("expected Single(CastTargeted)"),
+        }
+
+        // 2. Compact cast-batch (mana tap + cast)
+        let compact_batch = json!({
+            "kind": "cast-batch",
+            "mana": [{ "kind": "activate-mana", "source": "b1", "ability": "m1" }],
+            "cast": { "kind": "cast-untargeted", "source": "h1", "payment": null }
+        });
+        match codec.expand_probe_candidate(&compact_batch).unwrap() {
+            ProbeCandidatePlan::CastBatch { taps, cast } => {
+                assert_eq!(taps.len(), 1);
+                assert!(matches!(
+                    &taps[0],
+                    PlayerAction::ActivateMana { source, ability }
+                        if *source == land_native && *ability == ability_native
+                ));
+                assert!(matches!(
+                    cast,
+                    PlayerAction::CastUntargeted { source, .. } if source == card_native
+                ));
+            }
+            _ => panic!("expected CastBatch"),
+        }
+
+        // 3. Raw already-expanded native PlayerAction passes through untouched
+        let raw_native = json!({
+            "kind": "cast-untargeted",
+            "source": card_native.as_str(),
+            "payment": null
+        });
+        match codec.expand_probe_candidate(&raw_native).unwrap() {
+            ProbeCandidatePlan::Single(PlayerAction::CastUntargeted { source, .. }) => {
+                assert!(source == card_native);
+            }
+            _ => panic!("expected raw native CastUntargeted"),
+        }
     }
 }

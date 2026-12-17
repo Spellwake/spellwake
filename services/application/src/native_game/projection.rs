@@ -437,7 +437,7 @@ impl NativeScope<'_> {
             deadline_at: None,
             disclosure: NativeDisclosure::LiveParticipant,
         };
-        self.project_checked(&metadata, display, None, Some(hands))
+        self.project_checked(&metadata, display, None, Some(hands), false)
             .map(NativeProjectedSnapshot::into_snapshot)
     }
 
@@ -465,7 +465,20 @@ impl NativeScope<'_> {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, None, None)
+        self.project_checked(metadata, display, None, None, true)
+    }
+    /// Lightweight live participant snapshot projection that skips `populate_cast_offers`
+    /// (legal-surface affordance probing). Used for read-only AI scheduler preview and
+    /// compact-handle decoding when no published live view is cached yet.
+    /// # Errors
+    /// Returns the same source/display/visibility/projection errors as project().
+    pub(crate) fn project_lightweight(
+        &mut self,
+        metadata: &NativeProjectionMetadata,
+        display: &dyn NativeDisplaySource,
+    ) -> Result<PlayerSnapshot, NativeProjectionError> {
+        self.project_checked(metadata, display, None, None, false)
+            .map(NativeProjectedSnapshot::into_snapshot)
     }
     pub(super) fn project_historical(
         &mut self,
@@ -473,7 +486,7 @@ impl NativeScope<'_> {
         display: &dyn NativeDisplaySource,
         permit: &HistoricalProjectionPermit<'_>,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, Some(permit), None)
+        self.project_checked(metadata, display, Some(permit), None, true)
     }
     fn project_checked(
         &mut self,
@@ -481,6 +494,7 @@ impl NativeScope<'_> {
         display: &dyn NativeDisplaySource,
         permit: Option<&HistoricalProjectionPermit<'_>>,
         spectator: Option<SpectatorHands>,
+        populate_offers: bool,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
         if permit.is_some_and(|permit| !permit.matches(self, metadata)) {
             return Err(NativeProjectionError::InvalidMetadata);
@@ -536,7 +550,7 @@ impl NativeScope<'_> {
             stack: vec![],
         };
         let mut projected = builder.build()?;
-        if spectator.is_none() {
+        if spectator.is_none() && populate_offers {
             populate_cast_offers(&staged, metadata, &mut projected)?;
         }
         self.references = staged.references;
@@ -592,11 +606,15 @@ fn populate_cast_offers(
         offers.push(crate::player_wire::PlayerCastOffer {
             source: spell.source.clone(),
             taps: spell.taps.clone(),
-            targets: if spell.untargeted {
+            targets: if spell.untargeted || spell.modes.is_some() {
                 None
             } else {
                 Some(spell.legal_targets.clone())
             },
+            modes: spell.modes.clone(),
+            choose: spell.choose,
+            kicker_options: spell.kicker_options.clone(),
+            x_choices: spell.x_choices.clone(),
             cost: spell.cost_text.clone(),
             pay_sources,
             payment: spell.payment.clone(),
@@ -831,6 +849,7 @@ impl Projection<'_, '_> {
                 search_reveal,
                 search_reveals,
                 seat_id: self.app_seat(native)?,
+                team_id: source.execution().seat_teams().get(&native).map(|t| t.0),
                 life: source
                     .execution()
                     .life_total(native)

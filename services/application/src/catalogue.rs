@@ -287,6 +287,73 @@ impl CatalogueLabels {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNameLookup {
+    pub names: Vec<String>,
+}
+impl CardNameLookup {
+    pub const MAX_NAMES: usize = 200;
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.names.is_empty() || self.names.len() > Self::MAX_NAMES {
+            return Err("invalid");
+        }
+        if self
+            .names
+            .iter()
+            .any(|name| name.chars().count() > 1024 || name.contains('\0'))
+        {
+            return Err("invalid");
+        }
+        Ok(())
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CardNameResolutionState {
+    Resolved,
+    Missing,
+    Ambiguous,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNameResolutionItem {
+    pub name: String,
+    pub state: CardNameResolutionState,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub definition_id: Option<Uuid>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNameResolutionPage {
+    pub items: Vec<CardNameResolutionItem>,
+}
+impl CardNameResolutionPage {
+    pub fn validate(&self, request: &CardNameLookup) -> Result<(), &'static str> {
+        if self.items.len() != request.names.len() {
+            return Err("invalid");
+        }
+        for (item, expected_name) in self.items.iter().zip(&request.names) {
+            if item.name != *expected_name {
+                return Err("invalid");
+            }
+            match item.state {
+                CardNameResolutionState::Resolved => {
+                    if item.definition_id.is_none_or(|id| id.is_nil()) {
+                        return Err("invalid");
+                    }
+                }
+                CardNameResolutionState::Missing | CardNameResolutionState::Ambiguous => {
+                    if item.definition_id.is_some() {
+                        return Err("invalid");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

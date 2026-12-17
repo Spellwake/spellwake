@@ -12,7 +12,7 @@ use std::path::Path;
 const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_APPROVED_CARDS: usize = 50_000;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TablePolicy {
     mode: crate::decks::PlayMode,
@@ -23,7 +23,7 @@ struct TablePolicy {
     between_game_seconds: Option<u32>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Profile {
     format_id: Uuid,
@@ -36,7 +36,7 @@ struct Profile {
     minimum_seats: crate::amount::Amount,
     seat_capacity: crate::amount::Amount,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AdmissionManifest {
     schema: String,
@@ -49,14 +49,14 @@ pub(crate) struct AdmissionManifest {
     #[serde(deserialize_with = "crate::provider_json::objects")]
     cards: Vec<ApprovedCard>,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ApprovedCard {
     oracle_id: Uuid,
     definition_revision_id: Uuid,
     program: EvidenceHash,
     #[serde(rename = "behaviorEvidence")]
-    _behavior_evidence: EvidenceHash,
+    behavior_evidence: EvidenceHash,
 }
 
 /// Returns `true` for all 14 1v1 Constructed formats supported by `AdmissionManifest`.
@@ -101,24 +101,136 @@ impl AdmissionManifest {
 
     /// Player-created single games require a scoped, noncompetitive BO1 profile.
     /// Command-zone variants cannot be opened by the constructed engine yet.
+    #[cfg(test)]
     pub(crate) fn single_match_profile(
         &self,
         key: &str,
         mode: PlayMode,
         ai_count: u8,
     ) -> Option<Uuid> {
-        if !is_1v1_constructed_format(key) || is_command_zone_1v1_format(key) {
+        self.single_match_profile_for_table(key, mode, ai_count, 2, None)
+    }
+
+    /// Select a noncompetitive BO1 profile matching format, play mode, AI count,
+    /// total seat count (2 for 1v1, 3-6 for FFA, 4 for 2HG), and optional profile key.
+    pub(crate) fn single_match_profile_for_table(
+        &self,
+        key: &str,
+        mode: PlayMode,
+        ai_count: u8,
+        seat_count: u8,
+        profile_key: Option<&str>,
+    ) -> Option<Uuid> {
+        let constructed_ok = is_1v1_constructed_format(key) && !is_command_zone_1v1_format(key);
+        let limited_ok = is_limited_manifest_format(key);
+        if !constructed_ok && !limited_ok {
             return None;
         }
+        let target_seats = crate::amount::Amount::from(u64::from(seat_count));
+        let want_2hg = profile_key == Some("two_headed_giant");
+        let want_ffa = !want_2hg && (profile_key == Some("free_for_all") || seat_count > 2);
         self.profiles.iter().find_map(|profile| {
             let policy = profile.table_policy.as_ref()?;
+            let rev = profile.profile_revision.as_str();
+            let variant_ok = if want_2hg {
+                rev.contains("-2hg-")
+            } else if want_ffa {
+                rev.contains("-ffa-")
+            } else {
+                !rev.contains("-2hg-") && !rev.contains("-ffa-")
+            };
             (profile.format_key == key
                 && policy.mode == mode
                 && !policy.competitive
                 && policy.structure == crate::rooms::configuration::MatchStructure::Bo1
-                && policy.ai_seats.unwrap_or_default() == ai_count)
+                && policy.ai_seats.unwrap_or_default() == ai_count
+                && profile.minimum_seats == target_seats
+                && profile.seat_capacity == target_seats
+                && variant_ok)
                 .then_some(profile.profile_id)
         })
+    }
+
+    /// Re-bind an accepted Constructed/Limited AdmissionManifest to the live
+    /// DynamicCatalog program source when dynamic rules refresh is active,
+    /// mirroring `CommanderRelease::refresh_dynamic`.
+    pub(in crate::native_game) fn refresh_dynamic(
+        &mut self,
+        backend: &crate::backend::BackendClient,
+        source: &NativeProgramSource,
+    ) -> Result<(), &'static str> {
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+
+        if source.pool != NativeProgramPool::DynamicCatalog {
+            return Err("not_a_dynamic_catalog");
+        }
+        if self.schema != "spellwake-accepted-constructed-v2" {
+            return Ok(());
+        }
+        let parent = self.release_id;
+        let evidence = self
+            .pin
+            .as_ref()
+            .ok_or("unverified_parent")?
+            .as_str()
+            .to_owned();
+        let mut updated = Vec::with_capacity(self.cards.len());
+        let mut programs_changed = false;
+        for card in &self.cards {
+            let oracle =
+                OracleId::try_from(card.oracle_id.to_string()).map_err(|_| "invalid_oracle")?;
+            let refs = source
+                .card_source_refs(&oracle)
+                .map_err(|_| "constructed_program_loss")?;
+            if refs.program_ref != card.program {
+                programs_changed = true;
+            }
+            updated.push(ApprovedCard {
+                oracle_id: card.oracle_id,
+                definition_revision_id: card.definition_revision_id,
+                program: refs.program_ref.clone(),
+                behavior_evidence: refs.program_ref,
+            });
+        }
+        let kernel = format!("sha256:{}", native_runtime_identity());
+        let rules = hash_text(source.vocabulary.rules_sha256());
+        let source_id = source.identity();
+        let seed = Sha256::digest(format!(
+            "dynamic-constructed-v1/{parent}/{evidence}/{}/{}/{}",
+            source_id.as_str(),
+            rules.as_str(),
+            self.legality_revision_id
+        ));
+        let mut id = [0u8; 16];
+        id.copy_from_slice(&seed[..16]);
+        let successor = uuid::Builder::from_custom_bytes(id).into_uuid();
+        if !programs_changed && successor == parent {
+            return Ok(());
+        }
+        self.cards = updated;
+        self.release_id = successor;
+        let bytes = serde_json::to_vec(&self).map_err(|_| "invalid_manifest")?;
+        let pin = digest(&bytes);
+        let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
+        let result: String = backend
+            .rpc(
+                "register_dynamic_constructed_release",
+                &json!({
+                    "p_parent": parent,
+                    "p_evidence": evidence,
+                    "p_kernel": kernel,
+                    "p_rules": rules,
+                    "p_source": source_id,
+                    "p_manifest": std::str::from_utf8(&bytes).map_err(|_| "invalid_manifest")?,
+                }),
+            )
+            .map_err(|_| "constructed_registration_failed")?;
+        if result != pin.as_str() {
+            return Err("constructed_evidence_mismatch");
+        }
+        *self = verified;
+        Ok(())
     }
 
     /// Select the bound profile ID and match structure for a non-Commander tournament pairing.
@@ -297,8 +409,9 @@ impl AdmissionManifest {
                             if policy.mode == crate::decks::PlayMode::Open {
                                 policy.structure == crate::rooms::configuration::MatchStructure::Bo1
                                     && !policy.competitive
-                                    && policy.controllers
-                                        == [crate::match_history::ControllerKind::Human]
+                                    && policy
+                                        .controllers
+                                        .contains(&crate::match_history::ControllerKind::Human)
                             } else {
                                 policy.mode == crate::decks::PlayMode::Collection
                                     && (!policy.competitive
@@ -778,7 +891,7 @@ mod tests {
         assert!(
             manifest
                 .single_match_profile("draft", PlayMode::Open, 0)
-                .is_none()
+                .is_some()
         );
         let mut bot = document.clone();
         bot["profiles"][0]["tablePolicy"] = json!({"mode":"collection","structure":"bo1","competitive":false,"controllers":["human","ai"],"aiSeats":1});

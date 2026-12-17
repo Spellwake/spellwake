@@ -623,6 +623,9 @@ pub struct PlayerSeatView {
     pub cascade_reveals: Vec<PlayerCharacteristics>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub seat_id: Uuid,
+    /// Shared team index in team variants (Two-Headed Giant / Three-Headed Giant).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_id: Option<u8>,
     pub life: RulesInteger,
     pub poison: RulesCount,
     #[serde(deserialize_with = "crate::provider_json::objects")]
@@ -757,6 +760,60 @@ pub struct PlayerManaTap {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_color: Option<ManaColor>,
 }
+/// One printed mode of a modal spell, as offered by the legal surface probe.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastModeOffer {
+    pub mode: u8,
+    pub label: String,
+    pub targets: Option<Vec<PlayerTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+}
+/// One optional kicker / multikicker cast variant verified legal by the server probe.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastKickerOffer {
+    pub index: u16,
+    pub times: u8,
+    pub label: String,
+    #[serde(default)]
+    pub cost: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taps: Vec<PlayerManaTap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pay_sources: Vec<PlayerHandle>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub payment: Option<PlayerPayment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<PlayerTarget>>,
+}
+/// One affordable value of `X` for an X-cost spell, with exact server-authored taps & targets.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastXOffer {
+    pub x: u32,
+    #[serde(default)]
+    pub cost: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taps: Vec<PlayerManaTap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pay_sources: Vec<PlayerHandle>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub payment: Option<PlayerPayment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<PlayerTarget>>,
+}
 /// Server-authored payment and targets for a spell or ordinary activation.
 /// Never inferred client-side from card text or mana counting.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -770,6 +827,18 @@ pub struct PlayerCastOffer {
     /// Verified legal targets for a targeted cast, or `None` for an untargeted cast.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<Vec<PlayerTarget>>,
+    /// Printed modes for a modal spell, each carrying its own verified targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<Vec<PlayerCastModeOffer>>,
+    /// Number of modes that must be chosen (1 when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choose: Option<u8>,
+    /// Verified legal kicker / multikicker cast variants, when affordable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicker_options: Option<Vec<PlayerCastKickerOffer>>,
+    /// Verified legal X values for an X-cost spell, ordered ascending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_choices: Option<Vec<PlayerCastXOffer>>,
     /// Printed mana cost string (such as `"{1}{R}"`), empty when free.
     #[serde(default)]
     pub cost: String,
@@ -1192,15 +1261,11 @@ impl PlayerSnapshot {
         {
             return false;
         }
-        let valid_taps = |offer: &PlayerCastOffer| {
-            offer.taps.is_empty()
-                || (list(&offer.taps)
-                    && offer
-                        .taps
-                        .iter()
-                        .map(|t| &t.source)
-                        .eq(offer.pay_sources.iter())
-                    && offer.taps.iter().all(|tap| {
+        let valid_tap_list = |taps: &[PlayerManaTap], pay_sources: &[PlayerHandle]| {
+            taps.is_empty()
+                || (list(taps)
+                    && taps.iter().map(|t| &t.source).eq(pay_sources.iter())
+                    && taps.iter().all(|tap| {
                         self.visible_objects.iter().any(|obj| {
                             obj.handle == tap.source
                                 && obj.abilities.iter().any(|a| {
@@ -1209,6 +1274,7 @@ impl PlayerSnapshot {
                         })
                     }))
         };
+        let valid_taps = |offer: &PlayerCastOffer| valid_tap_list(&offer.taps, &offer.pay_sources);
         for obj in &self.visible_objects {
             for ability in &obj.abilities {
                 if ability.mana_color.is_some() && ability.kind != PlayerAbilityKind::Mana {
@@ -1253,6 +1319,63 @@ impl PlayerSnapshot {
                             && targets
                                 .iter()
                                 .all(|t| target_in(t, &objects, &stack, f.roster))
+                    })
+                    || !offer.modes.as_ref().is_none_or(|modes| {
+                        !modes.is_empty()
+                            && modes.len() <= 16
+                            && modes.iter().all(|m| {
+                                m.mode < 32
+                                    && display_text(&m.label, 512)
+                                    && m.ask.as_deref().is_none_or(|s| display_text(s, 128))
+                                    && m.unavailable_reason
+                                        .as_deref()
+                                        .is_none_or(|s| display_text(s, 128))
+                                    && m.targets.as_ref().is_none_or(|targets| {
+                                        list(targets)
+                                            && targets
+                                                .iter()
+                                                .all(|t| target_in(t, &objects, &stack, f.roster))
+                                    })
+                            })
+                    })
+                    || !offer.choose.is_none_or(|c| (1..=8).contains(&c))
+                    || !offer.kicker_options.as_ref().is_none_or(|opts| {
+                        !opts.is_empty()
+                            && opts.len() <= 16
+                            && opts.iter().all(|k| {
+                                k.times >= 1
+                                    && display_text(&k.label, 128)
+                                    && display_text(&k.cost, 256)
+                                    && list(&k.pay_sources)
+                                    && unique(k.pay_sources.iter())
+                                    && k.pay_sources.iter().all(|h| objects.contains(h))
+                                    && valid_tap_list(&k.taps, &k.pay_sources)
+                                    && k.payment.as_ref().is_none_or(PlayerPayment::valid)
+                                    && k.targets.as_ref().is_none_or(|targets| {
+                                        list(targets)
+                                            && targets
+                                                .iter()
+                                                .all(|t| target_in(t, &objects, &stack, f.roster))
+                                    })
+                            })
+                    })
+                    || !offer.x_choices.as_ref().is_none_or(|xs| {
+                        !xs.is_empty()
+                            && xs.len() <= 32
+                            && xs.iter().all(|choice| {
+                                display_text(&choice.cost, 256)
+                                    && list(&choice.pay_sources)
+                                    && unique(choice.pay_sources.iter())
+                                    && choice.pay_sources.iter().all(|h| objects.contains(h))
+                                    && valid_tap_list(&choice.taps, &choice.pay_sources)
+                                    && choice.payment.as_ref().is_none_or(PlayerPayment::valid)
+                                    && choice.targets.as_ref().is_none_or(|targets| {
+                                        list(targets)
+                                            && targets
+                                                .iter()
+                                                .all(|t| target_in(t, &objects, &stack, f.roster))
+                                    })
+                            })
                     })
                 {
                     return false;

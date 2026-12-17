@@ -60,6 +60,12 @@ pub(super) struct CastStep<'a> {
     pub(super) last: bool,
 }
 impl CastStep<'_> {
+    pub(super) fn record(&self) -> &[u8] {
+        self.record
+    }
+    pub(super) fn candidate(&self) -> &NativeCandidate {
+        self.candidate
+    }
     /// Freshly issued views rotate opaque handles after each tap. Replay the
     /// private, prevalidated locations on the current source instead of looking
     /// up the previous view's tokens in the new registry.

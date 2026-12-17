@@ -282,15 +282,17 @@ impl ApiConfig {
             }
         }
         let mut commander = crate::native_game::CommanderRelease::from_env()?;
-        config.admission = crate::native_game::AdmissionManifest::from_env()?.map(Arc::new);
+        let mut admission = crate::native_game::AdmissionManifest::from_env()?;
         config.native_views = crate::native_game::NativeGameRuntime::from_env_with_release(
             &config.base,
             &config.secret_key,
             commander.as_mut(),
+            admission.as_mut(),
         )
         .map_err(|_| ActorError::Configuration)?
         .map(Arc::new);
         config.commander_admission = commander.map(Arc::new);
+        config.admission = admission.map(Arc::new);
         if let Some(runtime) = &config.native_views
             && config.commander_admission.is_some()
             && std::env::var("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH").as_deref() == Ok("1")
@@ -563,6 +565,10 @@ impl RateLimiter {
             RateLimitTier::UnauthSensitive => self.unauth_per_min,
             RateLimitTier::PublicFormatManifest => self.public_format_per_min,
         };
+        self.allow_with_capacity(client_key, tier, capacity)
+    }
+
+    fn allow_with_capacity(&self, client_key: &str, tier: RateLimitTier, capacity: f64) -> bool {
         if capacity <= 0.0 {
             return true;
         }
@@ -1170,6 +1176,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/sets", get(catalogue_routes::sets))
         .route("/v1/cards", get(catalogue_routes::cards))
         .route(
+            "/v1/cards/resolve-names",
+            post(catalogue_routes::resolve_names),
+        )
+        .route(
             "/v1/cards/printings",
             get(catalogue_routes::named_printings),
         )
@@ -1626,8 +1636,10 @@ fn router_with_state(state: ApiState) -> Router {
         .layer(axum::middleware::from_fn({
             let limiter = RateLimiter::from_env();
             let min_play_version = state.config.min_play_version;
+            let issuer = state.config.issuer.clone();
             move |request: Request, next: axum::middleware::Next| {
                 let limiter = limiter.clone();
+                let issuer = issuer.clone();
                 async move {
                     let method = request.method().clone();
                     let path = request.uri().path().to_owned();
@@ -1645,7 +1657,26 @@ fn router_with_state(state: ApiState) -> Router {
                         } else {
                             RateLimitTier::General
                         };
-                        if !limiter.allow(&ip, tier) {
+                        // Key authenticated General requests per account so multiple
+                        // players behind a shared NAT/LAN/localhost IP do not starve
+                        // each other, while still enforcing a shared-IP ceiling to
+                        // prevent forged-token floods. Unauth tiers stay strictly per-IP.
+                        let allowed = if tier == RateLimitTier::General
+                            && let Ok(token) = bearer(request.headers())
+                            && let Some(sub) = crate::actor::rate_limit_subject(&token, &issuer)
+                        {
+                            let account_key = format!("sub:{sub}");
+                            let shared_ip_key = format!("ip-auth:{ip}");
+                            limiter.allow(&account_key, tier)
+                                && limiter.allow_with_capacity(
+                                    &shared_ip_key,
+                                    tier,
+                                    limiter.general_per_min * 10.0,
+                                )
+                        } else {
+                            limiter.allow(&ip, tier)
+                        };
+                        if !allowed {
                             tracing::warn!(
                                 http.method = %method,
                                 http.path = %path,

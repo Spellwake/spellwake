@@ -259,7 +259,7 @@ impl ReleaseOpeningWorker {
             WorkerRelease::Commander(release) => Some(release),
             WorkerRelease::Qualified(_) => None,
         };
-        let runtime = NativeGameRuntime::from_env_with_release(&base, &secret, commander)?
+        let runtime = NativeGameRuntime::from_env_with_release(&base, &secret, commander, None)?
             .ok_or_else(invalid)?;
         Ok(Self {
             backend: BackendClient::new(

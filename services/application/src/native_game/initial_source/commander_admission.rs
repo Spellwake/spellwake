@@ -96,6 +96,19 @@ impl CommanderRelease {
             && profile.seat_capacity == crate::amount::Amount::from(4u64)
     }
 
+    pub(crate) fn two_headed_giant_profile_id() -> Uuid {
+        Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2202)
+    }
+
+    pub(crate) fn is_two_headed_giant_profile(
+        profile: &crate::native_game::preparation_source::PreparationProfile,
+    ) -> bool {
+        profile.id == Self::two_headed_giant_profile_id()
+            && profile.key == "two_headed_giant"
+            && profile.minimum_seats == crate::amount::Amount::from(4u64)
+            && profile.seat_capacity == crate::amount::Amount::from(4u64)
+    }
+
     pub(in crate::native_game) fn binds(
         &self,
         source: &NativeProgramSource,
@@ -104,8 +117,9 @@ impl CommanderRelease {
         profile: &crate::native_game::preparation_source::PreparationProfile,
         legality: Uuid,
     ) -> bool {
-        let profile_matches =
-            profile.id == self.profile_id || Self::is_ranked_cedh_profile(profile);
+        let profile_matches = profile.id == self.profile_id
+            || Self::is_ranked_cedh_profile(profile)
+            || Self::is_two_headed_giant_profile(profile);
         release.id == self.release_id
             && format == self.format_id
             && profile_matches
@@ -364,7 +378,8 @@ impl CommanderRelease {
             !room.competitive
                 && (room.mode == PlayMode::Open
                     || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
-                && terms.profile.id == self.profile_id
+                && (terms.profile.id == self.profile_id
+                    || Self::is_two_headed_giant_profile(&terms.profile))
                 && terms.slots.len() >= 2
         };
         if !mode_and_profile_ok

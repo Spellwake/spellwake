@@ -30,8 +30,43 @@ use spellwake_engine::{
     stack_window::WindowPhase,
     turn::TurnError,
 };
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 use uuid::Uuid;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct TapCacheKey {
+    source: String,
+    ability: String,
+    chosen_color: Option<ManaColor>,
+}
+
+type PostTapCacheMap = HashMap<Vec<TapCacheKey>, Option<Arc<GameState>>>;
+
+thread_local! {
+    static POST_TAP_CACHE: RefCell<Option<PostTapCacheMap>> = const { RefCell::new(None) };
+}
+
+struct PostTapCacheGuard {
+    previous: Option<PostTapCacheMap>,
+}
+
+impl PostTapCacheGuard {
+    fn enter() -> Self {
+        let previous = POST_TAP_CACHE.with(|cell| cell.borrow_mut().replace(HashMap::new()));
+        Self { previous }
+    }
+}
+
+impl Drop for PostTapCacheGuard {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        POST_TAP_CACHE.with(|cell| {
+            *cell.borrow_mut() = previous;
+        });
+    }
+}
 
 /// Maximum number of mana activations supported in an atomic cast batch / auto-tap plan.
 pub const MAX_CAST_BATCH_TAPS: usize = 32;
@@ -305,6 +340,76 @@ impl ParsedManaCost {
         copy
     }
 
+    /// Return a copy with another concrete mana cost added (e.g. optional mana extra cast cost).
+    pub fn with_extra_cost(&self, extra: &Self) -> Self {
+        let mut copy = self.clone();
+        copy.generic = copy.generic.saturating_add(extra.generic);
+        copy.snow = copy.snow.saturating_add(extra.snow);
+        for (&color, &amt) in &extra.colored {
+            *copy.colored.entry(color).or_insert(0) += amt;
+        }
+        copy.hybrid.extend(extra.hybrid.iter().cloned());
+        copy
+    }
+
+    /// Render this concrete mana cost as standard `{2}{R}{G}` mana symbol notation.
+    pub fn format_mana_text(&self) -> String {
+        let mut out = String::new();
+        for _ in 0..self.x_count {
+            out.push_str("{X}");
+        }
+        if self.generic > 0 {
+            out.push('{');
+            out.push_str(&self.generic.to_string());
+            out.push('}');
+        }
+        for (color, sym) in [
+            (ManaColor::White, "{W}"),
+            (ManaColor::Blue, "{U}"),
+            (ManaColor::Black, "{B}"),
+            (ManaColor::Red, "{R}"),
+            (ManaColor::Green, "{G}"),
+            (ManaColor::Colourless, "{C}"),
+        ] {
+            let count = self.colored.get(&color).copied().unwrap_or(0);
+            for _ in 0..count {
+                out.push_str(sym);
+            }
+        }
+        for _ in 0..self.snow {
+            out.push_str("{S}");
+        }
+        for pip in &self.hybrid {
+            let sym = |c: ManaColor| match c {
+                ManaColor::White => 'W',
+                ManaColor::Blue => 'U',
+                ManaColor::Black => 'B',
+                ManaColor::Red => 'R',
+                ManaColor::Green => 'G',
+                ManaColor::Colourless => 'C',
+            };
+            match *pip {
+                HybridPip::TwoColors(a, b) => {
+                    out.push_str(&format!("{{{}/{}}}", sym(a), sym(b)));
+                }
+                HybridPip::TwoGenericOrColor(c) => {
+                    out.push_str(&format!("{{2/{}}}", sym(c)));
+                }
+                HybridPip::Phyrexian(c) => {
+                    out.push_str(&format!("{{{}/P}}", sym(c)));
+                }
+                HybridPip::HybridPhyrexian(a, b) => {
+                    out.push_str(&format!("{{{}/{}/P}}", sym(a), sym(b)));
+                }
+            }
+        }
+        if out.is_empty() {
+            "{0}".to_owned()
+        } else {
+            out
+        }
+    }
+
     /// Minimum total mana pips (counting Phyrexian pips as 0 mana minimum, others as 1).
     pub fn total(&self) -> u32 {
         let colored_sum: u32 = self.colored.values().copied().sum();
@@ -421,6 +526,14 @@ pub struct CastableSpell {
     pub taps: Vec<PlannedTap>,
     /// Exact `PlayerPayment` required after tapping `pay_sources`.
     pub payment: Option<PlayerPayment>,
+    /// Verified printed modes for modal spells.
+    pub modes: Option<Vec<crate::player_wire::PlayerCastModeOffer>>,
+    /// Number of modes that must be chosen (1 when `None`).
+    pub choose: Option<u8>,
+    /// Verified legal kicker / multikicker cast variants, when affordable.
+    pub kicker_options: Option<Vec<crate::player_wire::PlayerCastKickerOffer>>,
+    /// Verified legal X values for an X-cost spell, ordered ascending.
+    pub x_choices: Option<Vec<crate::player_wire::PlayerCastXOffer>>,
     /// Representative verified legal `PlayerAction` (useful for complex casts like X/modal/split/face-down).
     pub sample_action: Option<PlayerAction>,
 }
@@ -1087,7 +1200,12 @@ pub fn probe_legal_surface(
         return out;
     }
 
-    let evaluated = scope.source.execution().evaluated_characteristics().ok();
+    let _post_tap_cache = PostTapCacheGuard::enter();
+    let evaluated = scope
+        .source
+        .execution()
+        .evaluated_characteristics_shared()
+        .ok();
     let zone_kinds: HashMap<&str, PlayerZoneKind> = snapshot
         .zones
         .iter()
@@ -1112,7 +1230,7 @@ pub fn probe_legal_surface(
             .get(object.zone.as_str())
             .copied()
             .unwrap_or(PlayerZoneKind::Hand);
-        let native_char = native_characteristics(scope, evaluated.as_ref(), &object.handle);
+        let native_char = native_characteristics(scope, evaluated.as_deref(), &object.handle);
 
         let native_prog = native_program(scope, &object.handle);
 
@@ -1204,7 +1322,7 @@ pub fn probe_legal_surface(
         if !is_castable_zone(zone, object, snapshot.viewer_seat_id) {
             continue;
         }
-        let native_char = native_characteristics(scope, evaluated.as_ref(), &object.handle);
+        let native_char = native_characteristics(scope, evaluated.as_deref(), &object.handle);
         let native_prog = native_program(scope, &object.handle);
 
         // Pure lands without non-land faces/adventures cannot be cast as spells.
@@ -1273,7 +1391,7 @@ pub fn probe_legal_surface(
         if zone == PlayerZoneKind::Stack {
             continue;
         }
-        let native_char = native_characteristics(scope, evaluated.as_ref(), &object.handle);
+        let native_char = native_characteristics(scope, evaluated.as_deref(), &object.handle);
 
         for ability in &object.abilities {
             if matches!(
@@ -1311,7 +1429,7 @@ pub fn probe_legal_surface(
         let Some(zone) = zone_kinds.get(object.zone.as_str()).copied() else {
             continue;
         };
-        let native_char = native_characteristics(scope, evaluated.as_ref(), &object.handle);
+        let native_char = native_characteristics(scope, evaluated.as_deref(), &object.handle);
         let native_prog = native_program(scope, &object.handle);
 
         // Hand special actions: Foretell, Plot, Suspend, DiscardSpecialAction, Augment
@@ -1799,13 +1917,18 @@ fn probe_spell_object(
         standard_costs.push((base_cost.clone(), true));
     }
 
+    let mut stage1_ran_for_base = false;
+    let mut stage1_saw_payment_error = false;
     for (cost_variant, use_granted_flashback) in standard_costs {
         if let Some(mut plan) = solve_mana_plan(&cost_variant, snapshot, mana_sources) {
             if use_granted_flashback {
                 plan.payment.use_granted_flashback = true;
             }
-            if !plan.hybrid_choices.is_empty() || use_granted_flashback {
-                if let Some(spell) = probe_cast_with_resources_simple(
+            let is_base_variant =
+                !base_cost.has_x && !use_granted_flashback && cost_variant == base_cost;
+            let mut variant_payment_error = false;
+            let base_spell = if !plan.hybrid_choices.is_empty() || use_granted_flashback {
+                probe_cast_with_resources_observing(
                     scope,
                     object,
                     zone,
@@ -1817,34 +1940,53 @@ fn probe_spell_object(
                     false,
                     &[],
                     candidate_targets,
-                ) {
-                    return Some(spell);
+                    &mut variant_payment_error,
+                )
+            } else {
+                probe_standard_cast_with_plan_observing(
+                    scope,
+                    object,
+                    zone,
+                    &cost_text,
+                    &plan,
+                    candidate_targets,
+                    &mut variant_payment_error,
+                )
+            };
+            if is_base_variant {
+                stage1_ran_for_base = true;
+                stage1_saw_payment_error |= variant_payment_error;
+            }
+            if let Some(mut spell) = base_spell {
+                if let Some(prog) = native_prog {
+                    spell.kicker_options = probe_kicker_options(
+                        scope,
+                        snapshot,
+                        object,
+                        &cost_variant,
+                        prog,
+                        mana_sources,
+                        candidate_targets,
+                    );
                 }
-            } else if let Some(spell) = probe_standard_cast_with_plan(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                candidate_targets,
-            ) {
                 return Some(spell);
             }
         }
     }
 
-    // 2. X-spells (including Foretell X and Flashback X): try chosen_x = 1, then chosen_x = 0.
+    // 2. X-spells (including Foretell X and Flashback X): probe every affordable X (0..=max_x).
     for x_cost in x_costs {
-        let max_x = max_affordable_x(&x_cost, snapshot, mana_sources);
-        let try_xs: Vec<u32> = if max_x >= 1 { vec![1, 0] } else { vec![0] };
-        for x in try_xs {
+        let max_x = max_affordable_x(&x_cost, snapshot, mana_sources).min(24);
+        let mut choices: Vec<crate::player_wire::PlayerCastXOffer> = Vec::new();
+        let mut best_spell: Option<CastableSpell> = None;
+        for x in 0..=max_x {
             let concrete = x_cost.with_x(x);
             if let Some(plan) = solve_mana_plan(&concrete, snapshot, mana_sources)
                 && let Some(spell) = probe_cast_with_resources_simple(
                     scope,
                     object,
                     zone,
-                    &cost_text,
+                    &concrete.format_mana_text(),
                     &plan,
                     None,
                     false,
@@ -1854,8 +1996,25 @@ fn probe_spell_object(
                     candidate_targets,
                 )
             {
-                return Some(spell);
+                choices.push(crate::player_wire::PlayerCastXOffer {
+                    x,
+                    cost: concrete.format_mana_text(),
+                    taps: spell.taps.clone(),
+                    pay_sources: spell.pay_sources.clone(),
+                    payment: spell.payment.clone(),
+                    targets: if spell.untargeted {
+                        None
+                    } else {
+                        Some(spell.legal_targets.clone())
+                    },
+                });
+                best_spell = Some(spell);
             }
+        }
+        if let Some(mut spell) = best_spell {
+            spell.cost_text = cost_text.clone();
+            spell.x_choices = Some(choices);
+            return Some(spell);
         }
     }
 
@@ -2082,12 +2241,70 @@ fn probe_spell_object(
         return Some(spell);
     }
 
+    // 8b. Extra cast costs with a mana branch (e.g. Eaten Alive: "sacrifice a creature or pay {3}{B}").
+    //     `ExtraActivationCost::PayMana` debits from remaining floating mana AFTER the base spell
+    //     payment is reserved, so `taps` must cover `base_cost + extra_mana` while `payment`
+    //     only pays `base_cost`.
+    if !base_cost.has_x
+        && let Some(prog) = native_prog
+    {
+        let mut extra_mana_options: Vec<&ManaCost> = Vec::new();
+        for extra in &prog.extra_cast_costs {
+            match extra {
+                spellwake_engine::activated::ExtraActivationCost::PayMana(mc) => {
+                    extra_mana_options.push(mc);
+                }
+                spellwake_engine::activated::ExtraActivationCost::Either(a, b) => {
+                    if let spellwake_engine::activated::ExtraActivationCost::PayMana(mc) =
+                        a.as_ref()
+                    {
+                        extra_mana_options.push(mc);
+                    }
+                    if let spellwake_engine::activated::ExtraActivationCost::PayMana(mc) =
+                        b.as_ref()
+                    {
+                        extra_mana_options.push(mc);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for extra_mc in extra_mana_options {
+            let extra_parsed = ParsedManaCost::from_native(extra_mc, &[], 0);
+            let combined_cost = base_cost.with_extra_cost(&extra_parsed);
+            if let Some(full_plan) = solve_mana_plan(&combined_cost, snapshot, mana_sources)
+                && let Some(base_payment) = carve_base_payment(&base_cost, &full_plan.payment.spend)
+            {
+                let combined_plan = ManaPlan {
+                    taps: full_plan.taps,
+                    payment: base_payment,
+                    hybrid_choices: full_plan.hybrid_choices,
+                    requires_color_choice: full_plan.requires_color_choice,
+                };
+                if let Some(spell) = probe_standard_cast_with_plan(
+                    scope,
+                    object,
+                    zone,
+                    &cost_text,
+                    &combined_plan,
+                    candidate_targets,
+                ) {
+                    return Some(spell);
+                }
+            }
+        }
+    }
+
     // 9. Cost-reduction and cost-increase fallback:
     //    The native engine enforces exact payment totals (`ManaPaymentError::WrongTotal`).
-    //    When a cost reducer (e.g. Emerald Medallion) or tax (e.g. Thalia) modifies generic
-    //    cost, probe reduced generic costs (generic-1 down to 0, plus free) and small generic
-    //    increases (+1, +2).
-    if !base_cost.has_x {
+    //    When a cost reducer (e.g. Emerald Medallion) or tax (e.g. Thalia / Kopala) modifies
+    //    generic cost, probe reduced generic costs (generic-1 down to 0, plus free) and small
+    //    generic increases (+1, +2).
+    //    - If Stage 1 ran on `base_cost` and NO candidate `0..=N` failed with `ManaPaymentError`,
+    //      the rejection is non-payment (timing/zone/targets) so Stage 9 cannot succeed.
+    //    - If `base_cost` was unaffordable (`!stage1_ran_for_base`), still probe reduced/free costs
+    //      (e.g. Ghalta / Omniscience), while skipping `+1/+2` taxes (which are strictly costlier).
+    if !base_cost.has_x && (!stage1_ran_for_base || stage1_saw_payment_error) {
         for reduced_generic in (0..base_cost.generic).rev() {
             let mut reduced = base_cost.clone();
             reduced.generic = reduced_generic;
@@ -2117,19 +2334,21 @@ fn probe_spell_object(
                 return Some(spell);
             }
         }
-        for tax in [1u32, 2u32] {
-            let taxed = base_cost.with_extra_generic(tax);
-            if let Some(plan) = solve_mana_plan(&taxed, snapshot, mana_sources)
-                && let Some(spell) = probe_standard_cast_with_plan(
-                    scope,
-                    object,
-                    zone,
-                    &cost_text,
-                    &plan,
-                    candidate_targets,
-                )
-            {
-                return Some(spell);
+        if stage1_saw_payment_error {
+            for tax in [1u32, 2u32] {
+                let taxed = base_cost.with_extra_generic(tax);
+                if let Some(plan) = solve_mana_plan(&taxed, snapshot, mana_sources)
+                    && let Some(spell) = probe_standard_cast_with_plan(
+                        scope,
+                        object,
+                        zone,
+                        &cost_text,
+                        &plan,
+                        candidate_targets,
+                    )
+                {
+                    return Some(spell);
+                }
             }
         }
     }
@@ -2307,6 +2526,27 @@ fn probe_standard_cast_with_plan(
     plan: &ManaPlan,
     candidate_targets: &[PlayerTarget],
 ) -> Option<CastableSpell> {
+    let mut ignored = false;
+    probe_standard_cast_with_plan_observing(
+        scope,
+        object,
+        zone,
+        cost_text,
+        plan,
+        candidate_targets,
+        &mut ignored,
+    )
+}
+
+fn probe_standard_cast_with_plan_observing(
+    scope: &NativeScope<'_>,
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    cost_text: &str,
+    plan: &ManaPlan,
+    candidate_targets: &[PlayerTarget],
+    saw_payment_error: &mut bool,
+) -> Option<CastableSpell> {
     let payment_opt = if plan.payment.spend.is_empty() && !plan.payment.use_granted_flashback {
         None
     } else {
@@ -2325,7 +2565,7 @@ fn probe_standard_cast_with_plan(
         });
     }
 
-    let accepted = probe_cast_targets(scope, plan, &candidates);
+    let accepted = probe_cast_targets_observing(scope, plan, &candidates, saw_payment_error);
     if accepted.is_empty() {
         return None;
     }
@@ -2345,7 +2585,158 @@ fn probe_standard_cast_with_plan(
         pay_sources: plan.pay_source_handles(),
         taps: plan.taps.clone(),
         payment: payment_opt,
+        modes: None,
+        choose: None,
+        kicker_options: None,
+        x_choices: None,
         sample_action,
+    })
+}
+
+/// Probe affordable Kicker / Multikicker cast variants for `object` using `prog.additional_cast_costs`.
+fn probe_kicker_options(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    base_cost: &ParsedManaCost,
+    prog: &Program,
+    mana_sources: &[ManaSourceInfo],
+    candidate_targets: &[PlayerTarget],
+) -> Option<Vec<crate::player_wire::PlayerCastKickerOffer>> {
+    use spellwake_engine::program::AdditionalCastCost;
+    if prog.additional_cast_costs.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (idx, cost) in prog.additional_cast_costs.iter().enumerate() {
+        let Ok(index) = u16::try_from(idx) else {
+            continue;
+        };
+        let (kicker_mana, max_times): (&ManaCost, u8) = match cost {
+            AdditionalCastCost::Kicker(mana) => (mana, 1),
+            AdditionalCastCost::Multikicker(mana) => (mana, 6),
+            _ => continue,
+        };
+        let kicker_parsed = ParsedManaCost::from_native(kicker_mana, &[], 0);
+        let mut running = base_cost.clone();
+        for times in 1..=max_times {
+            running = running.with_extra_cost(&kicker_parsed);
+            let Some(plan) = solve_mana_plan(&running, snapshot, mana_sources) else {
+                break;
+            };
+            let Some(times_rc) = RulesCount::try_from(times.to_string()).ok() else {
+                break;
+            };
+            let payment_opt =
+                if plan.payment.spend.is_empty() && !plan.payment.use_granted_flashback {
+                    None
+                } else {
+                    Some(plan.payment.clone())
+                };
+            let add = vec![crate::player_wire::PlayerAdditionalCost {
+                index,
+                times: times_rc,
+            }];
+            let make_action = |target: Option<PlayerTarget>| PlayerAction::CastWithResources {
+                adventure: false,
+                face: None,
+                hybrid_choices: plan.hybrid_choices.clone(),
+                fixed_targets: Vec::new(),
+                permanent_targets: Vec::new(),
+                slot_targets: Vec::new(),
+                target_division: Vec::new(),
+                chosen_x: None,
+                modes: Vec::new(),
+                use_alternative: false,
+                additional: add.clone(),
+                gift_recipient_seat_id: None,
+                sticker_kicker: false,
+                source: object.handle.clone(),
+                target,
+                payment: payment_opt.clone(),
+                resources: Vec::new(),
+            };
+            let mut candidates = Vec::with_capacity(1 + candidate_targets.len());
+            candidates.push(make_action(None));
+            for target in candidate_targets {
+                candidates.push(make_action(Some(target.clone())));
+            }
+            let accepted = probe_cast_targets(scope, &plan, &candidates);
+            if accepted.is_empty() {
+                break;
+            }
+            let untargeted = accepted.contains(&0);
+            let legal_targets: Vec<PlayerTarget> = accepted
+                .into_iter()
+                .filter(|&i| i > 0)
+                .map(|i| candidate_targets[i - 1].clone())
+                .collect();
+            let label = if times == 1 {
+                "Kicked".to_owned()
+            } else {
+                format!("Kicked ×{times}")
+            };
+            out.push(crate::player_wire::PlayerCastKickerOffer {
+                index,
+                times,
+                label,
+                cost: running.format_mana_text(),
+                taps: plan.taps.clone(),
+                pay_sources: plan.pay_source_handles(),
+                payment: payment_opt,
+                targets: if untargeted {
+                    None
+                } else {
+                    Some(legal_targets)
+                },
+            });
+            if out.len() >= 16 {
+                break;
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn carve_base_payment(
+    base_cost: &ParsedManaCost,
+    full_spend: &[ManaSpend],
+) -> Option<PlayerPayment> {
+    let mut available: BTreeMap<ManaColor, u32> = BTreeMap::new();
+    for entry in full_spend {
+        let n = rules_int_to_u32(entry.amount.as_rules_integer());
+        if n > 0 {
+            *available.entry(entry.color).or_insert(0) += n;
+        }
+    }
+    let mut base_spend: BTreeMap<ManaColor, u32> = BTreeMap::new();
+    for (&color, &req) in &base_cost.colored {
+        let avail = available.get_mut(&color)?;
+        if *avail < req {
+            return None;
+        }
+        *avail -= req;
+        *base_spend.entry(color).or_insert(0) += req;
+    }
+    let mut generic_left = base_cost.generic;
+    for (&color, avail) in &mut available {
+        if generic_left == 0 {
+            break;
+        }
+        let take = (*avail).min(generic_left);
+        if take > 0 {
+            *avail -= take;
+            *base_spend.entry(color).or_insert(0) += take;
+            generic_left -= take;
+        }
+    }
+    if generic_left > 0 {
+        return None;
+    }
+    let spend = build_spend_vec(base_spend)?;
+    Some(PlayerPayment {
+        spend,
+        ..empty_payment()
     })
 }
 
@@ -2362,6 +2753,38 @@ fn probe_cast_with_resources_simple(
     use_alternative: bool,
     resources: &[PlayerCastResource],
     candidate_targets: &[PlayerTarget],
+) -> Option<CastableSpell> {
+    let mut ignored = false;
+    probe_cast_with_resources_observing(
+        scope,
+        object,
+        zone,
+        cost_text,
+        plan,
+        face,
+        adventure,
+        chosen_x,
+        use_alternative,
+        resources,
+        candidate_targets,
+        &mut ignored,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_cast_with_resources_observing(
+    scope: &NativeScope<'_>,
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    cost_text: &str,
+    plan: &ManaPlan,
+    face: Option<PlayerCastFace>,
+    adventure: bool,
+    chosen_x: Option<u32>,
+    use_alternative: bool,
+    resources: &[PlayerCastResource],
+    candidate_targets: &[PlayerTarget],
+    saw_payment_error: &mut bool,
 ) -> Option<CastableSpell> {
     let payment_opt = if plan.payment.spend.is_empty() && !plan.payment.use_granted_flashback {
         None
@@ -2395,7 +2818,7 @@ fn probe_cast_with_resources_simple(
         candidates.push(make_action(Some(target.clone())));
     }
 
-    let accepted = probe_cast_targets(scope, plan, &candidates);
+    let accepted = probe_cast_targets_observing(scope, plan, &candidates, saw_payment_error);
     if accepted.is_empty() {
         return None;
     }
@@ -2415,6 +2838,10 @@ fn probe_cast_with_resources_simple(
         pay_sources: plan.pay_source_handles(),
         taps: plan.taps.clone(),
         payment: payment_opt,
+        modes: None,
+        choose: None,
+        kicker_options: None,
+        x_choices: None,
         sample_action,
     })
 }
@@ -2427,22 +2854,37 @@ fn probe_modal_spell(
     plan: &ManaPlan,
     candidate_targets: &[PlayerTarget],
 ) -> Option<CastableSpell> {
-    let has_choose_text = matches!(
-        &object.identity,
-        PlayerObjectIdentity::Known { characteristics, .. }
-            if characteristics.rules_text.contains("Choose ")
-                || characteristics.rules_text.contains("• ")
-    );
-    if !has_choose_text {
+    let rules_text = match &object.identity {
+        PlayerObjectIdentity::Known {
+            characteristics, ..
+        } => characteristics.rules_text.as_str(),
+        PlayerObjectIdentity::Concealed {} => "",
+    };
+    if !rules_text.contains("Choose ") && !rules_text.contains("• ") {
         return None;
     }
+    let bullet_labels: Vec<String> = rules_text
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("• ")
+                .map(|rest| rest.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        })
+        .collect();
+    let mode_count: u8 = if bullet_labels.is_empty() {
+        4
+    } else {
+        u8::try_from(bullet_labels.len().min(8)).unwrap_or(8)
+    };
     let payment_opt = if plan.payment.spend.is_empty() {
         None
     } else {
         Some(plan.payment.clone())
     };
     let mut candidates = Vec::new();
-    for mode_idx in 0u8..4 {
+    let mut meta: Vec<(u8, Option<PlayerTarget>)> = Vec::new();
+    for mode_idx in 0u8..mode_count {
         candidates.push(PlayerAction::CastWithResources {
             adventure: false,
             face: None,
@@ -2466,7 +2908,8 @@ fn probe_modal_spell(
             payment: payment_opt.clone(),
             resources: Vec::new(),
         });
-        for target in candidate_targets.iter().take(8) {
+        meta.push((mode_idx, None));
+        for target in candidate_targets.iter().take(16) {
             candidates.push(PlayerAction::CastWithResources {
                 adventure: false,
                 face: None,
@@ -2490,10 +2933,61 @@ fn probe_modal_spell(
                 payment: payment_opt.clone(),
                 resources: Vec::new(),
             });
+            meta.push((mode_idx, Some(target.clone())));
         }
     }
     let accepted = probe_candidates_with_plan(scope, plan, &candidates);
     let first = *accepted.first()?;
+    let mut per_mode_untargeted = vec![false; usize::from(mode_count)];
+    let mut per_mode_targets: Vec<Vec<PlayerTarget>> = vec![Vec::new(); usize::from(mode_count)];
+    for &idx in &accepted {
+        let (m, ref tgt) = meta[idx];
+        let slot = usize::from(m);
+        if let Some(t) = tgt {
+            per_mode_targets[slot].push(t.clone());
+        } else {
+            per_mode_untargeted[slot] = true;
+        }
+    }
+    let mode_offers: Vec<crate::player_wire::PlayerCastModeOffer> = (0u8..mode_count)
+        .filter(|&m| {
+            usize::from(m) < bullet_labels.len()
+                || per_mode_untargeted[usize::from(m)]
+                || !per_mode_targets[usize::from(m)].is_empty()
+        })
+        .map(|m| {
+            let slot = usize::from(m);
+            let label = bullet_labels
+                .get(slot)
+                .cloned()
+                .unwrap_or_else(|| format!("Mode {}", m + 1));
+            if per_mode_untargeted[slot] {
+                crate::player_wire::PlayerCastModeOffer {
+                    mode: m,
+                    label,
+                    targets: None,
+                    ask: None,
+                    unavailable_reason: None,
+                }
+            } else if !per_mode_targets[slot].is_empty() {
+                crate::player_wire::PlayerCastModeOffer {
+                    mode: m,
+                    label,
+                    targets: Some(per_mode_targets[slot].clone()),
+                    ask: None,
+                    unavailable_reason: None,
+                }
+            } else {
+                crate::player_wire::PlayerCastModeOffer {
+                    mode: m,
+                    label,
+                    targets: Some(Vec::new()),
+                    ask: None,
+                    unavailable_reason: Some("No legal targets".to_owned()),
+                }
+            }
+        })
+        .collect();
     Some(CastableSpell {
         source: object.handle.clone(),
         zone,
@@ -2503,6 +2997,10 @@ fn probe_modal_spell(
         pay_sources: plan.pay_source_handles(),
         taps: plan.taps.clone(),
         payment: payment_opt,
+        modes: (!mode_offers.is_empty()).then_some(mode_offers),
+        choose: None,
+        kicker_options: None,
+        x_choices: None,
         sample_action: Some(candidates[first].clone()),
     })
 }
@@ -2575,6 +3073,15 @@ fn probe_activated_ability(
         }
         _ => None,
     });
+    // Sound pre-check: a tapped permanent cannot pay `{T}` (`SourceCost::Tap`).
+    // Never pre-skip `{Q}` (`SourceCost::Untap`) or summoning sickness.
+    if object.tapped
+        && native_ability.is_some_and(|ab| {
+            matches!(ab.source_cost, spellwake_engine::activated::SourceCost::Tap)
+        })
+    {
+        return;
+    }
     let native_extra_costs: &[spellwake_engine::activated::ExtraActivationCost] = native_ability
         .and_then(|ab| {
             native_char.and_then(|c| {
@@ -2728,6 +3235,65 @@ fn probe_activated_ability(
         _ => {}
     }
 
+    // Bounded multi/optional-target abilities (e.g. Wrenn and Six +1: "up to one target land card
+    // from your graveyard"). The engine requires `ActivateWithPermanentTargets` for these.
+    if let Some((min_targets, max_targets)) = native_ability.and_then(|ab| {
+        ab.body
+            .permanent_target_bounds()
+            .or_else(|| ab.body.graveyard_target_bounds())
+    }) {
+        let mut pt_cands = Vec::with_capacity(1 + candidate_targets.len());
+        let mut pt_targets: Vec<Option<PlayerTarget>> =
+            Vec::with_capacity(1 + candidate_targets.len());
+        if min_targets == 0 {
+            pt_cands.push(PlayerAction::ActivatePermanentTargets {
+                source: object.handle.clone(),
+                ability: ability.handle.clone(),
+                targets: Vec::new(),
+                slot_targets: Vec::new(),
+                payment: payment_opt.clone(),
+            });
+            pt_targets.push(None);
+        }
+        if max_targets >= 1 {
+            for target in candidate_targets {
+                pt_cands.push(PlayerAction::ActivatePermanentTargets {
+                    source: object.handle.clone(),
+                    ability: ability.handle.clone(),
+                    targets: vec![target.clone()],
+                    slot_targets: Vec::new(),
+                    payment: payment_opt.clone(),
+                });
+                pt_targets.push(Some(target.clone()));
+            }
+        }
+        let accepted = probe_candidates_with_plan(scope, &plan, &pt_cands);
+        if !accepted.is_empty() {
+            let legal_targets: Vec<PlayerTarget> = accepted
+                .iter()
+                .filter_map(|&i| pt_targets[i].clone())
+                .collect();
+            activation_offers.push((
+                ability.handle.clone(),
+                crate::player_wire::PlayerCastOffer {
+                    source: object.handle.clone(),
+                    targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                    modes: None,
+                    choose: None,
+                    kicker_options: None,
+                    x_choices: None,
+                    cost: String::new(),
+                    pay_sources: plan.pay_source_handles(),
+                    taps: plan.taps,
+                    payment: payment_opt,
+                },
+            ));
+            activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+            special_actions.push(pt_cands[accepted[0]].clone());
+            return;
+        }
+    }
+
     // Standard Activated / ActivatedUntargeted (with solved mana payment!).
     let mut candidates = Vec::with_capacity(1 + candidate_targets.len());
     candidates.push(PlayerAction::ActivateUntargetedAbility {
@@ -2745,17 +3311,20 @@ fn probe_activated_ability(
     }
     let accepted = probe_candidates_with_plan(scope, &plan, &candidates);
     if !accepted.is_empty() {
-        let targets = (!accepted.contains(&0)).then(|| {
-            accepted
-                .into_iter()
-                .map(|i| candidate_targets[i - 1].clone())
-                .collect()
-        });
+        let legal_targets: Vec<PlayerTarget> = accepted
+            .into_iter()
+            .filter(|&i| i > 0)
+            .map(|i| candidate_targets[i - 1].clone())
+            .collect();
         activation_offers.push((
             ability.handle.clone(),
             crate::player_wire::PlayerCastOffer {
                 source: object.handle.clone(),
-                targets,
+                targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                modes: None,
+                choose: None,
+                kicker_options: None,
+                x_choices: None,
                 cost: String::new(),
                 pay_sources: plan.pay_source_handles(),
                 taps: plan.taps,
@@ -2857,6 +3426,32 @@ fn probe_activated_ability(
         }
         let accepted = probe_candidates_with_plan(scope, &plan, &co_cands);
         if let Some(&idx) = accepted.first() {
+            let mut legal_targets = Vec::new();
+            for &i in &accepted {
+                if let PlayerAction::ActivateWithCostObjects {
+                    target: Some(ref t),
+                    ..
+                } = co_cands[i]
+                    && !legal_targets.contains(t)
+                {
+                    legal_targets.push(t.clone());
+                }
+            }
+            activation_offers.push((
+                ability.handle.clone(),
+                crate::player_wire::PlayerCastOffer {
+                    source: object.handle.clone(),
+                    targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                    modes: None,
+                    choose: None,
+                    kicker_options: None,
+                    x_choices: None,
+                    cost: String::new(),
+                    pay_sources: plan.pay_source_handles(),
+                    taps: plan.taps,
+                    payment: payment_opt,
+                },
+            ));
             activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
             special_actions.push(co_cands[idx].clone());
             return;
@@ -3263,78 +3858,154 @@ fn probe_candidates_with_plan(
     plan: &ManaPlan,
     candidates: &[PlayerAction],
 ) -> Vec<usize> {
-    probe_plan(scope, plan, candidates, |_, _| false)
+    probe_plan(scope, plan, candidates, |_, _, _| false, |_| {})
+}
+
+fn is_mana_payment_error(error: &NativeBridgeError) -> bool {
+    matches!(
+        error.native_error(),
+        Some(GameError::Effect(
+            EffectError::InsufficientMana
+                | EffectError::ManaPaymentRequired
+                | EffectError::InvalidManaPayment(_)
+        ))
+    )
+}
+
+fn probe_cast_targets(
+    scope: &NativeScope<'_>,
+    plan: &ManaPlan,
+    candidates: &[PlayerAction],
+) -> Vec<usize> {
+    let mut ignored = false;
+    probe_cast_targets_observing(scope, plan, candidates, &mut ignored)
 }
 
 /// Only these two cast builders vary the target while keeping the source,
 /// face, modes, resources and exact post-tap state constant. A failed zone
 /// check precedes all target processing in `cast_in_context`. Do not apply
 /// this shortcut to groups that also vary modes, costs or activation origins.
-fn probe_cast_targets(
+fn probe_cast_targets_observing(
     scope: &NativeScope<'_>,
     plan: &ManaPlan,
     candidates: &[PlayerAction],
+    saw_payment_error: &mut bool,
 ) -> Vec<usize> {
-    probe_plan(scope, plan, candidates, |action, error| {
-        match error.native_error() {
-            Some(GameError::Effect(
-                EffectError::NotOwnHand | EffectError::CastingFromZoneProhibited,
-            )) => true,
-            Some(GameError::Effect(EffectError::Timing(
-                TimingError::NotActivePlayer
-                | TimingError::MainPhaseRequired
-                | TimingError::StackNotEmpty,
-            ))) => {
-                // A qualifying target can grant flash (e.g. Timely Ward).
-                // Restrict timing pruning to the ordinary, fixed front face.
-                matches!(action, PlayerAction::CastUntargeted { source, .. }
-                    if native_program(scope, source).is_some_and(|prog|
-                        prog.split.is_none()
-                            && !prog.has_type(CardType::Land)
-                            && !matches!(prog.conditional_flash, Some(spellwake_engine::program::SelfFlashPermission::IfTargets(_)))))
+    probe_plan(
+        scope,
+        plan,
+        candidates,
+        |idx, action, error| {
+            if idx == 1 {
+                // Homogeneous `(untargeted_0, targeted_1..N)` slice: `UnexpectedTarget` at `idx == 1`
+                // proves `BodyTarget::None` (never fires for up-to-one-target spells).
+                return matches!(
+                    error.native_error(),
+                    Some(GameError::Effect(EffectError::UnexpectedTarget))
+                );
             }
-            _ => false,
-        }
-    })
+            if idx != 0 {
+                return false;
+            }
+            match error.native_error() {
+                Some(GameError::Effect(
+                    EffectError::NotOwnHand | EffectError::CastingFromZoneProhibited,
+                )) => true,
+                Some(GameError::Effect(EffectError::Timing(
+                    TimingError::NotActivePlayer
+                    | TimingError::MainPhaseRequired
+                    | TimingError::StackNotEmpty,
+                ))) => {
+                    // A qualifying target can grant flash (e.g. Timely Ward).
+                    // Restrict timing pruning to the ordinary, fixed front face.
+                    matches!(action, PlayerAction::CastUntargeted { source, .. }
+                        if native_program(scope, source).is_some_and(|prog|
+                            prog.split.is_none()
+                                && !prog.has_type(CardType::Land)
+                                && !matches!(prog.conditional_flash, Some(spellwake_engine::program::SelfFlashPermission::IfTargets(_)))))
+                }
+                _ => false,
+            }
+        },
+        |error| {
+            if is_mana_payment_error(error) {
+                *saw_payment_error = true;
+            }
+        },
+    )
 }
 
-fn probe_plan(
-    scope: &NativeScope<'_>,
-    plan: &ManaPlan,
-    candidates: &[PlayerAction],
-    exhausted: impl Fn(&PlayerAction, &NativeBridgeError) -> bool,
-) -> Vec<usize> {
-    if candidates.is_empty() || plan.taps.len() > MAX_CAST_BATCH_TAPS {
-        return Vec::new();
-    }
+fn resolve_post_tap_state(scope: &NativeScope<'_>, taps: &[PlannedTap]) -> Option<Arc<GameState>> {
+    let full_key: Vec<TapCacheKey> = taps
+        .iter()
+        .map(|tap| TapCacheKey {
+            source: tap.source.as_str().to_owned(),
+            ability: tap.ability.as_str().to_owned(),
+            chosen_color: tap.chosen_color,
+        })
+        .collect();
 
-    // Fast path: zero taps — probe directly on `scope` without cloning `GameState`!
-    if plan.taps.is_empty() {
-        let mut accepted = Vec::new();
-        for (idx, candidate) in candidates.iter().enumerate() {
-            match propose_single(scope, candidate) {
-                Ok(_) => accepted.push(idx),
-                Err(error) if idx == 0 && exhausted(candidate, &error) => break,
-                Err(_) => {}
+    let (mut prefix_len, mut cached_start): (usize, Option<Arc<GameState>>) = (0, None);
+    let mut cache_hit: Option<Option<Arc<GameState>>> = None;
+    POST_TAP_CACHE.with(|cell| {
+        if let Some(cache) = cell.borrow().as_ref() {
+            if let Some(found) = cache.get(&full_key) {
+                cache_hit = Some(found.clone());
+                return;
+            }
+            for len in (1..full_key.len()).rev() {
+                if let Some(entry) = cache.get(&full_key[..len]) {
+                    match entry {
+                        Some(state) => {
+                            prefix_len = len;
+                            cached_start = Some(Arc::clone(state));
+                        }
+                        None => {
+                            cache_hit = Some(None);
+                        }
+                    }
+                    break;
+                }
             }
         }
-        return accepted;
+    });
+    if let Some(hit) = cache_hit {
+        return hit;
     }
 
-    let mut state = scope.source.clone();
-    for tap in &plan.taps {
+    let mut state = match cached_start {
+        Some(prefix_state) => (*prefix_state).clone(),
+        None => scope.source.clone(),
+    };
+    for (offset, tap) in taps[prefix_len..].iter().enumerate() {
+        let step_len = prefix_len + offset + 1;
         let mut binding = scope.binding.clone();
         binding.basis = state.basis().clone();
         binding.public_basis.revision = state.basis().revision.into();
         let Ok(mut step_scope) = NativeScope::new(&state, binding) else {
-            return Vec::new();
+            POST_TAP_CACHE.with(|cell| {
+                if let Some(cache) = cell.borrow_mut().as_mut() {
+                    cache.insert(full_key[..step_len].to_vec(), None);
+                }
+            });
+            return None;
         };
         for handle in [&tap.source, &tap.ability] {
             let Ok(reference) = scope.reference(handle) else {
-                return Vec::new();
+                POST_TAP_CACHE.with(|cell| {
+                    if let Some(cache) = cell.borrow_mut().as_mut() {
+                        cache.insert(full_key[..step_len].to_vec(), None);
+                    }
+                });
+                return None;
             };
             if step_scope.validate_reference(reference).is_err() {
-                return Vec::new();
+                POST_TAP_CACHE.with(|cell| {
+                    if let Some(cache) = cell.borrow_mut().as_mut() {
+                        cache.insert(full_key[..step_len].to_vec(), None);
+                    }
+                });
+                return None;
             }
             if !step_scope
                 .references
@@ -3353,7 +4024,12 @@ fn probe_plan(
             },
         };
         let Ok(prepared) = step_scope.propose(&cmd) else {
-            return Vec::new();
+            POST_TAP_CACHE.with(|cell| {
+                if let Some(cache) = cell.borrow_mut().as_mut() {
+                    cache.insert(full_key[..step_len].to_vec(), None);
+                }
+            });
+            return None;
         };
         state = prepared.into_parts().3.into_state();
 
@@ -3366,7 +4042,12 @@ fn probe_plan(
                     .map(native_mana_color)
                     .filter(|c| frame.colors().contains(c));
                 let Some(color) = desired else {
-                    return Vec::new();
+                    POST_TAP_CACHE.with(|cell| {
+                        if let Some(cache) = cell.borrow_mut().as_mut() {
+                            cache.insert(full_key[..step_len].to_vec(), None);
+                        }
+                    });
+                    return None;
                 };
                 let reply = GameInput {
                     basis: state.basis().clone(),
@@ -3377,19 +4058,76 @@ fn probe_plan(
                     },
                 };
                 let Ok(cand) = state.advance(reply) else {
-                    return Vec::new();
+                    POST_TAP_CACHE.with(|cell| {
+                        if let Some(cache) = cell.borrow_mut().as_mut() {
+                            cache.insert(full_key[..step_len].to_vec(), None);
+                        }
+                    });
+                    return None;
                 };
                 state = cand.into_state();
             } else {
-                return Vec::new();
+                POST_TAP_CACHE.with(|cell| {
+                    if let Some(cache) = cell.borrow_mut().as_mut() {
+                        cache.insert(full_key[..step_len].to_vec(), None);
+                    }
+                });
+                return None;
             }
         }
+        let step_arc = Arc::new(state.clone());
+        POST_TAP_CACHE.with(|cell| {
+            if let Some(cache) = cell.borrow_mut().as_mut() {
+                cache.insert(full_key[..step_len].to_vec(), Some(step_arc));
+            }
+        });
     }
 
+    let final_arc = Arc::new(state);
+    POST_TAP_CACHE.with(|cell| {
+        if let Some(cache) = cell.borrow_mut().as_mut() {
+            cache.insert(full_key, Some(Arc::clone(&final_arc)));
+        }
+    });
+    Some(final_arc)
+}
+
+fn probe_plan(
+    scope: &NativeScope<'_>,
+    plan: &ManaPlan,
+    candidates: &[PlayerAction],
+    exhausted: impl Fn(usize, &PlayerAction, &NativeBridgeError) -> bool,
+    mut on_error: impl FnMut(&NativeBridgeError),
+) -> Vec<usize> {
+    if candidates.is_empty() || plan.taps.len() > MAX_CAST_BATCH_TAPS {
+        return Vec::new();
+    }
+
+    // Fast path: zero taps — probe directly on `scope` without cloning `GameState`!
+    if plan.taps.is_empty() {
+        let mut accepted = Vec::new();
+        for (idx, candidate) in candidates.iter().enumerate() {
+            match propose_single(scope, candidate) {
+                Ok(_) => accepted.push(idx),
+                Err(error) => {
+                    on_error(&error);
+                    if exhausted(idx, candidate, &error) {
+                        break;
+                    }
+                }
+            }
+        }
+        return accepted;
+    }
+
+    let Some(post_state) = resolve_post_tap_state(scope, &plan.taps) else {
+        return Vec::new();
+    };
+
     let mut binding = scope.binding.clone();
-    binding.basis = state.basis().clone();
-    binding.public_basis.revision = state.basis().revision.into();
-    let Ok(mut post_scope) = NativeScope::new(&state, binding) else {
+    binding.basis = post_state.basis().clone();
+    binding.public_basis.revision = post_state.basis().revision.into();
+    let Ok(mut post_scope) = NativeScope::new(&post_state, binding) else {
         return Vec::new();
     };
 
@@ -3424,8 +4162,12 @@ fn probe_plan(
         }
         match propose_single(&post_scope, candidate) {
             Ok(_) => accepted.push(idx),
-            Err(error) if idx == 0 && exhausted(candidate, &error) => break,
-            Err(_) => {}
+            Err(error) => {
+                on_error(&error);
+                if exhausted(idx, candidate, &error) {
+                    break;
+                }
+            }
         }
     }
     accepted

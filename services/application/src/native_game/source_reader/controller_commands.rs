@@ -108,6 +108,48 @@ impl NativeSourceRepository {
             },
         }
     }
+
+    pub(super) fn submit_controller_cast_batch(
+        &self,
+        store: &ControllerSecretStore,
+        proof: &PossessedController,
+        viewer: Uuid,
+        final_original: &PlayerCommand,
+        steps: &serde_json::Value,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        if !current(store, proof)? {
+            return Ok(unavailable());
+        }
+        let response = self.backend.rpc::<ObjectResponse<Ack>>(
+            "submit_native_controller_cast_batch",
+            &json!({
+                "p_grant": proof.grant(),
+                "p_epoch": proof.epoch(),
+                "p_secret_ref": proof.reference(),
+                "p_steps": steps,
+            }),
+        );
+        if !current(store, proof)? {
+            return Ok(unavailable());
+        }
+        let result = response
+            .map_err(|e| NativeSourceError(Failure::Backend(e)))
+            .and_then(|r| {
+                super::command::decode_player_submission(
+                    r.0,
+                    final_original,
+                    viewer,
+                    PlayerAuthorityKind::Controller,
+                )
+            });
+        match result {
+            Ok(response) => Ok(response),
+            Err(error) => match self.controller_original(store, proof, final_original) {
+                Ok(Some(response)) => Ok(response),
+                _ => Err(error),
+            },
+        }
+    }
 }
 
 #[cfg(test)]

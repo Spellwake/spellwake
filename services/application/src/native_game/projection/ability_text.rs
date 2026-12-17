@@ -86,7 +86,9 @@ pub(super) fn activation(
         chosen_x: x_mana || cost.generic_x_symbols().is_some(),
         loyalty_x,
         needs_target: !matches!(a.body.target, BodyTarget::None),
-        multiple_targets: matches!(a.body.target, BodyTarget::MultiTarget(_)),
+        multiple_targets: matches!(a.body.target, BodyTarget::MultiTarget(_))
+            || a.body.permanent_target_bounds().is_some()
+            || a.body.graveyard_target_bounds().is_some(),
         selected_cost: cost.uses_selected_cost_origin(),
     }
 }

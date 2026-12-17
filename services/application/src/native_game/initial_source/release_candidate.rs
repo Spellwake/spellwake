@@ -53,10 +53,10 @@ fn basic_land(card: &spellwake_content::InventoryCard) -> bool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CardSourceRefs {
+pub(super) struct CardSourceRefs {
     definition_revision_ref: EvidenceHash,
     rules_text_ref: EvidenceHash,
-    program_ref: EvidenceHash,
+    pub(super) program_ref: EvidenceHash,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -76,7 +76,10 @@ struct PublishedCard {
     rules_hash: EvidenceHash,
 }
 impl NativeProgramSource {
-    fn card_source_refs(&self, oracle: &OracleId) -> Result<CardSourceRefs, NativeInitialError> {
+    pub(super) fn card_source_refs(
+        &self,
+        oracle: &OracleId,
+    ) -> Result<CardSourceRefs, NativeInitialError> {
         let card = self
             .source_card(oracle)
             .ok_or(NativeInitialError::ForeignSource)?;
@@ -483,10 +486,14 @@ impl NativeProgramSource {
         let allow_custom = source.metadata().allow_custom_cards
             && source.metadata().mode == crate::decks::PlayMode::Open
             && !source.metadata().competitive;
+        let table_variant = spellwake_engine::variants::TableVariant::from_profile_key(
+            &source.metadata().profile.key,
+        );
         for seat in &source.metadata().seats {
             self.verify_constructed_release_content(&source.metadata().release, &seat.entries)?;
             let (participant, selection) = self.selected_constructed_participant(
                 format_key,
+                table_variant,
                 seat.seat_id,
                 &seat.entries,
                 &seat.custom_entries,
@@ -512,6 +519,7 @@ impl NativeProgramSource {
     fn selected_constructed_participant(
         &self,
         format_key: &str,
+        table_variant: spellwake_engine::variants::TableVariant,
         seat_id: Uuid,
         entries: &[preparation_source::PreparationEntry],
         custom_entries: &[preparation_source::PreparationCustomEntry],
@@ -524,7 +532,9 @@ impl NativeProgramSource {
             allow_custom,
         )?;
         let is_command_zone_1v1 = super::admission_manifest::is_command_zone_1v1_format(format_key);
-        let starting_life: i64 = if format_key == "tlr" { 25 } else { 20 };
+        let starting_life: i64 = table_variant
+            .default_starting_life()
+            .unwrap_or(if format_key == "tlr" { 25 } else { 20 });
         let mut cards = Vec::new();
         let mut entry_ids = Vec::new();
         for entry in entries {
@@ -971,10 +981,17 @@ fn constructed_table_profiles<'a>(
     format_key: &'a str,
     format_id: Uuid,
     rules_ref: &'a str,
-) -> impl Iterator<Item = (serde_json::Value, String)> + 'a {
-    ["collection", "open"].into_iter().flat_map(move |mode| {
-        let max_ai = if format_key == "crucible" && mode == "open" { 2 } else { 1 };
-        (0..=max_ai).map(move |ai_count| {
+) -> Vec<(serde_json::Value, String)> {
+    let mut out = Vec::new();
+    let is_limited = super::admission_manifest::is_limited_manifest_format(format_key);
+    for mode in ["collection", "open"] {
+        // 1v1 Duel (2 seats)
+        let max_ai = if format_key == "crucible" && mode == "open" {
+            2
+        } else {
+            1
+        };
+        for ai_count in 0..=max_ai {
             let (roster, controllers): (_, &[&str]) = match ai_count {
                 0 => ("human", &["human"]),
                 1 => ("ai", &["human", "ai"]),
@@ -1003,12 +1020,92 @@ fn constructed_table_profiles<'a>(
                 "seatCapacity": "2"
             });
             let row = format!(
-                "  ('{id}', 'duel_1v1', '{revision}', '{rules_ref}', 2, 2,\n   '{}', NULL, 'solo', 2, 2, 2, false, true, false, false, false, true)",
+                "  ('{id}', 'duel_1v1', '{revision}', '{rules_ref}', 2, 2,\n   '{}', NULL, 'solo', 2, 2, 2, false, true, false, true, false, true)",
                 evidence.as_str()
             );
-            (profile, row)
-        })
-    })
+            out.push((profile, row));
+        }
+
+        if is_limited {
+            continue;
+        }
+
+        // Free-for-All (3-6 seats)
+        for seats in 3u8..=6u8 {
+            for ai_count in 0..seats {
+                let (roster, controllers): (String, &[&str]) = if ai_count == 0 {
+                    ("human".to_owned(), &["human"])
+                } else {
+                    (format!("ai{ai_count}"), &["human", "ai"])
+                };
+                let key = format!("{format_key}-{mode}-bo1-ffa-{seats}p-{roster}-v1");
+                let evidence = digest(format!("local-{key}/{format_id}/{rules_ref}").as_bytes());
+                let id = deterministic_uuid(evidence.as_str());
+                let revision = format!("{key}-{}", &evidence.hex()[..12]);
+                let seats_str = seats.to_string();
+                let profile = serde_json::json!({
+                    "formatId": format_id,
+                    "formatKey": format_key,
+                    "profileId": id,
+                    "profileRevision": revision,
+                    "profileRules": rules_ref,
+                    "profileEvidence": evidence.as_str(),
+                    "tablePolicy": {
+                        "mode": mode,
+                        "structure": "bo1",
+                        "competitive": false,
+                        "controllers": controllers,
+                        "aiSeats": (ai_count > 0).then_some(ai_count),
+                        "betweenGameSeconds": null
+                    },
+                    "minimumSeats": seats_str,
+                    "seatCapacity": seats_str
+                });
+                let row = format!(
+                    "  ('{id}', 'free_for_all', '{revision}', '{rules_ref}', {seats}, {seats},\n   '{}', NULL, 'solo', NULL, {seats}, {seats}, false, true, false, true, true, true)",
+                    evidence.as_str()
+                );
+                out.push((profile, row));
+            }
+        }
+
+        // Two-Headed Giant (4 seats, 2 teams of 2)
+        for ai_count in 0u8..=3u8 {
+            let (roster, controllers): (String, &[&str]) = if ai_count == 0 {
+                ("human".to_owned(), &["human"])
+            } else {
+                (format!("ai{ai_count}"), &["human", "ai"])
+            };
+            let key = format!("{format_key}-{mode}-bo1-2hg-4p-{roster}-v1");
+            let evidence = digest(format!("local-{key}/{format_id}/{rules_ref}").as_bytes());
+            let id = deterministic_uuid(evidence.as_str());
+            let revision = format!("{key}-{}", &evidence.hex()[..12]);
+            let profile = serde_json::json!({
+                "formatId": format_id,
+                "formatKey": format_key,
+                "profileId": id,
+                "profileRevision": revision,
+                "profileRules": rules_ref,
+                "profileEvidence": evidence.as_str(),
+                "tablePolicy": {
+                    "mode": mode,
+                    "structure": "bo1",
+                    "competitive": false,
+                    "controllers": controllers,
+                    "aiSeats": (ai_count > 0).then_some(ai_count),
+                    "betweenGameSeconds": null
+                },
+                "minimumSeats": "4",
+                "seatCapacity": "4"
+            });
+            let row = format!(
+                "  ('{id}', 'two_headed_giant', '{revision}', '{rules_ref}', 4, 4,\n   '{}', NULL, 'team_2', 2, 4, 4, false, true, false, true, false, true)",
+                evidence.as_str()
+            );
+            out.push((profile, row));
+        }
+    }
+    out
 }
 
 /// Emit a verified Constructed admission manifest and matching PostgreSQL seed
@@ -1158,7 +1255,11 @@ pub fn export_local_standard_admission(
                 serde_json::to_string(&mm_bo3)?,
             ));
         }
-        if matches!(key, "standard" | "crucible") && seats == 2 {
+        let is_limited = super::admission_manifest::is_limited_manifest_format(key);
+        let is_single_match_1v1 = (super::admission_manifest::is_1v1_constructed_format(key)
+            && !super::admission_manifest::is_command_zone_1v1_format(key))
+            || is_limited;
+        if is_single_match_1v1 && seats == 2 {
             for (profile, row) in constructed_table_profiles(key, fmt.format_id, &rules_ref) {
                 manifest_profiles.push(profile);
                 profile_sql_rows.push(row);
@@ -1293,6 +1394,7 @@ mod tests {
         let evidence = digest(b"test rules");
         let profiles: Vec<_> =
             constructed_table_profiles("crucible", Uuid::new_v4(), evidence.as_str())
+                .into_iter()
                 .map(|(profile, _)| profile)
                 .collect();
         let mut document = json!({
@@ -1326,7 +1428,7 @@ mod tests {
         );
         let spectator = profiles
             .iter()
-            .position(|p| p["tablePolicy"]["aiSeats"] == 2)
+            .position(|p| p["tablePolicy"]["controllers"] == json!(["ai"]))
             .unwrap();
         for (field, value) in [
             ("mode", json!("collection")),
@@ -1347,9 +1449,18 @@ mod tests {
     fn standard_tables_pin_a_distinct_duel_for_each_mode_and_roster() {
         use crate::{decks::PlayMode, rooms::configuration::MatchStructure};
         let rules = digest(b"rules");
-        let rows: Vec<_> =
-            constructed_table_profiles("standard", Uuid::new_v4(), rules.as_str()).collect();
-        assert_eq!(rows.len(), 4);
+        let rows = constructed_table_profiles("standard", Uuid::new_v4(), rules.as_str());
+        assert!(rows.len() >= 4);
+        let duel_count = rows
+            .iter()
+            .filter(|(_, sql)| sql.contains("'duel_1v1'"))
+            .count();
+        assert_eq!(duel_count, 4);
+        assert!(
+            rows.iter()
+                .any(|(_, sql)| sql.contains("'two_headed_giant'") && sql.contains("'team_2'"))
+        );
+        assert!(rows.iter().any(|(_, sql)| sql.contains("'free_for_all'")));
         for (profile, sql) in &rows {
             for field in [
                 "profileId",
@@ -1359,7 +1470,11 @@ mod tests {
             ] {
                 assert!(sql.contains(profile[field].as_str().unwrap()));
             }
-            assert!(sql.contains("NULL, 'solo'"));
+            if sql.contains("'two_headed_giant'") {
+                assert!(sql.contains("NULL, 'team_2'"));
+            } else {
+                assert!(sql.contains("NULL, 'solo'"));
+            }
         }
         let profiles: Vec<_> = rows.iter().map(|(profile, _)| profile).collect();
         let bytes = serde_json::to_vec(&json!({
@@ -1504,7 +1619,14 @@ mod tests {
         ];
         let seat = Uuid::from_u128(10);
         let (player, selection) = source
-            .selected_constructed_participant("legacy", seat, &entries, &[], false)
+            .selected_constructed_participant(
+                "legacy",
+                spellwake_engine::variants::TableVariant::StandardFfa,
+                seat,
+                &entries,
+                &[],
+                false,
+            )
             .unwrap();
         assert_eq!(player.cards.len(), 64);
         assert_eq!(selection.entry_ids.len(), 64);
@@ -1541,14 +1663,28 @@ mod tests {
         entries[2].unlimited_basic_land = true;
         assert!(
             source
-                .selected_constructed_participant("legacy", seat, &entries, &[], false)
+                .selected_constructed_participant(
+                    "legacy",
+                    spellwake_engine::variants::TableVariant::StandardFfa,
+                    seat,
+                    &entries,
+                    &[],
+                    false,
+                )
                 .is_err()
         );
         entries[2].unlimited_basic_land = false;
         entries[0].unlimited_basic_land = false;
         assert!(
             source
-                .selected_constructed_participant("legacy", seat, &entries, &[], false)
+                .selected_constructed_participant(
+                    "legacy",
+                    spellwake_engine::variants::TableVariant::StandardFfa,
+                    seat,
+                    &entries,
+                    &[],
+                    false,
+                )
                 .is_err()
         );
     }

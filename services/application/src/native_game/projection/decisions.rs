@@ -2104,14 +2104,34 @@ impl Projection<'_, '_> {
                 can_mulligan,
                 ..
             }) => {
-                let mut options = vec![self.option(
-                    NativeReference::Mulligan(MulliganChoice::Keep),
-                    "Keep".into(),
-                )?];
+                let opening = self.scope.source.opening();
+                let charged = opening.map_or(0, |o| o.charged(*player));
+                let free_first = opening
+                    .is_some_and(|o| o.has_free_mulligan() && o.mulligans_taken(*player) == 0);
+                let keep_label = if charged == 0 {
+                    "Keep".to_owned()
+                } else {
+                    format!(
+                        "Keep {}",
+                        spellwake_engine::opening::HAND_SIZE.saturating_sub(charged)
+                    )
+                };
+                let mulligan_label = if free_first {
+                    "Free mulligan".to_owned()
+                } else if charged == 0 {
+                    "Mulligan".to_owned()
+                } else {
+                    format!(
+                        "Mulligan to {}",
+                        spellwake_engine::opening::HAND_SIZE.saturating_sub(charged + 1)
+                    )
+                };
+                let mut options =
+                    vec![self.option(NativeReference::Mulligan(MulliganChoice::Keep), keep_label)?];
                 if *can_mulligan {
                     options.push(self.option(
                         NativeReference::Mulligan(MulliganChoice::Mulligan),
-                        "Mulligan".into(),
+                        mulligan_label,
                     )?);
                     if self.scope.has_mulligan_exile_hand_draw(*player) {
                         options.push(self.option(

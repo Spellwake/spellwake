@@ -53,12 +53,13 @@ fn read_file(path: &str, maximum: u64) -> Result<Vec<u8>, ConfigError> {
 impl NativeGameRuntime {
     pub(crate) fn from_env(base: &str, key: &str) -> Result<Option<Self>, ConfigError> {
         let mut release = CommanderRelease::from_env().map_err(|_| ConfigError::Invalid)?;
-        Self::from_env_with_release(base, key, release.as_mut())
+        Self::from_env_with_release(base, key, release.as_mut(), None)
     }
     pub(crate) fn from_env_with_release(
         base: &str,
         key: &str,
         release: Option<&mut CommanderRelease>,
+        admission: Option<&mut crate::native_game::AdmissionManifest>,
     ) -> Result<Option<Self>, ConfigError> {
         let pool = match std::env::var("SPELLWAKE_NATIVE_VIEWS_POOL") {
             Err(std::env::VarError::NotPresent) => return Ok(None),
@@ -67,7 +68,15 @@ impl NativeGameRuntime {
         };
         let dynamic = pool == spellwake_card_programs::DYNAMIC_CATALOG_PROFILE
             && std::env::var("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH").as_deref() == Ok("1");
-        Self::from_values(base, key, &pool, required, release.filter(|_| dynamic)).map(Some)
+        Self::from_values(
+            base,
+            key,
+            &pool,
+            required,
+            release.filter(|_| dynamic),
+            admission.filter(|_| dynamic),
+        )
+        .map(Some)
     }
     /// Test-only runtime over the same configured inputs but an explicit pool,
     /// to exercise reads whose original program source is unavailable.
@@ -77,7 +86,7 @@ impl NativeGameRuntime {
         key: &str,
         pool: &str,
     ) -> Result<Self, ConfigError> {
-        Self::from_values(base, key, pool, required, None)
+        Self::from_values(base, key, pool, required, None, None)
     }
     fn from_values(
         base: &str,
@@ -85,6 +94,7 @@ impl NativeGameRuntime {
         pool: &str,
         lookup: impl Fn(&str) -> Result<String, ConfigError>,
         release: Option<&mut CommanderRelease>,
+        admission: Option<&mut crate::native_game::AdmissionManifest>,
     ) -> Result<Self, ConfigError> {
         let pool = match pool {
             spellwake_card_programs::CURRENT_KEYWORD_PROFILE => NativeProgramPool::KeywordGameplay,
@@ -139,6 +149,14 @@ impl NativeGameRuntime {
                 .refresh_dynamic(&backend, &programs)
                 .map_err(|code| {
                     tracing::error!(code, "Commander release refresh rejected");
+                    ConfigError::Invalid
+                })?;
+        }
+        if let Some(admission) = admission {
+            admission
+                .refresh_dynamic(&backend, &programs)
+                .map_err(|code| {
+                    tracing::error!(code, "Constructed admission manifest refresh rejected");
                     ConfigError::Invalid
                 })?;
         }
@@ -249,6 +267,7 @@ mod tests {
                 "sb_secret_test_only",
                 pool,
                 |name| fields.get(name).cloned().ok_or(ConfigError::Invalid),
+                None,
                 None,
             )
         };
