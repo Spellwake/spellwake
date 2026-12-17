@@ -60,8 +60,9 @@ async function paint({ layout, fonts, scale, dark }) {
   // Keep the loading frames readable at Finder's non-Retina scale.
   c.translate(mid, y);
   const face = c.createLinearGradient(0, -11, 0, 11);
-  face.addColorStop(0, dark ? "#d3d5db" : "#545761");
-  face.addColorStop(1, dark ? "#a6a9b2" : "#343640");
+  face.addColorStop(0, dark ? "#a7aab2" : "#888b94");
+  face.addColorStop(1, dark ? "#898c95" : "#70737c");
+  const detail = dark ? "#4c4f58" : "#cdd0d7";
   function card(x, offset, angle = 0, w = 16, h = 22) {
     c.save();
     c.translate(x, offset);
@@ -74,12 +75,12 @@ async function paint({ layout, fonts, scale, dark }) {
     c.stroke();
     c.fillStyle = face;
     c.fill();
-    c.fillStyle = dark ? "#22263261" : "#ffffff51";
+    c.fillStyle = detail;
     c.fillRect(-6, -9, 12, 1);
     c.fillRect(-6, 3, 8, 1);
     c.fillRect(-6, 5, 11, 1);
     c.fillRect(-6, 7, 7, 1);
-    c.fillStyle = dark ? "#22263242" : "#ffffff38";
+    c.globalAlpha = 0.65;
     c.fillRect(-6, -7, 12, 8);
     c.restore();
   }
