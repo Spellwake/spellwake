@@ -43,12 +43,12 @@ jobs:
       - id: scope
         run: python3 scripts/ci_scope.py
 
-  validate:
+  release-inputs:
     needs: scope
     if: >-
       needs.scope.outputs.web_validate == 'true' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    name: Shared source and release preflight
+    name: Check release policy, configuration and version
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -64,9 +64,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-spellwake
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+          bun-version: 1.3.11
       - name: Validate release inputs
         if: github.event_name == 'workflow_dispatch' || env.SIGNED_RELEASE == 'true'
         env:
@@ -95,6 +95,29 @@ jobs:
       - name: Read canonical release version
         id: version
         run: bun run release:config
+
+  # Keep this required check red if the release policy fails, even though
+  # the desktop packages can now build in parallel with browser qualification.
+  validate:
+    needs: [scope, release-inputs]
+    if: >-
+      !cancelled() &&
+      needs.scope.outputs.web_validate == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    name: Shared source and release preflight
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ needs.release-inputs.outputs.version }}
+    steps:
+      - name: Require successful input validation
+        if: needs.release-inputs.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-spellwake
+        with:
+          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
       - run: bun run release:test
       - run: bun run play:check
       - run: bun run play:test
@@ -103,6 +126,11 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
+      - name: Cache the locked Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu24-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install Chromium and WebKit for browser qualification
         run: bunx playwright install --with-deps chromium webkit
       - name: Verify sign-in, installation, offline recovery and safe updates
@@ -167,7 +195,7 @@ jobs:
 
   desktop:
     name: Desktop ${{ matrix.name }}
-    needs: [scope, validate]
+    needs: [scope, release-inputs]
     if: needs.scope.outputs.desktop_packages == 'true'
     permissions:
       contents: read
@@ -292,7 +320,7 @@ jobs:
           SPELLWAKE_UPDATER_PUBLIC_KEY: ${{ env.SIGNED_RELEASE == 'true' && vars.SPELLWAKE_UPDATER_PUBLIC_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNED_RELEASE == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNED_RELEASE == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_VERSION: ${{ needs.release-inputs.outputs.version }}
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_SIGNING_IDENTITY || '-' }}
@@ -338,7 +366,7 @@ jobs:
       - name: Install and launch the Mac disk image on its target CPU
         if: runner.os == 'macOS'
         env:
-          VERSION: ${{ needs.validate.outputs.version }}
+          VERSION: ${{ needs.release-inputs.outputs.version }}
         run: |
           shopt -s nullglob
           images=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
