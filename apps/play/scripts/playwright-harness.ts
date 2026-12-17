@@ -24,6 +24,25 @@ export const CORS_HEADERS: Record<string, string> = {
   "access-control-allow-methods": "GET, POST, OPTIONS",
 };
 
+// The browser journeys exercise the local app with stand-in account data.
+// Keep optional artwork and catalogue requests local too. Individual suites
+// can register more specific responses afterwards via extraRoutes.
+async function stubScryfallLookups(context: BrowserContext): Promise<void> {
+  const origin = "https://api.scryfall.com";
+  await context.route(
+    (url) => url.origin === origin && url.pathname === "/cards/random",
+    (route) => route.fulfill({ headers: CORS_HEADERS, json: {} }),
+  );
+  await context.route(
+    (url) => url.origin === origin && (url.pathname === "/sets" || url.pathname === "/cards/search"),
+    (route) =>
+      route.fulfill({
+        headers: CORS_HEADERS,
+        json: { object: "list", data: [], has_more: false },
+      }),
+  );
+}
+
 export type ApiReply = {
   code: number;
   body: unknown;
@@ -285,6 +304,7 @@ export async function withPlayE2eRuntime(
       try {
         await context.route(`${apiOrigin}/**`, serveApi);
         await context.route(`${authOrigin}/**`, serveAuth);
+        await stubScryfallLookups(context);
         await context.route("**/*.glb*", (route) => route.abort());
         if (options.extraRoutes) {
           await options.extraRoutes(context);
@@ -355,6 +375,7 @@ export async function withPlayE2eRuntime(
       try {
         await context.route(`${apiOrigin}/**`, serveApi);
         await context.route(`${authOrigin}/**`, options.serveAuth);
+        await stubScryfallLookups(context);
         await context.route("**/*.glb*", (route) => route.abort());
         if (options.extraRoutes) {
           await options.extraRoutes(context);
