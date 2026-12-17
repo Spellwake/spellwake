@@ -240,6 +240,7 @@ export const tradeSessionSchema = z.object({
   countdownEndsAt: instantSchema.nullable().optional(),
   expiresAt: instantSchema.nullable().optional(),
   unevenTrade: z.boolean().optional(),
+  unevenSide: z.enum(["initiator", "counterparty", "both"]).nullable().optional(),
   initiatorRestricted: z.boolean().optional(),
   counterpartyRestricted: z.boolean().optional(),
   createdAt: instantSchema,

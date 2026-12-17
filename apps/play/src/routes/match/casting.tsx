@@ -10,7 +10,8 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { controlMotion } from "@spellwake/ui/motion";
 import { ManaCost, OriginalCardFace } from "@spellwake/ui";
-import { DecisionStage, type StageChoice } from "./DecisionStage";
+import { DecisionStage, DecisionWorkspace, type StageChoice } from "./DecisionStage";
+import { Stepper } from "./DecisionCard";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import {
   adjustShare,
@@ -25,11 +26,14 @@ import {
   castSteps,
   castTargetKey,
   castTargets,
+  chooseCastKicker,
   chooseCastMode,
   chooseCastTarget,
+  chooseCastX,
   confirmCastModes,
   confirmShares,
   costSymbols,
+  effectiveCastVariant,
   modeCount,
   offerFor,
   payCast,
@@ -104,8 +108,10 @@ export interface Casting {
       }
     | { kind: "payment"; cost: string }
     | null;
-  /** A modal spell waiting for its modes. */
+  /** A modal or kicker spell waiting for its options. */
   modeChoice: ModeChoiceView | null;
+  /** An X-cost spell waiting for its chosen value of X. */
+  xChoice: CastXChoiceView | null;
   /** A divided spell's amounts, one beside each chosen target. */
   pills: readonly DamagePill[];
   /** A divided spell's shares are being sent after its cast. */
@@ -120,6 +126,7 @@ export interface CastFace {
   printed?: PrintedModes | null | undefined;
 }
 export interface ModeChoiceView {
+  title?: string | undefined;
   face: CastFace | null;
   modes: readonly StageChoice[];
   count: number;
@@ -127,6 +134,13 @@ export interface ModeChoiceView {
   focusId: string | undefined;
   onChoose: (mode: string) => void;
   next: { enabled: boolean; onActivate: () => void } | null;
+  onCancel: () => void;
+}
+export interface CastXChoiceView {
+  face: CastFace | null;
+  choices: readonly { x: number; cost: string }[];
+  initialX: number;
+  onConfirm: (x: number) => void;
   onCancel: () => void;
 }
 export interface CastSourceView {
@@ -329,7 +343,10 @@ export function useCasting(
       entry: { ...spell.entry, sourceObject: source.handle, targets: currentTargets } }, snapshot);
   }, [sent, snapshot]);
   const choosingMode = draft?.stage === "mode" && !sending;
-  const shown = draft && offer && !sending && !choosingMode;
+  const choosingKicker = draft?.stage === "kicker" && !sending;
+  const choosingX = draft?.stage === "choose-x" && !sending;
+  const choosingDialog = choosingMode || choosingKicker || choosingX;
+  const shown = draft && offer && !sending && !choosingDialog;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
   const sendingRef = useRef(sending);
@@ -343,11 +360,18 @@ export function useCasting(
     setOwed(null);
   }, []);
 
-  // The mode dialog handles Escape itself, including returning from a peek.
+  // The mode/kicker/X dialog handles Escape itself, including returning from a peek.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.code !== "Escape") return;
-      if (!draftRef.current || draftRef.current.stage === "mode" || sendingRef.current || escapeBlockedRef.current) {
+      if (
+        !draftRef.current ||
+        draftRef.current.stage === "mode" ||
+        draftRef.current.stage === "kicker" ||
+        draftRef.current.stage === "choose-x" ||
+        sendingRef.current ||
+        escapeBlockedRef.current
+      ) {
         return;
       }
       event.preventDefault();
@@ -360,7 +384,8 @@ export function useCasting(
   }, [cancelDraft]);
 
   const face = draft ? castFace(draft.source) : null;
-  const steps = draft && offer ? castSteps(offer, draft.modes) : [];
+  const steps = draft && offer ? castSteps(offer, draft.modes, draft) : [];
+  const variant = offer ? effectiveCastVariant(offer, draft) : null;
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
   // Legal recipients remain selectable when an existing share can donate.
   // Only draw the cursor guide while there are points left to assign.
@@ -425,7 +450,7 @@ export function useCasting(
     }
     // The sources an automatic payment would use are shown, not tapped.
     for (const handle of remainingPaymentSources(
-      offer.paySources,
+      variant?.paySources ?? offer.paySources,
       snapshot.visibleObjects,
     )) {
       if (!marks.has(handle)) marks.set(handle, "gold");
@@ -608,7 +633,7 @@ export function useCasting(
       !draft || !shown
         ? null
         : draft.stage === "payment"
-          ? { kind: "payment", cost: offer.cost }
+          ? { kind: "payment", cost: variant?.cost ?? offer.cost }
           : draft.stage === "divide" && offer.divide
             ? {
                 kind: "target",
@@ -648,6 +673,57 @@ export function useCasting(
               : null,
             onCancel: cancelDraft,
           }
+        : choosingKicker && draft && offer?.kickerOptions
+          ? {
+              title: "Cast with Kicker?",
+              face,
+              modes: [
+                {
+                  id: "normal",
+                  label: "Cast normally",
+                  cost: offer.cost || undefined,
+                },
+                ...offer.kickerOptions.map((opt) => ({
+                  id: `${opt.index}:${opt.times}`,
+                  label:
+                    opt.times === 1
+                      ? "Cast kicked"
+                      : `Cast kicked ×${opt.times}`,
+                  cost: opt.cost || undefined,
+                })),
+              ],
+              count: 1,
+              selected: [],
+              focusId: undefined,
+              onChoose: (id) => {
+                if (id === "normal") {
+                  apply(chooseCastKicker(offers, draft, null), draft);
+                  return;
+                }
+                const [idxStr, timesStr] = id.split(":");
+                apply(
+                  chooseCastKicker(offers, draft, {
+                    index: Number(idxStr),
+                    times: Number(timesStr),
+                  }),
+                  draft,
+                );
+              },
+              next: null,
+              onCancel: cancelDraft,
+            }
+          : null,
+    xChoice:
+      choosingX && draft && offer?.xChoices?.length
+        ? {
+            face,
+            choices: offer.xChoices.map(({ x, cost }) => ({ x, cost })),
+            initialX:
+              draft.chosenX ??
+              offer.xChoices[offer.xChoices.length - 1]!.x,
+            onConfirm: (x) => apply(chooseCastX(offers, draft, x), draft),
+            onCancel: cancelDraft,
+          }
         : null,
     pills,
     dividing: owed !== null,
@@ -664,7 +740,7 @@ export function ModeChoice({
   if (!choice) return null;
   return (
     <DecisionStage
-      title={`Choose ${COUNT_WORDS[choice.count] ?? choice.count}`}
+      title={choice.title ?? `Choose ${COUNT_WORDS[choice.count] ?? choice.count}`}
       face={choice.face}
       choices={choice.modes}
       selected={choice.selected}
@@ -673,6 +749,67 @@ export function ModeChoice({
       onCancel={choice.onCancel}
       next={choice.next}
     />
+  );
+}
+
+export function CastXChoice({
+  choice,
+}: {
+  choice: CastXChoiceView | null;
+}): ReactElement | null {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  useEffect(() => {
+    if (!choice) return;
+    const idx = choice.choices.findIndex((entry) => entry.x === choice.initialX);
+    setSelectedIndex(idx >= 0 ? idx : Math.max(0, choice.choices.length - 1));
+  }, [choice]);
+  if (!choice || choice.choices.length === 0) return null;
+  const active = choice.choices[Math.min(selectedIndex, choice.choices.length - 1)]!;
+  return (
+    <DecisionWorkspace
+      label="Choose X"
+      title={`Cast for X = ${active.x}`}
+      face={choice.face}
+      enabled
+      confirmLabel={`Cast (X = ${active.x})`}
+      onCancel={choice.onCancel}
+      onConfirm={() => choice.onConfirm(active.x)}
+    >
+      <Stepper
+        label="Value of X"
+        value={active.x}
+        least={choice.choices[0]!.x}
+        most={choice.choices[choice.choices.length - 1]!.x}
+        canAdd={selectedIndex + 1 < choice.choices.length}
+        disabled={false}
+        onStep={(delta) => {
+          setSelectedIndex((current) =>
+            Math.max(0, Math.min(choice.choices.length - 1, current + delta)),
+          );
+        }}
+      />
+      {active.cost && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "4px 2px 0",
+          }}
+        >
+          <span>Total cost</span>
+          <ManaCost
+            label=""
+            size="payment"
+            symbols={costSymbols(active.cost).map((symbol) => ({
+              name: symbolName(symbol),
+              src: manaSymbolUrl(symbol),
+            }))}
+          />
+        </div>
+      )}
+    </DecisionWorkspace>
   );
 }
 

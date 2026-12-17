@@ -9,11 +9,34 @@ function tone(current: string, printed: string | null) {
  * subtracts marked damage. Combat and inspection keep the rules values. */
 export function battlefieldStats(card: PlayerObject) {
   const props = card.publicProperties;
-  if (!props?.cardTypes.includes("creature") || props.power === null || props.toughness === null ||
-      card.faceDown || card.identity.kind !== "known") return null;
-  const { printedPower, printedToughness } = card.identity.characteristics;
+  if (
+    !props?.cardTypes.includes("creature") ||
+    props.power === null ||
+    props.toughness === null
+  ) {
+    return null;
+  }
   const { power, toughness } = props;
   const damaged = card.damageMarked !== "0";
+  // Face-down creatures (Manifest, Cloak, Morph, Disguise) display 2/2 inside
+  // their translucent card-back overlay; only show the modified corner P/T badge
+  // when buffed, reduced, or damaged relative to 2/2.
+  if (card.faceDown) {
+    if (!damaged && power === "2" && toughness === "2") return null;
+    return {
+      power,
+      toughness: damaged
+        ? String(BigInt(toughness) - BigInt(card.damageMarked))
+        : toughness,
+      powerTone: tone(power, "2"),
+      toughnessTone: damaged ? "reduced" : tone(toughness, "2"),
+      description:
+        `${power}/${toughness}` +
+        (damaged ? `, ${card.damageMarked} damage marked` : ""),
+    };
+  }
+  if (card.identity.kind !== "known") return null;
+  const { printedPower, printedToughness } = card.identity.characteristics;
   if (!damaged && printedPower === power && printedToughness === toughness) return null;
   return {
     power,

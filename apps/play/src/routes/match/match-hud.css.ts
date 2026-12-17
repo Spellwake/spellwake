@@ -699,6 +699,9 @@ export const primaryActionBtn = style({
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
+    "&:only-child": {
+      gridColumn: "1 / -1",
+    },
   },
 });
 
@@ -718,6 +721,11 @@ export const waitActionLabel = style({
   textAlign: "center",
   textWrap: "balance",
   overflowWrap: "anywhere",
+  selectors: {
+    "&:only-child": {
+      gridColumn: "1 / -1",
+    },
+  },
 });
 
 export const skipBtn = style({

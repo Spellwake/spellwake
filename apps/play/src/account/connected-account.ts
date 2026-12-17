@@ -395,6 +395,11 @@ export function useConnectedAccountSettings(
   };
 }
 
+const OVERLAY_QUERY_PARSERS = {
+  messages: parseAsString,
+  player: parseAsString,
+};
+
 /** Public profile dialog data for any player ID in a connected build. */
 export function useConnectedPublicProfile(
   playerId: string,
@@ -402,10 +407,7 @@ export function useConnectedPublicProfile(
   services: ApplicationServices,
 ): PublicProfileSource {
   const isValidId = identifierSchema.safeParse(playerId).success;
-  const [, setOverlayParams] = useQueryStates({
-    messages: parseAsString,
-    player: parseAsString,
-  });
+  const [, setOverlayParams] = useQueryStates(OVERLAY_QUERY_PARSERS);
   const formatsQuery = useDeckFormats();
   const socialStatus = useSocialStatus(
     isValidId && playerId !== owner.accountId ? playerId : null,

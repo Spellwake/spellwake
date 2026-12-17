@@ -123,26 +123,40 @@ export function UnifiedEventLobbyRoute({
   const hostParam = searchParams.get("host") === "1";
   const hostFormatParam = searchParams.get("format");
   const hostDeckParam = searchParams.get("deck");
+  const hostCubeParam = searchParams.get("cube");
   const [hostDeckId, setHostDeckId] = useState<string | null>(
     hostParam ? hostDeckParam : null,
   );
-  const [hostDialogOpen, setHostDialogOpen] = useState(hostParam);
+  const [hostDialogOpen, setHostDialogOpen] = useState(
+    hostParam || Boolean(hostCubeParam),
+  );
   const [hostInitialFormat, setHostInitialFormat] = useState<string | null>(
     hostParam ? hostFormatParam : null,
   );
+  const [hostInitialCubeId, setHostInitialCubeId] = useState<string | null>(
+    hostCubeParam,
+  );
   useEffect(() => {
-    if (!hostParam) return;
-    setHostInitialFormat(hostFormatParam);
-    if (hostDeckParam) {
-      setHostDeckId(hostDeckParam);
+    if (!hostParam && !hostCubeParam) return;
+    if (hostParam) {
+      setHostInitialFormat(hostFormatParam);
+      if (hostDeckParam) {
+        setHostDeckId(hostDeckParam);
+      }
+      setHostInitialCubeId(null);
+    } else if (hostCubeParam) {
+      setHostInitialFormat(null);
+      setHostDeckId(null);
+      setHostInitialCubeId(hostCubeParam);
     }
     setHostDialogOpen(true);
     const next = new URLSearchParams(searchParams);
     next.delete("host");
     next.delete("format");
     next.delete("deck");
+    next.delete("cube");
     setSearchParams(next, { replace: true });
-  }, [hostParam, hostFormatParam, hostDeckParam, searchParams, setSearchParams]);
+  }, [hostParam, hostFormatParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
   const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
@@ -184,12 +198,26 @@ export function UnifiedEventLobbyRoute({
       const token = await ownerBearer(services, owner);
       const res = await services.api.readEventDetail(token, eventId, signal);
       // Preserve a mounted lobby (including unsent chat) during a failed poll.
-      if (res.status === "fail") throw new EventAccessRefusedError();
+      // Rate-limit 429s return `{ status: "fail", data: { rate: "limited" } }`;
+      // treat them as transient errors rather than access refusals so the lobby
+      // stays mounted and backs off instead of tearing down to fallback preview.
+      if (res.status === "fail") {
+        if ("rate" in res.data) {
+          throw new Error("Rate limited");
+        }
+        throw new EventAccessRefusedError();
+      }
       if (res.status !== "success")
         throw new Error("Couldn’t load this table.");
       return res.data;
     },
     refetchInterval: (query) => {
+      if (query.state.status === "error") {
+        return Math.min(
+          15_000,
+          3_000 * Math.max(1, query.state.fetchFailureCount),
+        );
+      }
       const data = query.state.data;
       return lobbyRefreshMs(data?.event, data?.participants ?? [], owner?.accountId);
     },
@@ -235,7 +263,9 @@ export function UnifiedEventLobbyRoute({
       if (!owner || !services) return [];
       const token = await ownerBearer(services, owner);
       const res = await services.api.formats(token, null, signal);
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        throw new Error("Couldn’t load formats.");
+      }
       return filterFormatsByScope(res.data.items, "constructed").map((f) => ({
         id: f.id,
         name: f.name,
@@ -255,7 +285,9 @@ export function UnifiedEventLobbyRoute({
         owner.accountId,
         signal,
       );
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        throw new Error("Couldn’t load table profiles.");
+      }
       return res.data.items.map((p): TableProfileOption => {
         const parsedMin = Number(p.minimumSeats);
         const parsedMax = Number(p.seatCapacity);
@@ -264,6 +296,7 @@ export function UnifiedEventLobbyRoute({
           key: p.key,
           minSeats: Number.isFinite(parsedMin) ? parsedMin : 0,
           maxSeats: Number.isFinite(parsedMax) ? parsedMax : 0,
+          hasMatchmaking: p.hasMatchmaking,
         };
       });
     },
@@ -391,7 +424,8 @@ export function UnifiedEventLobbyRoute({
         for (const prod of pool.products) {
           const isBoosterPack =
             prod.physicalModelKind === "booster_pack" &&
-            prod.packEquivalentUnits === 1;
+            prod.packEquivalentUnits === 1 &&
+            !/\bsample\b/i.test(prod.title);
           const isSixPackSealedKit =
             (prod.productLine === "prerelease_pack" ||
               prod.productLine === "tournament_pack") &&
@@ -745,7 +779,17 @@ export function UnifiedEventLobbyRoute({
         });
       }
     }
-    return navigate(matchPath(id, polledHostIsSpectator, gameId, contextId), { replace: true });
+    return navigate(
+      matchPath(
+        id,
+        polledHostIsSpectator,
+        gameId,
+        contextId,
+        polledStructure === "single_match" ? null : (eventId ?? null),
+        polledPlayMode,
+      ),
+      { replace: true },
+    );
   }
   useEffect(() => {
     if (!eventId || invitation || !polledEventState || polledEventState === "lobby") {
@@ -1175,7 +1219,10 @@ export function UnifiedEventLobbyRoute({
             )
           }
           readyIntent={readyIntent}
-          onToggleReady={toggleReady}
+          onToggleReady={(ready) => {
+            if (!ready) setFailedLaunch(null);
+            toggleReady(ready);
+          }}
           onStart={async () => {
             if (!owner || !services) {
               toast.error("Could not start table.");
@@ -1370,6 +1417,14 @@ export function UnifiedEventLobbyRoute({
             }
           }}
           onLeave={async () => {
+            const isSeated = Boolean(
+              owner &&
+                participants.some((p) => p.accountId === owner.accountId),
+            );
+            if (!isSeated) {
+              navigate(liveReturnPath);
+              return;
+            }
             if (!owner || !services) {
               toast.error("Could not leave table.");
               return;
@@ -1384,7 +1439,13 @@ export function UnifiedEventLobbyRoute({
                 invalidateTables();
                 navigate(liveReturnPath);
               } else {
-                toast.error(extractFailMessage(res, "Could not leave table."));
+                const msg = extractFailMessage(res, "Could not leave table.");
+                if (msg.toLowerCase().includes("not seated")) {
+                  invalidateTables();
+                  navigate(liveReturnPath);
+                } else {
+                  toast.error(msg);
+                }
               }
             } finally {
               setBusyAction(null);
@@ -1499,6 +1560,7 @@ export function UnifiedEventLobbyRoute({
         onOpenHostDialog={() => {
           setHostDeckId(null);
           setHostInitialFormat(null);
+          setHostInitialCubeId(null);
           setHostDialogOpen(true);
         }}
         onJoinTable={(table) => {
@@ -1526,6 +1588,7 @@ export function UnifiedEventLobbyRoute({
             profiles={resolvedProfiles}
             formats={formatOptions}
             initialFormat={hostInitialFormat}
+            initialCubeId={hostInitialCubeId}
             packs={resolvedPacks}
             cubes={resolvedCubes}
             hostPrizeAssets={resolvedHostPrizeAssets}

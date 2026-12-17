@@ -95,22 +95,62 @@ export const playerAbilityKindSchema = z.enum([
   "triggered",
   "continuous",
 ]);
+export const playerCastModeOfferSchema = z.strictObject({
+  mode: z.number().int().min(0).max(31),
+  label: playerDisplayTextSchema(512),
+  targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).nullable(),
+  ask: playerDisplayTextSchema(128).optional(),
+  unavailableReason: playerDisplayTextSchema(128).optional(),
+});
+const playerManaTapSchema = z.strictObject({
+  source: playerHandleSchema,
+  ability: playerHandleSchema,
+  chosenColor: playerManaColorSchema.optional(),
+});
+export const playerCastKickerOfferSchema = z.strictObject({
+  index: z.number().int().min(0).max(65535),
+  times: z.number().int().min(1).max(255),
+  label: playerDisplayTextSchema(128),
+  cost: playerDisplayTextSchema(256).default(""),
+  taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
+  paySources: z
+    .array(playerHandleSchema)
+    .max(PLAYER_ITEMS)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x))
+    .optional(),
+  payment: playerPaymentSchema.optional(),
+  targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+});
+export const playerCastXOfferSchema = z.strictObject({
+  x: z.number().int().min(0).max(1_000_000),
+  cost: playerDisplayTextSchema(256).default(""),
+  taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
+  paySources: z
+    .array(playerHandleSchema)
+    .max(PLAYER_ITEMS)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x))
+    .optional(),
+  payment: playerPaymentSchema.optional(),
+  targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+});
 export const playerCastOfferSchema = z.strictObject({
   source: playerHandleSchema,
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+  modes: z.array(playerCastModeOfferSchema).max(16).optional(),
+  choose: z.number().int().min(1).max(8).optional(),
+  kickerOptions: z.array(playerCastKickerOfferSchema).max(16).optional(),
+  xChoices: z.array(playerCastXOfferSchema).max(32).optional(),
   cost: playerDisplayTextSchema(256).default(""),
   paySources: z
     .array(playerHandleSchema)
     .max(PLAYER_ITEMS)
     .refine((xs) => uniquePlayerValues(xs, (x) => x))
     .optional(),
-  taps: z.array(z.strictObject({
-    source: playerHandleSchema,
-    ability: playerHandleSchema,
-    chosenColor: playerManaColorSchema.optional(),
-  })).max(PLAYER_ITEMS).optional(),
+  taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
   payment: playerPaymentSchema.optional(),
 });
+export type PlayerCastKickerOffer = z.infer<typeof playerCastKickerOfferSchema>;
+export type PlayerCastXOffer = z.infer<typeof playerCastXOfferSchema>;
 export type PlayerCastOffer = z.infer<typeof playerCastOfferSchema>;
 const abilityOracleText = playerDisplayTextSchema(8192).refine((v) => v.length > 0).optional();
 export const playerAbilityViewSchema = z.strictObject({
@@ -452,6 +492,7 @@ export const playerSeatViewSchema = z.strictObject({
   cascadeReveals:z.array(playerCharacteristicsSchema).optional(),
   faceDownReveals: z.array(playerCharacteristicsSchema).max(PLAYER_ITEMS).optional(),
   seatId: identifierSchema,
+  teamId: z.number().int().min(0).max(15).optional(),
   life: rulesIntegerSchema,
   poison: rulesCountSchema,
   counters,

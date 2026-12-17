@@ -463,7 +463,7 @@ export function MyMarketPage({
                 <div className={s.tableHeadBuy} role="row">
                   <span role="columnheader">Item</span>
                   <span role="columnheader" className={s.numCol}>
-                    Ask
+                    Qty
                   </span>
                   <span role="columnheader" className={s.numCol}>
                     Bid / ea

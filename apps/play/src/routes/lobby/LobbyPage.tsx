@@ -422,7 +422,7 @@ export function LobbyPage({
           onCheck={lobby.checkDeparture}
         />
       )}
-      {lobby.phase === "start-unconfirmed" && (
+      {lobby.phase === "start-unconfirmed" && !lobby.departure && (
         <Dialog
           open
           title="Start unconfirmed"
@@ -430,9 +430,17 @@ export function LobbyPage({
           busy
           onClose={() => undefined}
           actions={
-            <ActionButton emphasis="primary" onClick={lobby.checkStart}>
-              Check status
-            </ActionButton>
+            <>
+              <ActionButton
+                emphasis="neutral"
+                onClick={lobby.beginDeparture}
+              >
+                Leave lobby
+              </ActionButton>
+              <ActionButton emphasis="primary" onClick={lobby.checkStart}>
+                Check status
+              </ActionButton>
+            </>
           }
         >
           <p>The game start is not confirmed.</p>

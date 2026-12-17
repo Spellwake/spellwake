@@ -45,10 +45,11 @@ describe("the updates shown", () => {
     expect(toMarkRead(many)).toHaveLength(100);
   });
 
-  test("lead to the trade or to your listings, and a kind the app doesn't know leads nowhere", () => {
+  test("lead to the trade or to your listings, and completed trades or unknown kinds lead nowhere", () => {
     expect(targetOf(list[0]!)).toEqual({ to: "trade", tradeId: id(102) });
     expect(targetOf(list[1]!)).toEqual({ to: "listings" });
     expect(targetOf(list[2]!)).toBeNull();
+    expect(targetOf(list[3]!)).toBeNull();
   });
 });
 

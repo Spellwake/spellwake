@@ -397,8 +397,16 @@ function Room({
     inventoryListRef.current?.scrollTo({ top: 0 });
   }, [itemFilter, search]);
 
-  const { stage, own, other, partner, pending, countdownEndsAt, unevenTrade } =
-    source;
+  const {
+    stage,
+    own,
+    other,
+    partner,
+    pending,
+    countdownEndsAt,
+    unevenTrade,
+    unevenDirection,
+  } = source;
   usePageTitle(partner.name?.trim() ? `Trade with ${partner.name.trim()}` : null);
 
   const isCountingDown =
@@ -563,7 +571,11 @@ function Room({
       "Finalizing trade…"
     )
   ) : unevenTrade ? (
-    "Uneven trade: adjust offers to enable Ready"
+    unevenDirection === "own_short"
+      ? "Your offer is below fair value — add items or coins to balance"
+      : unevenDirection === "partner_short"
+        ? `${partner.name}’s offer is below fair value — ask them to add items or coins`
+        : "Uneven trade: adjust offers to enable Ready"
   ) : missing.length > 0 ? (
     missing.map((m) => m.reason).join(" ")
   ) : (

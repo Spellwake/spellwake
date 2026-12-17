@@ -186,6 +186,10 @@ export {
   type StackEntry,
   type CompactSpellStackProps,
 } from "./stack/CompactSpellStack";
+export {
+  TriggeredAbilityFace,
+  type TriggeredAbilityContent,
+} from "./stack/TriggeredAbilityFace";
 export { TargetConnection, type AnchorPoint } from "./stack/TargetConnection";
 export {
   TurnPhaseDisplay,

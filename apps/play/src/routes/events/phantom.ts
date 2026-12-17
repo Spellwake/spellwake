@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import type { EventCard, LimitedColor } from "./event-types";
 
 const card = z.object({
@@ -19,6 +20,8 @@ function copies(row: z.infer<typeof card>): EventCard[] {
     : row.colors.length > 1 ? "M"
     : /^[WUBRG]$/.test(mono) ? mono as LimitedColor : "C";
   const rarity = row.rarity;
+  const faceUrl = row.faceUrl ?? null;
+  const artUrl = faceUrl ? (toArtCropUrl(faceUrl) ?? faceUrl) : null;
   return Array.from({ length: row.quantity }, (_, i) => ({
     id: i ? row.id + "/" + i : row.id,
     name: row.name,
@@ -28,7 +31,8 @@ function copies(row: z.infer<typeof card>): EventCard[] {
     typeLine: row.typeLine,
     oracleText: "",
     rarity: rarity === "rare" || rarity === "mythic" || rarity === "uncommon" ? rarity : "common",
-    faceUrl: row.faceUrl ?? null,
+    faceUrl,
+    artUrl,
   }));
 }
 

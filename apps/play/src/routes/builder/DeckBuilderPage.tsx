@@ -147,7 +147,13 @@ const GAP_COPY: Record<
 
 type Selection =
   | { origin: "deck"; entryId: string }
-  | { origin: "search"; id: string; name: string; card?: CardRef }
+  | {
+      origin: "search";
+      id: string;
+      name: string;
+      card?: CardRef;
+      customCardRevisionId?: string;
+    }
   | null;
 
 /**
@@ -1887,7 +1893,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               printingId: chosenPrinting.printingId,
                             }
                           : selection.card;
-                      add(selection.name, target, cardRef);
+                      add(
+                        selection.name,
+                        target,
+                        cardRef,
+                        selection.customCardRevisionId,
+                      );
                     }}
                   >
                     {label}
@@ -2162,6 +2173,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             id: item.id,
             name: item.name,
             ...(item.raw.card ? { card: item.raw.card } : {}),
+            ...(item.raw.customCardRevisionId
+              ? { customCardRevisionId: item.raw.customCardRevisionId }
+              : {}),
           };
           if (source === "arrow") setSelectionFromArrow(next);
           else setSelection(next);

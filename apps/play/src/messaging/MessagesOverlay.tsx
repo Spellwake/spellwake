@@ -39,12 +39,14 @@ const LazyMessagesPanel = lazy(() =>
   })),
 );
 
+const OVERLAY_QUERY_PARSERS = {
+  messages: parseAsString,
+  player: parseAsString,
+};
+
 /** `?messages=` carries what Messages shows: a person, Requests, Find People, or the first friend. */
 export function useMessagesParam() {
-  const [params, setParams] = useQueryStates({
-    messages: parseAsString,
-    player: parseAsString,
-  });
+  const [params, setParams] = useQueryStates(OVERLAY_QUERY_PARSERS);
   const setMessages = useCallback(
     (
       next: string | null,
@@ -84,10 +86,7 @@ function Host({
   onInviteToTable: ((personId: string, personName: string) => Promise<void>) | null;
 }): ReactElement {
   const [, setValue] = useMessagesParam();
-  const [, setOverlayParams] = useQueryStates({
-    messages: parseAsString,
-    player: parseAsString,
-  });
+  const [, setOverlayParams] = useQueryStates(OVERLAY_QUERY_PARSERS);
   const navigate = useNavigate();
   const location = useLocation();
   const isPhone = useDeviceClass() === "phone";

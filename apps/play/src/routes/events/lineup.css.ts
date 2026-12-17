@@ -263,14 +263,17 @@ export const lineup = style({
   selectors: {
     "&[data-small=true]": { vars: { "--seat-width": "347px" } },
     "&[data-compact=true]": {
-      right: "505px",
-      vars: { "--seat-width": "211px" },
+      right: "440px",
+      vars: { "--diameter": "136px", "--seat-width": "168px" },
+    },
+    "&[data-small=true][data-compact=true]": {
+      vars: { "--diameter": "136px", "--seat-width": "168px" },
     },
     "&[data-dense=true]": {
       vars: { "--diameter": "176px", "--seat-width": "218px" },
     },
     "&[data-dense=true][data-compact=true]": {
-      vars: { "--diameter": "145px", "--seat-width": "163px" },
+      vars: { "--diameter": "124px", "--seat-width": "148px" },
     },
     "&[data-large=true]": {
       paddingBottom: 0,
@@ -334,6 +337,7 @@ export const person = style({
   position: "relative",
   isolation: "isolate",
   flex: "0 1 var(--seat-width)",
+  minWidth: 0,
   containerType: "inline-size",
   "::before": {
     content: '""',
@@ -465,17 +469,27 @@ export const ellipsis = style({
 export const teams = style({
   ...centered,
   width: "100%",
+  minWidth: 0,
   gap: "36px",
+  selectors: {
+    [`${lineup}[data-compact=true] &`]: { gap: "16px" },
+  },
   "@media": { [small]: { flexDirection: "column" } },
 });
 export const team = style({
   ...column,
-  width: "100%",
+  flex: "1 1 0",
+  minWidth: 0,
   alignItems: "center",
   gap: "18px",
+  selectors: {
+    [`${lineup}[data-compact=true] &`]: { gap: "12px" },
+  },
 });
 export const teamHeader = style({
   ...centered,
+  maxWidth: "100%",
+  whiteSpace: "nowrap",
   textShadow: glow,
   minHeight: "57px",
 });
@@ -702,7 +716,7 @@ export const actions = style({
 });
 export const ready = style({
   selectors: {
-    "&&": { width: "100%", minWidth: 0, height: "57px", fontSize: t.type.lg },
+    "&&": { width: "100%", minWidth: 0, height: "57px", fontSize: t.type.lg, whiteSpace: "nowrap" },
   },
 });
 export const countdown = style({

@@ -54,6 +54,24 @@ export interface CastDivision {
   targets: readonly CastTarget[];
 }
 
+/** One optional kicker / multikicker cast variant offered by the server. */
+export interface CastKickerOffer {
+  index: number;
+  times: number;
+  label: string;
+  cost: string;
+  targets: readonly CastTarget[] | null;
+  paySources: readonly string[];
+}
+
+/** One affordable X value for an X-cost spell offered by the server. */
+export interface CastXOffer {
+  x: number;
+  cost: string;
+  targets: readonly CastTarget[] | null;
+  paySources: readonly string[];
+}
+
 /**
  * One card the game offers to cast. The player view does not carry these yet,
  * so only the preview supplies them: a match with no offers shows no playable
@@ -71,6 +89,10 @@ export interface CastOffer {
   modes?: readonly CastModeOffer[];
   /** How many different modes must be chosen. One when absent. */
   choose?: number;
+  /** Optional kicker / multikicker cast variants, when affordable. */
+  kickerOptions?: readonly CastKickerOffer[];
+  /** Verified affordable X values for an X-cost spell, ordered ascending. */
+  xChoices?: readonly CastXOffer[];
   /** Several printed instructions, each given its own target in order. */
   slots?: readonly CastSlotOffer[];
   /** An amount divided among one or more chosen targets. */
@@ -94,8 +116,12 @@ export interface CastShare {
 
 export interface CastDraft {
   source: string;
-  /** Waiting for modes, for a target, for a division, or for payment. */
-  stage: "mode" | "target" | "divide" | "payment";
+  /** Waiting for X, for kicker, for modes, for a target, for a division, or for payment. */
+  stage: "choose-x" | "kicker" | "mode" | "target" | "divide" | "payment";
+  /** Chosen X value for an X-cost spell, once selected. */
+  chosenX?: number;
+  /** Chosen kicker payment (`null` = unkicked, `{ index, times }` = kicked). */
+  kicker?: { index: number; times: number } | null;
   /** The chosen modes, in printed order. */
   modes: readonly number[];
   /** The target being chosen now, counted from zero. */
@@ -151,10 +177,49 @@ const modeOf = (
 /** How many modes the spell asks for. */
 export const modeCount = (offer: CastOffer): number => offer.choose ?? 1;
 
+/** Resolve the active targets for a draft, accounting for chosen X or kicker variants. */
+function effectiveTargets(
+  offer: CastOffer,
+  draft?: Pick<CastDraft, "chosenX" | "kicker">,
+): readonly CastTarget[] | null {
+  if (draft?.chosenX !== undefined && offer.xChoices) {
+    const match = offer.xChoices.find((choice) => choice.x === draft.chosenX);
+    if (match) return match.targets;
+  }
+  if (draft?.kicker && offer.kickerOptions) {
+    const match = offer.kickerOptions.find(
+      (opt) =>
+        opt.index === draft.kicker?.index && opt.times === draft.kicker?.times,
+    );
+    if (match) return match.targets;
+  }
+  return offer.targets;
+}
+
+/** Resolve the effective cost string and pay sources for the current draft variant. */
+export function effectiveCastVariant(
+  offer: CastOffer,
+  draft: Pick<CastDraft, "chosenX" | "kicker"> | null,
+): { cost: string; paySources: readonly string[] } {
+  if (draft?.chosenX !== undefined && offer.xChoices) {
+    const match = offer.xChoices.find((choice) => choice.x === draft.chosenX);
+    if (match) return { cost: match.cost, paySources: match.paySources };
+  }
+  if (draft?.kicker && offer.kickerOptions) {
+    const match = offer.kickerOptions.find(
+      (opt) =>
+        opt.index === draft.kicker?.index && opt.times === draft.kicker?.times,
+    );
+    if (match) return { cost: match.cost, paySources: match.paySources };
+  }
+  return { cost: offer.cost, paySources: offer.paySources };
+}
+
 /** The targets a draft will be asked for, in printed order. */
 export function castSteps(
   offer: CastOffer,
   modes: readonly number[],
+  draft?: Pick<CastDraft, "chosenX" | "kicker">,
 ): CastTargetStep[] {
   if (offer.divide) return [];
   if (offer.modes)
@@ -175,9 +240,10 @@ export function castSteps(
       targets: slot.targets,
       of: { kind: "slot" as const, slot: index },
     }));
-  return offer.targets === null
+  const targets = effectiveTargets(offer, draft);
+  return targets === null
     ? []
-    : [{ ask: ASK, targets: offer.targets, of: null }];
+    : [{ ask: ASK, targets, of: null }];
 }
 
 const offered = (targets: readonly CastTarget[], target: CastTarget) =>
@@ -188,7 +254,7 @@ export function castAction(
   offer: CastOffer,
   draft: CastDraft,
 ): MatchActionCommand {
-  const steps = castSteps(offer, draft.modes);
+  const steps = castSteps(offer, draft.modes, draft);
   const resources = {
     kind: "cast-with-resources" as const,
     source: draft.source,
@@ -220,7 +286,21 @@ export function castAction(
         (share) => share.target,
       ),
     };
-  const target = draft.targets[0];
+  const target = draft.targets[0] ?? null;
+  if (draft.chosenX !== undefined || draft.kicker) {
+    return {
+      ...resources,
+      target,
+      ...(draft.chosenX !== undefined ? { chosenX: String(draft.chosenX) } : {}),
+      ...(draft.kicker
+        ? {
+            additional: [
+              { index: draft.kicker.index, times: String(draft.kicker.times) },
+            ],
+          }
+        : {}),
+    };
+  }
   return target
     ? {
         kind: "cast-targeted",
@@ -252,7 +332,7 @@ const settle = (offer: CastOffer, draft: CastDraft): CastStep =>
 
 /** Go on to the first target, or finish when nothing is targeted. */
 function toTargets(offer: CastOffer, draft: CastDraft): CastStep {
-  const steps = castSteps(offer, draft.modes);
+  const steps = castSteps(offer, draft.modes, draft);
   if (steps.length === 0) return settle(offer, draft);
   // A spell that needs a target and is offered none cannot go on.
   if (steps.some((step) => step.targets.length === 0)) return IGNORED;
@@ -270,6 +350,21 @@ function toTargets(offer: CastOffer, draft: CastDraft): CastStep {
   };
 }
 
+/** Advance after X/kicker choices into mode, divide, or target selection. */
+function afterCastOptions(offer: CastOffer, draft: CastDraft): CastStep {
+  if (offer.modes) {
+    const open = offer.modes.filter((mode) => !mode.unavailableReason).length;
+    return open >= modeCount(offer)
+      ? { kind: "draft", draft: { ...draft, stage: "mode" } }
+      : IGNORED;
+  }
+  if (offer.divide)
+    return offer.divide.targets.length > 0
+      ? { kind: "draft", draft: { ...draft, stage: "divide" } }
+      : IGNORED;
+  return toTargets(offer, draft);
+}
+
 /** Start casting an offered card. A spell with no target and no pause is sent at once. */
 export function beginCast(
   offers: readonly CastOffer[],
@@ -285,18 +380,60 @@ export function beginCast(
     targets: [],
     shares: [],
   };
-  if (offer.modes) {
-    // A modal spell without enough modes that can be chosen cannot be started.
-    const open = offer.modes.filter((mode) => !mode.unavailableReason).length;
-    return open >= modeCount(offer)
-      ? { kind: "draft", draft: { ...draft, stage: "mode" } }
-      : IGNORED;
+  if (offer.xChoices && offer.xChoices.length > 0) {
+    const defaultX = offer.xChoices[offer.xChoices.length - 1]!.x;
+    return {
+      kind: "draft",
+      draft: { ...draft, stage: "choose-x", chosenX: defaultX },
+    };
   }
-  if (offer.divide)
-    return offer.divide.targets.length > 0
-      ? { kind: "draft", draft: { ...draft, stage: "divide" } }
-      : IGNORED;
-  return toTargets(offer, draft);
+  if (offer.kickerOptions && offer.kickerOptions.length > 0) {
+    return {
+      kind: "draft",
+      draft: { ...draft, stage: "kicker" },
+    };
+  }
+  return afterCastOptions(offer, draft);
+}
+
+/** Confirm the chosen value of X on an X-cost spell. */
+export function chooseCastX(
+  offers: readonly CastOffer[],
+  draft: CastDraft,
+  x: number,
+): CastStep {
+  const offer = offerFor(offers, draft.source);
+  if (
+    !offer?.xChoices ||
+    draft.stage !== "choose-x" ||
+    !offer.xChoices.some((choice) => choice.x === x)
+  ) {
+    return IGNORED;
+  }
+  const next: CastDraft = { ...draft, chosenX: x };
+  if (offer.kickerOptions && offer.kickerOptions.length > 0) {
+    return { kind: "draft", draft: { ...next, stage: "kicker" } };
+  }
+  return afterCastOptions(offer, next);
+}
+
+/** Choose whether to pay kicker (null = unkicked, `{ index, times }` = kicked). */
+export function chooseCastKicker(
+  offers: readonly CastOffer[],
+  draft: CastDraft,
+  selection: { index: number; times: number } | null,
+): CastStep {
+  const offer = offerFor(offers, draft.source);
+  if (!offer?.kickerOptions || draft.stage !== "kicker") return IGNORED;
+  if (
+    selection !== null &&
+    !offer.kickerOptions.some(
+      (opt) => opt.index === selection.index && opt.times === selection.times,
+    )
+  ) {
+    return IGNORED;
+  }
+  return afterCastOptions(offer, { ...draft, kicker: selection });
 }
 
 /** When editing a cast, a retained target follows its mode, never its slot. */
@@ -377,7 +514,7 @@ export function currentStep(
 ): CastTargetStep | null {
   if (!draft || draft.stage !== "target") return null;
   const offer = offerFor(offers, draft.source);
-  return offer ? (castSteps(offer, draft.modes)[draft.step] ?? null) : null;
+  return offer ? (castSteps(offer, draft.modes, draft)[draft.step] ?? null) : null;
 }
 
 /** The targets the waiting spell may be given now. */
@@ -408,9 +545,13 @@ export function chooseCastTarget(
     : settle(offer, next);
 }
 
-/** The first target can return to the mode picker on a modal spell. */
+/** The first target can return to the mode, kicker, or X picker. */
 export const canGoBack = (draft: CastDraft | null): boolean =>
-  draft?.stage === "target" && (draft.step > 0 || draft.modes.length > 0);
+  draft?.stage === "target" &&
+  (draft.step > 0 ||
+    draft.modes.length > 0 ||
+    draft.kicker !== undefined ||
+    draft.chosenX !== undefined);
 
 /**
  * Go back to the target before this one. Its old choice stays as it was
@@ -418,12 +559,16 @@ export const canGoBack = (draft: CastDraft | null): boolean =>
  */
 export function backCast(draft: CastDraft): CastStep {
   if (!canGoBack(draft)) return IGNORED;
-  return {
-    kind: "draft",
-    draft: draft.step === 0
-      ? { ...draft, stage: "mode" }
-      : { ...draft, step: draft.step - 1 },
-  };
+  if (draft.step > 0) {
+    return { kind: "draft", draft: { ...draft, step: draft.step - 1 } };
+  }
+  if (draft.modes.length > 0) {
+    return { kind: "draft", draft: { ...draft, stage: "mode" } };
+  }
+  if (draft.kicker !== undefined) {
+    return { kind: "draft", draft: { ...draft, stage: "kicker" } };
+  }
+  return { kind: "draft", draft: { ...draft, stage: "choose-x" } };
 }
 
 const inOfferedOrder = (
@@ -675,8 +820,30 @@ export function reconcileCast(
       return null;
     return draft;
   }
+  if (draft.stage === "choose-x") {
+    return offer.xChoices?.length ? draft : null;
+  }
+  if (draft.stage === "kicker") {
+    return offer.kickerOptions?.length ? draft : null;
+  }
+  if (draft.chosenX !== undefined) {
+    if (!offer.xChoices?.some((choice) => choice.x === draft.chosenX)) {
+      return null;
+    }
+  }
+  if (draft.kicker) {
+    if (
+      !offer.kickerOptions?.some(
+        (opt) =>
+          opt.index === draft.kicker?.index &&
+          opt.times === draft.kicker?.times,
+      )
+    ) {
+      return null;
+    }
+  }
   if (draft.stage === "mode") return draft;
-  const steps = castSteps(offer, draft.modes);
+  const steps = castSteps(offer, draft.modes, draft);
   if (steps.length !== draft.targets.length) return null;
   const kept = draft.targets.every(
     (target, index) => !target || offered(steps[index]!.targets, target),

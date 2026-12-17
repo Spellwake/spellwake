@@ -25,6 +25,8 @@ export type Update = {
   fromId: string | null;
   /** Table invitations use the event confirmation, never the legacy room join. */
   eventId?: string;
+  /** Non-null when a table invitation is no longer joinable (e.g. Cancelled, Started, Table full). */
+  inviteStatusLabel?: string;
   /** Unread when it was read from the server; stays so for the visit that marks it. */
   isNew: boolean;
 };
@@ -143,7 +145,7 @@ export function targetOf(update: Update): UpdateTarget {
     return { to: "table", eventId: update.eventId };
   if (update.kind === "game-invite")
     return { to: "game", roomId: update.sourceRef };
-  if (update.kind === "trade-offer" || update.kind === "trade-accepted")
+  if (update.kind === "trade-offer")
     return { to: "trade", tradeId: update.sourceRef };
   if (update.kind === "sold") return { to: "listings" };
   if (update.kind === "crucible-update") return { to: "crucible" };

@@ -125,6 +125,8 @@ export function CreateListingDialog({
 
   const held = operation?.kind === "create" ? operation : null;
   const stageKind = held?.stage.kind ?? null;
+  const isHolding =
+    held !== null && (stageKind === "pending" || stageKind === "unconfirmed");
   useToastFeedback(
     open && (stageKind === "unconfirmed" || stageKind === "rejected")
       ? [
@@ -139,8 +141,12 @@ export function CreateListingDialog({
         ]
       : [],
   );
+  const isCheckingUnconfirmed =
+    held?.stage.kind === "unconfirmed" && held.stage.isChecking;
   const isFrozen =
     stageKind === "pending" || stageKind === "unconfirmed" || buyPending;
+  const isBusyClosing =
+    stageKind === "pending" || isCheckingUnconfirmed || buyPending;
   const isUnconfirmed = stageKind === "unconfirmed";
 
   const listable = useMemo(
@@ -196,7 +202,7 @@ export function CreateListingDialog({
 
   const catalogSearch = useScryfallCatalogSearch(
     query,
-    open && !held && mode === "buy",
+    open && !isHolding && mode === "buy",
   );
 
   const shownBuy = useMemo(() => {
@@ -235,8 +241,9 @@ export function CreateListingDialog({
   );
 
   const chosenSell =
-    held?.asset ??
+    (isHolding ? held?.asset : null) ??
     listable.find((asset) => asset.id === chosenId) ??
+    held?.asset ??
     shownSell[0] ??
     null;
   const chosenBuy =
@@ -244,8 +251,8 @@ export function CreateListingDialog({
     shownBuy[0] ??
     null;
 
-  const shownStage = held ? "terms" : stage;
-  const effectiveMode = held ? "sell" : mode;
+  const shownStage = isHolding ? "terms" : stage;
+  const effectiveMode = isHolding ? "sell" : mode;
   const activeItem =
     effectiveMode === "sell"
       ? (chosenSell?.item ?? null)
@@ -256,7 +263,7 @@ export function CreateListingDialog({
       : (chosenBuy?.assetId ?? null);
 
   const available = chosenSell?.available ?? 0;
-  const activeQty = held
+  const activeQty = isHolding
     ? held.quantity
     : effectiveMode === "sell"
       ? Math.max(1, Math.min(Math.max(1, available), quantity))
@@ -265,7 +272,7 @@ export function CreateListingDialog({
   const parsedUnit = readWhole(unitPrice);
   const unitInvalid =
     parsedUnit === "invalid" || parsedUnit === null || parsedUnit < 1;
-  const grossTotal = held
+  const grossTotal = isHolding
     ? held.total
     : !unitInvalid
       ? activeQty * parsedUnit
@@ -403,11 +410,11 @@ export function CreateListingDialog({
       title="Create listing"
       chrome="bare"
       className={dialogClass}
-      busy={isFrozen}
+      busy={isBusyClosing}
       returnFocusRef={returnFocusRef}
       onClose={() => {
-        if (isFrozen) return;
-        if (stageKind === "rejected") onDismissRejection();
+        if (isBusyClosing) return;
+        if (stageKind === "rejected" || isUnconfirmed) onDismissRejection();
         onClose();
       }}
     >
@@ -705,13 +712,16 @@ export function CreateListingDialog({
           <SplitShowcase item={activeItem} />
 
           <div className={s.splitControls}>
-            {!held && (
+            {!isHolding && (
               <div className={s.splitTopNav}>
                 <button
                   type="button"
                   className={s.splitBackBtn}
                   disabled={isFrozen}
-                  onClick={() => setStage("pick")}
+                  onClick={() => {
+                    if (stageKind === "rejected") onDismissRejection();
+                    setStage("pick");
+                  }}
                 >
                   <ChevronLeft aria-hidden="true" />
                   Back
@@ -753,7 +763,10 @@ export function CreateListingDialog({
                 min={1}
                 max={effectiveMode === "sell" ? available : undefined}
                 disabled={isFrozen}
-                onChange={setQuantity}
+                onChange={(next) => {
+                  if (stageKind === "rejected") onDismissRejection();
+                  setQuantity(next);
+                }}
               />
             )}
 
@@ -785,7 +798,7 @@ export function CreateListingDialog({
                   inputMode="numeric"
                   placeholder="0"
                   value={
-                    held
+                    isHolding
                       ? String(
                           Math.round(held.total / Math.max(1, held.quantity)),
                         )
@@ -797,7 +810,10 @@ export function CreateListingDialog({
                       ? true
                       : undefined
                   }
-                  onChange={(event) => setUnitPrice(event.currentTarget.value)}
+                  onChange={(event) => {
+                    if (stageKind === "rejected") onDismissRejection();
+                    setUnitPrice(event.currentTarget.value);
+                  }}
                   onBlur={() => setTouched(true)}
                 />
                 <img className={s.inlineCoin} src={COIN} alt="" />
@@ -856,17 +872,28 @@ export function CreateListingDialog({
               </div>
             </div>
 
+            {held?.stage.kind === "rejected" && (
+              <p
+                role="alert"
+                className={s.splitFieldRangeHint}
+                style={{ margin: 0, textAlign: "left" }}
+              >
+                {formatCoinText(held.stage.message)}
+              </p>
+            )}
+
             <div className={s.splitFooter}>
               <button
                 type="button"
                 className={s.splitPrimaryBtn}
                 disabled={
-                  !isUnconfirmed &&
-                  (isFrozen ||
-                    atListingCap ||
-                    outOfBand ||
-                    (effectiveMode === "sell" && !canTrade) ||
-                    (touched && (unitInvalid || shortOfCoins)))
+                  isUnconfirmed
+                    ? isCheckingUnconfirmed
+                    : isFrozen ||
+                      atListingCap ||
+                      outOfBand ||
+                      (effectiveMode === "sell" && !canTrade) ||
+                      (touched && (unitInvalid || shortOfCoins))
                 }
                 onClick={() => {
                   if (isUnconfirmed) {
@@ -880,7 +907,11 @@ export function CreateListingDialog({
                 }}
               >
                 {isUnconfirmed ? (
-                  "Check status"
+                  isCheckingUnconfirmed ? (
+                    "Checking…"
+                  ) : (
+                    "Check status"
+                  )
                 ) : atListingCap ? (
                   "5 / 5 active listings"
                 ) : effectiveMode === "sell" ? (
@@ -901,7 +932,19 @@ export function CreateListingDialog({
                   "Place bid"
                 )}
               </button>
-              {!isUnconfirmed && (
+              {isUnconfirmed ? (
+                <button
+                  type="button"
+                  className={s.splitCancelLink}
+                  disabled={isCheckingUnconfirmed}
+                  onClick={() => {
+                    onDismissRejection();
+                    onClose();
+                  }}
+                >
+                  Dismiss
+                </button>
+              ) : (
                 <button
                   type="button"
                   className={s.splitCancelLink}

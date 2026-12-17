@@ -98,11 +98,16 @@ export function useCombat(
   const [changed, setChanged] = useState(false);
   const [sent, setSent] = useState<{
     key: string;
+    turn: string | undefined;
     step: string | undefined;
     words: string;
     failed: string;
   } | null>(null);
-  const [note, setNote] = useState<{ words: string; step: string | undefined } | null>(null);
+  const [note, setNote] = useState<{
+    words: string;
+    turn: string | undefined;
+    step: string | undefined;
+  } | null>(null);
   const [declaration, setDeclaration] = useState<{
     view: ReadyMatch["snapshot"]; lines: CombatLine[];
   } | null>(null);
@@ -157,7 +162,7 @@ export function useCombat(
   useEffect(() => {
     if (!sent || commandPending) return;
     if (key === sent.key) return;
-    if (!commandError) setNote({ words: sent.words, step: sent.step });
+    if (!commandError) setNote({ words: sent.words, turn: sent.turn, step: sent.step });
     setSent(null);
   }, [sent, commandPending, commandError, key]);
 
@@ -190,7 +195,13 @@ export function useCombat(
       failed: string,
     ) => {
       if (!key || commandPending) return;
-      setSent({ key, words, failed, step: source.snapshot.turn?.step });
+      setSent({
+        key,
+        words,
+        failed,
+        turn: source.snapshot.turn?.number,
+        step: source.snapshot.turn?.step,
+      });
       setChanged(false);
       void sendAction({ kind: "choose", decision: key, response }, () => {
         const setConfirmed = (lines: CombatLine[]) => setDeclaration({ view: source.snapshot, lines });
@@ -469,7 +480,17 @@ export function useCombat(
     submit,
     source.snapshot.viewerSeatId,
   ]);
-  return { ui, note: !ui && note && note.step === source.snapshot.turn?.step ? note.words : null, confirmed };
+  return {
+    ui,
+    note:
+      !ui &&
+      note &&
+      note.turn === source.snapshot.turn?.number &&
+      note.step === source.snapshot.turn?.step
+        ? note.words
+        : null,
+    confirmed,
+  };
 }
 type AttackTargetValue = NonNullable<
   ReturnType<AttackDraft["assigned"]["get"]>

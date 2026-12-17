@@ -30,12 +30,53 @@ import { MatchTable } from "./MatchTable";
 import type { TableRoom } from "./RequiredRoom";
 
 /** Camera focus and card inspection belong to the table, independent of who owns priority. */
+const cameraStorageKey = (gameId: string) => `sw-match-camera:${gameId}`;
+
+function readSavedTableView(
+  snapshot: PlayerSnapshot,
+): TableView {
+  const fallback: TableView = { kind: "seat", seatId: snapshot.viewerSeatId };
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.sessionStorage.getItem(cameraStorageKey(snapshot.basis.gameId));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed as { kind?: unknown }).kind === "overview"
+    ) {
+      return { kind: "overview" };
+    }
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed as { kind?: unknown }).kind === "seat" &&
+      typeof (parsed as { seatId?: unknown }).seatId === "string" &&
+      snapshot.players.some((p) => p.seatId === (parsed as { seatId: string }).seatId)
+    ) {
+      return { kind: "seat", seatId: (parsed as { seatId: string }).seatId };
+    }
+  } catch {
+    // Ignore storage read errors in restricted contexts.
+  }
+  return fallback;
+}
+
 export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
-  const [entryView] = useState<TableView>({
-    kind: "seat",
-    seatId: snapshot.viewerSeatId,
-  });
-  const [view, setView] = useState(entryView);
+  const [entryView] = useState<TableView>(() => readSavedTableView(snapshot));
+  const [view, setView] = useState<TableView>(entryView);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        cameraStorageKey(snapshot.basis.gameId),
+        JSON.stringify(view),
+      );
+    } catch {
+      // Ignore storage quota/access errors.
+    }
+  }, [snapshot.basis.gameId, view]);
   const [previewView, setPreviewView] = useState<TableView | null>(null);
   const [landing, setLanding] = useState<string | null>(null);
   const tableView: TableView =

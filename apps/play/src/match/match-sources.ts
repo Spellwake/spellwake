@@ -146,6 +146,8 @@ export type MatchSource =
        */
       castOffers?: readonly CastOffer[];
       connectionState: MatchConnectionState;
+      /** Re-open the live game view & SSE stream in place without reloading the page. */
+      reconnect?: () => void;
       /** Most recent confirmed stream activity, including idle keepalives. */
       lastServerSyncAtMs?: number;
       /** Set once the game is over. Absent or null while it is being played. */

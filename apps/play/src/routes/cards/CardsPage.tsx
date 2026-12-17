@@ -367,7 +367,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                     {...(isCompact
                       ? {}
                       : { "aria-pressed": card.id === chosen?.card.id })}
-                    aria-label={`${card.name}, ${copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
+                    aria-label={`${card.name}, ${card.isUnlimitedBasic ? "Unlimited copies" : copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
                     onPointerEnter={() => dismissNewCard(card.id)}
                     onClick={() => {
                       dismissNewCard(card.id);
@@ -482,7 +482,11 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
         <Dialog
           open={isInspecting}
           title={chosen.card.name}
-          subtitle={copiesLabel(chosen.card.copies)}
+          subtitle={
+            chosen.card.isUnlimitedBasic
+              ? "Unlimited copies"
+              : copiesLabel(chosen.card.copies)
+          }
           onClose={() => setIsInspecting(false)}
         >
           <CardInspector

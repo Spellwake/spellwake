@@ -981,6 +981,59 @@ function buildApiBinary(): Promise<number> {
   return proc.exited;
 }
 
+/**
+ * Ensures local dev always has an active quarterly ranked season in `app.season`
+ * (self-healing after a bare `supabase db reset` where League Ranking/Standings
+ * would otherwise show unavailable).
+ */
+export async function ensureLocalActiveSeason(params: {
+  supabaseUrl: string;
+  secretKey: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ status: "ready" | "seeded" | "error"; message?: string }> {
+  const doFetch = params.fetchImpl ?? fetch;
+  const base = params.supabaseUrl.replace(/\/$/, "");
+  const readHeaders = {
+    apikey: params.secretKey,
+    Authorization: `Bearer ${params.secretKey}`,
+    "Accept-Profile": "app",
+  };
+  try {
+    const check = await doFetch(
+      `${base}/rest/v1/season?state=eq.active&select=id&limit=1`,
+      { headers: readHeaders },
+    );
+    if (!check.ok) {
+      return { status: "error", message: `season check HTTP ${check.status}` };
+    }
+    const rows = (await check.json()) as unknown[];
+    if (Array.isArray(rows) && rows.length > 0) {
+      return { status: "ready" };
+    }
+    const sweep = await doFetch(
+      `${base}/rest/v1/rpc/sweep_quarterly_seasons_and_supply`,
+      {
+        method: "POST",
+        headers: {
+          ...readHeaders,
+          "Content-Profile": "app",
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      },
+    );
+    if (!sweep.ok) {
+      return { status: "error", message: `season sweep HTTP ${sweep.status}` };
+    }
+    return { status: "seeded" };
+  } catch (err) {
+    return {
+      status: "error",
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export type LocalAiPoolEnsureResult =
   | { status: "ready"; formatCount: number }
   | { status: "in-progress" }
@@ -1345,7 +1398,9 @@ async function main(): Promise<number> {
       timeoutMs:
         binary.profile === "debug" && apiEnv.hasNativeRuntime
           ? 240_000
-          : 30_000,
+          : apiEnv.hasNativeRuntime
+            ? 120_000
+            : 30_000,
     });
     if (apiReady.status === "error") {
       console.error(`[error] ${apiReady.message}`);
@@ -1366,6 +1421,20 @@ async function main(): Promise<number> {
       apiEnv.env["SPELLWAKE_SUPABASE_URL"] === LOCAL_SUPABASE_URL &&
       apiEnv.env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
     ) {
+      void ensureLocalActiveSeason({
+        supabaseUrl: LOCAL_SUPABASE_URL,
+        secretKey: keysResult.data.secretKey,
+      }).then((seasonOutcome) => {
+        if (seasonOutcome.status === "seeded") {
+          console.log(
+            "[api] Active quarterly season was missing; bootstrapped current season & supply.",
+          );
+        } else if (seasonOutcome.status === "error") {
+          console.warn(
+            `[api] Local active season check skipped: ${seasonOutcome.message}`,
+          );
+        }
+      });
       void ensureLocalAiDeckPool({
         commanderManifestPath: apiEnv.env["SPELLWAKE_COMMANDER_RELEASE_MANIFEST"],
         supabaseUrl: LOCAL_SUPABASE_URL,

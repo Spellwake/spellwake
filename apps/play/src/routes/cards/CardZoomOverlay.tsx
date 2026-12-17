@@ -197,8 +197,18 @@ export function StageZoomOverlay({
     if (!useTopLayer) return;
     if (isOpen) {
       setTopLayerActive(true);
+      return;
     }
-  }, [useTopLayer, isOpen]);
+    if (!topLayerActive) return;
+    const timer = window.setTimeout(() => {
+      if (topLayerRef.current?.open) {
+        topLayerRef.current.close();
+      }
+      setTopLayerActive(false);
+      onExitComplete?.();
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [useTopLayer, isOpen, topLayerActive, onExitComplete]);
 
   useEffect(() => {
     if (!useTopLayer || !topLayerActive) return;

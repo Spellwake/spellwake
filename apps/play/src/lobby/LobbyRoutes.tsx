@@ -20,13 +20,13 @@ export function LobbyRoute({ mode }: { mode: PlayMode }): ReactElement {
     [navigate, mode],
   );
   const roomId = params.get("room");
-  const started = useCallback(
-    () =>
-      void navigate(
-        roomId ? `/match?room=${encodeURIComponent(roomId)}` : "/match",
-      ),
-    [navigate, roomId],
-  );
+  const started = useCallback(() => {
+    const query = new URLSearchParams();
+    if (roomId) query.set("room", roomId);
+    if (mode === "open") query.set("mode", "open");
+    const suffix = query.toString();
+    void navigate(suffix ? `/match?${suffix}` : "/match");
+  }, [navigate, roomId, mode]);
   // A new room replaces the deck in the address, so a reload returns to the room.
   const onRoom = useCallback(
     (nextRoomId: string) =>

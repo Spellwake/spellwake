@@ -124,7 +124,7 @@ export const seats = style({
 /** One seat: picture and name, then its controls, then its readiness. */
 export const seat = style({
   display: "grid",
-  gridTemplateColumns: "76px minmax(150px,170px) 1px minmax(0,1fr) auto",
+  gridTemplateColumns: "76px minmax(170px,220px) 1px minmax(0,1fr) auto",
   alignItems: "center",
   gap: "0 20px",
   minHeight: "100px",
@@ -164,10 +164,10 @@ export const openMark = style([
 ]);
 export const name = style({
   margin: 0,
-  font: `27px/1.15 ${shellTokens.serif}`,
+  font: `24px/1.18 ${shellTokens.serif}`,
   color: shellTokens.ink,
-  overflowWrap: "anywhere",
-  "@container": { [NARROW]: { gridArea: "name", fontSize: "24px" } },
+  overflowWrap: "break-word",
+  "@container": { [NARROW]: { gridArea: "name", fontSize: "22px" } },
 });
 export const host = style({ color: champagne });
 export const divider = style({

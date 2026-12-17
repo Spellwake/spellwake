@@ -598,6 +598,39 @@ export class ApplicationApi {
       }),
     );
   }
+  async resolveCardNames(
+    bearer: string,
+    names: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<
+    ApiResponse<{
+      items: Array<{
+        name: string;
+        state: "resolved" | "missing" | "ambiguous";
+        definitionId: string | null;
+      }>;
+    }>
+  > {
+    if (names.length === 0 || names.length > 200) {
+      return { status: "fail", data: { query: "invalid" } };
+    }
+    const schema = z.strictObject({
+      items: z.array(
+        z.strictObject({
+          name: z.string(),
+          state: z.enum(["resolved", "missing", "ambiguous"]),
+          definitionId: identifierSchema.nullable(),
+        }),
+      ),
+    });
+    return this.request(
+      "/v1/cards/resolve-names",
+      bearer,
+      schema,
+      { names: [...names] },
+      signal,
+    );
+  }
   async printings(
     bearer: string,
     definitionId: string,

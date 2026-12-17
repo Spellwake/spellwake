@@ -1,5 +1,6 @@
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import {
   StageZoomOverlay,
   ZoomCardFace,
@@ -20,7 +21,7 @@ import * as s from "./card-overlays.css";
 function cardLabel(object: PlayerObject): string {
   return object.identity.kind === "known"
     ? object.identity.characteristics.name
-    : "Face-down card";
+    : faceDownLabel(object.faceDown);
 }
 
 /** Keep the entire printed face readable above the available actions. */
@@ -151,8 +152,33 @@ export function CardInspectOverlay({
     return () => element.close();
   }, [handle]);
 
+  useEffect(() => {
+    if (!handle || !closing) return;
+    const timer = window.setTimeout(() => onClose(), 320);
+    return () => window.clearTimeout(timer);
+  }, [handle, closing, onClose]);
+
+  useEffect(() => {
+    if (!handle) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!origin) onClose();
+      else setClosing(true);
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [handle, origin, onClose]);
+
   if (!object) return null;
-  const dismiss = () => setClosing(true);
+  const dismiss = () => {
+    if (!origin) {
+      onClose();
+      return;
+    }
+    setClosing(true);
+  };
   const title = cardLabel(object);
   // The printing extends 0.697 widths below center (0.5 widths when rotated 90°).
   // Leave extra room for the lower corners to swing forward during perspective tilt.
@@ -248,6 +274,12 @@ export function CardInspectOverlay({
         dismiss();
       }}
       onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss();
+          return;
+        }
         event.stopPropagation();
         if (
           fromPile &&
@@ -308,9 +340,15 @@ export function CardInspectOverlay({
           onExitComplete={onClose}
           onArrive={() => setArrived(true)}
         >
-          {artUrl ? (
+          {(() => {
+            const resolvedArtUrl =
+              artUrl ??
+              (object.identity.kind === "concealed"
+                ? faceDownScryfallUrl(object.faceDown)
+                : undefined);
+            return resolvedArtUrl ? (
             <ZoomCardFace card={{
-              url: artUrl,
+              url: resolvedArtUrl,
               name: title,
               finish: print?.finish,
               setCode: print?.setCode,
@@ -343,7 +381,8 @@ export function CardInspectOverlay({
                 </>
               )}
             </div>
-          )}
+          );
+          })()}
         </StageZoomOverlay>
       )}
 

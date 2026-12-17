@@ -215,6 +215,7 @@ async function submit(
 function useFormats(): {
   formats: readonly FormatChoice[];
   gap: SourceGap | null;
+  refetch: () => void;
 } {
   const query = useDeckFormats();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
@@ -235,13 +236,16 @@ function useFormats(): {
       : query.isPending || hasNextPage
         ? "loading"
         : null,
+    refetch: () => {
+      void query.refetch();
+    },
   };
 }
 
 export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   const accountGap = useAccountGap();
   const library = useDeckLibrary();
-  const { formats, gap: formatGap } = useFormats();
+  const { formats, gap: formatGap, refetch: refetchFormats } = useFormats();
   const create = useDeckCommand({ kind: "create" });
   const importCommand = useDeckImportCommand();
   const collectionCardsForImport = useConnectedCards(mode === "collection");
@@ -291,11 +295,19 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     [modeDecks, issuesCache],
   );
   if (accountGap) return { status: accountGap };
-  if (library.isError) return { status: "unavailable" };
+  const retryShelf = () => {
+    void library.refetch();
+    refetchFormats();
+  };
+  if (library.isError) return { status: "unavailable", retry: retryShelf };
   if (library.isPending || hasNextPage) {
     return { status: "loading" };
   }
-  if (formatGap) return { status: formatGap };
+  if (formatGap) {
+    return formatGap === "unavailable"
+      ? { status: formatGap, retry: retryShelf }
+      : { status: formatGap };
+  }
   return {
     status: "ready",
     decks,

@@ -36,9 +36,13 @@ import {
   designPixels,
   EmptyState,
   NotificationDot,
+  resolveFramePalette,
   toast,
   useAllowsControlMotion,
+  type CardFrameAccent,
 } from "@spellwake/ui";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
 import {
@@ -50,6 +54,7 @@ import { useCombat, type CombatUi } from "./combat";
 import {
   CastPrompt,
   CastSource,
+  CastXChoice,
   ModeChoice,
   useCasting,
 } from "./casting";
@@ -196,6 +201,94 @@ function DecisionPanel({
   const d = decision.domain;
   const face = decision.subjectLabel ? { name: decision.subjectLabel, src: subjectFace } : null;
 
+  const triggerFace = (
+    name: string,
+    effect?: string,
+    handle?: string,
+    preferTriggerForPermanent = false,
+  ): CompositedTriggerCardSpec | undefined => {
+    const byHandle = handle ? objects.get(handle) : undefined;
+    const byStack = stack.find(
+      (entry) =>
+        (handle && entry.handle === handle) ||
+        entry.label === name,
+    );
+    const stackSource = byStack?.sourceObject ? objects.get(byStack.sourceObject) : undefined;
+    let matched = byHandle ?? stackSource;
+    if (!matched) {
+      for (const candidate of objects.values()) {
+        if (
+          candidate.identity.kind === "known" &&
+          candidate.identity.characteristics.name === name
+        ) {
+          matched = candidate;
+          break;
+        }
+      }
+    }
+    const chars =
+      matched?.identity.kind === "known" ? matched.identity.characteristics : undefined;
+    if (
+      preferTriggerForPermanent &&
+      chars &&
+      /\b(Instant|Sorcery)\b/i.test(chars.typeLine)
+    ) {
+      return undefined;
+    }
+    const colorMap: Record<string, "W" | "U" | "B" | "R" | "G"> = {
+      white: "W",
+      blue: "U",
+      black: "B",
+      red: "R",
+      green: "G",
+    };
+    const wubrg = (matched?.publicProperties?.colors ?? [])
+      .map((c) => colorMap[c])
+      .filter((c): c is "W" | "U" | "B" | "R" | "G" => Boolean(c));
+    const paletteKey = chars
+      ? resolveFramePalette(
+          {
+            name: chars.name,
+            typeLine: chars.typeLine,
+            oracleText: chars.rulesText,
+            manaCost: chars.manaCost,
+          },
+          "auto",
+        ).key
+      : "gold";
+    const frameAccent: CardFrameAccent =
+      paletteKey === "W" ||
+      paletteKey === "U" ||
+      paletteKey === "B" ||
+      paletteKey === "R" ||
+      paletteKey === "G" ||
+      paletteKey === "gold" ||
+      paletteKey === "artifact" ||
+      paletteKey === "colorless" ||
+      paletteKey === "land"
+        ? paletteKey
+        : "gold";
+    const rawArtUrl =
+      (matched ? faceOf(matched) : undefined) ??
+      faceByName?.get(name) ??
+      (name === decision.subjectLabel ? subjectFace : undefined) ??
+      null;
+    const artUrl = toArtCropUrl(rawArtUrl) ?? rawArtUrl;
+    const resolvedEffect =
+      effect?.trim() ||
+      byStack?.oracleText?.trim() ||
+      chars?.rulesText?.trim() ||
+      name;
+    return {
+      name,
+      typeLine: "Triggered Ability",
+      oracleText: resolvedEffect,
+      artUrl,
+      frameAccent,
+      colorIndicator: wubrg,
+    };
+  };
+
   if (BUILT_ANSWERS.has(d.kind))
     return (
       <DecisionAnswer
@@ -207,6 +300,7 @@ function DecisionPanel({
           return object?.identity.kind === "known"
             ? { name: objectName(object), src: faceOf(object), rulesText: object.identity.characteristics.rulesText } : null;
         }}
+        triggerFace={triggerFace}
         pool={pool}
         nameOf={(handle) => {
           const object = objects.get(handle);
@@ -506,10 +600,14 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   const [priorityShortcuts, setPriorityShortcuts] =
     useState<PriorityShortcutState>(() => createInitialPriorityState());
   const lastAutoPassedSeqRef = useRef<string | null>(null);
+  const latestSeqRef = useRef<string>(snapshot.throughEventSequence);
+  latestSeqRef.current = snapshot.throughEventSequence;
   const [failedPassSeq, setFailedPassSeq] = useState<string | null>(null);
   const passInFlightRef = useRef<boolean>(false);
-  const currentTurnNumber = snapshot.turn?.number ?? null;
-  const lastTurnNumberRef = useRef<string | null>(currentTurnNumber);
+  const currentTurnKey = snapshot.turn
+    ? `${snapshot.turn.number}:${snapshot.turn.activeSeatIds.join(",")}`
+    : null;
+  const lastTurnKeyRef = useRef<string | null>(currentTurnKey);
 
   useEffect(() => {
     setPriorityShortcuts(createInitialPriorityState());
@@ -519,11 +617,11 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   }, [source.gameId]);
 
   useEffect(() => {
-    if (currentTurnNumber !== lastTurnNumberRef.current) {
-      lastTurnNumberRef.current = currentTurnNumber;
+    if (currentTurnKey !== lastTurnKeyRef.current) {
+      lastTurnKeyRef.current = currentTurnKey;
       setPriorityShortcuts((current) => resetYieldsOnNewTurn(current));
     }
-  }, [currentTurnNumber]);
+  }, [currentTurnKey]);
 
   useEffect(() => {
     if (source.commandError) {
@@ -688,7 +786,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     if (!blockedDecision || document.querySelector("dialog[data-decision-stage][open]")) return;
     const id = toast(ended ? "Connection ended" : "Reconnecting to the table…", {
       duration: Infinity,
-      ...ended && { action: { label: "Reconnect", onClick: () => window.location.reload() } },
+      ...ended && {
+        action: {
+          label: "Reconnect",
+          onClick: () =>
+            source.reconnect ? source.reconnect() : window.location.reload(),
+        },
+      },
     });
     return () => { toast.dismiss(id); };
   }, [blockedDecision, ended]);
@@ -1102,6 +1206,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     Boolean(inspectedHandle) ||
     Boolean(actionSheet) ||
     Boolean(casting.modeChoice) ||
+    Boolean(casting.xChoice) ||
     Boolean(source.chooseOpening) ||
     Boolean(result);
 
@@ -1117,7 +1222,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     ) {
       return;
     }
-    lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
+    const passSeq = snapshot.throughEventSequence;
+    lastAutoPassedSeqRef.current = passSeq;
     passInFlightRef.current = true;
     setPendingPass(true);
     setPriorityShortcuts((current) =>
@@ -1126,6 +1232,11 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     void source.sendAction({ kind: "pass" }).finally(() => {
       passInFlightRef.current = false;
       setPendingPass(false);
+      // If the pass returned without advancing the table (e.g. dropped/retried),
+      // surface the manual Pass button instead of hiding it behind a spent auto-pass.
+      if (latestSeqRef.current === passSeq) {
+        setFailedPassSeq(passSeq);
+      }
     });
   }, [
     hasPriority,
@@ -1612,7 +1723,16 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                   {heartbeat.status === "live" ? "Waiting for opening decisions…" :
                     heartbeat.status === "ended" ? "Table connection ended" : heartbeat.label}
                   {heartbeat.status === "ended" && (
-                    <ActionButton treatment="compact-form" onClick={() => window.location.reload()}>Reconnect</ActionButton>
+                    <ActionButton
+                      treatment="compact-form"
+                      onClick={() =>
+                        source.reconnect
+                          ? source.reconnect()
+                          : window.location.reload()
+                      }
+                    >
+                      Reconnect
+                    </ActionButton>
                   )}
                 </span>
               )}
@@ -1659,7 +1779,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                   series={series}
                 />
               )
-            ) : snapshot.turn && (!activeDecision || declaring) && !casting.modeChoice && !actionSheet && !source.chooseOpening && !activationSource ? (
+            ) : snapshot.turn && (!activeDecision || declaring) && !casting.modeChoice && !casting.xChoice && !actionSheet && !source.chooseOpening && !activationSource ? (
               <TurnPhaseRail
                 phase={snapshot.turn?.phase ?? null}
                 step={snapshot.turn?.step ?? null}
@@ -1699,7 +1819,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                 primary={
                   interrupted
                     ? heartbeat.status === "ended"
-                      ? { label: "Reconnect", onActivate: () => window.location.reload() }
+                      ? {
+                          label: "Reconnect",
+                          onActivate: () =>
+                            source.reconnect
+                              ? source.reconnect()
+                              : window.location.reload(),
+                        }
                       : { label: "Reconnecting…", disabled: true, onActivate: () => {} }
                     : watching
                     ? null
@@ -1873,6 +1999,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       </GameExperience>
 
       <ModeChoice choice={casting.modeChoice} />
+      <CastXChoice choice={casting.xChoice} />
       <MatchSettings
         open={settingsOpen}
         fullControl={watching || result ? undefined : {
@@ -1895,11 +2022,21 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                 setConceding("asking");
               }
         }
+        onLeave={
+          watching && !result
+            ? () => {
+                setSettingsOpen(false);
+                source.onLeave();
+              }
+            : undefined
+        }
       />
       <ConcedeConfirmation
         open={conceding !== "closed" && !result && !watching}
         pending={conceding === "sending"}
         failed={conceding === "failed"}
+        seatCount={snapshot.players.length}
+        isTeamGame={snapshot.players.some((player) => player.teamId !== undefined)}
         onCancel={() => {
           // Back to the settings it came from, with every choice kept.
           setConceding("closed");

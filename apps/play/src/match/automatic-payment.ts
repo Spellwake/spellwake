@@ -11,7 +11,7 @@ import { sameView } from "./snapshot-progress";
 type Offer = NonNullable<PlayerSnapshot["castOffers"]>[number];
 type Tap = NonNullable<Offer["taps"]>[number];
 
-type PaidAction = Extract<
+export type PaidAction = Extract<
   MatchActionCommand,
   {
     kind:
@@ -19,7 +19,14 @@ type PaidAction = Extract<
       | "cast-targeted"
       | "cast-with-resources"
       | "activate-untargeted-ability"
-      | "activate-ability";
+      | "activate-ability"
+      | "activate-permanent-targets"
+      | "activate-with-cost-objects"
+      | "activate-untargeted-x"
+      | "activate-loyalty-x"
+      | "cycle"
+      | "transmute"
+      | "ninjutsu";
   }
 >;
 
@@ -94,8 +101,7 @@ export function paymentBatch(
     !taps.length ||
     !offer.payment ||
     offer.source !== action.source ||
-    taps.some((tap) => tap.chosenColor) ||
-    action.kind === "cast-with-resources"
+    taps.some((tap) => tap.chosenColor)
   )
     return null;
   return [
@@ -118,7 +124,18 @@ export function canFollowPayment(
   action: PaidAction,
 ): boolean {
   const source = currentObject(view, view, action.source, true);
-  if (!source || action.kind === "cast-with-resources") return false;
+  if (
+    !source ||
+    action.kind === "cast-with-resources" ||
+    action.kind === "activate-with-cost-objects" ||
+    action.kind === "activate-permanent-targets" ||
+    action.kind === "activate-untargeted-x" ||
+    action.kind === "activate-loyalty-x" ||
+    action.kind === "cycle" ||
+    action.kind === "transmute" ||
+    action.kind === "ninjutsu"
+  )
+    return false;
   if ("ability" in action) {
     const selected = source.abilities.find(
       (ab) => ab.handle === action.ability,
@@ -131,7 +148,7 @@ export function canFollowPayment(
     )
       return false;
   }
-  if (!("target" in action) || action.target.kind === "seat") return true;
+  if (!("target" in action) || !action.target || action.target.kind === "seat") return true;
   const target = action.target;
   const handle =
     target.kind === "object"
@@ -203,7 +220,17 @@ export function continuePayment(
     } else next = { ...action, source, ability };
   } else {
     // Complex resource commands may contain opaque references in many fields.
-    if (action.kind === "cast-with-resources" && source !== action.source)
+    if (
+      (action.kind === "cast-with-resources" ||
+        action.kind === "activate-with-cost-objects" ||
+        action.kind === "activate-permanent-targets" ||
+        action.kind === "activate-untargeted-x" ||
+        action.kind === "activate-loyalty-x" ||
+        action.kind === "cycle" ||
+        action.kind === "transmute" ||
+        action.kind === "ninjutsu") &&
+      source !== action.source
+    )
       return null;
     next = { ...action, source };
   }
@@ -225,10 +252,60 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
   switch (action.kind) {
     case "cast-untargeted":
     case "cast-targeted":
-    case "cast-with-resources":
       return view.castOffers?.find((row) => row.source === action.source);
+    case "cast-with-resources": {
+      const base = view.castOffers?.find((row) => row.source === action.source);
+      if (!base) return undefined;
+      if (action.chosenX !== undefined && base.xChoices?.length) {
+        const chosen = base.xChoices.find(
+          (choice) => String(choice.x) === action.chosenX,
+        );
+        if (chosen) {
+          return {
+            ...base,
+            cost: chosen.cost,
+            ...(chosen.taps ? { taps: chosen.taps } : { taps: [] }),
+            ...(chosen.paySources
+              ? { paySources: chosen.paySources }
+              : { paySources: [] }),
+            ...(chosen.payment !== undefined
+              ? { payment: chosen.payment }
+              : { payment: undefined }),
+            ...(chosen.targets !== undefined ? { targets: chosen.targets } : {}),
+          };
+        }
+      }
+      const add = action.additional?.[0];
+      if (add && base.kickerOptions?.length) {
+        const kicker = base.kickerOptions.find(
+          (opt) => opt.index === add.index && String(opt.times) === add.times,
+        );
+        if (kicker) {
+          return {
+            ...base,
+            cost: kicker.cost,
+            ...(kicker.taps ? { taps: kicker.taps } : { taps: [] }),
+            ...(kicker.paySources
+              ? { paySources: kicker.paySources }
+              : { paySources: [] }),
+            ...(kicker.payment !== undefined
+              ? { payment: kicker.payment }
+              : { payment: undefined }),
+            ...(kicker.targets !== undefined ? { targets: kicker.targets } : {}),
+          };
+        }
+      }
+      return base;
+    }
     case "activate-untargeted-ability":
     case "activate-ability":
+    case "activate-permanent-targets":
+    case "activate-with-cost-objects":
+    case "activate-untargeted-x":
+    case "activate-loyalty-x":
+    case "cycle":
+    case "transmute":
+    case "ninjutsu":
       return view.visibleObjects
         .find((object) => object.handle === action.source)
         ?.abilities.find((ability) => ability.handle === action.ability)

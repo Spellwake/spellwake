@@ -201,7 +201,7 @@ export function GlobalUtilityCluster({
         className={s.iconAction}
         aria-label={
           newUpdates > 0
-            ? `Messages and notifications, ${newUpdates} new updates`
+            ? `Messages and notifications, ${newUpdates} new ${newUpdates === 1 ? "update" : "updates"}`
             : "Messages and notifications"
         }
         aria-expanded={isMessagesOpen}

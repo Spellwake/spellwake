@@ -281,12 +281,16 @@ export function HistoryPage({
 
   const constructedFormats = useMemo(
     () =>
-      formats.filter((f) => !isLimitedFormat(f.id) && !isLimitedFormat(f.name)),
+      formats
+        .filter((f) => !isLimitedFormat(f.id) && !isLimitedFormat(f.name))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     [formats],
   );
   const limitedFormats = useMemo(
     () =>
-      formats.filter((f) => isLimitedFormat(f.id) || isLimitedFormat(f.name)),
+      formats
+        .filter((f) => isLimitedFormat(f.id) || isLimitedFormat(f.name))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     [formats],
   );
 

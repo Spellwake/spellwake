@@ -275,6 +275,8 @@ export interface CardFaceFrameInput {
   collectorNote?: string | null;
   /** Structured MTG M15/Retro collector metadata (auto-parsed from `collectorNote` if omitted). */
   collector?: CardCollectorMetadata | null;
+  /** Suppress the bottom collector fine print (e.g., for constructed stack/trigger ability cards). */
+  hideCollectorFooter?: boolean;
   /** Optional 24x24 SVG path for a custom set symbol (tinted by card rarity). */
   setSymbolPath?: string | null;
   /** Optional uploaded custom set icon data URL rendered on the type bar. */
@@ -1449,8 +1451,6 @@ function renderRulesBoxContent(
   return "";
 }
 
-function renderPlaneswalkerRules(
-  face: CardFaceRenderData,
 function loyaltyBadgeSvg(value: string, cx: number, cy: number, width: number): string | null {
   const path = loyaltyPath(value);
   if (!path || !cardIcons) return null;
@@ -1461,6 +1461,8 @@ function loyaltyBadgeSvg(value: string, cx: number, cy: number, width: number): 
   </g>`;
 }
 
+function renderPlaneswalkerRules(
+  face: CardFaceRenderData,
   boxX: number,
   boxY: number,
   boxW: number,
@@ -3668,7 +3670,7 @@ function renderCompositedCardFaceSvg(
   );
 
   const hasIndicator = Boolean(face.colorIndicator && face.colorIndicator.length > 0);
-  const typeX = hasIndicator ? g.typeX + 38 : g.typeX;
+  const typeX = hasIndicator ? g.typeX + 52 : g.typeX;
   const maxTypeW = Math.max(220, g.rarityCenterX - typeX - 42);
   const typeFont = g.isRetroTypography ? CARD_FONT_FAMILIES.body : headerFontFamily;
   const typeWeight = g.isRetroTypography ? 400 : 700;
@@ -3998,12 +4000,14 @@ function renderCompositedCardFaceSvg(
       }).join("")
     : "";
   const cFooter = resolveCollectorFields(input);
-  const portraitFooterSvg = isScheme
-    ? `<g>
-        ${cFooter.artist ? `<text x="531" y="1394" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.smallCaps}" font-size="28" font-weight="700" fill="#f5f3ee">${escapeXml(cFooter.artist)}</text>` : ""}
-        <text x="531" y="1420" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.collector}" font-size="24" fill="#d8d3c8">${escapeXml(`${cFooter.number} ${cFooter.setCode} \u2022 ${cFooter.language}   ${cFooter.copyright}`)}</text>
-      </g>`
-    : renderCollectorFooter(input, g, hasBottomRightBadge);
+  const portraitFooterSvg = input.hideCollectorFooter
+    ? ""
+    : isScheme
+      ? `<g>
+          ${cFooter.artist ? `<text x="531" y="1394" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.smallCaps}" font-size="28" font-weight="700" fill="#f5f3ee">${escapeXml(cFooter.artist)}</text>` : ""}
+          <text x="531" y="1420" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.collector}" font-size="24" fill="#d8d3c8">${escapeXml(`${cFooter.number} ${cFooter.setCode} \u2022 ${cFooter.language}   ${cFooter.copyright}`)}</text>
+        </g>`
+      : renderCollectorFooter(input, g, hasBottomRightBadge);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" style="display:block;width:100%;height:100%">
   <defs>
@@ -4282,12 +4286,12 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       </g>`;
     }
   } else if (loyaltyPresent) {
-    badgeSvg = `<g>
+    badgeSvg = loyaltyBadgeSvg(face.loyalty!.trim(), 899, 1352, 154) ?? `<g>
       <path d="M 834 1300 L 964 1300 L 976 1350 L 899 1404 L 822 1350 Z" fill="#17191f" stroke="#d8c394" stroke-width="5"/>
       <text x="899" y="1366" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="48" fill="#f8f2e4">${escapeXml(face.loyalty!.trim())}</text>
     </g>`;
   } else if (defensePresent) {
-    badgeSvg = loyaltyBadgeSvg(face.loyalty!.trim(), 899, 1352, 154) ?? `<g>
+    badgeSvg = `<g>
       <polygon points="899,1294 976,1322 958,1398 840,1398 822,1322" fill="#1c2028" stroke="#d8c394" stroke-width="5"/>
       <text x="899" y="1368" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="46" fill="#f8f2e4">${escapeXml(face.defense!.trim())}</text>
     </g>`;
@@ -4411,16 +4415,18 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   ${badgeSvg}
 
   <!-- Collector Footer -->
-  ${renderCollectorFooter(
-    input,
-    {
-      footerInk,
-      footerMuted,
-      isRetroTypography: isRetro,
-      hasHeaderShadow: isRetro && barInk === "#f7f1e3",
-    },
-    ptPresent || loyaltyPresent || defensePresent,
-  )}
+  ${input.hideCollectorFooter
+    ? ""
+    : renderCollectorFooter(
+        input,
+        {
+          footerInk,
+          footerMuted,
+          isRetroTypography: isRetro,
+          hasHeaderShadow: isRetro && barInk === "#f7f1e3",
+        },
+        ptPresent || loyaltyPresent || defensePresent,
+      )}
 </svg>`;
 }
 
@@ -4435,7 +4441,7 @@ function renderStackTriggerSvg(input: StackTriggerFrameInput): string {
   const frameGradId = `${prefix}-frame-grad`;
   const pinGradId = `${prefix}-pin-grad`;
   const trimmedEffect = input.effect.trim();
-  const illustrated = Boolean(input.illustrated && input.artUrl && trimmedEffect.length <= 100);
+  const illustrated = Boolean(input.illustrated && input.artUrl && trimmedEffect.length <= 180);
   const titleSize =
     input.name.length > 32
       ? 38
@@ -4449,7 +4455,7 @@ function renderStackTriggerSvg(input: StackTriggerFrameInput): string {
   const rulesY = typeY + 104;
   const rulesH = 1408 - rulesY;
 
-  const padX = 36;
+  const padX = 48;
   const padY = 34;
   const innerW = 934 - padX * 2;
   const paragraphs = trimmedEffect

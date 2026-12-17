@@ -260,6 +260,13 @@ export function useConnectedMatch(
   const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
+  const [reconnectEpoch, setReconnectEpoch] = useState(0);
+  const reconnect = useCallback(() => {
+    cursorRef.current = null;
+    setCommandError(null);
+    setConnectionState("reconnecting");
+    setReconnectEpoch((epoch) => epoch + 1);
+  }, []);
   const connectionStateRef = useRef<MatchConnectionState>("connecting");
   connectionStateRef.current = connectionState;
   const [sending, setSending] = useState(false);
@@ -590,7 +597,7 @@ export function useConnectedMatch(
       stopped = true;
       abort.abort();
     };
-  }, [owner, services, target, finished, receiveSnapshot, readResult]);
+  }, [owner, services, target, finished, receiveSnapshot, readResult, reconnectEpoch]);
 
   // A stream can stay open but miss the bot's reply between a command read
   // and the next event. Recover from the authoritative player view without
@@ -1073,6 +1080,42 @@ export function useConnectedMatch(
     return snapshot.castOffers.map((offer) => ({
       source: offer.source,
       targets: offer.targets ?? null,
+      ...(offer.modes
+        ? {
+            modes: offer.modes.map((m) => ({
+              mode: m.mode,
+              label: m.label,
+              targets: m.targets,
+              ...(m.ask !== undefined ? { ask: m.ask } : {}),
+              ...(m.unavailableReason !== undefined
+                ? { unavailableReason: m.unavailableReason }
+                : {}),
+            })),
+          }
+        : {}),
+      ...(offer.choose !== undefined ? { choose: offer.choose } : {}),
+      ...(offer.kickerOptions?.length
+        ? {
+            kickerOptions: offer.kickerOptions.map((opt) => ({
+              index: opt.index,
+              times: opt.times,
+              label: opt.label,
+              cost: opt.cost,
+              targets: opt.targets ?? null,
+              paySources: opt.paySources ?? [],
+            })),
+          }
+        : {}),
+      ...(offer.xChoices?.length
+        ? {
+            xChoices: offer.xChoices.map((choice) => ({
+              x: choice.x,
+              cost: choice.cost,
+              targets: choice.targets ?? null,
+              paySources: choice.paySources ?? [],
+            })),
+          }
+        : {}),
       cost: offer.cost,
       payment: autoTap ? "automatic" : "paused",
       paySources: offer.paySources ?? [],
@@ -1179,7 +1222,14 @@ export function useConnectedMatch(
             action.kind === "cast-targeted" ||
             action.kind === "cast-with-resources" ||
             action.kind === "activate-untargeted-ability" ||
-            action.kind === "activate-ability") &&
+            action.kind === "activate-ability" ||
+            action.kind === "activate-permanent-targets" ||
+            action.kind === "activate-with-cost-objects" ||
+            action.kind === "activate-untargeted-x" ||
+            action.kind === "activate-loyalty-x" ||
+            action.kind === "cycle" ||
+            action.kind === "transmute" ||
+            action.kind === "ninjutsu") &&
           action.payment === null
         ) {
           const offer = paymentOffer(current, action);
@@ -1263,7 +1313,6 @@ export function useConnectedMatch(
                 return;
               }
               if (tapRes.status === "error" || !refreshed ||
-                  current.basis.revision !== tapRes.data.basis.revision ||
                   !coversBasis(current, tapRes.data.basis)) {
                 setCommandError("Spellwake couldn’t confirm the mana tap.");
                 return;
@@ -1272,7 +1321,10 @@ export function useConnectedMatch(
                 const prompt = current.decisions[0]!;
                 const answer = plannedColor(prompt, tap);
                 if (!answer || current.decisions.length !== 1 ||
-                    !prompt.respondingSeatIds.includes(current.viewerSeatId)) return;
+                    !prompt.respondingSeatIds.includes(current.viewerSeatId)) {
+                  setCommandError("Choose a mana color to finish paying.");
+                  return;
+                }
                 const choice = await services.api.gameCommand(bearer, target.gameId, {
                   requestId: crypto.randomUUID(), basis: current.basis, action: answer,
                 });
@@ -1281,8 +1333,10 @@ export function useConnectedMatch(
                   choice.status === "success" ? choice.data.snapshot : undefined,
                 );
                 if (choice.status !== "success" || !updated || current.decisions.length ||
-                    current.basis.revision !== choice.data.basis.revision ||
-                    !coversBasis(current, choice.data.basis)) return;
+                    !coversBasis(current, choice.data.basis)) {
+                  setCommandError("Spellwake couldn’t confirm the mana choice.");
+                  return;
+                }
               }
               const resumed = continuePayment(snapshot, current, action);
               if (!resumed) {
@@ -1469,6 +1523,7 @@ export function useConnectedMatch(
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),
     connectionState,
+    reconnect,
     result: target.matchId && !standingQuery.data ? null : result,
     series,
     commandPending: commandPending || connectionState === "reconnecting" || connectionState === "ended",

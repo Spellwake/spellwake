@@ -194,6 +194,10 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   [/selected revision changed/i, "A player updated their deck. Ready up again."],
   [/not enough available coins/i, "Insufficient balance."],
   [
+    /batch step \d+ was rejected/i,
+    "Couldn’t complete that action right now.",
+  ],
+  [
     /application service is temporarily unavailable/i,
     "Spellwake is temporarily unavailable. Try again in a moment.",
   ],

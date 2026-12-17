@@ -252,6 +252,28 @@ export function EventDraftPage(): ReactElement {
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [pane, setPane] = useState<BuilderPane>("deck");
   const [isConfirming, setIsConfirming] = useState(false);
+  const [isDropping, setIsDropping] = useState(false);
+
+  const isSeated = activeSeats.some(
+    (p) => p.isSelf || (session?.accountId && p.accountId === session.accountId),
+  );
+
+  async function handleDropFromDraft(): Promise<void> {
+    if (!services || !session || !eventId || isDropping) return;
+    setIsDropping(true);
+    try {
+      const bearer = await ownerBearer(services, session);
+      const res = await services.api.dropFromEvent(bearer, eventId);
+      if (res.status === "success") {
+        toast("Dropped from draft");
+        void navigate(tablesPath, { replace: true });
+      } else {
+        toast.error("Couldn’t drop from this draft.");
+      }
+    } finally {
+      setIsDropping(false);
+    }
+  }
 
   // A background poll must not reset the selected card or move cards the
   // drafter parked in the sideboard.
@@ -628,9 +650,14 @@ export function EventDraftPage(): ReactElement {
     <BuilderShell
       kind="deck"
       isNew={false}
-      backLabel="Lobby"
-      shelfPath={eventId ? `/events/${eventId}` : tablesPath}
-      name={phantom ? [liveEventTitle, phantom.label].join(" · ") : liveEventTitle}
+      backLabel="Tables"
+      shelfPath={tablesPath}
+      name={
+        phantom &&
+        phantom.label.trim().toLowerCase() !== liveEventTitle.trim().toLowerCase()
+          ? [liveEventTitle, phantom.label].join(" · ")
+          : liveEventTitle
+      }
       isDirty={false}
       isEmpty={poolMain.length === 0 && poolSide.length === 0}
       isSaving={isConfirming}
@@ -668,6 +695,15 @@ export function EventDraftPage(): ReactElement {
             >
               <span>{formatClock(secondsLeft)}</span>
             </Tooltip>
+          )}
+          {isSeated && (
+            <ActionButton
+              treatment="compact-form"
+              disabled={isDropping}
+              onClick={() => void handleDropFromDraft()}
+            >
+              {isDropping ? "Dropping…" : "Drop"}
+            </ActionButton>
           )}
         </>
       }

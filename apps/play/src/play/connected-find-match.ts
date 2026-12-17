@@ -176,6 +176,9 @@ export function useConnectedFindMatch(
 
   const [phase, setPhase] = useState<FindMatchSource["phase"]>("idle");
   const [failure, setFailure] = useState<string | null>(null);
+  const [ignoredClaimedRooms, setIgnoredClaimedRooms] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [search, setSearch] = useState<{
     intentId: string | null;
     since: number;
@@ -230,8 +233,10 @@ export function useConnectedFindMatch(
   });
   const entry = useMemo(
     () =>
-      queue.data ? activeEntry(queue.data, search?.intentId ?? null) : null,
-    [queue.data, search?.intentId],
+      queue.data
+        ? activeEntry(queue.data, search?.intentId ?? null, ignoredClaimedRooms)
+        : null,
+    [queue.data, search?.intentId, ignoredClaimedRooms],
   );
   // Keep the recovered match length through handoff, without reading again
   // once the server has claimed the seat.
@@ -309,12 +314,16 @@ export function useConnectedFindMatch(
   useEffect(() => {
     found.current = onFound;
   }, [onFound]);
+  const freshSearchRef = useRef(false);
+  freshSearchRef.current = search?.terms !== null;
   useEffect(() => {
     if (!matchedRoom || !owner || !services) return;
     let stopped = false;
+    const wasFreshSearch = freshSearchRef.current;
     setPhase("found");
     void (async () => {
       let ready = false;
+      let stale = false;
       for (let attempt = 0; attempt < READY_ATTEMPTS && !ready; attempt += 1) {
         try {
           const bearer = await ownerBearer(services, owner);
@@ -322,12 +331,22 @@ export function useConnectedFindMatch(
             bearer,
             matchedRoom,
           );
+          if (room.status === "fail") {
+            stale = true;
+            break;
+          }
           if (room.status !== "success") continue;
+          const roomState = room.data.room.state;
           const seat = room.data.slots.find(
             (slot) => slot.accountId === owner.accountId,
           );
-          if (seat?.ready) ready = true;
-          else {
+          if (roomState === "closed" || !seat) {
+            stale = true;
+            break;
+          }
+          if (roomState === "started" || seat.ready) {
+            ready = true;
+          } else {
             const sent = await services.api.roomControl(
               bearer,
               matchedRoom,
@@ -348,8 +367,17 @@ export function useConnectedFindMatch(
           );
         }
       }
-      if (!stopped)
-        found.current({ to: ready ? "table" : "room", roomId: matchedRoom });
+      if (stopped) return;
+      if (stale) {
+        setIgnoredClaimedRooms((prev) => new Set([...prev, matchedRoom]));
+        setSearch(null);
+        setPhase("idle");
+        if (wasFreshSearch) {
+          setFailure("That match closed before it could start. Try searching again.");
+        }
+        return;
+      }
+      found.current({ to: ready ? "table" : "room", roomId: matchedRoom });
     })();
     return () => {
       stopped = true;

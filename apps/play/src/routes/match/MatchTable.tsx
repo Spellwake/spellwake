@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { CastOffer } from "../../match/cast-draft";
+import { LoyaltyBadge } from "../../components/CardIcon";
 import { CardCounters, StatPair } from "./CardCounters";
 import { battlefieldCounters, battlefieldStats } from "../../match/battlefield-stats";
 import { inspectionAbilities } from "../../match/action-wiring";
@@ -37,6 +38,7 @@ import {
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { faceDownScryfallUrl } from "../../match/face-down-art";
 import {
   CARD_RATIO,
   handHitSlots,
@@ -682,6 +684,8 @@ export function MatchTable({
       if (urls.size >= 16) break;
       const url = faceOf(obj);
       if (url) urls.add(url);
+      const overlayUrl = faceDownScryfallUrl(obj.faceDown);
+      if (overlayUrl) urls.add(overlayUrl);
     }
     if (urls.size === 0) {
       if (roomReady && playmatsReady) setArtLoaded(true);
@@ -932,13 +936,18 @@ export function MatchTable({
         object?.identity.kind === "known"
           ? object.identity.characteristics
           : null;
+      const isFaceDownPermanent =
+        zone === "battlefield" && Boolean(object?.faceDown);
+      const faceDownOverlayUrl = isFaceDownPermanent
+        ? faceDownScryfallUrl(object?.faceDown)
+        : undefined;
       const faceUrl =
-        object && kind !== "back" && kind !== "library"
+        object && kind !== "back" && kind !== "library" && !isFaceDownPermanent
           ? faceOf(object)
           : undefined;
       return {
         key: placement.key,
-        visualIdentity: printed && object && zone !== "pile"
+        visualIdentity: printed && object && zone !== "pile" && !isFaceDownPermanent
           ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl]) : undefined,
         arrival: zone === "battlefield" && printed && object && entryRect && bounds &&
           resolvingCard?.identity.kind === "known" && resolvingCard.ownerSeatId === object.ownerSeatId &&
@@ -948,7 +957,7 @@ export function MatchTable({
         deck: cosmeticsOverride
           ? undefined
           : seatDecks.get(object?.ownerSeatId ?? placement.seatId),
-        kind,
+        kind: isFaceDownPermanent ? "back" : kind,
         zone: inFan ? "hand" : zone === "pile" ? "pile" : "battlefield",
         faceDown: zone === "pile" && !object && Boolean(placement.count),
         x: pending
@@ -965,6 +974,7 @@ export function MatchTable({
         rearRow: placement.rearRow,
         pileSeatId: zone === "pile" ? placement.seatId : undefined,
         faceUrl,
+        faceDownOverlayUrl,
         fallback: printed
           ? {
               name: printed.name,
@@ -1257,7 +1267,12 @@ export function MatchTable({
             ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
             : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
     // Identical tokens share a fan. Draw the readout once on the leading copy.
-    const permanent = zone === "battlefield" && !placement.opponentFan && kind === "card" ? object : null;
+    const permanent =
+      zone === "battlefield" &&
+      !placement.opponentFan &&
+      (kind === "card" || (kind === "back" && Boolean(object)))
+        ? object
+        : null;
     const stats = permanent && battlefieldStats(permanent);
     const counters = permanent && battlefieldCounters(permanent);
     const leading = !placement.group || placement.group[0] === object || !!object?.attachedTo;
@@ -1497,7 +1512,9 @@ export function MatchTable({
           {leading && (stats || counters?.value) && (
             <span className={s.powerToughness} aria-hidden="true">
               {stats && <StatPair stats={stats} />}
-              {counters?.value}
+              {counters?.valueName === "loyalty" && counters.value !== null
+                ? <LoyaltyBadge value={counters.value} />
+                : counters?.value}
             </span>
           )}
           {copies && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
@@ -1646,6 +1663,9 @@ export function MatchTable({
               <BoardSeatCrest
                 key={`seat-plate:${player.seatId}`}
                 player={player}
+                visibleObjects={snapshot.visibleObjects}
+                focusedSeatId={view.kind === "seat" ? view.seatId : snapshot.viewerSeatId}
+                seatNames={seatNames}
                 diameter={proj.width}
                 size={
                   view.kind === "overview" || proj.width < 84
@@ -1663,9 +1683,6 @@ export function MatchTable({
                 }}
                 canTarget={canTarget}
                 isTargeted={isTargeted}
-                visibleObjects={snapshot.visibleObjects}
-                focusedSeatId={view.kind === "seat" ? view.seatId : snapshot.viewerSeatId}
-                seatNames={seatNames}
                 ariaLabel={
                   canTarget
                     ? `${isTargeted ? "Remove target" : "Target"} ${isViewer ? "yourself" : name}`

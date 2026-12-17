@@ -13,9 +13,10 @@ export type ResolvedDeckLine = { line: DeckTextLine } & (
 );
 type Entry = z.infer<typeof deckEntrySchema>;
 
-/** Resolve each exact name/hint once, bounded to four requests; never choose an ambiguous row. */
+/** Resolve each exact name/hint once; batches plain names into /v1/cards/resolve-names when available. */
 export async function resolveDeckLines(
-  api: Pick<ApplicationApi, "cards" | "namedPrintings">,
+  api: Pick<ApplicationApi, "cards" | "namedPrintings"> &
+    Partial<Pick<ApplicationApi, "resolveCardNames">>,
   bearer: string,
   lines: readonly DeckTextLine[],
   signal?: AbortSignal,
@@ -51,11 +52,62 @@ export async function resolveDeckLines(
     ...new Map(lines.map((line) => [key(line), line])).entries(),
   ];
   const results = new Map<string, Lookup>();
+
+  // Batch plain-name lines (no printing or finish hint) into chunks of 150 so a
+  // 180-card Cube or 100-card Commander import takes 1–2 requests instead of 180.
+  const remaining: typeof pending = [];
+  if (typeof api.resolveCardNames === "function") {
+    const plainLines: typeof pending = [];
+    for (const entry of pending) {
+      const [, line] = entry;
+      if (!line.printingHint && !line.finishHint) plainLines.push(entry);
+      else remaining.push(entry);
+    }
+    const BATCH_SIZE = 150;
+    for (let offset = 0; offset < plainLines.length; offset += BATCH_SIZE) {
+      const chunk = plainLines.slice(offset, offset + BATCH_SIZE);
+      if (signal?.aborted) {
+        for (const [id] of chunk) results.set(id, { state: "unavailable" });
+        continue;
+      }
+      try {
+        const res = await api.resolveCardNames(
+          bearer,
+          chunk.map(([, line]) => line.name),
+          signal,
+        );
+        if (res.status === "success" && res.data.items.length === chunk.length) {
+          for (let i = 0; i < chunk.length; i += 1) {
+            const [id] = chunk[i]!;
+            const item = res.data.items[i]!;
+            if (item.state === "resolved" && item.definitionId) {
+              results.set(id, {
+                state: "resolved",
+                identity: { definitionId: item.definitionId, printingId: null },
+              });
+            } else if (item.state === "ambiguous") {
+              results.set(id, { state: "ambiguous" });
+            } else {
+              results.set(id, { state: "missing" });
+            }
+          }
+          continue;
+        }
+      } catch {
+        console.warn("deck_resolution code=batch_lookup_fallback");
+      }
+      // Fallback to per-card lookup if batch endpoint is unavailable.
+      remaining.push(...chunk);
+    }
+  } else {
+    remaining.push(...pending);
+  }
+
   let cursor = 0;
   await Promise.all(
-    Array.from({ length: Math.min(4, pending.length) }, async () => {
-      while (cursor < pending.length) {
-        const item = pending[cursor++];
+    Array.from({ length: Math.min(4, remaining.length) }, async () => {
+      while (cursor < remaining.length) {
+        const item = remaining[cursor++];
         if (!item) continue;
         const [id, line] = item;
         if (signal?.aborted) {

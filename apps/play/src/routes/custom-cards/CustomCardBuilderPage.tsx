@@ -1848,7 +1848,24 @@ export function CustomCardBuilderPage({
                         treatment="compact-form"
                         placeholder={layoutGuide.typePlaceholder}
                         value={activeFace.typeLine}
-                        onValueChange={(typeLine) => updateFace({ typeLine })}
+                        onValueChange={(typeLine) => {
+                          const lower = typeLine.toLowerCase();
+                          const keepsPt =
+                            lower.includes("creature") ||
+                            lower.includes("vehicle") ||
+                            lower.includes("spacecraft") ||
+                            layout === "station" ||
+                            layout === "prototype" ||
+                            layout === "leveler";
+                          updateFace({
+                            typeLine,
+                            ...(!keepsPt ? { power: null, toughness: null } : {}),
+                            ...(!lower.includes("planeswalker") && layout !== "planeswalker"
+                              ? { loyalty: null }
+                              : {}),
+                            ...(!lower.includes("battle") ? { defense: null } : {}),
+                          });
+                        }}
                         onBlur={() => {
                           const normalized = normalizeTypeLine(
                             activeFace.typeLine,

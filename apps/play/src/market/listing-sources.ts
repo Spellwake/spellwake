@@ -490,13 +490,14 @@ export function readWhole(text: string): number | null | "invalid" {
 
 /**
  * Macro v5 Marketplace seller-deducted 3% coin burn:
- * exempt when unit price < 25 coins or total < 34 coins; Direct Trades are 0%.
+ * exempt when unit price < 25 coins; otherwise ceil(total * 3 / 100) matching
+ * app.marketplace_fee_coins(unit_price, order_total). Direct Trades are 0%.
  */
 export function marketplaceFeeCoins(quantity: number, total: number): number {
   if (quantity <= 0 || total <= 0) return 0;
   const unitPrice = Math.floor(total / quantity);
-  if (unitPrice < 25 || total < 34) return 0;
-  return Math.floor((total * 3) / 100);
+  if (unitPrice < 25) return 0;
+  return Math.ceil((total * 3) / 100);
 }
 
 /** What is wrong with a listing's terms, field by field, or nulls when they can be sent. */

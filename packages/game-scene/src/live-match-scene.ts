@@ -183,6 +183,8 @@ export type LiveSceneCard = {
   } | undefined;
   /** Dynamic card face image URL from catalogue/Scryfall, loaded on demand. */
   faceUrl?: string | undefined;
+  /** Optional translucent Scryfall reminder-token image layered over a face-down card back (e.g. Manifest / Morph / Disguise). */
+  faceDownOverlayUrl?: string | undefined;
   /** Text fallback when faceUrl is absent or unavailable. */
   fallback?: LiveCardFallback | undefined;
   /** Active interaction highlight rim rendered directly in 3D. */
@@ -743,6 +745,9 @@ type CardActor = {
   frontFilmLayer: THREE.Mesh | null;
   faceMesh: THREE.Mesh;
   faceMaterial: THREE.MeshStandardMaterial;
+  faceDownOverlayMesh: THREE.Mesh | null;
+  faceDownOverlayMaterial: THREE.MeshStandardMaterial | null;
+  faceDownOverlayUrl: string;
   rimMesh: THREE.Mesh;
   sourceGlow: THREE.Mesh;
   raised: boolean;
@@ -950,6 +955,12 @@ export function mountLiveMatchScene(
       .clone()
       .rotateY(Math.PI)
       .translate(0, 0, -0.0096 * CARD_THICKNESS_SCALE),
+  );
+  const faceDownOverlayGeo = ownGeo(
+    faceGeo
+      .clone()
+      .rotateY(Math.PI)
+      .translate(0, 0, -0.0295 * CARD_THICKNESS_SCALE),
   );
   const stockGeo = ownGeo(createCardStockGeometry(cardShape, "table"));
   const sleeveGeos = createSoftSleeveGeometries("table");
@@ -2033,6 +2044,9 @@ export function mountLiveMatchScene(
       surfaceId,
       faceMesh,
       faceMaterial,
+      faceDownOverlayMesh: null,
+      faceDownOverlayMaterial: null,
+      faceDownOverlayUrl: "",
       rimMesh,
       raised: false,
       hoverAge: 1,
@@ -2782,6 +2796,73 @@ export function mountLiveMatchScene(
       if (actor.frontFilmLayer && actor.frontFilmLayer.visible !== !faceDown) {
         actor.frontFilmLayer.visible = !faceDown;
         layersDirty = true;
+      }
+
+      const nextOverlayUrl = faceDown && !empty && card.faceDownOverlayUrl
+        ? card.faceDownOverlayUrl
+        : "";
+      if (actor.faceDownOverlayUrl !== nextOverlayUrl) {
+        actor.faceDownOverlayUrl = nextOverlayUrl;
+        if (!nextOverlayUrl) {
+          if (actor.faceDownOverlayMesh) {
+            actor.faceDownOverlayMesh.visible = false;
+          }
+        } else {
+          if (!actor.faceDownOverlayMesh || !actor.faceDownOverlayMaterial) {
+            const overlayMat = ownMat(
+              new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.64,
+                depthWrite: false,
+                roughness: 0.62,
+                metalness: 0,
+                envMapIntensity: 0.16,
+                polygonOffset: true,
+                polygonOffsetFactor: -3,
+                polygonOffsetUnits: -3,
+              }),
+            );
+            const overlayMesh = new THREE.Mesh(faceDownOverlayGeo, overlayMat);
+            overlayMesh.renderOrder = 4;
+            overlayMesh.visible = false;
+            actor.group.add(overlayMesh);
+            actor.faceDownOverlayMaterial = overlayMat;
+            actor.faceDownOverlayMesh = overlayMesh;
+          }
+          const bindOverlay = (texture: THREE.Texture | null): void => {
+            if (
+              !texture ||
+              lifetime.disposed ||
+              actors.get(actor.key) !== actor ||
+              actor.faceDownOverlayUrl !== nextOverlayUrl ||
+              !actor.faceDownOverlayMaterial ||
+              !actor.faceDownOverlayMesh
+            ) {
+              return;
+            }
+            actor.faceDownOverlayMaterial.map = texture;
+            actor.faceDownOverlayMaterial.needsUpdate = true;
+            actor.faceDownOverlayMesh.visible = actor.faceDown && actor.group.visible;
+            materialsChanged = true;
+            scheduleRender();
+          };
+          const cachedOverlay = urlTextures.get(nextOverlayUrl);
+          if (cachedOverlay) {
+            urlTextures.delete(nextOverlayUrl);
+            urlTextures.set(nextOverlayUrl, cachedOverlay);
+            bindOverlay(cachedOverlay);
+          } else {
+            actor.faceDownOverlayMesh.visible = false;
+            void loadFaceTexture(nextOverlayUrl).then(bindOverlay);
+          }
+        }
+      } else if (actor.faceDownOverlayMesh) {
+        actor.faceDownOverlayMesh.visible =
+          Boolean(nextOverlayUrl) &&
+          actor.faceDown &&
+          !empty &&
+          Boolean(actor.faceDownOverlayMaterial?.map);
       }
 
       // The same pile can reveal successive copies of one scan with different finishes.

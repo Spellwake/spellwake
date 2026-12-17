@@ -265,19 +265,80 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
     combine: (results) =>
       new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
   });
+  const inviteEventIds = useMemo(
+    () =>
+      enrichDetails
+        ? [
+            ...new Set(
+              sent
+                .filter(
+                  (update) =>
+                    update.kind === "game-invite" && Boolean(update.eventId),
+                )
+                .map((update) => update.eventId!),
+            ),
+          ]
+        : [],
+    [enrichDetails, sent],
+  );
+  const inviteDetails = useQueries({
+    queries: inviteEventIds.map((eventId) => ({
+      queryKey: ["update-event-invite", owner?.accountId, eventId],
+      enabled: enrichDetails && !!owner && !!services,
+      staleTime: 30_000,
+      retry: 0,
+      queryFn: async ({
+        signal,
+      }: {
+        signal: AbortSignal;
+      }): Promise<readonly [string, { endedLabel: string | null; title: string | null }] | null> => {
+        if (!owner || !services) return null;
+        const preview = await services.tableInvites
+          .preview({ eventId, inviteCode: null }, signal)
+          .catch(() => undefined);
+        if (preview === undefined) return null;
+        if (preview === null) {
+          return [eventId, { endedLabel: "Ended", title: null }];
+        }
+        if (preview.state === "full") {
+          return [eventId, { endedLabel: "Table full", title: null }];
+        }
+        if (preview.state === "seated") {
+          return [eventId, { endedLabel: "Joined", title: null }];
+        }
+        if (preview.state === "available") {
+          return [eventId, { endedLabel: null, title: preview.event.title }];
+        }
+        return [eventId, { endedLabel: "Ended", title: null }];
+      },
+    })),
+    combine: (results) =>
+      new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
+  });
   const list = useMemo(
     () =>
       sent.map((update) => {
         const base = named(update, names);
         const soldText =
           base.kind === "sold" ? soldDetails.get(base.sourceRef) : undefined;
+        const inviteInfo =
+          base.kind === "game-invite" && base.eventId
+            ? inviteDetails.get(base.eventId)
+            : undefined;
+        const inviteText =
+          inviteInfo?.title && base.fromId && names.has(base.fromId)
+            ? `${names.get(base.fromId)} invited you to ${inviteInfo.title}`
+            : undefined;
         return {
           ...base,
-          ...(soldText ? { text: soldText } : {}),
+          ...(soldText ? { text: soldText } : inviteText ? { text: inviteText } : {}),
+          ...(inviteInfo?.endedLabel
+            ? { inviteStatusLabel: inviteInfo.endedLabel }
+            : {}),
           isNew: update.isNew || shownNew.has(update.id),
         };
       }),
-    [sent, names, soldDetails, shownNew],
+    [sent, names, soldDetails, inviteDetails, shownNew],
   );
   const refetch = read.refetch;
   const markSeen = useCallback(() => {

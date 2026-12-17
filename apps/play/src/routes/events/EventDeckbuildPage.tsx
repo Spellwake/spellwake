@@ -413,10 +413,16 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     queryKey: ["limited-basic-land-defs", session?.accountId],
     enabled: Boolean(!match && !isBetweenRounds && session && services),
     staleTime: 30 * 60_000,
-    queryFn: async ({ signal }): Promise<Partial<Record<BasicSymbol, string>>> => {
-      if (!session || !services) return {};
+    queryFn: async ({
+      signal,
+    }): Promise<{
+      defs: Partial<Record<BasicSymbol, string>>;
+      faces: Map<string, string>;
+    }> => {
+      if (!session || !services) return { defs: {}, faces: new Map() };
       const bearer = await ownerBearer(services, session);
-      const out: Partial<Record<BasicSymbol, string>> = {};
+      const defs: Partial<Record<BasicSymbol, string>> = {};
+      const faces = new Map<string, string>();
       await Promise.all(
         BASIC_LANDS.map(async (land) => {
           const res = await services.api.searchCardsRich(
@@ -428,13 +434,17 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
           const exact = res.data.items.find(
             (item) => item.name.toLowerCase() === land.name.toLowerCase(),
           );
-          if (exact) out[land.symbol] = exact.definitionId;
+          if (exact) {
+            defs[land.symbol] = exact.definitionId;
+            if (exact.imageUrl) faces.set(land.name, exact.imageUrl);
+          }
         }),
       );
-      return out;
+      return { defs, faces };
     },
   });
-  const basicDefIds = basicDefIdsQuery.data ?? {};
+  const basicDefIds = basicDefIdsQuery.data?.defs ?? {};
+  const defaultBasicFaces = basicDefIdsQuery.data?.faces;
 
   const [section, setSection] = useState<LimitedSection>("main");
   const [view, setView] = useState<ViewMode>("list");
@@ -446,7 +456,25 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
   const [quantityError, setQuantityError] = useState<string | null>(null);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
+  const [isDropping, setIsDropping] = useState(false);
   const autoSubmittedRef = useRef(false);
+
+  const handleDropFromEvent = async (): Promise<void> => {
+    if (!services || !session || !eventId || isDropping) return;
+    setIsDropping(true);
+    try {
+      const bearer = await ownerBearer(services, session);
+      const res = await services.api.dropFromEvent(bearer, eventId);
+      if (res.status === "success") {
+        toast("Dropped from event");
+        void navigate(tablesPath, { replace: true });
+      } else {
+        toast.error("Couldn’t drop from this event.");
+      }
+    } finally {
+      setIsDropping(false);
+    }
+  };
   const accountDefaults = useAccountDefaultSelection();
   const [appearanceOverride, setAppearanceOverride] =
     useState<DefaultSelection | null>(null);
@@ -468,9 +496,15 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     return () => window.clearInterval(timer);
   }, [secondsLeft === null]);
 
+  const effectiveBasicFaces = useMemo(() => {
+    const merged = new Map<string, string>(defaultBasicFaces);
+    for (const [name, url] of registeredFaces) merged.set(name, url);
+    return merged;
+  }, [defaultBasicFaces, registeredFaces]);
+
   const allBasicSearchRows = useMemo(
-    () => buildBasicSearchRows(basicPrintings, registeredFaces),
-    [basicPrintings, registeredFaces],
+    () => buildBasicSearchRows(basicPrintings, effectiveBasicFaces),
+    [basicPrintings, effectiveBasicFaces],
   );
   const filteredBasicRows = useMemo(() => {
     const q = basicQuery.trim().toLowerCase();
@@ -1024,7 +1058,16 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
 
   const pageTitle =
     match ? match.title : editing ? `Edit deck for Round ${editing.round + 1}` : liveEventTitle
-        ? [liveEventTitle, phantom?.label, "Deckbuild"].filter(Boolean).join(" · ")
+        ? [
+            liveEventTitle,
+            phantom?.label &&
+            phantom.label.trim().toLowerCase() !== liveEventTitle.trim().toLowerCase()
+              ? phantom.label
+              : null,
+            "Deckbuild",
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : isCommanderCube
           ? "Commander Limited Deckbuild"
           : "Limited Deckbuild";
@@ -1100,6 +1143,15 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             >
               <span>{formatClock(secondsLeft)}</span>
             </Tooltip>
+          )}
+          {!match && !isBetweenRounds && eventId && (
+            <ActionButton
+              treatment="compact-form"
+              disabled={isDropping || isSubmitting}
+              onClick={() => void handleDropFromEvent()}
+            >
+              {isDropping ? "Dropping…" : "Drop"}
+            </ActionButton>
           )}
         </>
       }

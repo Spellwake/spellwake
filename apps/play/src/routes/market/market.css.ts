@@ -1635,6 +1635,7 @@ export const splitHeader = style({
   flexDirection: "column",
   gap: "5px",
   minWidth: 0,
+  paddingRight: "36px",
 });
 
 export const splitTitle = style({
