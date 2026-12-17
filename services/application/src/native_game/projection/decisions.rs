@@ -550,7 +550,8 @@ impl Projection<'_, '_> {
         let labels = objects
             .iter()
             .map(|handle| {
-                Ok(PlayerOption {
+                Ok(PlayerOrderLabel {
+                    oracle_text: None,
                     handle: handle.clone(),
                     label: self.object_label(handle)?,
                 })
@@ -1067,7 +1068,7 @@ impl Projection<'_, '_> {
                     let label = self.display.object(card, program)?.characteristics.name;
                     let option = self.option(NativeReference::Object(*id), label)?;
                     objects.push(option.handle.clone());
-                    labels.push(option);
+                    labels.push(option.into());
                 }
                 (
                     DecisionKind::LinkedReturnOrder,
@@ -1246,7 +1247,7 @@ impl Projection<'_, '_> {
                     let label = self.display.token_preview(preview)?;
                     let handle = self.issue(NativeReference::TokenMember(preview.member))?;
                     objects.push(handle.clone());
-                    labels.push(PlayerOption { handle, label });
+                    labels.push(PlayerOption { handle, label }.into());
                 }
                 (
                     DecisionKind::TimestampOrder,
@@ -1300,7 +1301,8 @@ impl Projection<'_, '_> {
                     if source.execution().waiting_delayed_copy_trigger(*id) {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
-                        labels.push(PlayerOption {
+                        labels.push(PlayerOrderLabel {
+                            oracle_text: None,
                             handle,
                             label: "Delayed sacrifice".into(),
                         });
@@ -1309,7 +1311,8 @@ impl Projection<'_, '_> {
                     if source.execution().waiting_emblem_trigger(*id).is_some() {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
-                        labels.push(PlayerOption {
+                        labels.push(PlayerOrderLabel {
+                            oracle_text: None,
                             handle,
                             label: "Emblem ability".into(),
                         });
@@ -1319,7 +1322,8 @@ impl Projection<'_, '_> {
                     {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
-                        labels.push(PlayerOption {
+                        labels.push(PlayerOrderLabel {
+                            oracle_text: None,
                             handle,
                             label: if beneficiary.is_some() {
                                 "Combat damage: become monarch"
@@ -1333,7 +1337,8 @@ impl Projection<'_, '_> {
                     if source.execution().waiting_speed_trigger(*id).is_some() {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
-                        labels.push(PlayerOption {
+                        labels.push(PlayerOrderLabel {
+                            oracle_text: None,
                             handle,
                             label: "Increase speed".into(),
                         });
@@ -1351,7 +1356,11 @@ impl Projection<'_, '_> {
                     };
                     let handle = self.issue(NativeReference::Trigger(*id))?;
                     objects.push(handle.clone());
-                    labels.push(PlayerOption { handle, label });
+                    labels.push(PlayerOrderLabel {
+                        handle,
+                        label,
+                        oracle_text: instance.oracle_text().map(ToString::to_string),
+                    });
                 }
                 (
                     DecisionKind::OrderTriggers,
@@ -1388,7 +1397,7 @@ impl Projection<'_, '_> {
                                         .iter()
                                         .map(|option| option.handle.clone())
                                         .collect(),
-                                    labels: options,
+                                    labels: options.into_iter().map(Into::into).collect(),
                                 },
                             )
                         } else {
@@ -1503,7 +1512,7 @@ impl Projection<'_, '_> {
                                     .iter()
                                     .map(|option| option.handle.clone())
                                     .collect(),
-                                labels,
+                                labels: labels.into_iter().map(Into::into).collect(),
                             },
                         )
                     }

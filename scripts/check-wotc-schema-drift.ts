@@ -39,12 +39,20 @@ export interface UpstreamWotcSnapshot {
 
 export interface WotcDriftReport {
   readonly newCreatureTypes: readonly string[];
+  readonly ignoredNonConstructedCreatureTypes?: readonly string[];
+  readonly unreleasedCreatureTypes?: readonly string[];
   readonly newManaSymbols: readonly string[];
   readonly newKeywords: readonly string[];
   readonly newFoilPromoTypes: readonly string[];
   readonly newLayouts: readonly string[];
   readonly requiresEngineeringAction: boolean;
   readonly requiresTrivialPr: boolean;
+}
+
+export interface CreatureTypeFilterResult {
+  readonly actionable: readonly string[];
+  readonly ignoredNonConstructed: readonly string[];
+  readonly unreleased: readonly string[];
 }
 
 export const KNOWN_CARD_LAYOUTS = new Set([
@@ -419,6 +427,69 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await resp.json()) as T;
 }
 
+/**
+ * Filter Scryfall `/catalog/creature-types` candidates that are absent from the effective
+ * Wizards Comprehensive Rules (`205.3m`) down to genuinely actionable drift.
+ *
+ * Scryfall's catalog includes silver-bordered / Un-set subtypes, challenge-deck memorabilia,
+ * promo/legacy tokens carrying retired types (e.g. `Naga`, `Rukh`), and unreleased future
+ * spoilers whose Comprehensive Rules update is not yet effective. Only subtypes appearing on
+ * at least one already-released, constructed-legal card represent actionable CR drift.
+ */
+export async function filterActionableCreatureTypes(
+  candidates: readonly string[],
+  fetchFn: typeof fetch = fetch,
+  todayIso: string = new Date().toISOString().slice(0, 10),
+): Promise<CreatureTypeFilterResult> {
+  const actionable: string[] = [];
+  const ignoredNonConstructed: string[] = [];
+  const unreleased: string[] = [];
+
+  for (const creatureType of candidates) {
+    const query = `t:"${creatureType.replaceAll('"', '\\"')}" (f:vintage OR f:commander OR f:legacy OR f:modern OR f:pioneer OR f:standard OR f:pauper)`;
+    const url = `https://api.scryfall.com/cards/search?order=released&dir=asc&q=${encodeURIComponent(query)}`;
+    const resp = await fetchFn(url, {
+      headers: {
+        "User-Agent": "SpellwakeDriftDetector/1.0 (+https://spellwake.com)",
+        Accept: "application/json",
+      },
+    });
+    if (resp.status === 404) {
+      const errBody = (await resp.json().catch(() => null)) as { code?: string } | null;
+      if (errBody?.code === "not_found") {
+        ignoredNonConstructed.push(creatureType);
+        continue;
+      }
+      throw new Error(`GET ${url} returned unexpected 404 payload`);
+    }
+    if (!resp.ok) {
+      throw new Error(`GET ${url} failed with HTTP ${resp.status}`);
+    }
+    const payload = (await resp.json()) as {
+      data?: Array<{ released_at?: string }>;
+    };
+    const cards = payload.data ?? [];
+    if (cards.length === 0) {
+      ignoredNonConstructed.push(creatureType);
+      continue;
+    }
+    const hasReleasedCard = cards.some(
+      (c) => typeof c.released_at === "string" && c.released_at.length >= 10 && c.released_at.slice(0, 10) <= todayIso,
+    );
+    if (hasReleasedCard) {
+      actionable.push(creatureType);
+    } else {
+      unreleased.push(creatureType);
+    }
+  }
+
+  return {
+    actionable: actionable.sort(),
+    ignoredNonConstructed: ignoredNonConstructed.sort(),
+    unreleased: unreleased.sort(),
+  };
+}
+
 if (import.meta.main) {
   const dispatchAlerts = process.argv.includes("--dispatch-alerts");
   const repoRoot = resolve(import.meta.dir, "..");
@@ -433,7 +504,7 @@ if (import.meta.main) {
     ),
   ]);
 
-  const report = diffWotcSnapshots(repo, {
+  const rawReport = diffWotcSnapshots(repo, {
     creatureTypes: creatureCat.data,
     keywordAbilities: kwAbilities.data,
     keywordActions: kwActions.data,
@@ -441,6 +512,23 @@ if (import.meta.main) {
     foilPromoTypes: enums.data.card?.promoTypes ?? [],
     layouts: enums.data.card?.layout ?? [],
   });
+
+  const filteredCreatures =
+    rawReport.newCreatureTypes.length > 0
+      ? await filterActionableCreatureTypes(rawReport.newCreatureTypes)
+      : { actionable: [], ignoredNonConstructed: [], unreleased: [] };
+
+  const report: WotcDriftReport = {
+    ...rawReport,
+    newCreatureTypes: filteredCreatures.actionable,
+    ignoredNonConstructedCreatureTypes: filteredCreatures.ignoredNonConstructed,
+    unreleasedCreatureTypes: filteredCreatures.unreleased,
+    requiresEngineeringAction:
+      filteredCreatures.actionable.length > 0 ||
+      rawReport.newKeywords.length > 0 ||
+      rawReport.newFoilPromoTypes.length > 0 ||
+      rawReport.newLayouts.length > 0,
+  };
 
   console.log(JSON.stringify(report, null, 2));
 

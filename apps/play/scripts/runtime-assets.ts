@@ -269,6 +269,9 @@ export const runtimeAssets = [
   "rooms/druids-circle/manifest.json",
   "rooms/druids-circle/table.glb",
   "rooms/druids-circle/vault.hdr",
+  "rooms/floating-islands/manifest.json",
+  "rooms/floating-islands/table.glb",
+  "rooms/floating-islands/vault.hdr",
   "rooms/frostpine-refuge/manifest.json",
   "rooms/frostpine-refuge/table.glb",
   "rooms/frostpine-refuge/vault.hdr",
@@ -281,5 +284,8 @@ export const runtimeAssets = [
   "rooms/the-glasshouse/manifest.json",
   "rooms/the-glasshouse/table.glb",
   "rooms/the-glasshouse/vault.hdr",
+  "rooms/vampire-study/manifest.json",
+  "rooms/vampire-study/table.glb",
+  "rooms/vampire-study/vault.hdr",
   ...playmatRuntimeAssets,
 ] as const;

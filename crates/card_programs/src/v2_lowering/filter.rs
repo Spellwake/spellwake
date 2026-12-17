@@ -13461,12 +13461,27 @@ pub(crate) fn lower_spell_filter(
                         }
                     }
                     v2::SubjectRef::Player(
+                        p @ (v2::PlayerRef::You
+                        | v2::PlayerRef::AnyOpponent
+                        | v2::PlayerRef::EachOpponent
+                        | v2::PlayerRef::TargetOpponent),
+                    ) => {
+                        let rel = match p {
+                            v2::PlayerRef::You => PlayerRelation::Controller,
+                            v2::PlayerRef::AnyOpponent
+                            | v2::PlayerRef::EachOpponent
+                            | v2::PlayerRef::TargetOpponent => PlayerRelation::Opponent,
+                            _ => unreachable!(),
+                        };
+                        SpellTargetShape::TargetingPlayerRelation {
+                            player: rel,
+                            single_target_only: single_only,
+                        }
+                    }
+                    v2::SubjectRef::Player(
                         v2::PlayerRef::AnyPlayer
-                        | v2::PlayerRef::You
                         | v2::PlayerRef::EachPlayer
                         | v2::PlayerRef::TargetPlayer
-                        | v2::PlayerRef::TargetOpponent
-                        | v2::PlayerRef::AnyOpponent
                         | v2::PlayerRef::ThatPlayer,
                     ) => {
                         if single_only {
@@ -13522,6 +13537,10 @@ pub(crate) fn lower_spell_filter(
                             SpellTargetShape::TargetingOnlySource
                                 | SpellTargetShape::TargetingOnlyPlayer
                                 | SpellTargetShape::TargetingOnlyObject(_)
+                                | SpellTargetShape::TargetingPlayerRelation {
+                                    single_target_only: true,
+                                    ..
+                                }
                                 | SpellTargetShape::TargetingPlayerOrObject {
                                     single_target_only: true,
                                     ..

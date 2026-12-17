@@ -1515,7 +1515,7 @@ mod tests {
                 DecisionKind::OrderTriggers,
                 PlayerDomain::Ordering {
                     objects: vec![h(1101), h(1102)],
-                    labels: vec![opt1.clone(), opt2.clone()],
+                    labels: vec![opt1.clone().into(), opt2.clone().into()],
                 },
             ),
             (

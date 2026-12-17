@@ -1,3 +1,4 @@
+import { parsePublicConfiguration } from "../src/lib/public-config";
 import {
   assetPublicationErrors,
   type AssetScope,
@@ -15,33 +16,47 @@ export function releaseErrors(
         "APPLE_CERTIFICATE",
         "APPLE_CERTIFICATE_PASSWORD",
         "APPLE_SIGNING_IDENTITY",
-        "APPLE_DEVELOPMENT_TEAM",
-        "IOS_CERTIFICATE",
-        "IOS_CERTIFICATE_PASSWORD",
-        "IOS_MOBILE_PROVISION",
         "WINDOWS_AZURE_CLIENT_ID",
         "WINDOWS_AZURE_TENANT_ID",
         "WINDOWS_AZURE_SUBSCRIPTION_ID",
         "WINDOWS_SIGNING_ENDPOINT",
         "WINDOWS_SIGNING_ACCOUNT",
         "WINDOWS_SIGNING_PROFILE",
-        "ANDROID_KEYSTORE_BASE64",
-        "ANDROID_STORE_PASSWORD",
-        "ANDROID_KEY_ALIAS",
-        "ANDROID_KEY_PASSWORD",
         "APPLE_API_KEY",
         "APPLE_API_ISSUER",
         "APPLE_API_PRIVATE_KEY",
       ]
     : [];
   if (publish) {
-    required.push(
-      "GOOGLE_PLAY_SERVICE_ACCOUNT",
-      "RENDER_WEB_DEPLOY_HOOK",
-      "WEB_RELEASE_URL",
-    );
+    required.push("RENDER_WEB_DEPLOY_HOOK", "WEB_RELEASE_URL");
   }
   const errors: string[] = [];
+  if (signed) {
+    required.push("SPELLWAKE_UPDATER_PUBLIC_KEY");
+    if (environment.UPDATER_SIGNING_CONFIGURED !== "true")
+      errors.push("Missing release setting: TAURI_SIGNING_PRIVATE_KEY");
+  }
+  // Unconfigured builds are useful for local packaging rehearsals. A distributed
+  // client needs both endpoints and a public key to reach account entry.
+  const client = parsePublicConfiguration(environment);
+  if (client.status === "invalid" || (publish && client.status !== "ready")) {
+    errors.push(
+      "Configure VITE_SUPABASE_URL, VITE_APPLICATION_API_URL and VITE_SUPABASE_PUBLISHABLE_KEY together.",
+    );
+  } else if (publish && client.status === "ready") {
+    for (const origin of [client.config.authOrigin, client.config.apiOrigin]) {
+      const url = new URL(origin);
+      if (
+        url.protocol !== "https:" ||
+        /(^|\.)localhost\.?$|^127\.|^\[::1\]$/.test(url.hostname)
+      ) {
+        errors.push(
+          "Published native apps require non-loopback HTTPS account and API origins.",
+        );
+        break;
+      }
+    }
+  }
   if ((signed || publish) && environment.GITHUB_REF !== "refs/heads/main") {
     errors.push(
       "Signed distribution runs must use main after dev and staging promotion.",

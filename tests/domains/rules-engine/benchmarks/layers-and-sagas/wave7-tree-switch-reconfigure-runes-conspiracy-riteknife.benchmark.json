@@ -4,11 +4,6 @@
   "title": "Wave 7 Layers & Attachments: Tree of Perdition P/T Switch, Reconfigure under Dress Down, Rune of Might + Dress Down Timestamps, Conspiracy vs Arcane Adaptation, Rakdos Riteknife GrantingSource",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -38,7 +33,7 @@
   },
   "provenance": {
     "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
-    "scope_notes": "Covers the specified initial states and checkpoints for tree-of-perdition-switched-layer-7b-then-7d, reconfigure-lizard-blades-stays-attached-under-dress-down, rune-of-might-granted-trample-removed-by-later-dress-down, conspiracy-replaces-creature-types-whereas-arcane-adaptation-adds, rakdos-riteknife-blood-counter-on-equipment."
+    "scope_notes": "Covers 5 live GameState layers-and-sagas scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "abilities.granting-source",
@@ -261,7 +256,7 @@
       ],
       "invariants": [
         {
-          "id": "tree-of-perdition-switched-layer-7b-then-7d",
+          "id": "tree-of-perdition-switched-layer-7b-then-7d-cr-outcome",
           "rules": [
             "119.5",
             "613.4b",
@@ -355,7 +350,7 @@
       ],
       "invariants": [
         {
-          "id": "reconfigure-lizard-blades-stays-attached-under-dress-down",
+          "id": "reconfigure-lizard-blades-stays-attached-under-dress-down-cr-outcome",
           "rules": [
             "301.5c",
             "613.1d",
@@ -467,7 +462,7 @@
       ],
       "invariants": [
         {
-          "id": "rune-of-might-granted-trample-removed-by-later-dress-down",
+          "id": "rune-of-might-granted-trample-removed-by-later-dress-down-cr-outcome",
           "rules": [
             "613.1f",
             "613.4c",
@@ -552,7 +547,7 @@
       ],
       "invariants": [
         {
-          "id": "conspiracy-replaces-creature-types-whereas-arcane-adaptation-adds",
+          "id": "conspiracy-replaces-creature-types-whereas-arcane-adaptation-adds-cr-outcome",
           "rules": [
             "205.3m",
             "613.1d"
@@ -646,7 +641,7 @@
       ],
       "invariants": [
         {
-          "id": "rakdos-riteknife-blood-counter-on-equipment",
+          "id": "rakdos-riteknife-blood-counter-on-equipment-cr-outcome",
           "rules": [
             "201.5"
           ],
@@ -654,5 +649,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

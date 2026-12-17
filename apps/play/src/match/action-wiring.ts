@@ -101,20 +101,10 @@ const PLOT_TEXT_RE = /\bplot\b/i;
 const SUSPEND_TEXT_RE = /\bsuspend\s+\d+/i;
 const DISCARD_SPECIAL_RE =
   /\byou may discard [^.\n]+ any time you could cast an instant\b/i;
-const HAND_ACTIVATION_RE =
-  /^(?:channel|bloodrush|reinforce|forecast)\b|^[^:\n]*(?:discard (?:this card|~)|from your hand)[^:\n]*:|activate [^.\n]*\bfrom your hand\b/im;
 const LAND_ENTRY_COLOR_RE =
   /as\s+[^.\n]+\s+enters[^.\n]*,\s*choose\s+a\s+color/i;
 const LAND_ENTRY_REVEAL_RE =
   /as\s+[^.\n]+\s+enters[^.\n]*,\s*you\s+may\s+reveal\b/i;
-
-const TARGET_LABEL_RE = /\btarget\b/i;
-const MULTI_TARGET_LABEL_RE =
-  /\b(two|three|four|five|any number of|up to \w+)\s+target\b|\btarget\b[^.]+\band\b[^.]+\btarget\b/i;
-const X_COST_RE = /\{X\}|^[+-]?X\s*:/i;
-const LOYALTY_X_RE = /^[+-]?X\s*:/i;
-const COST_OBJECT_LABEL_RE =
-  /\b(sacrifice|exile|tap\s+an?\s+untapped|discard\s+a|return\s+a)\b[^:]*:/i;
 
 /** Look up the zoneType of an object from the current snapshot. */
 export function resolveObjectZoneType(
@@ -390,7 +380,7 @@ export function classifyAbility(
         action: buildActivateManaAction(object.handle, ability.handle),
       };
     case "cycling":
-      if (X_COST_RE.test(ability.label)) {
+      if (ability.input?.chosenX) {
         return { kind: "cycle-x" };
       }
       return {
@@ -413,10 +403,11 @@ export function classifyAbility(
     case "tap-chosen-permanent":
       return {
         kind: "cost-objects",
-        needsTarget: TARGET_LABEL_RE.test(ability.label),
+        needsTarget: ability.input?.needsTarget ?? false,
       };
     case "activated-untargeted":
-      if (X_COST_RE.test(ability.label)) {
+      if (ability.input?.selectedCost) return { kind: "cost-objects", needsTarget: false };
+      if (ability.input?.chosenX || ability.input?.loyaltyX) {
         return { kind: "untargeted-x" };
       }
       return {
@@ -427,36 +418,10 @@ export function classifyAbility(
         ),
       };
     case "activated": {
-      const label = ability.label;
-      const isPlaneswalker =
-        object.publicProperties?.cardTypes.includes("planeswalker") ?? false;
-      const hasTarget = TARGET_LABEL_RE.test(label);
-      const hasX = X_COST_RE.test(label);
-
-      if (isPlaneswalker && LOYALTY_X_RE.test(label) && hasTarget) {
-        return { kind: "loyalty-x" };
-      }
-      if (COST_OBJECT_LABEL_RE.test(label)) {
-        return { kind: "cost-objects", needsTarget: hasTarget };
-      }
-      // The native projection distinguishes BodyTarget::None with its own
-      // activated-untargeted kind, even when both display strings are generic.
-      if (hasTarget || /^(?:[+−-]\w+: )?Activated ability$/i.test(label)) {
-        return {
-          kind: "target",
-          multi: MULTI_TARGET_LABEL_RE.test(label),
-        };
-      }
-      if (hasX) {
-        return { kind: "untargeted-x" };
-      }
-      return {
-        kind: "direct",
-        action: buildActivateUntargetedAbilityAction(
-          object.handle,
-          ability.handle,
-        ),
-      };
+      const input = ability.input;
+      if (input?.loyaltyX && input.needsTarget) return { kind: "loyalty-x" };
+      if (input?.selectedCost) return { kind: "cost-objects", needsTarget: input.needsTarget };
+      return { kind: "target", multi: input?.multipleTargets ?? false };
     }
   }
 }
@@ -472,63 +437,21 @@ export function inspectionAbilities(
 ): PlayerObject["abilities"] {
   if (!zone || (object.controllerSeatId ?? object.ownerSeatId) !== viewerSeatId)
     return [];
-  const face =
-    object.identity.kind === "known" ? object.identity.characteristics : null;
-  const rules = face?.rulesText ?? "";
   return object.abilities.filter((ability) => {
-    const { kind, exhausted, label } = ability;
-    if (exhausted) return false;
-    if (zone === "battlefield" && object.tapped && requiresSourceTap(object, ability))
-      return false;
-    switch (kind) {
-      case "triggered":
-      case "continuous":
-        return false;
-      case "cycling":
-      case "transmute":
-        return zone === "hand";
-      case "ninjutsu":
-        return (
-          zone === "hand" ||
-          (zone === "command" && /commander ninjutsu/i.test(rules))
-        );
-      case "activated":
-      case "activated-untargeted":
-        // Older services also use a generic label for Channel and other
-        // discard costs. Keep those distinct from the discard special action.
-        if (zone === "hand")
-          return (
-            HAND_ACTIVATION_RE.test(label) ||
-            HAND_ACTIVATION_RE.test(rules) ||
-            Boolean(face && rules.includes("Discard " + face.name + ":"))
-          );
-        if (zone === "command")
-          return /\bcommand zone\b/i.test(rules);
-        // Graveyard, exile and stack activations share these kinds too.
-        return true;
-      default:
-        return zone === "battlefield";
-    }
+    const { kind, exhausted, input } = ability;
+    if (exhausted || kind === "triggered" || kind === "continuous") return false;
+    if (zone === "battlefield" && object.tapped && requiresSourceTap(ability)) return false;
+    if (input) return !input.zones.length || input.zones.includes(zone);
+    // Archived snapshots predate the native input description.
+    if (kind === "cycling" || kind === "transmute" || kind === "ninjutsu") return zone === "hand";
+    return zone === "battlefield";
   });
 }
 
 type Ability = PlayerObject["abilities"][number];
 
-/** A mana ability may sacrifice a Treasure or remove a counter without
- * tapping. Only infer a tap cost when the corresponding cost is unambiguous. */
-export function requiresSourceTap(object: PlayerObject, ability: Ability): boolean {
-  const tap = /^[^:\n]*\{T\}[^:\n]*:/i;
-  if (tap.test(ability.label)) return true;
-  if (object.identity.kind !== "known") return false;
-  const properties = object.publicProperties;
-  if (ability.kind === "mana" && properties?.cardTypes.includes("land") &&
-      properties.supertypes.includes("basic") &&
-      object.abilities.filter((a) => a.kind === "mana").length === 1) return true;
-  if (ability.kind !== "mana" && ability.kind !== "activated" &&
-      ability.kind !== "activated-untargeted") return false;
-  const lines = object.identity.characteristics.rulesText.split("\n")
-    .filter((line) => line.includes(":") && /\badd\b/i.test(line) === (ability.kind === "mana"));
-  return lines.length > 0 && lines.every((line) => tap.test(line));
+export function requiresSourceTap(ability: Ability): boolean {
+  return ability.input?.tapsSource ?? false;
 }
 
 /** Route only a single battlefield choice. Combat and spell targeting own
@@ -544,21 +467,6 @@ export function singleBattlefieldAbility(
   ) return null;
   const options = inspectionAbilities(object, "battlefield", snapshot.viewerSeatId);
   return options.length === 1 ? options[0]! : null;
-}
-
-export function abilityActionLabel(ability: Ability): string {
-  if (ability.label === "Mana ability") return "Add mana";
-  if (ability.label !== "Activated ability") return ability.label;
-  switch (ability.kind) {
-    case "activated": return "Choose target";
-    case "crew": return "Crew";
-    case "saddle": return "Saddle";
-    case "station": return "Station";
-    case "cycling": return "Cycle";
-    case "transmute": return "Transmute";
-    case "ninjutsu": return "Ninjutsu";
-    default: return "Activate";
-  }
 }
 
 /** True when an emblem has an activated ability the player can trigger. */

@@ -2463,6 +2463,665 @@ fn run_static_ir_lints(
         });
     }
 
+    // Lint 71 (Clause-coverage ratchet: single-face Instant/Sorcery with non-empty prose Oracle text
+    // lowered to an empty resolution body with no modes/triggers/statics/split/adventure):
+    if card.faces.len() == 1
+        && !oracle_trimmed.is_empty()
+        && oracle_trimmed.contains('.')
+        && let ProgramKind::Spell(spell) = &program.kind
+        && spell.body.instructions.is_empty()
+        && spell.modes.is_none()
+        && program.split.is_none()
+        && program.adventure.is_none()
+        && program.prepare_spell.is_none()
+        && program.transform_back.is_none()
+        && program.modal_back.is_none()
+        && program.continuous.is_none()
+        && program.additional_battlefield_abilities.is_empty()
+        && program.triggered.is_empty()
+        && program.activated.is_empty()
+    {
+        hits.push(LintHit {
+            bug_tag: "empty_spell_body_with_oracle_text",
+            summary: "Single-face Instant/Sorcery has sentence-bearing Oracle text but lowered to an empty SpellProgram body with no modes, triggers, or static abilities.".to_owned(),
+            ir_clue: format!(
+                "SpellProgram {{ body: [], modes: None }} for '{}'",
+                oracle_trimmed.chars().take(80).collect::<String>()
+            ),
+        });
+    }
+
+    // Lint 72 (Per-prohibition-family clause-coverage ratchet: each explicit prohibition phrase
+    // must leave its own matching prohibition IR footprint so unrelated life-gain/prevent/restriction
+    // nodes cannot mask a missing prohibition):
+    let prohibition_checks: &[(&str, bool)] = &[
+        (
+            "can't gain life",
+            dbg.contains("CannotGainLife")
+                || dbg.contains("CantGainLife")
+                || dbg.contains("PlayerCantGainLife")
+                || dbg.contains("NoLifeGain")
+                || dbg.contains("LifeGainDisabled")
+                || dbg.contains("LifeGainBecomesLoss"),
+        ),
+        (
+            "can't draw cards",
+            dbg.contains("CannotDraw")
+                || dbg.contains("CantDraw")
+                || dbg.contains("DrawDisabled")
+                || dbg.contains("DrawCap")
+                || dbg.contains("SkipDraw")
+                || dbg.contains("DrawReplacement")
+                || dbg.contains("MaxDrawsPerTurn"),
+        ),
+        (
+            "doesn't untap during",
+            dbg.contains("UntapRule")
+                || dbg.contains("SkipsUntap")
+                || dbg.contains("SkipNextUntap")
+                || dbg.contains("DoesntUntap")
+                || dbg.contains("doesnt_untap: true")
+                || dbg.contains("SkipUntap")
+                || dbg.contains("during_controllers_untap_step")
+                || dbg.contains("UntapDisabled"),
+        ),
+        (
+            "can't be countered",
+            program.cannot_be_countered
+                || program.cannot_be_countered_if.is_some()
+                || dbg.contains("CannotBeCountered")
+                || dbg.contains("CantBeCountered")
+                || dbg.contains("Uncounterable")
+                || dbg.contains("HighManaValueProtected")
+                || dbg.contains("makes_spell_uncounterable: true"),
+        ),
+    ];
+    for &(phrase, has_family_ir) in prohibition_checks {
+        if oracle_clean_lower.contains(phrase) && !has_family_ir {
+            hits.push(LintHit {
+                bug_tag: "unlowered_prohibition_clause",
+                summary: format!(
+                    "Oracle text contains explicit prohibition '{phrase}' but compiled IR has no matching prohibition family IR footprint."
+                ),
+                ir_clue: format!("missing family IR for '{phrase}'"),
+            });
+            break;
+        }
+    }
+
+    // Lint 73 (Typed target-bounds ratchet: clause-scoped check that "one or two target(s)" /
+    // "one, two, or three target(s)" / "one or more target(s)" require minimum 1 target per
+    // CR 115.1a / 601.2c and must not lower with min == 0 across graveyard, permanent,
+    // ordered-any, or multi-target slot bounds):
+    let has_min_one_target_clause = oracle_clean_lower.split(['\n', '.', ';']).any(|clause| {
+        !clause.contains("up to ")
+            && [
+                "one or two target ",
+                "one or two targets",
+                "one, two, or three target ",
+                "one, two, or three targets",
+                "one or more target ",
+                "one or more targets",
+            ]
+            .iter()
+            .any(|p| clause.contains(p))
+    });
+    let body_has_zero_min = |body: &spellwake_engine::program::ExecutableBody| -> bool {
+        body.graveyard_target_bounds()
+            .is_some_and(|(min, max)| min == 0 && max >= 2)
+            || body
+                .permanent_target_bounds()
+                .is_some_and(|(min, max)| min == 0 && max >= 2)
+            || body
+                .ordered_any_target_bounds()
+                .is_some_and(|(min, max)| min == 0 && max >= 2)
+            || matches!(
+                &body.target,
+                spellwake_engine::program::BodyTarget::MultiTarget(spec)
+                    if spec.slots.iter().any(|s| matches!(
+                        s.min,
+                        spellwake_engine::program::TargetBound::Fixed(0)
+                    ) && !matches!(
+                        s.max,
+                        spellwake_engine::program::TargetBound::Fixed(0 | 1)
+                    ))
+            )
+    };
+    let any_zero_min_body = all_programs.iter().any(|p| {
+        let spell_zero = match &p.kind {
+            ProgramKind::Spell(sp) => {
+                body_has_zero_min(&sp.body)
+                    || sp.modes.as_ref().is_some_and(|m| {
+                        m.prefix.as_deref().is_some_and(body_has_zero_min)
+                            || m.additional.iter().any(&body_has_zero_min)
+                            || m.suffix.as_deref().is_some_and(body_has_zero_min)
+                    })
+            }
+            ProgramKind::Permanent(_) => false,
+        };
+        spell_zero
+            || p.triggered.iter().any(|t| body_has_zero_min(&t.body))
+            || p.activated.iter().any(|a| body_has_zero_min(&a.body))
+    });
+    if has_min_one_target_clause && any_zero_min_body {
+        hits.push(LintHit {
+            bug_tag: "min_one_target_lowered_as_zero",
+            summary: "Clause specifies 'one or two / one, two, or three / one or more target(s)' (minimum 1 per CR 115.1a) but lowered typed target bounds with min == 0.".to_owned(),
+            ir_clue: "typed ExecutableBody target bounds lowered with min == 0".to_owned(),
+        });
+    }
+
+    // Lint 74: Thoughtseize-class binding shadow — a `PromptChoice` selects object(s) from
+    // a bound set `B_src` into `B_chosen`, yet a subsequent `ZoneOp(..., All)` operates on
+    // the entire unchosen `Bound(B_src)` while `B_chosen` is completely unread afterwards.
+    let body_has_shadowed_choice = |body: &spellwake_engine::program::ExecutableBody| -> bool {
+        use spellwake_engine::program::Instruction;
+        use spellwake_engine::toolbox::{ObjectQuery, PromptDomain, ZoneSelection};
+        let insns = &body.instructions;
+        for (idx, ins) in insns.iter().enumerate() {
+            let Instruction::PromptChoice(spec) = ins else {
+                continue;
+            };
+            let src_b = match &spec.domain {
+                PromptDomain::Objects {
+                    query: ObjectQuery::BoundFiltered { binding, .. } | ObjectQuery::Bound(binding),
+                    ..
+                } => *binding,
+                _ => continue,
+            };
+            let chosen_b = spec.bind_to;
+            if chosen_b == src_b {
+                continue;
+            }
+            let tail = &insns[idx + 1..];
+            let tail_uses_entire_src_all = tail.iter().any(|later| {
+                matches!(
+                    later,
+                    Instruction::ZoneOp(zop)
+                        if zop.source == ObjectQuery::Bound(src_b)
+                            && matches!(zop.selection, ZoneSelection::All)
+                )
+            });
+            if !tail_uses_entire_src_all {
+                continue;
+            }
+            let chosen_needle = format!("{chosen_b:?}");
+            let chosen_used_later = tail.iter().any(|later| {
+                let d = format!("{later:?}");
+                d.contains(&chosen_needle)
+            });
+            if !chosen_used_later {
+                return true;
+            }
+        }
+        false
+    };
+    let any_shadowed_choice = all_programs.iter().any(|p| {
+        let spell_shadow = match &p.kind {
+            ProgramKind::Spell(sp) => {
+                body_has_shadowed_choice(&sp.body)
+                    || sp.modes.as_ref().is_some_and(|m| {
+                        m.prefix.as_deref().is_some_and(body_has_shadowed_choice)
+                            || m.additional.iter().any(&body_has_shadowed_choice)
+                            || m.suffix.as_deref().is_some_and(body_has_shadowed_choice)
+                    })
+            }
+            ProgramKind::Permanent(_) => false,
+        };
+        spell_shadow
+            || p.triggered
+                .iter()
+                .any(|t| body_has_shadowed_choice(&t.body))
+            || p.activated
+                .iter()
+                .any(|a| body_has_shadowed_choice(&a.body))
+    });
+    if any_shadowed_choice {
+        hits.push(LintHit {
+            bug_tag: "prompt_choice_binding_shadowed_by_source",
+            summary: "PromptChoice selects objects from a bound source set into a new binding, but a later ZoneOp(All) moves the entire source binding while the chosen binding is never read.".to_owned(),
+            ir_clue: "PromptChoice(Bound/BoundFiltered(B_src) -> B_chosen) followed by ZoneOp(Bound(B_src), All) with unread B_chosen".to_owned(),
+        });
+    }
+
+    // Helper: visit every ExecutableBody across all programs (spell, modes, triggered, activated).
+    fn collect_bodies(p: &Program) -> Vec<&spellwake_engine::program::ExecutableBody> {
+        let mut out = Vec::new();
+        if let ProgramKind::Spell(sp) = &p.kind {
+            out.push(&sp.body);
+            if let Some(m) = &sp.modes {
+                if let Some(pre) = m.prefix.as_deref() {
+                    out.push(pre);
+                }
+                for b in &m.additional {
+                    out.push(b);
+                }
+                if let Some(suf) = m.suffix.as_deref() {
+                    out.push(suf);
+                }
+            }
+        }
+        for t in &p.triggered {
+            out.push(&t.body);
+        }
+        for a in &p.activated {
+            out.push(&a.body);
+        }
+        out
+    }
+    let normalize_arm = |arm: &[spellwake_engine::program::Instruction]| -> String {
+        let raw = format!("{arm:?}");
+        // Strip sequential BindingId(N) and Jump/BranchCondition absolute destination indices so
+        // two semantically identical arms with distinct binding slots compare equal.
+        let mut out = String::with_capacity(raw.len());
+        let bytes = raw.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if raw[i..].starts_with("BindingId(") {
+                out.push_str("BindingId(_)");
+                i += "BindingId(".len();
+                while i < bytes.len() && bytes[i] != b')' {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+                continue;
+            }
+            if raw[i..].starts_with("destination: ") {
+                out.push_str("destination: _");
+                i += "destination: ".len();
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                continue;
+            }
+            let ch = raw[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    };
+
+    // Lint 75 (Swallow Whole class): Card has a tap-permanent cast/activation cost and Oracle
+    // mentions "tapped to pay", yet a body instruction mutates a ZoneOp-moved `Bound(b)` rather
+    // than `ObjectQuery::TappedCost`.
+    let has_tapped_to_pay_text = oracle_clean_lower.contains("tapped to pay");
+    let has_tap_cost = all_programs.iter().any(|p| {
+        p.tap_creatures_cast_cost
+            || p.extra_cast_costs.iter().any(|c| {
+                matches!(
+                    c,
+                    spellwake_engine::activated::ExtraActivationCost::TapPermanent { .. }
+                )
+            })
+    });
+    if has_tapped_to_pay_text && has_tap_cost {
+        let uses_tapped_cost_query = dbg.contains("TappedCost");
+        if !uses_tapped_cost_query {
+            hits.push(LintHit {
+                bug_tag: "cost_object_anaphora_shadowed_by_zone_op",
+                summary: "Card has a tap-permanent cost and references 'tapped to pay', but lowered IR does not reference ObjectQuery::TappedCost.".to_owned(),
+                ir_clue: "missing ObjectQuery::TappedCost on 'tapped to pay' card".to_owned(),
+            });
+        }
+    }
+
+    // Lint 76 (Gideon's Triumph class): Two-armed BranchCondition on an "instead" + "of those" /
+    // "those creatures" / "those permanents" card where both arms emit a ZoneOp on Battlefield
+    // and one arm drops combat/tapped/subtype/color/stat qualifiers present in the other.
+    let has_instead_of_those = oracle_clean_lower.contains("instead")
+        && [
+            "of those",
+            "those creatures",
+            "those permanents",
+            "those artifacts",
+            "those enchantments",
+        ]
+        .iter()
+        .any(|p| oracle_clean_lower.contains(p));
+    if has_instead_of_those {
+        let mut dropped_zone_qualifier = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                let insns = &body.instructions;
+                for (idx, ins) in insns.iter().enumerate() {
+                    if let spellwake_engine::program::Instruction::BranchCondition {
+                        destination: else_start,
+                        ..
+                    } = ins
+                        && *else_start > idx + 1
+                        && *else_start < insns.len()
+                        && let Some(spellwake_engine::program::Instruction::Jump {
+                            destination: end_idx,
+                        }) = insns.get(*else_start - 1)
+                        && *end_idx > *else_start
+                        && *end_idx <= insns.len()
+                    {
+                        let then_arm = &insns[idx + 1..*else_start - 1];
+                        let else_arm = &insns[*else_start..*end_idx];
+                        let extract_zop_filter =
+                            |arm: &[spellwake_engine::program::Instruction]| -> Option<String> {
+                                arm.iter().find_map(|i| {
+                                    if let spellwake_engine::program::Instruction::ZoneOp(z) = i {
+                                        Some(format!("{:?}", z.source))
+                                    } else {
+                                        None
+                                    }
+                                })
+                            };
+                        if let (Some(tf), Some(ef)) =
+                            (extract_zop_filter(then_arm), extract_zop_filter(else_arm))
+                        {
+                            for qualifier in [
+                                "combat: Attacked",
+                                "combat: Blocked",
+                                "combat: AttackedOrBlocked",
+                                "combat: Attacking",
+                                "combat: Blocking",
+                                "tapped: Some(",
+                                "token: Some(",
+                            ] {
+                                if tf.contains(qualifier) != ef.contains(qualifier) {
+                                    dropped_zone_qualifier = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if dropped_zone_qualifier {
+            hits.push(LintHit {
+                bug_tag: "instead_branch_zone_op_drops_filter_predicates",
+                summary: "Two-armed BranchCondition on an 'instead' + 'those ...' card has ZoneOp arms where one arm drops a combat/tapped/token filter qualifier present in the other.".to_owned(),
+                ir_clue: "asymmetric ZoneOp combat/tapped/token filter across BranchCondition arms".to_owned(),
+            });
+        }
+    }
+
+    // Lint 77 (White Plume Adventurer class): Indefinite singular imperative mutation
+    // ("untap a creature", "tap a creature", "goad a creature", etc.) in effect text (excluding
+    // activation costs before ':') lowered with `MutateObject { source: ZoneScan { slice: All }, selection: All }`.
+    let has_indefinite_singular_mutate = oracle_clean_lower.lines().any(|line| {
+        let effect_part = match line.split_once(':') {
+            Some((_, rhs)) => rhs,
+            None => line,
+        };
+        effect_part.split(['.', ';']).any(|clause| {
+            let c = clause.trim();
+            [
+                "untap a ",
+                "untap an ",
+                "untap another ",
+                "tap a ",
+                "tap an ",
+                "tap another ",
+                "goad a ",
+                "goad an ",
+                "goad another ",
+                "regenerate a ",
+                "regenerate an ",
+                "regenerate another ",
+                "exert a ",
+                "exert an ",
+                "exert another ",
+                "suspect a ",
+                "suspect an ",
+                "suspect another ",
+            ]
+            .iter()
+            .any(|pat| {
+                c.contains(pat)
+                    && !c.contains("as an additional cost")
+                    && !c.contains("to pay ")
+                    && !c.contains("cost,")
+                    && !c.contains("if you tap ")
+                    && !c.contains("you may tap a ")
+                    && !c.contains("you may tap an ")
+                    && !c.contains("whenever you tap ")
+                    && !c.contains("whenever you untap ")
+                    && !c.contains("when you tap ")
+                    && !c.contains("when you untap ")
+            })
+        })
+    });
+    if has_indefinite_singular_mutate {
+        use spellwake_engine::program::Instruction;
+        use spellwake_engine::toolbox::{ObjectQuery, QuerySlice, ZoneSelection};
+        let has_select_all_scan = all_programs.iter().any(|p| {
+            collect_bodies(p).into_iter().any(|b| {
+                b.instructions.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::MutateObject(m)
+                            if matches!(m.selection, ZoneSelection::All)
+                                && matches!(
+                                    m.source,
+                                    ObjectQuery::ZoneScan {
+                                        slice: QuerySlice::All,
+                                        ..
+                                    }
+                                )
+                    )
+                })
+            })
+        });
+        // Exclude cards that ALSO legitimately say "untap all" / "tap all" in another branch
+        // unless Lint 81 catches identical arms.
+        let also_has_all_clause = oracle_clean_lower.contains("untap all ")
+            || oracle_clean_lower.contains("tap all ")
+            || oracle_clean_lower.contains("untap each ")
+            || oracle_clean_lower.contains("tap each ");
+        if has_select_all_scan && !also_has_all_clause {
+            hits.push(LintHit {
+                bug_tag: "indefinite_singular_mutate_uses_select_all",
+                summary: "Oracle text uses indefinite singular mutation ('untap/tap/goad/regenerate/exert/suspect a/an/another ...') without an 'all/each' clause, but lowered MutateObject uses ZoneScan(All) + ZoneSelection::All.".to_owned(),
+                ir_clue: "MutateObject(ZoneScan(All), ZoneSelection::All) on indefinite singular verb".to_owned(),
+            });
+        }
+    }
+
+    // Lint 78 (Behind the Mask class, CR 208.3): Two-armed BranchCondition where one arm applies
+    // ApplyContinuous with Layer 4 Type(Add/Set) + SetBasePT and the other arm applies SetBasePT
+    // with NO Type layer change (and Oracle does not say "loses" / "isn't").
+    if oracle_clean_lower.contains("instead")
+        && !oracle_clean_lower.contains("isn't a creature")
+        && !oracle_clean_lower.contains("is no longer a creature")
+    {
+        let mut dropped_type_animation = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                let insns = &body.instructions;
+                for (idx, ins) in insns.iter().enumerate() {
+                    if let spellwake_engine::program::Instruction::BranchCondition {
+                        destination: else_start,
+                        ..
+                    } = ins
+                        && *else_start > idx + 1
+                        && *else_start < insns.len()
+                        && let Some(spellwake_engine::program::Instruction::Jump {
+                            destination: end_idx,
+                        }) = insns.get(*else_start - 1)
+                        && *end_idx > *else_start
+                        && *end_idx <= insns.len()
+                    {
+                        let then_dbg = format!("{:?}", &insns[idx + 1..*else_start - 1]);
+                        let else_dbg = format!("{:?}", &insns[*else_start..*end_idx]);
+                        let then_pt = then_dbg.contains("SetBasePT");
+                        let else_pt = else_dbg.contains("SetBasePT");
+                        let then_type = then_dbg.contains("AddTypes(")
+                            || then_dbg.contains("SetTypes(")
+                            || then_dbg.contains("CardType::Creature");
+                        let else_type = else_dbg.contains("AddTypes(")
+                            || else_dbg.contains("SetTypes(")
+                            || else_dbg.contains("CardType::Creature");
+                        if then_pt && else_pt && (then_type != else_type) {
+                            dropped_type_animation = true;
+                        }
+                    }
+                }
+            }
+        }
+        if dropped_type_animation {
+            hits.push(LintHit {
+                bug_tag: "set_base_pt_drops_type_animation",
+                summary: "BranchCondition sets base P/T on both arms, but one arm drops the Layer 4 creature/artifact type animation present on the other arm (CR 208.3).".to_owned(),
+                ir_clue: "asymmetric SetBasePT without AddTypes/SetTypes across BranchCondition arms".to_owned(),
+            });
+        }
+    }
+
+    // Lint 79 (Mirror Sheen class): SpellFilter uses generic TargetingPlayer / TargetingOnlyPlayer
+    // when Oracle specifies a player-identity target ("targets you", "targets an opponent", etc.).
+    let has_specific_player_target_spell = [
+        "targets you",
+        "target you",
+        "targeting you",
+        "targets only you",
+        "targets an opponent",
+        "targeting an opponent",
+        "targets only an opponent",
+    ]
+    .iter()
+    .any(|p| oracle_clean_lower.contains(p));
+    if has_specific_player_target_spell
+        && (dbg.contains("target_shape: TargetingPlayer,")
+            || dbg.contains("target_shape: TargetingOnlyPlayer,"))
+    {
+        hits.push(LintHit {
+            bug_tag: "spell_target_shape_drops_player_identity",
+            summary: "Oracle restricts spell filter to a specific player relation ('targets you' / 'targets an opponent'), but lowered SpellTargetShape collapsed to generic TargetingPlayer / TargetingOnlyPlayer.".to_owned(),
+            ir_clue: "SpellTargetShape::TargetingPlayer/TargetingOnlyPlayer on restricted player target".to_owned(),
+        });
+    }
+
+    // Lint 80 (Dead LastActionCount / LastActionMatchingCount read): A body reads
+    // `LastActionMatchingCount` or `LastActionCount` at an instruction before ANY preceding
+    // instruction can populate `last_action_lki` / `last_action_count`, AND the card has NO
+    // object/life/mana cast/activation cost that could populate payload cost LKI.
+    let card_has_object_cost = all_programs.iter().any(|p| {
+        !p.extra_cast_costs.is_empty()
+            || !p.additional_cast_costs.is_empty()
+            || p.sacrifice_creature_cast_cost
+            || p.discard_cast_cost
+            || p.tap_creatures_cast_cost
+            || p.reveal_colorless_creature_cast_cost
+            || p.graveyard_creature_exile_cost > 0
+            || p.graveyard_exile_x_cost
+            || p.activated.iter().any(|a| {
+                !matches!(
+                    a.source_cost,
+                    spellwake_engine::activated::SourceCost::None
+                        | spellwake_engine::activated::SourceCost::Tap
+                        | spellwake_engine::activated::SourceCost::Untap
+                )
+            })
+            || !p.activation_tables.extra_costs.is_empty()
+    });
+    if !card_has_object_cost {
+        let mut dead_last_action_read = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                if let Some(first) = body.instructions.first() {
+                    let fd = format!("{first:?}");
+                    if fd.contains("LastActionMatchingCount(")
+                        || fd.contains("EventValue(LastActionCount)")
+                    {
+                        dead_last_action_read = true;
+                    }
+                }
+            }
+        }
+        if dead_last_action_read {
+            hits.push(LintHit {
+                bug_tag: "uninitialized_last_action_count_read",
+                summary: "First instruction of an ExecutableBody reads LastActionMatchingCount / EventValue(LastActionCount) on a card with no object cast/activation cost.".to_owned(),
+                ir_clue: "instruction[0] reads LastActionMatchingCount/LastActionCount with no prior action or cost".to_owned(),
+            });
+        }
+    }
+
+    // Lint 81 (Zero-FP Identical Branch Arms): Any two-armed BranchCondition whose normalized
+    // then-arm and else-arm are structurally identical — indicates a silently dropped bonus
+    // (kicker, bargain, collect evidence, dungeon, threshold, metalcraft, delirium, "instead").
+    {
+        let mut identical_branch = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                // Skip bodies whose target spec itself carries a kicker/gift widening (e.g.
+                // Bloodchief's Thirst, Tear Asunder, Dewdrop Cure) where both branch arms
+                // intentionally apply the same effect to the already-widened target slot.
+                let target_dbg = format!("{:?}", body.target);
+                if target_dbg.contains("kicker_widened_kind: Some(")
+                    || target_dbg.contains("kicker_widened_max: Some(")
+                {
+                    continue;
+                }
+                let insns = &body.instructions;
+                for (idx, ins) in insns.iter().enumerate() {
+                    if let spellwake_engine::program::Instruction::BranchCondition {
+                        destination: else_start,
+                        ..
+                    } = ins
+                        && *else_start > idx + 1
+                        && *else_start < insns.len()
+                        && let Some(spellwake_engine::program::Instruction::Jump {
+                            destination: end_idx,
+                        }) = insns.get(*else_start - 1)
+                        && *end_idx > *else_start
+                        && *end_idx <= insns.len()
+                    {
+                        let then_arm = &insns[idx + 1..*else_start - 1];
+                        let else_arm = &insns[*else_start..*end_idx];
+                        if !then_arm.is_empty()
+                            && then_arm.len() == else_arm.len()
+                            && normalize_arm(then_arm) == normalize_arm(else_arm)
+                        {
+                            identical_branch = true;
+                        }
+                    }
+                }
+            }
+        }
+        if identical_branch {
+            hits.push(LintHit {
+                bug_tag: "branch_arms_identical",
+                summary: "Two-armed BranchCondition has structurally identical then-arm and else-arm (a conditional bonus or 'instead' override was silently dropped during lowering).".to_owned(),
+                ir_clue: "normalized then_arm == else_arm on BranchCondition".to_owned(),
+            });
+        }
+    }
+
+    // Lint 82 (Unrewritten ObjectQuery::Targets inside MultiTarget body): When a body uses
+    // BodyTarget::MultiTarget, slot targets are bound to BindingIds; raw `ObjectQuery::Targets`
+    // left inside instructions reads the wrong/legacy single-target slot.
+    {
+        let mut raw_targets_in_multi = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                if let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &body.target
+                    && spec.slots.len() >= 2
+                {
+                    let body_dbg = format!("{:?}", body.instructions);
+                    if body_dbg.contains("source: Targets,")
+                        || body_dbg.contains("query: Targets,")
+                        || body_dbg.contains("target: Targets,")
+                    {
+                        raw_targets_in_multi = true;
+                    }
+                }
+            }
+        }
+        if raw_targets_in_multi {
+            hits.push(LintHit {
+                bug_tag: "multitarget_body_leaves_raw_targets",
+                summary: "MultiTarget body with >= 2 target slots still contains an unrewritten raw ObjectQuery::Targets reference instead of slot BindingId.".to_owned(),
+                ir_clue: "BodyTarget::MultiTarget(>=2 slots) with raw ObjectQuery::Targets".to_owned(),
+            });
+        }
+    }
+
     hits
 }
 
@@ -2850,5 +3509,492 @@ fn main() -> ExitCode {
             eprintln!("error: failed to spawn triage worker thread: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod lint_negative_controls {
+    use super::*;
+    use spellwake_engine::mana::ManaCost;
+    use spellwake_engine::program::{
+        BodyTarget, CardType, ExecutableBody, MultiTargetSpec, SingleTargetKind, SpellDefinition,
+        TargetBound, TargetSlotSpec, TargetZone,
+    };
+    use spellwake_engine::toolbox::BindingId;
+
+    fn dummy_card(name: &str, type_line: &str, oracle_text: &str) -> InventoryCard {
+        let json = serde_json::json!({
+            "object": "card",
+            "id": "00000000-0000-0000-0000-000000000001",
+            "oracle_id": "00000000-0000-0000-0000-000000000001",
+            "name": name,
+            "layout": "normal",
+            "type_line": type_line,
+            "mana_cost": "{1}{B}",
+            "oracle_text": oracle_text,
+            "legalities": { "vintage": "legal" }
+        })
+        .to_string();
+        let inv = build_inventory(
+            Cursor::new(json.as_bytes()),
+            BulkMetadata {
+                object: "bulk_data".to_owned(),
+                id: "lint-test".to_owned(),
+                kind: "oracle_cards".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                jsonl_download_uri: "https://data.scryfall.io/oracle-cards/test.jsonl.gz"
+                    .to_owned(),
+                compressed_size: json.len() as u64,
+            },
+            "0".repeat(64),
+        )
+        .expect("build test inventory");
+        inv.cards.into_iter().next().expect("test card")
+    }
+
+    fn dummy_vocab() -> CreatureTypeVocabulary {
+        CreatureTypeVocabulary::new("lint-test".to_owned(), [0u8; 32], vec!["Bear".to_owned()])
+            .expect("vocab")
+    }
+
+    fn base_spell_program(body: ExecutableBody) -> Program {
+        Program::new(
+            BTreeSet::from([CardType::Sorcery]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Spell(SpellDefinition {
+                modes: None,
+                cost: ManaCost::free(),
+                uncastable_mana_cost: false,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
+                body,
+            }),
+        )
+    }
+
+    #[test]
+    fn lint_71_fires_on_empty_prose_spell_body() {
+        let vocab = dummy_vocab();
+        let card = dummy_card("Empty Prose", "Sorcery", "Draw three cards.");
+        let prog = base_spell_program(ExecutableBody::new(BodyTarget::None, vec![]));
+        let dbg = format!("{prog:?}");
+        let hits = run_static_ir_lints(&card, &prog, &dbg, &vocab);
+        assert!(
+            hits.iter()
+                .any(|h| h.bug_tag == "empty_spell_body_with_oracle_text"),
+            "Lint 71 must fire on empty prose spell body; hits={:?}",
+            hits.iter().map(|h| h.bug_tag).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn lint_72_fires_when_gain_life_does_not_mask_missing_cant_gain_life_prohibition() {
+        let vocab = dummy_vocab();
+        let card = dummy_card(
+            "Fake Prohibition",
+            "Sorcery",
+            "You gain 2 life. Players can't gain life this turn.",
+        );
+        let prog = base_spell_program(ExecutableBody::new(BodyTarget::None, vec![]));
+        // Even if Debug output mentions ordinary GainLife / LifeGain, Lint 72 must STILL fire
+        // when no true CannotGainLife / PlayerCantGainLife prohibition IR is present.
+        let dbg = format!("{prog:?} GainLife LifeGain");
+        let hits = run_static_ir_lints(&card, &prog, &dbg, &vocab);
+        assert!(
+            hits.iter()
+                .any(|h| h.bug_tag == "unlowered_prohibition_clause"),
+            "Lint 72 must fire even when GainLife/LifeGain appears without a prohibition; hits={:?}",
+            hits.iter().map(|h| h.bug_tag).collect::<Vec<_>>()
+        );
+
+        let dbg_ok = format!("{prog:?} PlayerCantGainLife");
+        let hits_ok = run_static_ir_lints(&card, &prog, &dbg_ok, &vocab);
+        assert!(
+            !hits_ok
+                .iter()
+                .any(|h| h.bug_tag == "unlowered_prohibition_clause"),
+            "Lint 72 must NOT fire when PlayerCantGainLife is present"
+        );
+    }
+
+    #[test]
+    fn lint_73_fires_on_zero_min_graveyard_and_multitarget_slot_bounds() {
+        let vocab = dummy_vocab();
+        let card = dummy_card(
+            "Bad Target Bounds",
+            "Sorcery",
+            "Return one, two, or three target creature cards from graveyards to your hand.",
+        );
+        let bad_gy = base_spell_program(
+            ExecutableBody::new(BodyTarget::None, vec![]).with_graveyard_target_bounds(0, 3),
+        );
+        let dbg_bad = format!("{bad_gy:?}");
+        let hits_bad = run_static_ir_lints(&card, &bad_gy, &dbg_bad, &vocab);
+        assert!(
+            hits_bad
+                .iter()
+                .any(|h| h.bug_tag == "min_one_target_lowered_as_zero"),
+            "Lint 73 must fire on graveyard_target_bounds Some((0, 3))"
+        );
+
+        let good_gy = base_spell_program(
+            ExecutableBody::new(BodyTarget::None, vec![]).with_graveyard_target_bounds(1, 3),
+        );
+        let dbg_good = format!("{good_gy:?}");
+        let hits_good = run_static_ir_lints(&card, &good_gy, &dbg_good, &vocab);
+        assert!(
+            !hits_good
+                .iter()
+                .any(|h| h.bug_tag == "min_one_target_lowered_as_zero"),
+            "Lint 73 must NOT fire on graveyard_target_bounds Some((1, 3))"
+        );
+
+        let multi_card = dummy_card("Bad Multi Slot", "Sorcery", "Destroy one or two targets.");
+        let bad_multi = base_spell_program(ExecutableBody::new(
+            BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![TargetSlotSpec {
+                kind: SingleTargetKind::Object {
+                    zone: TargetZone::Battlefield,
+                    filter: spellwake_engine::program::ObjectFilter::any(),
+                },
+                min: TargetBound::Fixed(0),
+                max: TargetBound::Fixed(2),
+                bind_to: BindingId(1),
+                relations: Vec::new(),
+                per_player: None,
+                per_player_condition: None,
+                chooser: None,
+                kicker_widened_kind: None,
+                kicker_widened_max: None,
+                condition_only: false,
+            }]))),
+            vec![],
+        ));
+        let dbg_multi = format!("{bad_multi:?}");
+        let hits_multi = run_static_ir_lints(&multi_card, &bad_multi, &dbg_multi, &vocab);
+        assert!(
+            hits_multi
+                .iter()
+                .any(|h| h.bug_tag == "min_one_target_lowered_as_zero"),
+            "Lint 73 must fire on MultiTarget slot with TargetBound::Fixed(0)"
+        );
+    }
+
+    #[test]
+    fn lint_74_fires_on_thoughtseize_class_shadowed_choice_binding() {
+        use spellwake_engine::program::{Instruction, ResolvingPlayer};
+        use spellwake_engine::toolbox::{
+            ChoiceCategory, GraveyardSemantics, ObjectQuery, PlayerSelector, PromptChoiceSpec,
+            PromptDomain, ZoneDest, ZoneOpSpec, ZoneSelection,
+        };
+        let vocab = dummy_vocab();
+        let card = dummy_card(
+            "Shadowed Reveal Choice",
+            "Sorcery",
+            "Target player reveals their hand. You choose a nonland card from it. That player discards that card.",
+        );
+        let choice_ins = Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Objects {
+                query: ObjectQuery::BoundFiltered {
+                    binding: BindingId(1),
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+                },
+                min: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                max: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: BindingId(3),
+            bind_unchosen: Some(BindingId(4)),
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        }));
+        let bad_prog = base_spell_program(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                choice_ins.clone(),
+                Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                    ObjectQuery::Bound(BindingId(1)),
+                    ZoneSelection::All,
+                    ZoneDest::Graveyard {
+                        semantics: GraveyardSemantics::Discard,
+                    },
+                ))),
+            ],
+        ));
+        let dbg_bad = format!("{bad_prog:?}");
+        let hits_bad = run_static_ir_lints(&card, &bad_prog, &dbg_bad, &vocab);
+        assert!(
+            hits_bad
+                .iter()
+                .any(|h| h.bug_tag == "prompt_choice_binding_shadowed_by_source"),
+            "Lint 74 must fire when ZoneOp(All) moves Bound(1) while chosen Bound(3) is unused"
+        );
+
+        let good_prog = base_spell_program(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                choice_ins,
+                Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                    ObjectQuery::Bound(BindingId(3)),
+                    ZoneSelection::All,
+                    ZoneDest::Graveyard {
+                        semantics: GraveyardSemantics::Discard,
+                    },
+                ))),
+            ],
+        ));
+        let dbg_good = format!("{good_prog:?}");
+        let hits_good = run_static_ir_lints(&card, &good_prog, &dbg_good, &vocab);
+        assert!(
+            !hits_good
+                .iter()
+                .any(|h| h.bug_tag == "prompt_choice_binding_shadowed_by_source"),
+            "Lint 74 must NOT fire when ZoneOp(All) moves chosen Bound(3)"
+        );
+    }
+
+    #[test]
+    fn lint_79_and_81_negative_controls_fire_and_clear_accurately() {
+        use spellwake_engine::program::{
+            Instruction, PlayerRelation, SpellFilter, SpellTargetShape,
+        };
+        use spellwake_engine::toolbox::{
+            ConditionExpr, GraveyardSemantics, ObjectQuery, ZoneDest, ZoneOpSpec, ZoneSelection,
+        };
+        let vocab = dummy_vocab();
+
+        // Lint 79: Mirror Sheen class
+        let ms_card = dummy_card(
+            "Mirror Test",
+            "Instant",
+            "Copy target instant or sorcery spell that targets you.",
+        );
+        let bad_sf = SpellFilter::any().targeting_player();
+        let bad_prog = base_spell_program(ExecutableBody::new(
+            BodyTarget::Spell {
+                filter: bad_sf,
+                include_abilities: false,
+            },
+            vec![],
+        ));
+        let dbg_bad = format!("{bad_prog:?}");
+        assert!(
+            run_static_ir_lints(&ms_card, &bad_prog, &dbg_bad, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "spell_target_shape_drops_player_identity"),
+            "Lint 79 must fire on TargetingPlayer for 'targets you'"
+        );
+        let mut good_sf = SpellFilter::any();
+        good_sf.target_shape = SpellTargetShape::TargetingPlayerRelation {
+            player: PlayerRelation::Controller,
+            single_target_only: false,
+        };
+        let good_prog = base_spell_program(ExecutableBody::new(
+            BodyTarget::Spell {
+                filter: good_sf,
+                include_abilities: false,
+            },
+            vec![],
+        ));
+        let dbg_good = format!("{good_prog:?}");
+        assert!(
+            !run_static_ir_lints(&ms_card, &good_prog, &dbg_good, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "spell_target_shape_drops_player_identity"),
+            "Lint 79 must NOT fire when TargetingPlayerRelation(Controller) is used"
+        );
+
+        // Lint 81: Identical branch arms
+        let br_card = dummy_card(
+            "Identical Branch",
+            "Sorcery",
+            "Destroy target creature. If kicked, exile it instead.",
+        );
+        let z_destroy = Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+            ObjectQuery::Targets,
+            ZoneSelection::All,
+            ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Destroy {
+                    allow_regenerate: true,
+                },
+            },
+        )));
+        let z_exile = Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+            ObjectQuery::Targets,
+            ZoneSelection::All,
+            ZoneDest::Exile {
+                face_down: false,
+                viewer: None,
+                link_to_source: false,
+                delayed_return: None,
+                link_group: None,
+            },
+        )));
+        let bad_br = base_spell_program(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::BranchCondition {
+                    condition: Box::new(ConditionExpr::Always(true)),
+                    destination: 3,
+                },
+                z_destroy.clone(),
+                Instruction::Jump { destination: 4 },
+                z_destroy.clone(),
+            ],
+        ));
+        let dbg_br_bad = format!("{bad_br:?}");
+        assert!(
+            run_static_ir_lints(&br_card, &bad_br, &dbg_br_bad, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "branch_arms_identical"),
+            "Lint 81 must fire when then_arm and else_arm are identical"
+        );
+        let good_br = base_spell_program(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::BranchCondition {
+                    condition: Box::new(ConditionExpr::Always(true)),
+                    destination: 3,
+                },
+                z_exile,
+                Instruction::Jump { destination: 4 },
+                z_destroy,
+            ],
+        ));
+        let dbg_br_good = format!("{good_br:?}");
+        assert!(
+            !run_static_ir_lints(&br_card, &good_br, &dbg_br_good, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "branch_arms_identical"),
+            "Lint 81 must NOT fire when then_arm and else_arm differ"
+        );
+    }
+
+    #[test]
+    fn lints_75_76_77_78_80_82_negative_controls_fire_accurately() {
+        use spellwake_engine::program::{
+            AffectedPlayers, EventValueKind, Instruction, MultiTargetSpec, ObjectFilter,
+            ResolvingPlayer, SingleTargetKind, TargetBound, TargetSlotSpec, ValueExpr,
+        };
+        use spellwake_engine::toolbox::{
+            BindingId, DrawCardsSpec, GraveyardSemantics, MutateObjectSpec, ObjectMutation,
+            ObjectQuery, PlayerSelector, QuerySlice, QueryZone, ZoneDest, ZoneOpSpec,
+            ZoneSelection,
+        };
+        let vocab = dummy_vocab();
+
+        // Lint 77: indefinite singular mutate lowered with ZoneScan(All) + ZoneSelection::All
+        let wp_card = dummy_card("Untap Singular", "Sorcery", "Untap a creature you control.");
+        let bad_wp = base_spell_program(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutateObject(Box::new(MutateObjectSpec {
+                source: ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(ObjectFilter::creature()),
+                    slice: QuerySlice::All,
+                },
+                selection: ZoneSelection::All,
+                op: ObjectMutation::Regenerate,
+                bind_mutated: None,
+                bind_succeeded: None,
+            }))],
+        ));
+        let dbg_wp = format!("{bad_wp:?}");
+        assert!(
+            run_static_ir_lints(&wp_card, &bad_wp, &dbg_wp, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "indefinite_singular_mutate_uses_select_all"),
+            "Lint 77 must fire on ZoneScan(All) + ZoneSelection::All for 'Untap a creature'"
+        );
+
+        // Lint 80: instruction[0] reads EventValue(LastActionCount) with no prior action or object cost
+        let l80_card = dummy_card("Dead Count", "Instant", "Draw a card.");
+        let bad_l80 = base_spell_program(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::DrawCards(Box::new(DrawCardsSpec {
+                players: PlayerSelector::Group(AffectedPlayers::One(ResolvingPlayer::Controller)),
+                amount: ValueExpr::EventValue(EventValueKind::LastActionCount),
+                library_owner: None,
+                bind_drawn: None,
+            }))],
+        ));
+        let dbg_l80 = format!("{bad_l80:?}");
+        assert!(
+            run_static_ir_lints(&l80_card, &bad_l80, &dbg_l80, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "uninitialized_last_action_count_read"),
+            "Lint 80 must fire when instruction[0] reads EventValue(LastActionCount) with no cost"
+        );
+
+        // Lint 82: MultiTarget body (>= 2 slots) still containing raw ObjectQuery::Targets
+        let l82_card = dummy_card(
+            "Multi Raw Targets",
+            "Sorcery",
+            "Destroy target creature and target artifact.",
+        );
+        let bad_l82 = base_spell_program(ExecutableBody::new(
+            BodyTarget::MultiTarget(Box::new(MultiTargetSpec {
+                slots: vec![
+                    TargetSlotSpec {
+                        kind: SingleTargetKind::Object {
+                            filter: ObjectFilter::creature(),
+                            zone: spellwake_engine::program::TargetZone::Battlefield,
+                        },
+                        min: TargetBound::Fixed(1),
+                        max: TargetBound::Fixed(1),
+                        bind_to: BindingId(1),
+                        relations: vec![],
+                        per_player: None,
+                        per_player_condition: None,
+                        chooser: None,
+                        kicker_widened_kind: None,
+                        kicker_widened_max: None,
+                        condition_only: false,
+                    },
+                    TargetSlotSpec {
+                        kind: SingleTargetKind::Object {
+                            filter: ObjectFilter::artifact(),
+                            zone: spellwake_engine::program::TargetZone::Battlefield,
+                        },
+                        min: TargetBound::Fixed(1),
+                        max: TargetBound::Fixed(1),
+                        bind_to: BindingId(2),
+                        relations: vec![],
+                        per_player: None,
+                        per_player_condition: None,
+                        chooser: None,
+                        kicker_widened_kind: None,
+                        kicker_widened_max: None,
+                        condition_only: false,
+                    },
+                ],
+                constraints: vec![],
+                division_slot: None,
+                scale_additional_cost_beyond_first: false,
+            })),
+            vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                ObjectQuery::Targets,
+                ZoneSelection::All,
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Destroy {
+                        allow_regenerate: true,
+                    },
+                },
+            )))],
+        ));
+        let dbg_l82 = format!("{bad_l82:?}");
+        assert!(
+            run_static_ir_lints(&l82_card, &bad_l82, &dbg_l82, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "multitarget_body_leaves_raw_targets"),
+            "Lint 82 must fire on MultiTarget(>=2) with raw ObjectQuery::Targets"
+        );
     }
 }

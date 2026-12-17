@@ -1303,7 +1303,7 @@ async function serve(route: Route): Promise<void> {
   const request = route.request();
   const cors = {
     "access-control-allow-origin": "*",
-    "access-control-allow-headers": "authorization, content-type",
+    "access-control-allow-headers": "authorization, content-type, x-spellwake-version",
     "access-control-allow-methods": "GET, POST, OPTIONS",
   };
   if (request.method() === "OPTIONS") {

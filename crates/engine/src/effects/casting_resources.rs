@@ -952,10 +952,15 @@ impl EffectWindow {
                 .iter()
                 .filter(|cost| matches!(cost, CastResource::TapCreatureForSpell(_)))
                 .count();
-            if paid_creatures > 0
-                && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
-            {
-                payload.paid_creature_taps = paid_creatures;
+            if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
+                if paid_creatures > 0 {
+                    payload.paid_creature_taps = paid_creatures;
+                }
+                for &tapped_id in &ids {
+                    if !payload.tapped_cost_objects.contains(&tapped_id) {
+                        payload.tapped_cost_objects.push(tapped_id);
+                    }
+                }
             }
             self.emit_from(
                 EventCause::CastObjectPayment {
@@ -1538,7 +1543,12 @@ impl EffectWindow {
                     payload.sacrificed_creature_subtypes = creature
                         .map(|value| value.current_creature_subtypes.clone())
                         .unwrap_or_default();
-                    payload.sacrificed_lki = evaluated.get(object).cloned().map(Box::new);
+                    if let Some(lki) = evaluated.get(object).cloned() {
+                        payload.sacrificed_cost_lkis.push(lki.clone());
+                        payload.sacrificed_lki = Some(Box::new(lki));
+                    } else {
+                        payload.sacrificed_lki = None;
+                    }
                     payload.sacrificed_permanent_mana_value = mana_value;
                 }
             }
@@ -1546,6 +1556,17 @@ impl EffectWindow {
                 self.window
                     .pay_cast_resource_replaced(entry, resource, madness, replacement)?;
             self.window = window;
+            if matches!(
+                resource,
+                CastResource::SacrificeForSpell(_)
+                    | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
+            ) && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                && !payload.sacrificed_cost_objects.contains(&after.id())
+            {
+                payload.sacrificed_cost_objects.push(after.id());
+            }
             if matches!(resource, CastResource::Delve(_)) && after.zone() == ObjectZone::Exile {
                 if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
                     && !payload.exiled_cost_objects.contains(&after.id())

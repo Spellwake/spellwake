@@ -122,8 +122,8 @@ export const veil = style({
 
 export const credit = style({
   position: "absolute",
-  right: "16PX",
-  bottom: "10PX",
+  right: "calc(16PX + env(safe-area-inset-right, 0px))",
+  bottom: "calc(8PX + env(safe-area-inset-bottom, 0px))",
   display: "inline-flex",
   alignItems: "center",
   gap: "5PX",

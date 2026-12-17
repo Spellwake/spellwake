@@ -5,7 +5,7 @@ import {
 import { contactMap, type OpeningRoll } from "./opening-roll";
 import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
 import { buildTableDice } from "./table-dice-set";
-import { dicePosition, dieRadii, tablePieces, type TablePiece } from "./table-dice-layout";
+import { dicePlacement, dieRadii, tablePieces, type TablePiece } from "./table-dice-layout";
 
 const sidesByPiece = { d20: 20, d12: 12, d10: 10, d8: 8, d6: 6, d4: 4, coin: 2 } as const satisfies Record<TablePiece, DieSides | 2>;
 const floor = 0.018;
@@ -160,8 +160,9 @@ export function seatDice(
         changed = true;
       }
       set.viewer = isViewer;
+      const position = dicePlacement(room, mat, reversed, mats);
       for (const piece of set.pieces) {
-        const { x, z } = dicePosition(room, mat, reversed, mats.length, piece.key);
+        const { x, z } = position(piece.key);
         piece.home.x = x;
         piece.home.z = z;
         if (!piece.origin && !piece.flip) {

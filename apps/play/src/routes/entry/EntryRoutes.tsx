@@ -14,6 +14,13 @@ import {
 import { isTauri } from "@tauri-apps/api/core";
 import { toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
+import {
+  DEFAULT_DESKTOP_CHALLENGE_ORIGIN,
+  desktopCaptchaReturnUrl,
+  isValidDesktopCaptchaNonce,
+  requestDesktopCaptchaToken,
+  type PendingDesktopCaptcha,
+} from "../../auth/desktop-captcha";
 import { sendEmailCode, verifyEmailCode } from "../../auth/email-code";
 import {
   CODE_LENGTH,
@@ -48,6 +55,7 @@ import { useConnectedOnboarding } from "../../play/connected-onboarding";
 import {
   CodeScreen,
   DeletionPendingScreen,
+  DesktopChallengeScreen,
   ReturnScreen,
   SignInScreen,
 } from "./EntryScreens";
@@ -274,6 +282,10 @@ export function EntryRoute({
    * arrive before the next render and state alone would let both through.
    */
   const inFlight = useRef(false);
+  const pendingCaptcha = useRef<PendingDesktopCaptcha | null>(null);
+  const native = isTauri();
+  const webTurnstileSiteKey = !native ? TURNSTILE_SITE_KEY || null : null;
+  const needsNativeCaptcha = native && Boolean(TURNSTILE_SITE_KEY);
   const begin = (kind: NonNullable<typeof busy>): boolean => {
     if (inFlight.current) return false;
     inFlight.current = true;
@@ -288,6 +300,8 @@ export function EntryRoute({
   useEffect(
     () => () => {
       attempt.current += 1;
+      pendingCaptcha.current?.cancel();
+      pendingCaptcha.current = null;
     },
     [],
   );
@@ -328,6 +342,17 @@ export function EntryRoute({
     setNow(start);
     setResendAt(start + RESEND_WAIT_SECONDS * 1000);
   };
+  async function acquireDesktopCaptcha(): Promise<string | null> {
+    pendingCaptcha.current?.cancel();
+    toast("Complete verification in your browser.");
+    const request = requestDesktopCaptchaToken(
+      DEFAULT_DESKTOP_CHALLENGE_ORIGIN,
+    );
+    pendingCaptcha.current = request;
+    const token = await request.promise;
+    if (pendingCaptcha.current === request) pendingCaptcha.current = null;
+    return token;
+  }
   async function send(): Promise<void> {
     const problem = emailProblem(email);
     if (problem) {
@@ -339,21 +364,28 @@ export function EntryRoute({
       toast.error("Sign-in isn’t available right now.");
       return;
     }
-    if (TURNSTILE_SITE_KEY && !captchaToken) {
+    if (webTurnstileSiteKey && !captchaToken) {
       setError("Complete the verification check to continue.");
       return;
     }
     if (!begin("sending")) return;
     const address = normalizeEmail(email);
     const mine = ++attempt.current;
-    const result = await sendEmailCode(
-      { auth: live.auth },
-      address,
-      captchaToken ?? undefined,
-    );
+    let token: string | undefined = captchaToken ?? undefined;
+    if (needsNativeCaptcha) {
+      const resolved = await acquireDesktopCaptcha();
+      if (mine !== attempt.current) return;
+      if (!resolved) {
+        end();
+        setError("Verification didn’t complete. Try again.");
+        return;
+      }
+      token = resolved;
+    }
+    const result = await sendEmailCode({ auth: live.auth }, address, token);
     if (mine !== attempt.current) return;
     end();
-    if (TURNSTILE_SITE_KEY) {
+    if (webTurnstileSiteKey) {
       setCaptchaToken(null);
       setCaptchaResetNonce((n) => n + 1);
     }
@@ -390,11 +422,31 @@ export function EntryRoute({
     } else toast.error("Couldn’t verify code.");
   }
   async function resend(): Promise<void> {
-    if (!live || sentTo === null || !begin("resending")) return;
+    if (!live || sentTo === null) return;
+    if (webTurnstileSiteKey && !captchaToken) {
+      setError("Complete the verification check to continue.");
+      return;
+    }
+    if (!begin("resending")) return;
     const mine = ++attempt.current;
-    const result = await sendEmailCode({ auth: live.auth }, sentTo);
+    let token: string | undefined = captchaToken ?? undefined;
+    if (needsNativeCaptcha) {
+      const resolved = await acquireDesktopCaptcha();
+      if (mine !== attempt.current) return;
+      if (!resolved) {
+        end();
+        toast.error("Couldn’t verify to resend code.");
+        return;
+      }
+      token = resolved;
+    }
+    const result = await sendEmailCode({ auth: live.auth }, sentTo, token);
     if (mine !== attempt.current) return;
     end();
+    if (webTurnstileSiteKey) {
+      setCaptchaToken(null);
+      setCaptchaResetNonce((n) => n + 1);
+    }
     if (result !== "sent") {
       // No new countdown and no claim of success.
       toast.error("Couldn’t resend code.");
@@ -438,6 +490,12 @@ export function EntryRoute({
         isResending={busy === "resending"}
         resendIn={Math.max(0, (resendAt - now) / 1000)}
         focusField={focusField}
+        turnstileSiteKey={webTurnstileSiteKey}
+        turnstileResetNonce={captchaResetNonce}
+        onTurnstileToken={(token) => {
+          setCaptchaToken(token);
+          if (token) setError(null);
+        }}
         onCodeChange={(value) => {
           setCode(value);
           setError(null);
@@ -449,6 +507,8 @@ export function EntryRoute({
         onChangeEmail={() => {
           // Back to the same mode with the address kept for correction.
           attempt.current += 1;
+          pendingCaptcha.current?.cancel();
+          pendingCaptcha.current = null;
           end();
           setSentTo(null);
           setCode("");
@@ -465,7 +525,7 @@ export function EntryRoute({
       isSendingEmail={busy === "sending"}
       pendingProvider={pendingProvider}
       focusField={focusField}
-      turnstileSiteKey={TURNSTILE_SITE_KEY || null}
+      turnstileSiteKey={webTurnstileSiteKey}
       turnstileResetNonce={captchaResetNonce}
       onTurnstileToken={(token) => {
         setCaptchaToken(token);
@@ -483,6 +543,32 @@ export function EntryRoute({
           search: parameters.has("next") ? `?next=${encodeURIComponent(next)}` : "",
         })
       }
+    />
+  );
+}
+
+/**
+ * Browser Turnstile verification route for desktop email OTP sign-in.
+ * Runs Turnstile on the canonical web origin and hands back a single-use token
+ * via `com.spellwake.client://auth/captcha`.
+ */
+export function DesktopChallengeRoute(): ReactElement {
+  const [parameters] = useSearchParams();
+  const rawNonce = parameters.get("nonce");
+  const nonce = isValidDesktopCaptchaNonce(rawNonce) ? rawNonce : null;
+  const [returnUrl, setReturnUrl] = useState<string | null>(null);
+  return (
+    <DesktopChallengeScreen
+      siteKey={TURNSTILE_SITE_KEY || null}
+      nonce={nonce}
+      returnUrl={returnUrl}
+      onToken={(token) => {
+        if (!token || !nonce) return;
+        const url = desktopCaptchaReturnUrl(nonce, token);
+        if (!url) return;
+        setReturnUrl(url);
+        window.location.assign(url);
+      }}
     />
   );
 }

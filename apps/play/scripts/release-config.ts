@@ -15,17 +15,15 @@ if (
   buildNumber < 1 ||
   buildNumber > 2100000000
 ) {
-  console.error("Release build number is outside the supported store range.");
+  console.error("Release build number is outside the supported build range.");
   process.exit(1);
 }
-// Keep the marketing version canonical in tauri.conf.json; vary only the store build number.
+// Keep the marketing version canonical in tauri.conf.json; vary only the macOS build number.
 await writeFile(
   resolve(root, "src-tauri/release.generated.json"),
   JSON.stringify(
     {
       bundle: {
-        android: { versionCode: buildNumber },
-        iOS: { bundleVersion: String(buildNumber) },
         macOS: { bundleVersion: String(buildNumber) },
       },
     },

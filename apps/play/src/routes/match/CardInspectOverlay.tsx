@@ -1,5 +1,5 @@
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
-import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import {
   StageZoomOverlay,
   ZoomCardFace,
@@ -8,7 +8,11 @@ import {
 } from "../cards/CardZoomOverlay";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { PlayerObject } from "@spellwake/application-contracts";
-import { abilityActionLabel, type SpecialActionItem } from "../../match/action-wiring";
+import type { SpecialActionItem } from "../../match/action-wiring";
+import { abilityChoice } from "./AbilityChoice";
+import { ChoiceText } from "./DecisionStage";
+import * as choice from "./decision-stage.css";
+import { cardDetails } from "./CardCounters";
 import * as sheet from "./action-sheet.css";
 import * as s from "./card-overlays.css";
 
@@ -22,6 +26,7 @@ function cardLabel(object: PlayerObject): string {
 export function CardInspectOverlay({
   object,
   fromPile = false,
+  onBattlefield,
   artUrl,
   sourceRect,
   prints,
@@ -38,6 +43,7 @@ export function CardInspectOverlay({
 }: {
   object: PlayerObject | null;
   fromPile?: boolean;
+  onBattlefield: boolean;
   artUrl: string | undefined;
   sourceRect?: DOMRect | null | undefined;
   prints: MatchPrints;
@@ -63,14 +69,29 @@ export function CardInspectOverlay({
   const [arrived, setArrived] = useState(false);
   const allowsMotion = useAllowsControlMotion();
   const handle = object?.handle;
+  const details = object && cardDetails(object, onBattlefield);
   const showAbilities = hasPriority && abilities.length > 0;
   const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
   const showSpecialActions =
     hasPriority && specialActions.length > 0 && Boolean(onSpecialAction);
-  const hasActions = showCastOrPlay || showSpecialActions || showAbilities;
+  const hasDetails = !!details || showAbilities;
+  const hasActions = showCastOrPlay || showSpecialActions;
+  const below = useRef<HTMLDivElement>(null);
+  const [stacked, setStacked] = useState(false);
+  const [panelHeight, setPanelHeight] = useState(0);
+  useLayoutEffect(() => {
+    const node = below.current;
+    if (!node || !stacked) return;
+    const measure = () => setPanelHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [stacked, handle]);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) {
+      setStacked(false);
       setOrigin(null);
       setArrived(false);
       setClosing(false);
@@ -86,24 +107,29 @@ export function CardInspectOverlay({
           80,
           112,
         );
-      setOrigin(
-        computeZoomOrigin(rect, {
-          verticalClearance: hasActions
-            ? Math.min(184, 124 + window.innerHeight * 0.085)
-            : 100,
-        }),
-      );
+      const stack = (hasDetails || hasActions) && window.matchMedia(s.stackDetails).matches;
+      setStacked(stack);
+      const clearance = hasActions ? Math.min(184, 124 + window.innerHeight * 0.085) : 100;
+      const next = computeZoomOrigin(rect, {
+        maxWidth: hasDetails && !stack ? Math.min(440, window.innerWidth - 478) : 440,
+        verticalClearance: stack ? Math.min(panelHeight + 36, window.innerHeight * 0.6) : clearance,
+      });
+      if (stack) next.dy += panelHeight / 2;
+      setOrigin(next);
     };
     measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [handle, sourceRect, hasActions, hasDetails, panelHeight]);
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element || !handle) return;
     setClosing(false);
     element.showModal();
     element.focus({ preventScroll: true });
-    window.addEventListener("resize", measure);
-    return () => {
-      window.removeEventListener("resize", measure);
-      element.close();
-    };
-  }, [handle, sourceRect, hasActions]);
+    return () => element.close();
+  }, [handle]);
 
   if (!object) return null;
   const dismiss = () => setClosing(true);
@@ -112,6 +138,80 @@ export function CardInspectOverlay({
   // The printing extends 0.697 widths below center. Leave extra room
   // for the lower corners to swing forward during perspective tilt.
   const controlsTop = origin ? Math.round(origin.width * 0.775) : 0;
+
+  const controls = (
+    <>
+      {origin && hasDetails && (
+        <div
+          className={s.inspectDetails}
+          style={{ "--card-width": `${origin.width}px` } as CSSProperties}
+        >
+          {details}
+          {showAbilities && (
+            <div className={s.inspectAbilities} role="group" aria-label={`Abilities of ${title}`}>
+              {abilities.map(ability => (
+                <div key={ability.handle} className={choice.option}>
+                  <button
+                    type="button"
+                    className={choice.effect}
+                    disabled={commandPending}
+                    onClick={() => {
+                      onActivateAbility(object, ability);
+                      onClose();
+                    }}
+                  >
+                    <span><ChoiceText {...abilityChoice(ability)} /></span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {origin && hasActions && (
+        <div
+          className={sheet.inspectActionRow}
+          style={stacked ? undefined : {
+            top: `calc(50% + ${controlsTop}px)`,
+            maxHeight: `calc(50% - ${controlsTop}px)`,
+          }}
+          role="group"
+          aria-label={`Actions for ${title}`}
+        >
+          {showCastOrPlay && onCastOrPlay && (
+            <button
+              type="button"
+              className={sheet.inspectPrimaryActionButton}
+              disabled={commandPending}
+              onClick={() => {
+                onCastOrPlay(object);
+                onClose();
+              }}
+            >
+              {castOrPlayLabel}
+            </button>
+          )}
+          {showSpecialActions &&
+            onSpecialAction &&
+            specialActions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={sheet.inspectActionButton}
+                disabled={commandPending}
+                onClick={() => {
+                  onSpecialAction(object, item);
+                  onClose();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <dialog
@@ -165,6 +265,16 @@ export function CardInspectOverlay({
       {origin && (
         <StageZoomOverlay
           portal={false}
+          belowCard={stacked && (
+            <div
+              className={s.inspectBelow}
+              ref={below}
+              style={{ visibility: !closing && (arrived || !allowsMotion) ? "visible" : "hidden" }}
+              onClick={event => event.stopPropagation()}
+            >
+              {controls}
+            </div>
+          )}
           ariaLabel={title}
           isOpen={!closing}
           origin={origin}
@@ -209,65 +319,7 @@ export function CardInspectOverlay({
         </StageZoomOverlay>
       )}
 
-      {origin && hasActions && !closing && (arrived || !allowsMotion) && (
-        <div
-          className={sheet.inspectActionRow}
-          style={{
-            top: `calc(50% + ${controlsTop}px)`,
-            maxHeight: `calc(50% - ${controlsTop}px)`,
-          }}
-          role="group"
-          aria-label={`Actions for ${title}`}
-        >
-          {showCastOrPlay && onCastOrPlay && (
-            <button
-              type="button"
-              className={sheet.inspectPrimaryActionButton}
-              disabled={commandPending}
-              onClick={() => {
-                onCastOrPlay(object);
-                onClose();
-              }}
-            >
-              {castOrPlayLabel}
-            </button>
-          )}
-          {showAbilities &&
-            abilities.map((ability, index) => (
-              <button
-                key={ability.handle}
-                type="button"
-                className={sheet.inspectActionButton}
-                disabled={commandPending}
-                onClick={() => {
-                  onActivateAbility(object, ability);
-                  onClose();
-                }}
-              >
-                {abilityActionLabel(ability)}
-                {abilities.some(
-                  (other, i) => i !== index && other.label === ability.label,
-                ) && ` ${index + 1}`}
-              </button>
-            ))}
-          {showSpecialActions &&
-            onSpecialAction &&
-            specialActions.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={sheet.inspectActionButton}
-                disabled={commandPending}
-                onClick={() => {
-                  onSpecialAction(object, item);
-                  onClose();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-        </div>
-      )}
+      {!stacked && !closing && (arrived || !allowsMotion) && controls}
     </dialog>
   );
 }

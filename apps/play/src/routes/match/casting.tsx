@@ -318,6 +318,7 @@ export function useCasting(
         const index = sent.view.stack.findIndex((s) => s.handle === target.handle);
         const entry = snapshot.stack[index];
         return entry && entry.label === sent.view.stack[index]?.label &&
+          entry.oracleText === sent.view.stack[index]?.oracleText &&
           entry.controllerSeatId === sent.view.stack[index]?.controllerSeatId
           ? [{ kind: "stack", handle: entry.handle }] : [];
       }

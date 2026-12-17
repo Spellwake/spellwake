@@ -4,11 +4,6 @@
   "title": "Wave 7 Combat & SBA: Deaths Shadow Simultaneous Damage, Menace+Lure, Goad vs Propaganda, Stomp vs Swans, Phyrexian Unlife Overkill, Infect vs Indestructible, Deathtouch vs Planeswalker",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -42,7 +37,7 @@
   },
   "provenance": {
     "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
-    "scope_notes": "Covers the specified initial states and checkpoints for deaths-shadow-survives-simultaneous-combat-damage, menace-plus-lure-one-blocker-illegal, goad-vs-propaganda-zero-attackers-legal, stomp-damage-cant-be-prevented-beats-swans, phyrexian-unlife-single-hit-overkill-zero-poison, infect-kills-indestructible-darksteel-colossus, deathtouch-nonfatal-against-planeswalker."
+    "scope_notes": "Covers 7 live GameState combat-and-sba scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "combat.goad-tax",
@@ -285,7 +280,7 @@
       ],
       "invariants": [
         {
-          "id": "deaths-shadow-survives-simultaneous-combat-damage",
+          "id": "deaths-shadow-survives-simultaneous-combat-damage-cr-outcome",
           "rules": [
             "510.2",
             "613.4c",
@@ -377,7 +372,7 @@
       ],
       "invariants": [
         {
-          "id": "menace-plus-lure-one-blocker-illegal",
+          "id": "menace-plus-lure-one-blocker-illegal-cr-outcome",
           "rules": [
             "509.1b",
             "509.1c",
@@ -502,7 +497,7 @@
       ],
       "invariants": [
         {
-          "id": "goad-vs-propaganda-zero-attackers-legal",
+          "id": "goad-vs-propaganda-zero-attackers-legal-cr-outcome",
           "rules": [
             "508.1d",
             "701.38b"
@@ -589,7 +584,7 @@
       ],
       "invariants": [
         {
-          "id": "stomp-damage-cant-be-prevented-beats-swans",
+          "id": "stomp-damage-cant-be-prevented-beats-swans-cr-outcome",
           "rules": [
             "615.12"
           ],
@@ -689,7 +684,7 @@
       ],
       "invariants": [
         {
-          "id": "phyrexian-unlife-single-hit-overkill-zero-poison",
+          "id": "phyrexian-unlife-single-hit-overkill-zero-poison-cr-outcome",
           "rules": [
             "120.3",
             "704.5a",
@@ -787,7 +782,7 @@
       ],
       "invariants": [
         {
-          "id": "infect-kills-indestructible-darksteel-colossus",
+          "id": "infect-kills-indestructible-darksteel-colossus-cr-outcome",
           "rules": [
             "120.3d",
             "702.90b",
@@ -887,7 +882,7 @@
       ],
       "invariants": [
         {
-          "id": "deathtouch-nonfatal-against-planeswalker",
+          "id": "deathtouch-nonfatal-against-planeswalker-cr-outcome",
           "rules": [
             "120.3c",
             "306.8",
@@ -897,5 +892,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

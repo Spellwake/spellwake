@@ -3811,6 +3811,23 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.window = announced;
+        if card.face_down().is_none() {
+            let wording = match granting_effect {
+                Some(key) => current
+                    .inherited_activation_terms
+                    .get(&key)
+                    .and_then(|t| t.oracle_text.clone()),
+                None => current
+                    .printed_text
+                    .activation_tables
+                    .oracle_text
+                    .get(&crate::characteristics::PrintedAbilityKind::Activated(
+                        ability,
+                    ))
+                    .cloned(),
+            };
+            next.window.record_oracle_text(entry, wording);
+        }
         if restriction
             .as_ref()
             .is_some_and(crate::activated::ActivationRestriction::is_cant_be_copied)

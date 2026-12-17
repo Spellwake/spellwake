@@ -1930,6 +1930,26 @@ impl ManaOutput {
         matches!(self, Self::Triggered(_))
     }
 
+    /// Whether the source itself must tap, including non-tapping sacrifice costs.
+    #[must_use]
+    pub fn taps_source(&self) -> bool {
+        let mut cursor = self;
+        while let Self::Modified { modifier, output } = cursor {
+            if let ManaOutputModifier::Sacrifice(
+                ManaSacrificeCost::Source { tap: false }
+                | ManaSacrificeCost::ControlledCreature { tap: false }
+                | ManaSacrificeCost::ControlledSubtype { tap: false, .. }
+                | ManaSacrificeCost::ControlledCardType { tap: false, .. }
+                | ManaSacrificeCost::ControlledLandType { tap: false, .. },
+            ) = modifier
+            {
+                return false;
+            }
+            cursor = output;
+        }
+        !self.skips_source_tap() && !matches!(cursor, Self::Triggered(_))
+    }
+
     /// Whether activating this ability taps something other than the source (or nothing at all).
     #[must_use]
     pub fn skips_source_tap(&self) -> bool {

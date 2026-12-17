@@ -16,6 +16,7 @@ const fontUrl = (file: string): string =>
   `url("${import.meta.env.BASE_URL}fonts/${file}") format("woff2")`;
 globalFontFace("Lora", {
   src: fontUrl("lora.woff2"),
+  fontWeight: "400 700",
   fontDisplay: "swap",
 });
 const focus = { outline: `2px solid ${t.color.focus}`, outlineOffset: "3px" };

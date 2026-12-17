@@ -6,7 +6,7 @@ services:
     branch: main
     domains:
       - app.spellwake.com
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass
     buildCommand: bun install --frozen-lockfile && bun run web:release:check && bun run release:assets && bun run web:build
     staticPublishPath: ./apps/play/dist
     envVars:
@@ -29,6 +29,18 @@ services:
       - key: RELEASE_ASSETS_APPROVED
         sync: false
     headers:
+      - path: /site.webmanifest
+        name: Content-Type
+        value: application/manifest+json
+      - path: /site.webmanifest
+        name: Cache-Control
+        value: no-cache
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /install/*
+        name: Cache-Control
+        value: no-cache
       - path: /release.json
         name: Cache-Control
         value: no-store
@@ -48,6 +60,9 @@ services:
         name: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
     routes:
+      - type: redirect
+        source: /privacy/index.html
+        destination: /privacy
       - type: rewrite
         source: /*
         destination: /index.html

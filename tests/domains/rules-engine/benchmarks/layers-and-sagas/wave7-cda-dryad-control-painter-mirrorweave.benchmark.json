@@ -4,11 +4,6 @@
   "title": "Wave 7 Layers: Tarmogoyf CDA vs Dress Down, Dryad+Blood Moon Timestamps, Confiscate+Control Magic, Painter+Devoid, March+Transmuter",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -38,7 +33,7 @@
   },
   "provenance": {
     "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
-    "scope_notes": "Covers the specified initial states and checkpoints for tarmogoyf-survives-dress-down-maro-dies, dryad-then-blood-moon-timestamp-order, blood-moon-then-dryad-all-five-basic-types, confiscate-on-older-control-magic-creates-layer2-dependency, painters-servant-adds-color-after-devoid-cda, march-of-the-machines-neurok-transmuter-typeless-blue-permanent."
+    "scope_notes": "Covers 6 live GameState layers-and-sagas scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "layers.layer4-type-changing",
@@ -267,7 +262,7 @@
       ],
       "invariants": [
         {
-          "id": "tarmogoyf-survives-dress-down-maro-dies",
+          "id": "tarmogoyf-survives-dress-down-maro-dies-cr-outcome",
           "rules": [
             "208.2a",
             "613.1f",
@@ -364,7 +359,7 @@
       ],
       "invariants": [
         {
-          "id": "dryad-then-blood-moon-timestamp-order",
+          "id": "dryad-then-blood-moon-timestamp-order-cr-outcome",
           "rules": [
             "305.7",
             "613.1d",
@@ -465,7 +460,7 @@
       ],
       "invariants": [
         {
-          "id": "blood-moon-then-dryad-all-five-basic-types",
+          "id": "blood-moon-then-dryad-all-five-basic-types-cr-outcome",
           "rules": [
             "305.7",
             "613.1d",
@@ -577,7 +572,7 @@
       ],
       "invariants": [
         {
-          "id": "confiscate-on-older-control-magic-creates-layer2-dependency",
+          "id": "confiscate-on-older-control-magic-creates-layer2-dependency-cr-outcome",
           "rules": [
             "109.5",
             "303.4e",
@@ -667,7 +662,7 @@
       ],
       "invariants": [
         {
-          "id": "painters-servant-adds-color-after-devoid-cda",
+          "id": "painters-servant-adds-color-after-devoid-cda-cr-outcome",
           "rules": [
             "604.3",
             "613.1e",
@@ -772,7 +767,7 @@
       ],
       "invariants": [
         {
-          "id": "march-of-the-machines-neurok-transmuter-typeless-blue-permanent",
+          "id": "march-of-the-machines-neurok-transmuter-typeless-blue-permanent-cr-outcome",
           "rules": [
             "205.1a",
             "613.1d",
@@ -783,5 +778,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

@@ -1,6 +1,14 @@
 /** Original-bearer application transport. Neither worker keys nor vendor bodies belong here. */
 import { z } from "zod";
 import { publicOrigin } from "../lib/public-config";
+import {
+  admissionBlock,
+  continuesTournament,
+  explainUpdate,
+  isNewAdmission,
+  playVersion,
+  trackWrite,
+} from "../play/match-admission";
 export { publicOrigin } from "../lib/public-config";
 import {
   addAiDispositionSchema,
@@ -349,6 +357,19 @@ export class ApplicationApi {
     )
       return { status: "fail", data: { session: "unauthorized" } };
     const method = methodOverride ?? (input === undefined ? "GET" : "POST");
+    const admission = isNewAdmission(method, path, input);
+    if (admission) {
+      const reason = await admissionBlock();
+      if (reason && !(await continuesTournament(path, async () => {
+        if (!bearer) return null;
+        const session = await this.readMyActiveSession(bearer, signal);
+        return session.status === "success" ? session.data.activeSyncEvent : null;
+      }))) {
+        explainUpdate(reason);
+        return { status: "fail", data: { update: "required" } };
+      }
+    }
+    const finishWrite = method === "GET" ? null : trackWrite();
     try {
       const response = await this.transport(this.origin + path, {
         method,
@@ -358,6 +379,7 @@ export class ApplicationApi {
             ? {}
             : { "Content-Type": "application/json" }),
           ...(extraHeaders ?? {}),
+          ...(admission ? { "X-Spellwake-Version": playVersion } : {}),
         },
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
         signal: signal
@@ -373,12 +395,16 @@ export class ApplicationApi {
       );
       if (!result.success || (result.data.status === "success" && !response.ok))
         return unavailable;
+      if (admission && result.data.status === "fail" && result.data.data.update === "required")
+        explainUpdate();
       return result.data;
     } catch {
       // Do not log a fetch/parse exception: it may contain the bearer or body.
       if (!signal?.aborted)
         console.warn("application_api code=request_unavailable");
       return unavailable;
+    } finally {
+      finishWrite?.();
     }
   }
 

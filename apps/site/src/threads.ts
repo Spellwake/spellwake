@@ -1,20 +1,29 @@
 import { markPulseCount } from "./trail";
 
+export const MARK_RELEASE = 5.17;
+
+// Pointer input, strands and the particles they release use the same viewport units.
+export function markLayout(aspect: number, chapter: number) {
+  return chapter > 3
+    ? { size: Math.min(0.315, aspect * 0.465), centerY: aspect <= 1 ? -0.22 : -0.23 }
+    : { size: Math.min(0.61, aspect * 0.91), centerY: -0.008 };
+}
+
 // Both passes evaluate the same moving curve. A pair of particles takes off at
 // one quarter and three quarters of each stroke as its ends fade.
 export const flow = `
 layout(location=0) in vec4 seed;
 uniform float time,clockTime,aspect,chapter,finish;
+uniform vec2 mark;
 uniform vec3 pointer[6];
 uniform sampler2D paths;
 const float tau=6.2831853;
 vec2 polar(float a){return vec2(cos(a),sin(a));}
 mat2 spin(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
 float side(){return float(gl_InstanceID%2);}
-float sizeOfMark(){return chapter>3.?min(.315,aspect*.465):min(.61,aspect*.91);}
-vec2 center(){return vec2(0.,chapter>3.?(aspect<=1.?-.22:-.23):-.008);}
+vec2 center(){return vec2(0.,mark.y);}
 float releaseTime(){return time-.17*seed.y-.13*seed.w;}
-float handoff(){return smoothstep(5.17,5.83,releaseTime());}
+float handoff(){return smoothstep(${MARK_RELEASE},5.83,releaseTime());}
 vec3 amber(float v){
  return mix(vec3(.77,.337,.095),vec3(1.,.825,.51),clamp(v,0.,1.));
 }
@@ -35,7 +44,7 @@ vec2 avoid(vec2 pos,float radius,float reach){
 }
 vec2 ribbon(float u,out float v,out float width){
  float sideId=side();
- float size=sizeOfMark();
+ float size=mark.x;
  float seconds=chapter>3.?clockTime:min(time,5.46);
  // Keep running along each path. Ends taper separately instead of connecting
  // the two tips across the center when a filament wraps.
@@ -92,9 +101,10 @@ vec2 hoverPush(vec2 delta){
  float push=.046*exp2(-5.5*r2)+.068*exp2(-34.*r2);
  return delta*inversesqrt(r2+.00065)*push;
 }
-vec2 closingMark(vec2 pos,float size,float u,out float flash){
+vec2 interactiveMark(vec2 pos,float u,float response,out float flash){
+ float size=mark.x;
  flash=0.;
- if(pointer[0].z<.001&&clockTime-bursts[0].z>=.54)return pos;
+ if(response<=0.||(pointer[0].z<.001&&clockTime-bursts[0].z>=.54))return pos;
  // Blend a little of the trailing field into the live point. Vary the bend
  // by strand so the fibers keep their texture as they part.
  vec2 offset=vec2(0.);
@@ -126,12 +136,13 @@ vec2 closingMark(vec2 pos,float size,float u,out float flash){
    scatter=mix(scatter,force*motion,weight);
    flash=mix(flash,force*(.72+3.*loose),weight);
  }
- mat2 bend=spin(.1+.58*(seed.w-.5))*size*finish;
+ mat2 bend=spin(.1+.58*(seed.w-.5))*size*response;
  vec2 base=pos+bend*offset;
  if(flash<=0.)return base;
- // Round off the longest flights above the wordmark, varying the reach
- // per strand so their tips don't collect along a straight edge.
  vec2 shift=bend*scatter;
+ // In the opening, let strands fly past the viewport without bunching
+ // against its edges. Only the closing mark has a wordmark to clear.
+ if(chapter<=3.)return base+shift;
  vec2 edge=mix(vec2(-.48*aspect,-.48),vec2(.48*aspect,-.058),step(vec2(0.),shift));
  float sideReach=min(1.,abs(base.x+shift.x)/min(.44*aspect,.39));
  edge.y-=sign(shift.y)*(.075*sideReach*sideReach+.032*seed.x);
@@ -160,9 +171,11 @@ void main(){
  vec2 p=ribbon(u,v,lane);
  bool endMode=chapter>3.;
  if(!endMode)p=launch(p,u);
- float size=sizeOfMark();
- float flash=0.;
- p=endMode?closingMark(p,size,u,flash):avoid(p,clamp(size*.21,.055,.14),size*.054);
+ // Ease into the particles' gentler pointer field as the logo releases.
+ float response=endMode?finish:1.-smoothstep(4.86,${MARK_RELEASE},time);
+ float flash;
+ p=interactiveMark(p,u,response,flash);
+ if(!endMode&&response<1.)p=avoid(p,.14,.028*(1.-response));
  float lit=.5+.5*sin(19.*mix(1.-v,v,side())-clockTime*5.8+lane*5.);
  float ripple=.5+.5*cos(114.*lane+.65*sin(v*13.+clockTime*2.)+.4*clockTime);
  float glint=(.12+.88*pow(lit,5.))*(.24+.76*ripple);
@@ -176,7 +189,7 @@ void main(){
    alpha*=finish*.44*(1.+flash);
  }else{
    float reveal=smoothstep(.42,1.42,time-seed.y*.60-.17*u);
-   alpha*=reveal*(1.-handoff())*(1.+.88*early);
+   alpha*=reveal*(1.-handoff())*(1.+.88*early)*(1.+flash*response);
    alpha*=1.+smoothstep(4.84,5.4,time)*1.2;
  }
  color=vec4(hue*alpha,alpha);

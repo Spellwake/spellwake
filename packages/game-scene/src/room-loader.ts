@@ -781,7 +781,7 @@ export async function loadBakedRoom(
     }
 
     batchTableProps(model);
-    effects = await mountRoomEffects(model, options.loadCandleFlow);
+    effects = await mountRoomEffects(model, options.loadCandleFlow, manifest.id);
     if (options.signal?.aborted) {
       disposePartial();
       return { status: "fail", reason: "Room load aborted" };

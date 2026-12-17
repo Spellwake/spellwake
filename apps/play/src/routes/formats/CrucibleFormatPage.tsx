@@ -20,6 +20,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { SetBadge } from "../../components/SetBadge";
 import { HeaderFrame, DestinationNav } from "../../components/shell/AppHeader";
 import { credit, creditIcon } from "../../components/shell/backdrop.css";
+import { crucibleArtPath, crucibleArtWidths } from "../../data/crucible-art";
 import { crucibleCardListUrl } from "../../data/crucible-card-list";
 import {
   useCrucibleManifest,
@@ -122,14 +123,10 @@ function RotationQuarter({
   );
 }
 
-// Banishing Light, Journey into Nyx #5. The full painting stays in the private preview.
-const banishingLight = scryfallImage(
-  "fbaa4800-30cc-4a80-a6cc-9a24ada9eb40",
-  "art_crop",
-);
-const localArt = "/__dev-refs/composite-banishing-light";
-const artSources = [1024, 1536, 2048, 3200, 4480]
-  .map((width) => `${localArt}-${width}.webp ${width}w`)
+// Banishing Light, Journey into Nyx #5.
+const defaultArt = import.meta.env.BASE_URL + crucibleArtPath(crucibleArtWidths[0]);
+const artSources = crucibleArtWidths
+  .map((width) => `${import.meta.env.BASE_URL}${crucibleArtPath(width)} ${width}w`)
   .join(", ");
 
 function Overview({ manifest }: SectionProps) {
@@ -725,9 +722,7 @@ function Updates({ api }: { api: ReturnType<typeof useCrucibleManifest> }) {
 
 /** Public guide with shareable section links. */
 export function CrucibleFormatPage(): ReactElement {
-  const [art, setArt] = useState(
-    import.meta.env.DEV ? `${localArt}-1024.webp` : banishingLight,
-  );
+  const [artReady, setArtReady] = useState(false);
   const { state } = useAccount();
   const [params] = useSearchParams();
   const api = useCrucibleManifest({
@@ -752,25 +747,17 @@ export function CrucibleFormatPage(): ReactElement {
   return (
     <>
       <div className={s.backdrop}>
-        {art && (
-          <img
-            className={s.painting}
-            src={art}
-            srcSet={art === banishingLight ? undefined : artSources}
-            sizes="(max-width: 940px) max(100vw, 680px), max(100vw, 137vh)"
-            fetchPriority="high"
-            alt=""
-            onError={() =>
-              setArt(art === banishingLight ? null : banishingLight)
-            }
-          />
-        )}
-        {art && (
-          <div className={credit} data-ready="true">
-            <Paintbrush className={creditIcon} strokeWidth={1.75} />
-            <span>Will Murai</span>
-          </div>
-        )}
+        <img
+          className={s.painting}
+          sizes="(max-width: 940px) max(110vw, 932px), max(100vw, 137vh)"
+          srcSet={artSources}
+          src={defaultArt}
+          fetchPriority="high"
+          alt=""
+          hidden={!artReady}
+          onLoad={() => setArtReady(true)}
+          onError={() => setArtReady(false)}
+        />
       </div>
       <HeaderFrame className={s.bar}>
         <DestinationNav
@@ -869,6 +856,24 @@ export function CrucibleFormatPage(): ReactElement {
           </div>
         </div>
       </div>
+      {artReady && (
+        <div className={credit} data-ready="true">
+          <Paintbrush
+            className={creditIcon}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <a
+            className={s.artistLink}
+            href="https://www.willmurai.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Will Murai (opens in a new tab)"
+          >
+            Will Murai
+          </a>
+        </div>
+      )}
     </>
   );
 }

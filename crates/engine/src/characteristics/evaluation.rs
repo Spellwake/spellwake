@@ -1777,7 +1777,7 @@ pub(crate) fn evaluate(
             }
         }
         if bucket == CharacteristicBucket::Text {
-            let mut text_box_replaced: BTreeMap<ObjectId, CharacteristicTimestamp> =
+            let mut text_box_replaced: BTreeMap<ObjectId, (CharacteristicTimestamp, bool)> =
                 BTreeMap::new();
             for applied in &trace.applied {
                 if applied.bucket != CharacteristicBucket::Text {
@@ -1788,22 +1788,33 @@ pub(crate) fn evaluate(
                     .map(|i| i.timestamp)
                     .unwrap_or(CharacteristicTimestamp(0));
                 for (obj_id, part) in &applied.generated {
-                    if matches!(
+                    let is_box_swap = matches!(
                         part,
                         ResolvedPart::WordTextChange(
                             super::types::WordTextChange::ReplaceTextBox(_)
                                 | super::types::WordTextChange::AddTextBox(_)
-                                | super::types::WordTextChange::Color { .. }
+                        )
+                    );
+                    let is_word_rewrite = matches!(
+                        part,
+                        ResolvedPart::WordTextChange(
+                            super::types::WordTextChange::Color { .. }
                                 | super::types::WordTextChange::AllColorsTo(_)
                                 | super::types::WordTextChange::BasicLandType { .. }
                                 | super::types::WordTextChange::SwapPlusMinus
                                 | super::types::WordTextChange::AdjustNumber { .. }
                         )
-                    ) {
+                    );
+                    if is_box_swap || is_word_rewrite {
                         text_box_replaced
                             .entry(*obj_id)
-                            .and_modify(|ts| *ts = (*ts).max(eff_ts))
-                            .or_insert(eff_ts);
+                            .and_modify(|(ts, swapped)| {
+                                if is_box_swap {
+                                    *ts = (*ts).max(eff_ts);
+                                    *swapped = true;
+                                }
+                            })
+                            .or_insert((eff_ts, is_box_swap));
                     }
                 }
             }
@@ -1815,8 +1826,8 @@ pub(crate) fn evaluate(
                             if text_box_replaced.contains_key(source)
                     )
                 });
-                for (&id, &effect_ts) in &text_box_replaced {
-                    if let Some(obj) = objects.get_mut(&id) {
+                for (&id, &(effect_ts, is_box_swap)) in &text_box_replaced {
+                    if is_box_swap && let Some(obj) = objects.get_mut(&id) {
                         obj.text_box_timestamp = Some(
                             obj.text_box_timestamp
                                 .map_or(effect_ts, |prev| prev.max(effect_ts)),
@@ -1832,7 +1843,14 @@ pub(crate) fn evaluate(
                         .state
                         .object_timestamp(id)
                         .unwrap_or(CharacteristicTimestamp(0));
-                    let effective_ts = host_ts.max(effect_ts);
+                    // CR 613.7a: Word-only text changes (color/land/number words) modify an
+                    // existing static ability without changing the permanent's timestamp.
+                    // Only CR 612.5 text-box replacement/addition updates timestamp to effect_ts.
+                    let effective_ts = if is_box_swap {
+                        host_ts.max(effect_ts)
+                    } else {
+                        host_ts
+                    };
                     for ability in obj
                         .printed_text
                         .continuous
@@ -1930,10 +1948,16 @@ pub(crate) fn evaluate(
                         .state
                         .object_timestamp(id)
                         .unwrap_or(CharacteristicTimestamp(0));
-                    let effective_ts = text_box_replaced
-                        .get(&id)
-                        .copied()
-                        .map_or(host_ts, |ts| host_ts.max(ts));
+                    let effective_ts =
+                        text_box_replaced
+                            .get(&id)
+                            .copied()
+                            .map_or(
+                                host_ts,
+                                |(ts, swapped)| {
+                                    if swapped { host_ts.max(ts) } else { host_ts }
+                                },
+                            );
                     let donor_defined = defined(donor_program);
                     let donor_pt = donor_defined
                         .types
@@ -2885,6 +2909,7 @@ pub(crate) fn evaluate(
                 recipient.inherited_activation_terms.insert(
                     grant,
                     super::ActivationTerms {
+                        oracle_text: None,
                         restriction: Some(crate::activated::ActivationRestriction::Sorcery),
                         loyalty: None,
                         variable_loyalty: false,
@@ -5259,6 +5284,7 @@ fn generate(
                         ordinal: ordinal.saturating_mul(16).saturating_add(act_idx),
                     };
                     let terms = super::inheritance::ActivationTerms {
+                        oracle_text: None,
                         restriction: None,
                         loyalty: None,
                         variable_loyalty: false,
@@ -6928,6 +6954,7 @@ fn generate(
                                             ordinal,
                                         };
                                         let terms = super::inheritance::ActivationTerms {
+                                            oracle_text: None,
                                             restriction: None,
                                             loyalty: None,
                                             variable_loyalty: false,
@@ -7411,6 +7438,7 @@ fn apply_part(
             object.inherited_activation_terms.insert(
                 key,
                 super::ActivationTerms {
+                    oracle_text: None,
                     restriction: restriction.as_deref().cloned(),
                     loyalty: None,
                     variable_loyalty: false,
@@ -7430,6 +7458,7 @@ fn apply_part(
             object.inherited_activation_terms.insert(
                 key,
                 super::ActivationTerms {
+                    oracle_text: None,
                     restriction: None,
                     loyalty: *loyalty,
                     variable_loyalty: *variable_loyalty,

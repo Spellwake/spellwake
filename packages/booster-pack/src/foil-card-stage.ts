@@ -737,9 +737,9 @@ function bindFinish(
   }
 }
 
-function loadFinish(finish: FoilFinishId, pattern: PatternFoilKind) {
+function loadFinish(finish: FoilFinishId, pattern: PatternFoilKind, acquire = acquireFoil) {
   if (finish === "nonfoil") return null;
-  return acquireFoil(
+  return acquire(
     finish,
     finish === "pattern_foil" && pattern === "mana_foil",
   );
@@ -760,9 +760,13 @@ export async function acquireTablePrint(
   texture: THREE.Texture,
   print: TablePrint,
   signal: AbortSignal,
+  { acquire = acquireFoil, lighting = "table" }: {
+    acquire?: typeof acquireFoil;
+    lighting?: "table" | "stage";
+  } = {},
 ) {
   const pattern = print.patternKind ?? "mana_foil";
-  const maps = await loadFinish(print.finish, pattern);
+  const maps = await loadFinish(print.finish, pattern, acquire);
   if (!maps) throw new Error("Expected a foil printing");
   try {
     // The pile may already have changed while the finish was loading.
@@ -771,8 +775,10 @@ export async function acquireTablePrint(
     uniforms.uOriginalFrame.value = frameIndex(print.originalFrame);
     bindFinish(uniforms, maps, print.finish, print.neonColor ?? "pink", pattern);
     // The stage faces +Z. Table cards lie flat with their fronts facing +Y.
-    uniforms.uLight1.value.set(1.5, 2.8, -2.2);
-    uniforms.uLight2.value.set(-2.1, 2.2, -1.4);
+    if (lighting === "table") {
+      uniforms.uLight1.value.set(1.5, 2.8, -2.2);
+      uniforms.uLight2.value.set(-2.1, 2.2, -1.4);
+    }
     const border = print.borderColor ?? "black";
     const variants = tablePrints.get(texture) ?? new Map<CardBorderColor, TableMaps>();
     let entry = variants.get(border);

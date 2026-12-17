@@ -4,11 +4,6 @@
   "title": "Wave 9 KIC Stack & Special Actions: Equinox Direct vs Indestructible/Bolt/Choice, Demonstrate Stack Order, Zada+Pyromancer & Mirrorwing Opponent Cast, Empty-Hand Discard & Up-To-N Zero Targets (115.6), Circling Vultures 116.2e & Manifested Grand Abolisher, Command Beacon Untargeted, Kozilek Trigger vs Mikokoro",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-14T22:11:55Z",
-    "engine_target": "spellwake-engine"
-  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -42,7 +37,7 @@
   },
   "provenance": {
     "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #190/#191/#192 fYz934916Mc-01/02/03, #124 R2bJFq7HcFY-01, #250/#177/#197 9TpwvqUZNaE-01 & EJKUpquZnhE-01, #453 UPWqmLk2-NM-01, #142/#316 gtUOASEgLQQ-02 & 9Pwn2ZVOKGs-03, #235 6kPlTF0ZyLM-02, #292 tygcLjMoRVs-02).",
-    "scope_notes": "Covers the specified initial states and checkpoints for equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty, demonstrate-opponents-copy-stacks-on-top-and-resolves-first, zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast, empty-hand-discard-target-and-up-to-n-zero-targets-115-6, circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher, command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana, kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order."
+    "scope_notes": "Covers 7 live GameState stack-and-priority scenarios engine-checked against authored expectations citing 2026 MTG Comprehensive Rules in rules_edition.cited_rules."
   },
   "required_capabilities": [
     "special-actions.circling-vultures-116-2e-and-manifested-grand-abolisher",
@@ -512,7 +507,7 @@
       ],
       "invariants": [
         {
-          "id": "equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty",
+          "id": "equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty-cr-outcome",
           "rules": [
             "701.8a",
             "702.12b",
@@ -709,7 +704,7 @@
       ],
       "invariants": [
         {
-          "id": "demonstrate-opponents-copy-stacks-on-top-and-resolves-first",
+          "id": "demonstrate-opponents-copy-stacks-on-top-and-resolves-first-cr-outcome",
           "rules": [
             "702.144a",
             "707.10",
@@ -914,7 +909,7 @@
       ],
       "invariants": [
         {
-          "id": "zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast",
+          "id": "zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast-cr-outcome",
           "rules": [
             "603.3b",
             "608.2h",
@@ -1067,7 +1062,7 @@
       ],
       "invariants": [
         {
-          "id": "empty-hand-discard-target-and-up-to-n-zero-targets-115-6",
+          "id": "empty-hand-discard-target-and-up-to-n-zero-targets-115-6-cr-outcome",
           "rules": [
             "115.1",
             "115.6",
@@ -1262,7 +1257,7 @@
       ],
       "invariants": [
         {
-          "id": "circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher",
+          "id": "circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher-cr-outcome",
           "rules": [
             "116.2b",
             "116.2e",
@@ -1395,7 +1390,7 @@
       ],
       "invariants": [
         {
-          "id": "command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana",
+          "id": "command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana-cr-outcome",
           "rules": [
             "115.1",
             "608.2c",
@@ -1528,7 +1523,7 @@
       ],
       "invariants": [
         {
-          "id": "kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order",
+          "id": "kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order-cr-outcome",
           "rules": [
             "603.2",
             "603.3",
@@ -1538,5 +1533,10 @@
         }
       ]
     }
-  ]
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
+    "engine_target": "spellwake-engine"
+  }
 }

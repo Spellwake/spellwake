@@ -4,6 +4,8 @@ import {
   parseBorderColor,
   parseCardTreatment,
 } from "../cosmetics/card-foils";
+import { tokenKey } from "../data/token-key";
+import tokenPrints from "../data/token-prints.json";
 import { scryfallImage } from "../data/scryfall-images";
 
 /** Keep the finish with the printing. Several finishes can share the same scan. */
@@ -56,16 +58,40 @@ export function customMatchPrint(finish: string, url: string): ReturnType<typeof
   };
 }
 
+type PrintSource = Pick<PlayerObject, "identity"> &
+  Partial<Pick<PlayerObject, "faceDown" | "publicProperties">>;
+const colors = { white: "W", blue: "U", black: "B", red: "R", green: "G", colourless: "" };
+const tokenIds: Readonly<Record<string, string>> = tokenPrints;
+const resolvedTokens = new Map<string, ReturnType<typeof matchPrint>>();
+
+/** Materialized tokens have no deck printing. Match their base stats so a
+ * pump spell or damage never swaps the displayed scan. */
+function tokenPrint(object: PrintSource) {
+  const { identity, publicProperties } = object;
+  if (identity.kind !== "known" || object.faceDown || !publicProperties) return;
+  const face = identity.characteristics;
+  if (!/^Token\b/i.test(face.typeLine)) return;
+  const key = tokenKey(face.name, face.typeLine, publicProperties.colors.map(c => colors[c]),
+    face.printedPower, face.printedToughness);
+  const id = tokenIds[key];
+  if (!id) return;
+  let print = resolvedTokens.get(id);
+  if (!print) {
+    print = matchPrint({ externalPrintingRef: id, layout: "token", finish: "nonfoil" });
+    resolvedTokens.set(id, print);
+  }
+  return print;
+}
+
 /** Never infer a finish from rules characteristics or a concealed identity. */
 export function visiblePrint(
   prints: MatchPrints,
-  object: Pick<PlayerObject, "identity"> | undefined | null,
+  object: PrintSource | undefined | null,
 ) {
   const identity = object?.identity;
   if (identity?.kind === "known" && identity.customCardRevisionId) {
     return prints.get("custom:" + identity.customCardRevisionId);
   }
-  return identity?.kind === "known" && identity.printingId
-    ? prints.get(identity.printingId)
-    : undefined;
+  if (!object || identity?.kind !== "known") return;
+  return identity.printingId ? prints.get(identity.printingId) : tokenPrint(object);
 }

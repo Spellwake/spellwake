@@ -5,8 +5,8 @@
   "category": "layers-and-sagas",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T00:07:04Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -359,7 +359,7 @@
       ],
       "invariants": [
         {
-          "id": "weatherlight-compleated-remains-creature-under-dress-down",
+          "id": "weatherlight-compleated-remains-creature-under-dress-down-cr-outcome",
           "rules": [
             "613.1d",
             "613.1f",
@@ -501,7 +501,7 @@
       ],
       "invariants": [
         {
-          "id": "ambush-commander-animated-forests-remain-1-1-under-dress-down",
+          "id": "ambush-commander-animated-forests-remain-1-1-under-dress-down-cr-outcome",
           "rules": [
             "613.1d",
             "613.1f",
@@ -670,7 +670,7 @@
       ],
       "invariants": [
         {
-          "id": "day-of-black-sun-destroys-eight-phoenix-fleet-airships",
+          "id": "day-of-black-sun-destroys-eight-phoenix-fleet-airships-cr-outcome",
           "rules": [
             "608.2c",
             "613.1d",
@@ -780,7 +780,7 @@
       ],
       "invariants": [
         {
-          "id": "final-showdown-all-modes-intra-resolution-timestamps",
+          "id": "final-showdown-all-modes-intra-resolution-timestamps-cr-outcome",
           "rules": [
             "608.2c",
             "613.1f",
@@ -993,7 +993,7 @@
       ],
       "invariants": [
         {
-          "id": "volraths-shapeshifter-deadpool-614-12-lookahead-and-layer3-dependency",
+          "id": "volraths-shapeshifter-deadpool-614-12-lookahead-and-layer3-dependency-cr-outcome",
           "rules": [
             "612.5",
             "612.6",

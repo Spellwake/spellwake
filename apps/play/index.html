@@ -6,16 +6,9 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <title>Spellwake</title>
-    <meta
-      name="description"
-      content="@spellwakeDescription"
-    />
-    <meta name="application-name" content="Spellwake" />
-    <meta name="robots" content="index, follow" />
+    <!-- METADATA -->
     <meta name="theme-color" content="#070d14" />
     <meta name="color-scheme" content="dark" />
-    <link rel="canonical" href="https://app.spellwake.com/" />
 
     <!-- Favicons & Apple Touch Icons -->
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
@@ -30,42 +23,16 @@
     />
     <meta name="apple-mobile-web-app-title" content="Spellwake" />
 
-    <!-- Open Graph (Discord, iMessage, Slack, Facebook, LinkedIn) -->
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Spellwake" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:url" content="https://app.spellwake.com/" />
-    <meta property="og:title" content="Spellwake" />
-    <meta
-      property="og:description"
-      content="@spellwakeDescription"
-    />
-    <meta property="og:image" content="https://app.spellwake.com/og-image.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:alt" content="Spellwake — @spellwakeTagline" />
-
-    <!-- Twitter / X Card -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Spellwake" />
-    <meta
-      name="twitter:description"
-      content="@spellwakeDescription"
-    />
-    <meta
-      name="twitter:image"
-      content="https://app.spellwake.com/og-image.png"
-    />
-    <meta name="twitter:image:alt" content="Spellwake — @spellwakeTagline" />
+    <meta name="mobile-web-app-capable" content="yes" />
 
     <link rel="preconnect" href="https://api.scryfall.com" />
     <link rel="preconnect" href="https://cards.scryfall.io" crossorigin />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Only secondary faces come from Google. Never wait on them to paint or sign in. -->
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Lora:ital,wght@1,400&amp;display=swap"
     />
     <style>
       .sw-boot {
@@ -74,86 +41,90 @@
         display: grid;
         place-items: center;
         background: #070d14;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        overflow: auto;
+        text-align: center;
+        font: 16px/1.5 "Plus Jakarta Sans", system-ui, sans-serif;
+        color: #eee7db;
       }
-      .sw-boot-mark {
-        position: relative;
+      .sw-boot img, .sw-boot video {
         width: 68px;
         height: 68px;
-        display: grid;
-        place-items: center;
-      }
-      .sw-boot-video,
-      .sw-boot-static,
-      .sw-boot-webp {
-        grid-area: 1 / 1;
-        width: 100%;
-        height: 100%;
         object-fit: contain;
+        vertical-align: middle;
         pointer-events: none;
       }
-      .sw-boot-video {
-        transform: translateZ(0);
-      }
-      .sw-boot-static,
-      .sw-boot-webp {
-        display: none;
-      }
-      @supports (hanging-punctuation: first) and (font: -apple-system-body) and (-webkit-appearance: none) {
-        .sw-boot-video {
-          display: none;
-        }
-        .sw-boot-webp {
-          display: block;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .sw-boot-video,
-        .sw-boot-webp {
-          display: none;
-        }
-        .sw-boot-static {
-          display: block;
-        }
+      .sw-boot button {
+        padding: 0 26px;
+        min-height: 46px;
+        border: 0;
+        border-radius: 10px;
+        background: #ede3cf;
+        color: #141210;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
       }
     </style>
+    <script>
+      // Handle failure of the entry module itself, before React can render a boundary.
+      function showLaunchRetry(message) {
+        const retry = document.getElementById("sw-retry");
+        if (!retry || !retry.hidden) return;
+        retry.querySelector("p").textContent = message;
+        retry.hidden = false;
+        retry.querySelector("button").onclick = () => location.reload();
+      }
+      window.addEventListener("error", (event) => {
+        if (event.target instanceof HTMLScriptElement && event.target.type === "module") {
+          showLaunchRetry("Spellwake couldn’t load. Check your connection and try again.");
+        }
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root">
       <!-- First paint for direct links, before the router and account shell load.
            React replaces these children on its first commit. -->
-      <div class="sw-boot" role="status" aria-label="Loading Spellwake">
-        <span class="sw-boot-mark" aria-hidden="true">
-          <video
-            class="sw-boot-video"
-            src="/logo-morph.webm?v=sweep-full"
-            poster="/logo.svg"
-            width="68"
-            height="68"
-            autoplay
-            loop
-            muted
-            playsinline
-            preload="auto"
-            disablepictureinpicture
-          ></video>
-          <img
-            class="sw-boot-webp"
-            src="/logo-morph.webp?v=sweep-full"
-            width="68"
-            height="68"
-            alt=""
-            fetchpriority="high"
-          />
-          <img
-            class="sw-boot-static"
-            src="/logo.svg"
-            width="68"
-            height="68"
-            alt=""
-            fetchpriority="high"
-          />
-        </span>
+      <div class="sw-boot">
+        <div>
+          <span id="sw-launch" role="status" aria-label="Loading Spellwake">
+            <img src="/logo.svg" width="68" height="68" alt="" fetchpriority="high" />
+          </span>
+          <div id="sw-retry" hidden>
+            <p role="alert"></p>
+            <button type="button">Try again</button>
+          </div>
+        </div>
       </div>
+      <script>
+        // Keep the static mark until the single chosen animation is actually ready.
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const mark = document.getElementById("sw-launch");
+          const video = document.createElement("video");
+          const base = new URL(".", mark.querySelector("img").src);
+          // WebKit can report VP9 playback without alpha or leave a detached
+          // video pending past the first render. Use the animated image there.
+          const webkit = CSS.supports("font", "-apple-system-body") ||
+            /iPhone|iPod|iPad/i.test(navigator.userAgent) ||
+            (/AppleWebKit/i.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR/i.test(navigator.userAgent));
+          if (!webkit && video.canPlayType('video/webm; codecs="vp9"')) {
+            video.loop = video.muted = video.playsInline = video.disablePictureInPicture = true;
+            video.src = new URL("logo-morph.webm?v=sweep-full", base);
+            video.play().then(() => {
+              if (mark.isConnected) mark.replaceChildren(video);
+              else video.pause();
+            }).catch(() => {});
+          } else {
+            const image = new Image();
+            image.alt = "";
+            image.onload = () => mark.replaceChildren(image);
+            image.src = new URL("logo-morph.webp?v=sweep-full", base);
+          }
+        }
+        setTimeout(() => showLaunchRetry("Spellwake is taking longer than usual to load."), 15000);
+      </script>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

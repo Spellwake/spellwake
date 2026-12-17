@@ -7567,15 +7567,25 @@ impl BenchmarkSession {
     }
 
     fn resolve_stack(&mut self, only_top: bool, hint: Option<&StepHint>) -> Result<(), String> {
-        while self.game.pending_decision().is_some()
-            && self.game.execution().window().entries().is_empty()
-        {
+        let mut initial_drained = false;
+        for _ in 0..64 {
+            if !(self.game.pending_decision().is_some()
+                && self.game.execution().window().entries().is_empty())
+            {
+                initial_drained = true;
+                break;
+            }
             if self.preserve_library_search_pending && self.is_pending_library_search() {
                 return Ok(());
             }
             if !self.handle_pending_decision(hint)? {
                 return Ok(());
             }
+        }
+        if !initial_drained {
+            return Err(
+                "resolve_stack exhausted 64 initial pending-decision iterations".to_owned(),
+            );
         }
         let top_entry_id = self
             .game
@@ -7587,12 +7597,15 @@ impl BenchmarkSession {
         if top_entry_id.is_none() {
             return Ok(());
         }
+        let mut completed = false;
         for _ in 0..128 {
             if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty() {
+                completed = true;
                 break;
             }
             if self.game.pending_decision().is_some() {
                 if self.preserve_library_search_pending && self.is_pending_library_search() {
+                    completed = true;
                     break;
                 }
                 if self.next_step_casts_from_exile
@@ -7611,10 +7624,12 @@ impl BenchmarkSession {
                                         .is_some_and(|a| a.eq_ignore_ascii_case(next_src))
                             });
                     if matches_next {
+                        completed = true;
                         break;
                     }
                 }
                 if !self.handle_pending_decision(hint)? {
+                    completed = true;
                     break;
                 }
                 continue;
@@ -7624,12 +7639,21 @@ impl BenchmarkSession {
                 // Stop once the originally-top entry has left the stack and all resulting
                 // trigger-stacking decisions have been resolved.
                 if !entries.iter().any(|e| Some(e.id()) == top_entry_id) {
+                    completed = true;
                     break;
                 }
             } else if entries.is_empty() {
+                completed = true;
                 break;
             }
             self.pass_priority()?;
+        }
+        if !completed {
+            return Err(format!(
+                "resolve_stack exhausted 128 iterations (only_top={only_top}) with {} stack entries and pending_decision={}",
+                self.game.execution().window().entries().len(),
+                self.game.pending_decision().is_some()
+            ));
         }
         Ok(())
     }
@@ -15092,7 +15116,7 @@ impl BenchmarkSession {
                                     .iter()
                                     .filter_map(|pat| {
                                         let pos = desc_low.find(pat)?;
-                                        if desc_low[..pos].ends_with("past ") {
+                                        if pos >= 5 && &desc_low[pos - 5..pos] == "past " {
                                             None
                                         } else {
                                             Some(pos)
@@ -17829,12 +17853,12 @@ struct ParallelCaseTask {
     case: Value,
 }
 
-type BenchmarkCaseResult = (usize, usize, String, String, Result<(), String>);
+type ParallelCaseResult = (usize, usize, String, String, Result<(), String>);
 
 fn run_parallel_benchmark_tasks(
     tasks: Vec<ParallelCaseTask>,
     catch_panics: bool,
-) -> Vec<BenchmarkCaseResult> {
+) -> Vec<ParallelCaseResult> {
     if tasks.is_empty() {
         return Vec::new();
     }
@@ -18101,6 +18125,90 @@ fn run_single_benchmark_case(rel_file: &str, case_id: &str) {
                 .unwrap_or_else(|| panic!("missing case '{case_id}' in {rel_file}"));
             if let Err(err) = BenchmarkSession::run_case(cards_map, case) {
                 panic!("{rel_file}::{case_id} failed: {err}");
+            }
+        })
+        .expect("spawn thread");
+    handle.join().expect("thread join");
+}
+
+#[test]
+fn negative_control_mutated_assertions_fail_live_runner() {
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let controls = [
+                (
+                    "combat-and-sba/bolt-the-tarmogoyf-and-sba-timing.benchmark.json",
+                    "object-zone",
+                    "zone",
+                    serde_json::json!("EXILE"),
+                ),
+                (
+                    "layers-and-sagas/humility-opalescence-timestamps.benchmark.json",
+                    "object-stats",
+                    "power",
+                    serde_json::json!(99),
+                ),
+                (
+                    "replacement-effects/rest-in-peace-and-doubling-season.benchmark.json",
+                    "object-zone",
+                    "expected",
+                    serde_json::json!("HAND"),
+                ),
+                (
+                    "replacement-effects/rest-in-peace-and-doubling-season.benchmark.json",
+                    "player-life",
+                    "expected",
+                    serde_json::json!(99),
+                ),
+            ];
+            for (rel_file, target_kind, target_field, bogus_val) in controls {
+                let path = benchmarks_root().join(rel_file);
+                let raw = std::fs::read_to_string(&path).expect("read benchmark json");
+                let mut doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
+                let cards_map = doc
+                    .get("cards")
+                    .and_then(Value::as_object)
+                    .expect("cards object")
+                    .clone();
+                let case = doc
+                    .get_mut("cases")
+                    .and_then(Value::as_array_mut)
+                    .and_then(|arr| arr.first_mut())
+                    .expect("first case");
+                let mut mutated = false;
+                if let Some(steps) = case.get_mut("steps").and_then(Value::as_array_mut) {
+                    for step in steps {
+                        if let Some(assertions) = step
+                            .get_mut("checkpoint")
+                            .and_then(|cp| cp.get_mut("assertions"))
+                            .and_then(Value::as_array_mut)
+                        {
+                            for assertion in assertions {
+                                if assertion.get("kind").and_then(Value::as_str)
+                                    == Some(target_kind)
+                                    && assertion.get(target_field).is_some()
+                                {
+                                    assertion[target_field] = bogus_val.clone();
+                                    mutated = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if mutated {
+                            break;
+                        }
+                    }
+                }
+                assert!(
+                    mutated,
+                    "negative control failed to find {target_kind}.{target_field} in {rel_file}"
+                );
+                let res = BenchmarkSession::run_case(&cards_map, case);
+                assert!(
+                    res.is_err(),
+                    "NEGATIVE CONTROL FAILED: mutated assertion in {rel_file} still passed!"
+                );
             }
         })
         .expect("spawn thread");

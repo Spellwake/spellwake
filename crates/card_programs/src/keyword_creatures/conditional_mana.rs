@@ -54,7 +54,11 @@ pub(super) fn tomb_of_spirit_dragon(card: &InventoryCard, profile: Profile) -> O
             )],
         ),
     });
-    Some(program)
+    let lines = face.oracle_text.as_deref()?.lines().collect::<Vec<_>>();
+    Some(super::legacy_oracle::mana_lines(
+        program,
+        [*lines.first()?].into_iter(),
+    ))
 }
 
 /// Storage counters can be accumulated or removed for a chosen amount of colorless mana.
@@ -109,7 +113,11 @@ pub(super) fn mage_ring(card: &InventoryCard, profile: Profile) -> Option<Progra
             ],
         ),
     });
-    Some(program)
+    let lines = face.oracle_text.as_deref()?.lines().collect::<Vec<_>>();
+    Some(super::legacy_oracle::mana_lines(
+        program,
+        [*lines.first()?, *lines.get(2)?].into_iter(),
+    ))
 }
 
 /// Colorless mana restricted to colorless Eldrazi spells and abilities.
@@ -132,27 +140,30 @@ pub(super) fn eldrazi_temple(card: &InventoryCard, profile: Profile) -> Option<P
     {
         return None;
     }
-    Some(Program::land(
-        BTreeSet::new(),
-        vec![
-            ManaAbility {
-                id: ManaAbilityId(0),
-                output: ManaOutput::Fixed(BTreeMap::from([(
-                    spellwake_engine::mana::ManaType::Colourless,
-                    1.into(),
-                )])),
-            },
-            ManaAbility {
-                id: ManaAbilityId(1),
-                output: ManaOutput::Fixed(BTreeMap::from([(
-                    spellwake_engine::mana::ManaType::Colourless,
-                    2.into(),
-                )]))
-                .restricted(
-                    spellwake_engine::mana::ManaRestriction::ColorlessEldraziSpellOrAbility,
-                ),
-            },
-        ],
+    Some(super::legacy_oracle::mana_lines(
+        Program::land(
+            BTreeSet::new(),
+            vec![
+                ManaAbility {
+                    id: ManaAbilityId(0),
+                    output: ManaOutput::Fixed(BTreeMap::from([(
+                        spellwake_engine::mana::ManaType::Colourless,
+                        1.into(),
+                    )])),
+                },
+                ManaAbility {
+                    id: ManaAbilityId(1),
+                    output: ManaOutput::Fixed(BTreeMap::from([(
+                        spellwake_engine::mana::ManaType::Colourless,
+                        2.into(),
+                    )]))
+                    .restricted(
+                        spellwake_engine::mana::ManaRestriction::ColorlessEldraziSpellOrAbility,
+                    ),
+                },
+            ],
+        ),
+        face.oracle_text.as_deref()?.lines(),
     ))
 }
 
@@ -199,7 +210,10 @@ pub(super) fn shrine(card: &InventoryCard, profile: Profile) -> Option<Program> 
             7.into(),
         ),
     };
-    Some(Program::land(BTreeSet::new(), vec![normal, restricted]))
+    Some(super::legacy_oracle::mana_lines(
+        Program::land(BTreeSet::new(), vec![normal, restricted]),
+        face.oracle_text.as_deref()?.lines(),
+    ))
 }
 
 /// The Beacon's life trigger and paid, distinct-color planeswalker mana.
@@ -257,7 +271,11 @@ pub(super) fn beacon(card: &InventoryCard, profile: Profile) -> Option<Program> 
             )],
         ),
     });
-    Some(program)
+    let lines = face.oracle_text.as_deref()?.lines().collect::<Vec<_>>();
+    Some(super::legacy_oracle::mana_lines(
+        program,
+        [*lines.get(1)?, *lines.get(2)?].into_iter(),
+    ))
 }
 
 pub(super) fn compile(card: &InventoryCard, profile: Profile) -> Option<Program> {
@@ -319,5 +337,17 @@ pub(super) fn compile(card: &InventoryCard, profile: Profile) -> Option<Program>
     }) {
         return None;
     }
-    Some(Program::land(BTreeSet::new(), abilities))
+    let mut program = Program::land(BTreeSet::new(), abilities);
+    let texts = std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text);
+    for (a, line) in program
+        .mana
+        .iter()
+        .zip(face.oracle_text.as_deref()?.lines())
+    {
+        texts.insert(
+            spellwake_engine::characteristics::PrintedAbilityKind::Mana(a.id),
+            line.into(),
+        );
+    }
+    Some(program)
 }

@@ -24,6 +24,7 @@ impl EffectWindow {
         });
         let mut objects = BTreeSet::new();
         let mut players = BTreeSet::new();
+        let mut stack_targets = BTreeSet::new();
         for target in entry.targets().targets() {
             match target.choice().target {
                 TargetRef::Player(player) => {
@@ -33,12 +34,20 @@ impl EffectWindow {
                     let Some(sheet) = current.get(object) else {
                         continue;
                     };
-                    let Some(controller) = sheet.controller else {
-                        continue;
-                    };
-                    if sheet.zone != ObjectZone::Battlefield {
+                    let is_battlefield = sheet.zone == ObjectZone::Battlefield;
+                    let is_crime_zone = is_battlefield
+                        || matches!(sheet.zone, ObjectZone::Graveyard(_) | ObjectZone::Stack);
+                    if !is_crime_zone {
                         continue;
                     }
+                    let controller = if is_battlefield {
+                        let Some(c) = sheet.controller else {
+                            continue;
+                        };
+                        c
+                    } else {
+                        sheet.controller.unwrap_or(sheet.owner)
+                    };
                     let excluded = BTreeSet::new();
                     let has_targeted_watcher = current.objects.values().any(|watcher| {
                         watcher.zone == ObjectZone::Battlefield
@@ -53,6 +62,7 @@ impl EffectWindow {
                                         this: &'a EffectWindow,
                                         watcher: &'a crate::characteristics::ObjectCharacteristics,
                                         controller: SeatId,
+                                        is_battlefield: bool,
                                         entry: &'a crate::stack_window::StackEntry,
                                         is_spell: bool,
                                         instant_or_sorcery: bool,
@@ -80,6 +90,9 @@ impl EffectWindow {
                                                 source_kind,
                                                 ..
                                             } => {
+                                                if !ctx.is_battlefield {
+                                                    return false;
+                                                }
                                                 if *by_opponent
                                                     && ctx.controller == ctx.entry.controller()
                                                 {
@@ -134,6 +147,7 @@ impl EffectWindow {
                                         this: self,
                                         watcher,
                                         controller,
+                                        is_battlefield,
                                         entry,
                                         is_spell,
                                         instant_or_sorcery,
@@ -145,11 +159,35 @@ impl EffectWindow {
                                     matches_targeted_event(&ctx, &ability.condition.event)
                                 })
                     });
-                    if has_targeted_watcher {
+                    // CR 700.13: Always emit for opposing (non-teammate) targets in battlefield,
+                    // graveyard, or stack so both `CommittedCrime` triggers and
+                    // `committed_crime_this_turn` fire even without a watcher on the battlefield.
+                    let is_opponent = controller != entry.controller()
+                        && !crate::variants::are_teammates(
+                            &self.seat_teams,
+                            entry.controller(),
+                            controller,
+                        );
+                    if has_targeted_watcher || is_opponent {
                         objects.insert(object);
                     }
                 }
-                TargetRef::Stack(_) => {}
+                TargetRef::Stack(target_entry_id) => {
+                    if let Some(target_entry) = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == target_entry_id)
+                        && target_entry.controller() != entry.controller()
+                        && !crate::variants::are_teammates(
+                            &self.seat_teams,
+                            entry.controller(),
+                            target_entry.controller(),
+                        )
+                    {
+                        stack_targets.insert((target_entry_id, target_entry.controller()));
+                    }
+                }
             }
         }
         let mut out: Vec<RulesOccurrence> = objects
@@ -171,6 +209,18 @@ impl EffectWindow {
                     spell: is_spell,
                     instant_or_sorcery,
                 }),
+        );
+        out.extend(
+            stack_targets
+                .into_iter()
+                .map(
+                    |(target_entry, target_controller)| RulesOccurrence::StackEntryTargeted {
+                        target_entry,
+                        target_controller,
+                        entry: id,
+                        controller: entry.controller(),
+                    },
+                ),
         );
         Ok(out)
     }

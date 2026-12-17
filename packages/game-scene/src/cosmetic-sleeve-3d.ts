@@ -412,7 +412,7 @@ export function sleeveFilmKind(spec: CosmeticSleeve3DSpec | null): SleeveFilmKin
   }
 }
 
-function sleevePigment(spec: CosmeticSleeve3DSpec): number {
+export function sleevePigment(spec: CosmeticSleeve3DSpec): number {
   if (spec.finishKind === "charcoal-default-matte") return 0x11141a;
   if (spec.finishKind === "charcoal-default-gloss") return 0x1b1e26;
   if (spec.solidHex === undefined) throw new Error("Missing sleeve pigment for " + spec.id);

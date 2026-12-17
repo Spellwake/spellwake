@@ -5,8 +5,8 @@
   "category": "casting-and-costs",
   "execution_status": "passing",
   "execution_receipt": {
-    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner -- --ignored --exact audit_all_declarative_benchmarks --nocapture",
-    "verified_at": "2026-12-15T13:55:42Z",
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-16T02:49:48Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -352,7 +352,7 @@
       ],
       "invariants": [
         {
-          "id": "harmonize-generic-reduction-trinisphere-and-counterspell-exile",
+          "id": "harmonize-generic-reduction-trinisphere-and-counterspell-exile-cr-outcome",
           "rules": [
             "601.2f",
             "702.180a"
@@ -514,7 +514,7 @@
       ],
       "invariants": [
         {
-          "id": "tiered-thundaga-mana-value-remains-one-on-stack",
+          "id": "tiered-thundaga-mana-value-remains-one-on-stack-cr-outcome",
           "rules": [
             "202.3",
             "601.2f",
@@ -618,7 +618,7 @@
       ],
       "invariants": [
         {
-          "id": "behold-dragon-from-hand-vs-battlefield-and-fallback-cost",
+          "id": "behold-dragon-from-hand-vs-battlefield-and-fallback-cost-cr-outcome",
           "rules": [
             "601.2h",
             "701.62"
@@ -735,7 +735,7 @@
       ],
       "invariants": [
         {
-          "id": "endure-with-doubling-season-doubles-counters-or-spirit-tokens",
+          "id": "endure-with-doubling-season-doubles-counters-or-spirit-tokens-cr-outcome",
           "rules": [
             "614.1a",
             "701.63"
@@ -843,7 +843,7 @@
       ],
       "invariants": [
         {
-          "id": "renew-graveyard-activation-vorinclex-and-sorcery-speed",
+          "id": "renew-graveyard-activation-vorinclex-and-sorcery-speed-cr-outcome",
           "rules": [
             "113.6m",
             "602.2",
@@ -974,7 +974,7 @@
       ],
       "invariants": [
         {
-          "id": "job-select-hero-token-survives-equipment-destruction-and-ignores-hushbringer",
+          "id": "job-select-hero-token-survives-equipment-destruction-and-ignores-hushbringer-cr-outcome",
           "rules": [
             "608.2c",
             "702.182a"
