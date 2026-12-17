@@ -89,7 +89,6 @@ jobs:
           WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
           WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
           WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}
-          RENDER_WEB_DEPLOY_HOOK: ${{ secrets.RENDER_WEB_DEPLOY_HOOK }}
           WEB_RELEASE_URL: ${{ secrets.WEB_RELEASE_URL }}
           RELEASE_ASSETS_APPROVED: ${{ secrets.RELEASE_ASSETS_APPROVED }}
         run: bun apps/play/scripts/release-preflight.ts
@@ -559,6 +558,11 @@ jobs:
         run: |
           tag="app-v${RELEASE_VERSION}-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           bun apps/play/scripts/desktop-installers.ts --draft "$tag" > "$RUNNER_TEMP/desktop-installers.json"
+      - name: Verify the checked Render deployment before drafting
+        env:
+          WEB_RELEASE_URL: ${{ secrets.WEB_RELEASE_URL }}
+          RELEASE_ASSETS_APPROVED: ${{ secrets.RELEASE_ASSETS_APPROVED }}
+        run: bun apps/play/scripts/verify-web-release.ts
       - name: Create desktop draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -571,9 +575,3 @@ jobs:
           done < <(jq -r '.[].path' "$RUNNER_TEMP/desktop-installers.json")
           id=$(gh release view "$tag" --json databaseId --jq .databaseId)
           gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" | bun apps/play/scripts/desktop-installers.ts --verify "$tag"
-      - name: Deploy and verify the matching web revision
-        env:
-          RENDER_WEB_DEPLOY_HOOK: ${{ secrets.RENDER_WEB_DEPLOY_HOOK }}
-          WEB_RELEASE_URL: ${{ secrets.WEB_RELEASE_URL }}
-          RELEASE_ASSETS_APPROVED: ${{ secrets.RELEASE_ASSETS_APPROVED }}
-        run: bun apps/play/scripts/deploy-web.ts
