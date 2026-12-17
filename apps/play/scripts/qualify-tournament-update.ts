@@ -13,6 +13,8 @@ import {
 const accountId = makeUuid(2);
 const eventId = makeUuid(8);
 const participantId = makeUuid(9);
+type HubDetail = ReturnType<typeof eventFrame>["detail"];
+type ObservedWindow = Window & { observedHub?: HubDetail };
 const hub = `/events/${eventId}/hub`;
 const appearance = {
   backId: makeUuid(4),
@@ -168,11 +170,18 @@ export async function verifyTournamentUpdate(
         await context.route("**/*.glb*", (route) => route.continue());
         // Playwright's fulfilled response ends immediately. Keep just the
         // simulated table stream open on the same clock as the real watchdog.
-        await context.addInitScript(() => {
+        await context.addInitScript((eventUrl) => {
           const fetch = window.fetch.bind(window);
           Object.assign(window, {
             async fetch(input: RequestInfo | URL, init?: RequestInit) {
               const response = await fetch(input, init);
+              // Observe the actual browser response before the app consumes it.
+              // A later DevTools body lookup can lose a completed response
+              // during navigation or under heavy rendering.
+              if (response.url === eventUrl && response.status === 200) {
+                const body = await response.clone().json();
+                (window as ObservedWindow).observedHub = body.data;
+              }
               if (
                 !response.headers
                   .get("content-type")
@@ -209,7 +218,7 @@ export async function verifyTournamentUpdate(
               return new Response(stream, { headers: response.headers });
             },
           });
-        });
+        }, `${runtime.apiOrigin}/v1/events/${eventId}`);
         await context.route(
           `${runtime.apiOrigin}/v1/games/*/stream`,
           async (route) => {
@@ -416,40 +425,27 @@ export async function verifyTournamentUpdate(
           !value,
         );
       };
-      // Observe from before the first navigation. The initial hub response
-      // can arrive before waitForURL resolves, especially after leaving a table.
-      // Round and pairing predicates distinguish each transition in this run.
-      const hubDetails: ReturnType<typeof eventFrame>["detail"][] = [];
-      page.on("response", async (response) => {
-        if (
-          response.request().method() !== "GET" ||
-          new URL(response.url()).pathname !== `/v1/events/${eventId}` ||
-          response.status() !== 200
-        )
-          return;
-        try {
-          const json = (await response.json()) as {
-            data?: ReturnType<typeof eventFrame>["detail"];
-          };
-          if (json.data) hubDetails.push(json.data);
-        } catch {
-          // An aborted request cannot satisfy the transition.
-        }
-      });
       const waitForEventHubRefresh = async (
-        predicate: (data: ReturnType<typeof eventFrame>["detail"]) => boolean,
+        predicate: (data: HubDetail) => boolean,
       ) => {
+        const observed = () =>
+          page.evaluate(() => (window as ObservedWindow).observedHub);
         await expect
           .poll(
             async () => {
-              if (!hubDetails.some(predicate))
-                await page.clock.fastForward(3_500);
-              return hubDetails.some(predicate);
+              const detail = await observed();
+              if (detail && predicate(detail)) return true;
+              await page.clock.fastForward(3_500);
+              const next = await observed();
+              return next !== undefined && predicate(next);
             },
-            { timeout: 20_000, intervals: [200, 300, 500] },
+            {
+              message: `Expected hub refresh for round ${round} (won=${won}, complete=${complete})`,
+              timeout: 20_000,
+              intervals: [200, 300, 500],
+            },
           )
           .toBe(true);
-        hubDetails.length = 0;
       };
       const reopen = async (button: "Rejoin match" | "Rejoin Event") => {
         // Destroy the entire app, including its in-memory updater and queries.
@@ -619,6 +615,8 @@ export async function verifyTournamentUpdate(
           .toBe(true);
         await leaveTable.click({ timeout: 30_000 });
         await page.waitForURL(runtime.origin + hub);
+        // Let the hub mount before advancing any polling or recovery timers.
+        await current.waitFor();
         await waitForEventHubRefresh((detail) =>
           detail.pairings.some(
             (p) =>

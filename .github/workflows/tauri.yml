@@ -17,12 +17,12 @@ permissions:
   contents: read
 concurrency:
   group: spellwake-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
   SPELLWAKE_RELEASE_ASSETS: "true"
-  SIGNED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.signed || false }}
+  SIGNED_RELEASE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake') || (github.event_name == 'workflow_dispatch' && inputs.signed) }}
 
 jobs:
   scope:
@@ -55,7 +55,7 @@ jobs:
     steps:
       - name: Enforce release promotion policy
         env:
-          PUBLISH: ${{ inputs.publish || false }}
+          PUBLISH: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake') || inputs.publish || false }}
         run: |
           if [[ ( "$SIGNED_RELEASE" == "true" || "$PUBLISH" == "true" ) && "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo 'Signed releases and publication require main after dev and staging promotion.' >&2
@@ -68,13 +68,13 @@ jobs:
         with:
           assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
       - name: Validate release inputs
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || env.SIGNED_RELEASE == 'true'
         env:
           # Public client settings only. These same inputs feed Vite and the native CSP.
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_APPLICATION_API_URL: ${{ vars.VITE_APPLICATION_API_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          PUBLISH: ${{ inputs.publish || false }}
+          PUBLISH: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake') || inputs.publish || false }}
           SPELLWAKE_UPDATER_PUBLIC_KEY: ${{ vars.SPELLWAKE_UPDATER_PUBLIC_KEY }}
           UPDATER_SIGNING_CONFIGURED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -173,10 +173,10 @@ jobs:
       contents: read
       id-token: write
     env:
-      VITE_SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_SUPABASE_URL || '' }}
-      VITE_APPLICATION_API_URL: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_APPLICATION_API_URL || '' }}
-      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_SUPABASE_PUBLISHABLE_KEY || '' }}
-      VITE_TURNSTILE_SITE_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_TURNSTILE_SITE_KEY || '' }}
+      VITE_SUPABASE_URL: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake')) && vars.VITE_SUPABASE_URL || '' }}
+      VITE_APPLICATION_API_URL: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake')) && vars.VITE_APPLICATION_API_URL || '' }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake')) && vars.VITE_SUPABASE_PUBLISHABLE_KEY || '' }}
+      VITE_TURNSTILE_SITE_KEY: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake')) && vars.VITE_TURNSTILE_SITE_KEY || '' }}
       WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
       WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
       WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}
@@ -200,7 +200,8 @@ jobs:
             os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bundles: deb,appimage
-    runs-on: ${{ matrix.os }}
+    # Keep native CPU coverage and use another image after an allocation failure.
+    runs-on: ${{ github.run_attempt > 1 && matrix.name == 'macos-arm64' && 'macos-26' || github.run_attempt > 1 && matrix.name == 'macos-x64' && 'macos-26-intel' || matrix.os }}
     # Intel packaging, notarization and cache upload can exceed an hour.
     timeout-minutes: ${{ matrix.name == 'macos-x64' && 90 || 60 }}
     defaults:
@@ -237,7 +238,7 @@ jobs:
       # GitHub's Mac runners lose Apple's HTTP/3 ticket connection (runner-images#14924).
       # This disposable runner must use TCP before Tauri's own app stapling runs, too.
       - name: Route Mac notarization tickets over TCP
-        if: runner.os == 'macOS' && inputs.signed
+        if: runner.os == 'macOS' && env.SIGNED_RELEASE == 'true'
         run: |
           printf '%s\n' 'block return out quick proto udp from any to any port 443' | sudo pfctl -f -
           sudo pfctl -E
@@ -288,15 +289,15 @@ jobs:
       - name: Build platform packages
         id: package
         env:
-          SPELLWAKE_UPDATER_PUBLIC_KEY: ${{ inputs.signed && vars.SPELLWAKE_UPDATER_PUBLIC_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.signed && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.signed && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          SPELLWAKE_UPDATER_PUBLIC_KEY: ${{ env.SIGNED_RELEASE == 'true' && vars.SPELLWAKE_UPDATER_PUBLIC_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNED_RELEASE == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNED_RELEASE == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_SIGNING_IDENTITY || '-' }}
-          APPLE_API_KEY: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_API_KEY || '' }}
-          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_API_ISSUER || '' }}
         run: |
           if [[ "$SIGNED_RELEASE" != "true" || "$RUNNER_OS" != "macOS" ]]; then
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
@@ -310,7 +311,7 @@ jobs:
             done
           fi
       - name: Diagnose failed macOS notarization
-        if: failure() && runner.os == 'macOS' && github.ref == 'refs/heads/main' && inputs.signed && steps.package.outcome == 'failure'
+        if: failure() && runner.os == 'macOS' && github.ref == 'refs/heads/main' && env.SIGNED_RELEASE == 'true' && steps.package.outcome == 'failure'
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -399,18 +400,36 @@ jobs:
           $application = @($executables | Where-Object { $_.Name -ne 'uninstall.exe' })[0]
           $app = Start-Process -FilePath $application.FullName -WorkingDirectory $installation -PassThru
           try {
-            $deadline = (Get-Date).AddSeconds(30)
+            # The native window exists before WebView2 finishes starting. Wait
+            # for its renderer and message loop before sending the close request.
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $ready = $false
             do {
               Start-Sleep -Milliseconds 500
               $app.Refresh()
               if ($app.HasExited) { throw 'The installed Windows app exited during startup.' }
-            } while ($app.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline)
-            if ($app.MainWindowHandle -eq 0) { throw 'The installed Windows app did not create a window.' }
+              if ($app.MainWindowHandle -eq 0 -or -not $app.Responding) { continue }
+              $webviews = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -Property ProcessId,ParentProcessId,CommandLine)
+              $browsers = @($webviews | Where-Object { $_.ParentProcessId -eq $app.Id })
+              $renderers = @($webviews | Where-Object {
+                $_.ParentProcessId -in $browsers.ProcessId -and $_.CommandLine -match '--type=renderer'
+              })
+              $ready = $renderers.Count -gt 0 -and $app.WaitForInputIdle(1000)
+            } while (-not $ready -and $timer.Elapsed.TotalSeconds -lt 90)
+            if (-not $ready) {
+              throw "Windows startup timed out. Window=$($app.MainWindowHandle) browsers=$($browsers.Count) renderers=$($renderers.Count)"
+            }
+            Write-Host "Window and WebView2 renderer ready after $($timer.Elapsed)."
             Start-Sleep -Seconds 5
             $app.Refresh()
-            if ($app.HasExited) { throw 'The installed Windows app exited after creating its window.' }
+            if ($app.HasExited -or -not $app.Responding) { throw 'The installed Windows app did not stay responsive.' }
             if (-not $app.CloseMainWindow()) { throw 'The installed Windows app could not close its window.' }
-            if (-not $app.WaitForExit(15000)) { throw 'The installed Windows app did not exit after closing.' }
+            if (-not $app.WaitForExit(45000)) {
+              $app.Refresh()
+              throw "Windows shutdown timed out. Window=$($app.MainWindowHandle) responding=$($app.Responding)"
+            }
+            if ($app.ExitCode -ne 0) { throw "Windows app exited with code $($app.ExitCode)." }
+            Write-Host "Graceful exit confirmed after $($timer.Elapsed)."
           } finally {
             $app.Refresh()
             if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
@@ -443,7 +462,9 @@ jobs:
     name: iPhone Safari PWA
     needs: [scope, validate]
     if: needs.scope.outputs.mobile_emulators == 'true'
-    runs-on: macos-15
+    # Keep the simulator on Apple silicon. Try a different image from
+    # the native ARM64 build first, then swap images on allocation retries.
+    runs-on: ${{ github.run_attempt == 2 && 'macos-15' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -509,7 +530,7 @@ jobs:
 
   signed-updates:
     name: Verify signed desktop updates
-    if: github.event_name == 'workflow_dispatch' && inputs.signed
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake') || (github.event_name == 'workflow_dispatch' && inputs.signed)
     needs: [validate, desktop]
     runs-on: ubuntu-24.04
     steps:
@@ -531,6 +552,12 @@ jobs:
         run: |
           previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
           tag="app-v${RELEASE_VERSION}-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag="app-v${RELEASE_VERSION}"
+            if [[ "$previous" == "$tag" && "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]; then
+              previous=""
+            fi
+          fi
           PREVIOUS_DESKTOP_TAG="$previous" bun apps/play/scripts/desktop-installers.ts --draft "$tag"
 
   publish:
