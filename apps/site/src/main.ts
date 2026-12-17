@@ -88,11 +88,13 @@ else {
   film.addEventListener("error", preparePaintings, { once: true });
 }
 const brand = select(".brand");
-for (const host of all(".brand-mark")) bindBrandMotion(host, reduced);
+const brandModule = chrome.dataset.brandModule!;
+for (const host of all(".brand-mark")) bindBrandMotion(host, reduced, brandModule);
 const pointer = new Float32Array(18);
 const markPress = new MarkBursts();
 const trail = new BurnTrail();
 let engine: ReturnType<typeof createRenderer> | undefined;
+let modelsRequested = false;
 let clockTime = 0;
 let time = reduced.matches ? SWEEP : 0;
 let paused = reduced.matches;
@@ -138,7 +140,7 @@ function seekChapter(i: number) {
   scrollTo({ top: (i * height()) / 4, behavior: "instant" });
   p = target = i;
 }
-function jump(i: number) {
+function jump(i: number, showDownloads = false) {
   requestPainting(i);
   pendingChapter = i;
   const show = () => {
@@ -148,12 +150,15 @@ function jump(i: number) {
     seekChapter(i);
     skip();
     // Paint the destination in the same update as the view transition snapshot.
-    if (ready) renderScene();
+    renderScene();
   };
   if (menu.open) {
     // The drawer's exit already provides the transition.
-    void closeNavigation();
     show();
+    void closeNavigation(showDownloads ? openDownloads : undefined);
+  } else if (showDownloads) {
+    show();
+    openDownloads();
   } else if (!reduced.matches && !paused && active !== i && document.startViewTransition) {
     void document.startViewTransition(show).ready.catch((error) => {
       if (error.name !== "AbortError") throw error;
@@ -350,15 +355,15 @@ reduced.addEventListener("change", () => {
 });
 skipButton.addEventListener("click", () => {
   skip();
-  updateFilm();
-  updateControls();
+  renderScene();
   brand.focus({ preventScroll: true });
 });
-bindDownloads(download, downloads, () => {
+const openDownloads = bindDownloads(download, downloads, () => {
   last = performance.now();
   updatePause();
   updateFilm();
 });
+downloadJump.addEventListener("click", () => jump(4, true));
 for (const action of all(".action")) {
   action.addEventListener("pointermove", (event) => {
     const rect = action.getBoundingClientRect();
@@ -370,9 +375,15 @@ advance.addEventListener("click", () => {
   if (time < 6.49) {
     skip();
     updateFilm();
-  } else jump(((pendingChapter ?? active) + 1) % 5);
+  } else {
+    const next = ((pendingChapter ?? active) + 1) % 5;
+    jump(next, next === 4);
+  }
 });
-for (const el of progress) el.addEventListener("click", () => jump(Number(el.dataset.jump)));
+for (const el of progress)
+  el.addEventListener("click", () =>
+    jump(Number(el.dataset.jump), el.getAttribute("aria-controls") === "downloads"),
+  );
 sound.addEventListener("click", audio.toggle);
 function openNavigation() {
   menuButton.setAttribute("aria-label", "Close navigation");
@@ -403,7 +414,7 @@ function openPolicy(showPolicy: ShowPolicy) {
     updateFilm();
   });
 }
-async function closeNavigation(showPolicy?: ShowPolicy) {
+async function closeNavigation(afterClose?: () => void) {
   if (!menu.classList.contains("shown")) return;
   menuButton.setAttribute("aria-expanded", "false");
   menuButton.setAttribute("aria-label", "Open navigation");
@@ -415,7 +426,7 @@ async function closeNavigation(showPolicy?: ShowPolicy) {
   tools.append(menuButton);
   menuButton.focus({ preventScroll: true });
   // Hand off the pause and focus without stacking two dialogs.
-  if (showPolicy) return openPolicy(showPolicy);
+  if (afterClose) return afterClose();
   last = performance.now();
   updatePause();
   updateFilm();
@@ -432,7 +443,7 @@ for (const link of [policyLink, select<HTMLAnchorElement>("#agreement-link")]) {
     try {
       const { showPolicy }: typeof import("./policy") = await import(policyLink.dataset.module!);
       if (!available()) return;
-      if (link === policyLink) await closeNavigation(showPolicy);
+      if (link === policyLink) await closeNavigation(() => openPolicy(showPolicy));
       else openPolicy(showPolicy);
     } catch {
       if (available()) location.assign(link.href);
@@ -456,6 +467,7 @@ addEventListener("keydown", (e) => {
   if (overlayOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape" && time < SWEEP) {
     skip();
+    renderScene();
     return;
   }
   if (e.code === "Space" && e.target === document.body) {
@@ -483,10 +495,6 @@ canvas.addEventListener("webglcontextrestored", () => void initRenderer());
 async function initRenderer() {
   try {
     const gl = openingContext(canvas);
-    if (!ready)
-      preloadModels(() => {
-        dirty = true;
-      });
     await Promise.all([mark.decode(), still.decode()]);
     engine = createRenderer(gl, mark, still, film);
     canvas.style.visibility = "";
@@ -529,6 +537,13 @@ function animate(now: number) {
 function renderScene() {
   updateControls();
   updateFilm();
+  // Let the opening paint first. A shortcut straight to Download needs no chapter models.
+  if (engine && !modelsRequested && p < 3.7 && (p > 0 || time >= 1)) {
+    modelsRequested = true;
+    preloadModels(() => {
+      dirty = true;
+    });
+  }
   const useGL = !!engine && !reduced.matches;
   const finish = stage(p, clockTime, px, py, reduced.matches, useGL);
   // Hand off the header shortcut to the real button as the closing scene settles.

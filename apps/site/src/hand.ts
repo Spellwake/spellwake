@@ -6,7 +6,7 @@ let selected: HTMLButtonElement | null = null;
 let draw: ((pose: ModelPose, drag: CardDrag | null) => void) | undefined;
 let invalidate: () => void;
 
-// Fetch the binaries while the opening compiles. Match Three's request modes
+// Fetch the binaries after opening setup. Match Three's request modes
 // so the loaders consume the same responses. Portable builds embed the files.
 function preloadAsset(href: string) {
   if (!href || href.startsWith("data:")) return;

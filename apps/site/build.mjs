@@ -309,9 +309,17 @@ function renderRanks() {
 }
 // Only link published installers explicitly selected for this build. No release API at page load.
 const packages = {
-  windows: { windowsX64: ["Windows (64-bit)", ".exe"] },
-  mac: { macArm64: ["Apple silicon", ".dmg"], macX64: ["Intel", ".dmg"] },
-  linux: { appImage: ["AppImage", ".AppImage"], deb: ["Debian / Ubuntu", ".deb"] },
+  windows: {
+    windowsX64: ["Windows 64-bit", ".exe", "Run the .exe to install Spellwake."],
+  },
+  mac: {
+    macArm64: ["Apple silicon", ".dmg", "M-series chips · ARM64"],
+    macX64: ["Intel Mac", ".dmg", "Core or Xeon · x64"],
+  },
+  linux: {
+    appImage: ["AppImage", ".AppImage", "Portable app · x64"],
+    deb: ["Debian / Ubuntu", ".deb", ".deb package · x64"],
+  },
 };
 const unavailable = {
   windows: "The 64-bit Windows installer isn’t available yet.",
@@ -320,6 +328,13 @@ const unavailable = {
 };
 const installers = JSON.parse(process.env.SITE_INSTALLERS || "{}");
 const formats = { ...packages.windows, ...packages.mac, ...packages.linux };
+for (const [key, format] of Object.entries(packages.mac)) {
+  const darkKey = key + "Dark";
+  formats[darkKey] = format;
+  if (Object.hasOwn(installers, darkKey) &&
+      (typeof installers[key] !== "string" || installers[darkKey] !== installers[key].replace(/\.dmg$/, "-dark.dmg")))
+    throw new Error("Mismatched Mac installer for " + darkKey);
+}
 for (const [key, url] of Object.entries(installers)) {
   if (
     !Object.hasOwn(formats, key) ||
@@ -332,18 +347,43 @@ for (const [key, url] of Object.entries(installers)) {
 function renderInstallers(platform) {
   const links = Object.entries(packages[platform])
     .filter(([key]) => installers[key])
-    .map(([key, [label]]) =>
+    .map(([key, [label, extension, detail]]) =>
       createElement(
-        "a",
-        { className: "action primary", href: installers[key] },
-        createElement(Download),
-        label,
+        "div",
+        { className: "installer", "data-package": key },
+        createElement(
+          "div",
+          { className: "package-info" },
+          createElement("strong", null, label),
+          createElement("span", null, detail),
+        ),
+        createElement(
+          "a",
+          {
+            href: installers[key],
+            "data-dark-href": installers[key + "Dark"],
+            "aria-label": `Download for ${label} ${extension}`,
+          },
+          createElement(Download),
+          "Download",
+        ),
       ),
     );
-  if (!links.length) return renderToStaticMarkup(createElement("p", null, unavailable[platform]));
-  const help = platform === "mac" ? "Check your chip in the Apple menu under About This Mac." : null;
+  if (!links.length)
+    return renderToStaticMarkup(createElement("p", { className: "unavailable" }, unavailable[platform]));
   return renderToStaticMarkup(
-    createElement("div", { className: "installers" }, help && createElement("p", null, help), ...links),
+    createElement(
+      "div",
+      { className: "installers" },
+      ...links,
+      platform === "mac" &&
+        createElement(
+          "p",
+          { className: "install-tip" },
+          createElement("span", { className: "chip-help" }, "Check your chip in Apple menu → About This Mac."),
+          "Open the .dmg and drag Spellwake to Applications.",
+        ),
+    ),
   );
 }
 // Keep the font notices with both distributions, including the single-file copy.
@@ -385,8 +425,18 @@ const icons = {
   Android: glyph(faAndroid),
   X,
 };
-// The same animation data is available offline without a separate fetch on first hover.
-const brandMotion = readFileSync(runtimePath("logo-morph.json"), "utf8").replaceAll("<", "\\u003c");
+// Keep the hover-only player and paths out of the opening HTML.
+const ribbon = await Bun.build({
+  entrypoints: [join(root, "src/ribbon.ts")],
+  format: "esm",
+  target: "browser",
+  minify: true,
+  define: {
+    RIBBON_JSON: JSON.stringify(readFileSync(runtimePath("logo-morph.json"), "utf8")),
+  },
+});
+if (!ribbon.success) throw new AggregateError(ribbon.logs, "Ribbon build failed");
+const brandUrl = script("ribbon.js", await ribbon.outputs[0].text());
 const css = [
   `:root { --divider-cut-x: ${dividerTokens.cutX}; --divider-cut-y: ${dividerTokens.cutY}; }`,
   readFileSync(join(root, "src/style.css"), "utf8"),
@@ -412,7 +462,7 @@ const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
   .replace(/@icon\((\w+)\)/g, (_, name) => renderToStaticMarkup(createElement(icons[name])))
   .replace("/* STYLE */", () => css)
   .replace(/@asset\(([^)]+)\)/g, (_, name) => asset(name))
-  .replace("/* BRAND MOTION */", () => brandMotion)
+  .replace("@brandModule", () => brandUrl)
   .replace("/* ENGINE */", () => js);
 const target = join(dist, inline ? "Spellwake.html" : "index.html");
 const crawl = crawlFiles(WEBSITE);

@@ -1,5 +1,5 @@
 /* global URL, console, process */
-/* global AudioContext, DOMMatrix, HTMLCanvasElement, Image, MutationObserver, WebGL2RenderingContext, document,
+/* global AudioContext, DOMMatrix, HTMLCanvasElement, HTMLImageElement, Image, MutationObserver, WebGL2RenderingContext, document,
           getComputedStyle, innerHeight, innerWidth, scrollY, window */
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
@@ -38,7 +38,8 @@ async function checkSoundPreference(allowed) {
       );
       assert.equal(await page.evaluate(() => window.audioContext?.state === "running"), on);
     };
-    await page.goto(url);
+    // Test reloads on the shipped page without reparsing the portable copy's embedded media.
+    await page.goto(new URL("./dist/index.html", import.meta.url).href);
     await checkSound(false);
     assert.ok(await page.evaluate(() => !window.audioContext));
     await page.click("#sound");
@@ -158,6 +159,59 @@ async function checkResponsiveArt(browser) {
   await page.close();
 }
 
+async function checkEarlyDownloads(browser) {
+  const installers = JSON.parse(process.env.SITE_INSTALLERS || "{}");
+  for (const [userAgent, architecture, device, expected] of [
+    ["Macintosh; Intel Mac OS X", "arm", "mac", "macArm64"],
+    ["Macintosh; Intel Mac OS X", "x86", "mac", "macX64"],
+    ["Macintosh; Intel Mac OS X", null, "mac", "macArm64"],
+    ["Linux; Ubuntu; x86_64", null, "linux", "deb"],
+    ["Linux; x86_64", null, "linux", "appImage"],
+  ]) {
+    const page = await browser.newPage({ userAgent, offline: true });
+    await page.addInitScript((architecture) => {
+      // After skipping, the chooser must work even if the opening frame is still loading.
+      HTMLImageElement.prototype.decode = () => new Promise(() => {});
+      Object.defineProperty(window.navigator, "userAgentData", {
+        value: architecture ? { getHighEntropyValues: async () => ({ architecture }) } : undefined,
+      });
+    }, architecture);
+    await page.goto(new URL("./dist/index.html", import.meta.url).href, {
+      waitUntil: "domcontentloaded",
+    });
+    assert.equal(await page.isVisible("#download-jump"), false);
+    await page.keyboard.press("Escape");
+    await page.click("#download-jump");
+    await page.waitForSelector("#downloads[open]");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "device-" + device);
+    assert.ok(await page.isVisible("#download"));
+    const panel = page.locator("#install-" + device);
+    const first = panel.locator(".installer:first-child a");
+    if (installers[expected]) {
+      assert.equal(await first.getAttribute("href"), installers[expected]);
+      assert.equal(await panel.locator(".recommended").count(), device === "mac" && !architecture ? 0 : 1);
+      assert.equal(await panel.locator(".chip-help").isVisible(), device === "mac" && !architecture);
+      if (device === "mac") {
+        for (const colorScheme of ["dark", "light"]) {
+          await page.emulateMedia({ colorScheme });
+          for (const key of ["macArm64", "macX64"]) {
+            if (!installers[key]) continue;
+            const href = (colorScheme === "dark" && installers[key + "Dark"]) || installers[key];
+            await page.waitForFunction(
+              ({ key, href }) => document.querySelector(`[data-package="${key}"] a`)?.href === href,
+              { key, href },
+            );
+          }
+        }
+      }
+    } else if (device === "mac" && architecture) {
+      assert.equal(await first.count(), 0, "Do not recommend an incompatible chip");
+    }
+    await page.close();
+  }
+  console.log("Download shortcuts after skipping the opening passed");
+}
+
 async function checkScryfallArt(browser) {
   const page = await browser.newPage({ reducedMotion: "reduce", offline: true });
   const requests = [];
@@ -259,6 +313,7 @@ async function checkScryfallArt(browser) {
 
 const browser = await chromium.launch({ channel: "chromium", args: ["--mute-audio"] });
 try {
+  await checkEarlyDownloads(browser);
   await checkResponsiveArt(browser);
   await checkScryfallArt(browser);
   for (const [width, height, mode, platform, userAgent] of [
@@ -379,6 +434,7 @@ try {
     if (useGL) {
       await page.waitForFunction(() => document.querySelector("#weave").width > 300);
       assert.equal(await page.isVisible(".interface"), false);
+      assert.equal(await page.locator("#skip").evaluate((el) => getComputedStyle(el).opacity), "0");
       if (mobile) await page.keyboard.press("Escape");
       else {
         await page.waitForFunction(() => window.passes.threads > 0);
@@ -801,6 +857,11 @@ try {
       assert.equal(await page.locator(".progress " + jump).getAttribute("aria-label"), label);
       await press("dialog nav " + jump);
       await waitForClose();
+      if (name === "end") {
+        await page.waitForSelector("#downloads[open]");
+        await press(".close-downloads");
+        await page.waitForSelector("#downloads", { state: "hidden" });
+      }
       await page.waitForFunction(
         (selector) => document.querySelector(selector).style.opacity === "1",
         "." + name,
@@ -969,7 +1030,7 @@ try {
     const detectedId = "device-" + platform.toLowerCase();
     const currentDevice = downloads.getByRole("button", { expanded: true });
     const panel = downloads.getByRole("region");
-    const appLink = panel.locator(".install-web");
+    const appLink = panel.locator("li:first-child a");
     const beforeDownload = await page.evaluate(() => scrollY);
     await press("#download");
     await downloads.waitFor();
@@ -977,7 +1038,7 @@ try {
     assert.equal(await devices.first().getAttribute("id"), detectedId);
     assert.equal(await currentDevice.getAttribute("id"), detectedId);
     assert.ok(await currentDevice.evaluate((el) => el === document.activeElement));
-    assert.equal(await appLink.getAttribute("target"), "_blank");
+    assert.equal(await downloads.getByText(/Open in browser|Open Spellwake/).count(), 0);
     await page.keyboard.press("ArrowUp");
     assert.ok(await devices.last().evaluate((el) => el === document.activeElement));
     assert.equal(await currentDevice.getAttribute("id"), detectedId);
@@ -996,7 +1057,13 @@ try {
       assert.equal(await panel.getAttribute("id"), "install-" + device);
       assert.ok(await downloads.evaluate((el) => el.scrollWidth <= el.clientWidth));
       if (device === "iphone" || device === "android") {
-        assert.equal(await appLink.getAttribute("href"), `https://app.spellwake.com/install/?device=${device}`);
+        assert.equal(await panel.getByRole("link").count(), 1);
+        assert.equal(await appLink.getAttribute("target"), "_blank");
+        assert.equal(await appLink.getAttribute("rel"), "noopener noreferrer");
+        assert.equal(
+          await appLink.getAttribute("href"),
+          `https://app.spellwake.com/install/?device=${device}`,
+        );
         assert.equal(await panel.locator("li").count(), 3);
         const actions = panel.locator('li strong:has(svg[aria-hidden="true"])');
         assert.deepEqual(
@@ -1008,11 +1075,13 @@ try {
         assert.match(await panel.innerText(), device === "iphone" ? /Safari/ : /Chrome/);
         assert.match(await panel.innerText(), /Add to Home [Ss]creen/);
         assert.doesNotMatch(await panel.innerText(), /PWA/);
-        assert.equal((await appLink.innerText()).trim(), "Open Spellwake");
+        const browserName = device === "iphone" ? "Safari" : "Chrome";
+        assert.equal(await appLink.innerText(), "app.spellwake.com");
+        assert.equal(await panel.locator("li").first().innerText(), `Open app.spellwake.com in ${browserName}.`);
+        await appLink.click({ trial: true });
       } else {
-        assert.equal(await appLink.getAttribute("href"), "https://app.spellwake.com/");
-        assert.equal((await appLink.innerText()).trim(), "Open in browser");
-        const links = panel.locator(".installers a");
+        const links = panel.getByRole("link");
+        assert.equal(await panel.locator(".package-info:visible").count(), await links.count());
         if (!(await links.count()))
           assert.match(await panel.innerText(), /aren’t available yet|isn’t available yet/);
         for (const link of await links.all()) {
@@ -1024,7 +1093,6 @@ try {
         }
       }
     }
-    await appLink.click({ trial: true });
     if (mobile) await press(".close-downloads");
     else await page.keyboard.press("Escape");
     await downloads.waitFor({ state: "hidden" });
@@ -1100,6 +1168,10 @@ try {
       assert.deepEqual(result.chapters, [destination], selector + " showed another chapter");
     };
     await checkJump("#download-jump", 4);
+    await downloads.waitFor();
+    assert.equal(await currentDevice.getAttribute("id"), detectedId);
+    await page.keyboard.press("Escape");
+    await downloads.waitFor({ state: "hidden" });
     await page.waitForSelector("#download-jump", { state: "hidden" });
     assert.ok(await page.isVisible("#download"));
     if (!mobile) assert.equal(await page.evaluate(() => document.activeElement.id), "download");
@@ -1128,6 +1200,9 @@ try {
     await press("#menu");
     await checkJump('#navigation nav [data-jump="4"]', 4);
     await waitForClose();
+    await downloads.waitFor();
+    await press(".close-downloads");
+    await downloads.waitFor({ state: "hidden" });
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.wheel(0, -height * 8);
     await page.waitForFunction(() => scrollY === 0);
