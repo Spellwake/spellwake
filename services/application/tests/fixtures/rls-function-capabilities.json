@@ -3166,6 +3166,13 @@
     ]
   },
   {
+    "name": "resolve_my_card_names",
+    "arguments": "p_names text[]",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "resolve_or_ensure_card_asset",
     "arguments": "p_external_printing_ref text, p_finish text",
     "roles": [
@@ -3483,8 +3490,22 @@
     ]
   },
   {
+    "name": "submit_native_controller_cast_batch",
+    "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_steps jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "submit_native_controller_command",
     "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_original jsonb, p_prepared jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_native_human_cast_batch",
+    "arguments": "p_subject uuid, p_session uuid, p_steps jsonb",
     "roles": [
       "service_role"
     ]
