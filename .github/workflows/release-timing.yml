@@ -1,0 +1,32 @@
+name: Release queue and execution times
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Spellwake application and release", "Application API", "Rust foundation", "Domain health checks", "Public boundary and RLS guard", "Scryfall catalog refresh and card support audit"]
+    branches: [staging, main]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    if: >-
+      github.repository == 'Spellwake/spellwake' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci_release_timing.py
+          sparse-checkout-cone-mode: false
+      - name: Flag delayed jobs and report each attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci_release_timing.py
