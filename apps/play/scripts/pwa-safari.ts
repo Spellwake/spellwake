@@ -9,38 +9,38 @@ const execFileAsync = promisify(execFile);
 
 export interface OpenSimulatorUrlOptions {
   attempts?: number;
-  delayMs?: number;
-  isSettled?: () => boolean;
+  isStarted: () => boolean;
   sleep?: (ms: number) => Promise<void>;
   log?: (message: string) => void;
 }
 
 export async function openSimulatorUrlWithRetry(
   openUrl: () => Promise<void>,
-  options: OpenSimulatorUrlOptions = {},
+  options: OpenSimulatorUrlOptions,
 ): Promise<void> {
   const attempts = options.attempts ?? 3;
-  const delayMs = options.delayMs ?? 5000;
-  const isSettled = options.isSettled ?? (() => false);
+  const { isStarted } = options;
   const sleep =
     options.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const log = options.log ?? ((message: string) => console.warn(message));
 
   for (let attempt = 1; attempt <= attempts; ++attempt) {
-    if (isSettled()) return;
+    if (isStarted()) return;
+    let failure: unknown = new Error("Safari did not request the probe URL");
     try {
       await openUrl();
-      return;
     } catch (error) {
-      if (isSettled()) return;
-      if (attempt >= attempts) throw error;
-      const detail = error instanceof Error ? error.message : String(error);
-      log(
-        `Safari openurl attempt ${attempt}/${attempts} failed; retrying in ${delayMs}ms: ${detail}`,
-      );
-      await sleep(delayMs);
+      failure = error;
     }
+    // simctl can report success before navigation or time out while Safari
+    // is still launching. Only retry if the browser never reached the server.
+    for (let i = 0; i < 30 && !isStarted(); i++) {
+      await sleep(1000);
+    }
+    if (isStarted()) return;
+    if (attempt === attempts) throw failure;
+    log(`Safari openurl attempt ${attempt}/${attempts}: ${String(failure)}`);
   }
 }
 
@@ -111,6 +111,7 @@ export async function safari(root: string, outDir: string) {
     );
   assert(phone, "Install an iPhone simulator runtime on the runner");
   const path = "/" + randomUUID();
+  let started = false;
   let settled = false;
   let resolveResult!: (result: string) => void;
   const result = new Promise<string>((resolve) => {
@@ -132,6 +133,10 @@ export async function safari(root: string, outDir: string) {
         configurePreviewServer(server) {
           server.middlewares.use((req, res, next) => {
             if (req.url !== path) return next();
+            if (req.method === "GET" && !started) {
+              started = true;
+              console.log("Safari requested the probe page");
+            }
             if (req.method === "POST") {
               let message = "";
               req.on("data", (data) => {
@@ -165,8 +170,7 @@ export async function safari(root: string, outDir: string) {
       },
       {
         attempts: 3,
-        delayMs: 5000,
-        isSettled: () => settled,
+        isStarted: () => started || settled,
       },
     );
     const timeout = setTimeout(() => done("Safari probe timed out"), 150000);
