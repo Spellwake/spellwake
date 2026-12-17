@@ -11,7 +11,6 @@ function install() {
   const button = document.querySelector("button")!;
   const instructions = document.getElementById("instructions")!;
   const status = document.getElementById("status")!;
-  const open = document.querySelector("a")!;
   const device = mobilePlatform() ?? new URLSearchParams(location.search).get("device");
   const phone = device === "iphone" || device === "android";
   document.getElementById("iphone")!.hidden = device !== "iphone";
@@ -32,7 +31,7 @@ function install() {
   listenForInstall();
   button.addEventListener("click", async () => {
     await requestInstall();
-    open.focus({ preventScroll: true });
+    status.focus({ preventScroll: true });
   });
   registerWebApp();
 }
