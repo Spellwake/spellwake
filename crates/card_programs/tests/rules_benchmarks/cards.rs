@@ -556,6 +556,7 @@ pub(super) fn parse_zone_name(zone: &str) -> Option<&'static str> {
         "STACK" => Some("STACK"),
         "EXILE" => Some("EXILE"),
         "COMMAND" => Some("COMMAND"),
+        "OUTSIDE_THE_GAME" => Some("OUTSIDE_THE_GAME"),
         _ => None,
     }
 }

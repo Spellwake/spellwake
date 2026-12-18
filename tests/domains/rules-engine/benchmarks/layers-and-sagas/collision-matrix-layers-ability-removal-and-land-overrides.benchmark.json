@@ -304,11 +304,11 @@
   },
   "cases": [
     {
-      "id": "cm-humility-x-clone-layer1-before-layer6-7b",
-      "name": "Collision Matrix: Humility + Clone applies Layer 1 copy before Layer 6/7b 1/1 ability removal",
-      "summary": "Clone enters copying Centaur Courser while Humility is on battlefield; Clone becomes named Centaur Courser (Layer 1) then loses abilities and becomes 1/1 (Layers 6/7b).",
+      "id": "cm-humility-x-clone-614-12-suppresses-etb-copy",
+      "name": "Collision Matrix: Humility suppresses Clone's ETB copy replacement via CR 614.12, so Clone enters as a 1/1 named Clone",
+      "summary": "Clone enters while Humility is on the battlefield; under CR 614.12 Humility removes Clone's copy replacement ability as it enters, so Clone enters as a 1/1 named Clone instead of copying Centaur Courser.",
       "rules": [
-        "613.1a",
+        "614.12",
         "613.1f",
         "613.4b",
         "707.2"
@@ -402,7 +402,7 @@
           "id": "humility-x-clone-614-12",
           "description": "Under Humility, an entering Clone loses its copy replacement effect via CR 614.12 and becomes a 1/1.",
           "rules": [
-            "613.1a",
+            "614.12",
             "613.1f",
             "613.4b",
             "707.2"
@@ -1697,8 +1697,8 @@
     },
     {
       "id": "cm-blood-moon-x-urborg-dependency-removes-swamp-grant",
-      "name": "Collision Matrix: Blood Moon depends on Urborg (CR 613.8), turning Urborg into a Mountain so basic Island does not become a Swamp",
-      "summary": "Regardless of timestamp, Blood Moon applies before Urborg under CR 613.8 dependency, stripping Urborg's Swamp-granting ability.",
+      "name": "Collision Matrix: Urborg depends on Blood Moon (CR 613.8), so even with an earlier timestamp Urborg becomes a Mountain and Island is not a Swamp",
+      "summary": "Even though Urborg has the earlier timestamp (turn 1 vs Blood Moon on turn 2), Urborg's effect depends on Blood Moon's effect under CR 613.8a-b, so Blood Moon applies first and strips Urborg's Swamp-granting ability.",
       "rules": [
         "305.7",
         "613.8"
@@ -1719,18 +1719,18 @@
         ],
         "objects": [
           {
-            "alias": "moon",
-            "card": "blood_moon",
-            "owner": "B",
-            "controller": "B",
-            "zone": "BATTLEFIELD",
-            "entered_turn": 1
-          },
-          {
             "alias": "urborg",
             "card": "urborg",
             "owner": "A",
             "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
             "zone": "BATTLEFIELD",
             "entered_turn": 2
           },
@@ -1750,7 +1750,7 @@
           "action": {
             "kind": "pass-priority",
             "actor": "A",
-            "description": "Verify Blood Moon wins dependency over later-timestamp Urborg."
+            "description": "Verify Blood Moon applies before earlier-timestamp Urborg because Urborg depends on Blood Moon (CR 613.8)."
           },
           "checkpoint": {
             "id": "blood-moon-beats-urborg",
@@ -1776,7 +1776,7 @@
       "invariants": [
         {
           "id": "blood-moon-urborg-dependency-613-8",
-          "description": "Blood Moon's Layer 4 override applies before Urborg due to CR 613.8 dependency.",
+          "description": "Because Urborg's effect depends on Blood Moon's Layer 4 override, Blood Moon applies first under CR 613.8 even with a later timestamp.",
           "rules": [
             "305.7",
             "613.8"
@@ -2313,8 +2313,8 @@
     },
     {
       "id": "cm-dress-down-strips-ascended-swashbuckler-double-strike",
-      "name": "Collision Matrix: Dress Down strips double strike from an ascended Storm Fleet Swashbuckler",
-      "summary": "With 10 permanents and Dress Down on battlefield, Storm Fleet Swashbuckler loses double strike and deals only 2 combat damage instead of 4.",
+      "name": "Collision Matrix: Dress Down strips double strike from an already-ascended Storm Fleet Swashbuckler",
+      "summary": "A starts with 10 permanents and gains the city's blessing (giving Storm Fleet Swashbuckler double strike); B then casts Dress Down, stripping double strike so Swashbuckler deals only 2 combat damage instead of 4.",
       "rules": [
         "613.1f",
         "702.131b"
@@ -2322,7 +2322,7 @@
       "initial_state": {
         "turn_number": 3,
         "active_player": "A",
-        "phase": "DECLARE_ATTACKERS",
+        "phase": "PRECOMBAT_MAIN",
         "players": [
           {
             "id": "A",
@@ -2330,7 +2330,11 @@
           },
           {
             "id": "B",
-            "life": 20
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
           }
         ],
         "objects": [
@@ -2347,8 +2351,7 @@
             "card": "dress_down",
             "owner": "B",
             "controller": "B",
-            "zone": "BATTLEFIELD",
-            "entered_turn": 1
+            "zone": "HAND"
           },
           {
             "alias": "f1",
@@ -2428,6 +2431,64 @@
         {
           "step": 1,
           "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A controls 10 permanents and gains the city's blessing; Swashbuckler has double strike before Dress Down."
+          },
+          "checkpoint": {
+            "id": "ascended-swashbuckler-has-double-strike",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "swash",
+                "abilities": [
+                  "DoubleStrike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dd",
+            "description": "B casts Dress Down after A has already ascended."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dress Down, stripping double strike from the already-ascended Swashbuckler."
+          },
+          "checkpoint": {
+            "id": "dress-down-stripped-double-strike",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "swash",
+                "abilities": [
+                  "DoubleStrike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
             "kind": "declare-attackers",
             "actor": "A",
             "attackers": [
@@ -2440,7 +2501,7 @@
           }
         },
         {
-          "step": 2,
+          "step": 6,
           "action": {
             "kind": "declare-blockers",
             "actor": "B",
@@ -2449,7 +2510,7 @@
           }
         },
         {
-          "step": 3,
+          "step": 7,
           "action": {
             "kind": "advance-phase",
             "actor": "game",
@@ -2459,6 +2520,13 @@
           "checkpoint": {
             "id": "dress-down-removed-double-strike",
             "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "swash",
+                "abilities": [
+                  "DoubleStrike"
+                ]
+              },
               {
                 "kind": "player-life",
                 "player": "B",

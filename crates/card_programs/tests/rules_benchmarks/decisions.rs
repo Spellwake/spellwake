@@ -4207,7 +4207,7 @@ impl BenchmarkSession {
                     ResolvedPromptDomain::CreatureType { allowed } => {
                         let vocab = benchmark_vocab();
                         if let Some(raw) = hint.and_then(|h| h.chosen_type.as_deref()) {
-                            match vocab.resolve_label(raw) {
+                            match vocab.resolve_label(raw.trim()) {
                                 Some(cid) if allowed.is_empty() || allowed.contains(&cid) => {
                                     return Ok(self
                                         .try_advance(
@@ -4228,14 +4228,21 @@ impl BenchmarkSession {
                                 }
                             }
                         }
-                        let pair_raw = hint
-                            .and_then(|h| h.choice.as_deref())
-                            .or_else(|| {
-                                self.last_step_hint
-                                    .as_ref()
-                                    .and_then(|h| h.choice.as_deref())
-                            })
-                            .and_then(|raw| raw.split_once("->"));
+                        // Current step `hint` always takes precedence over `self.last_step_hint`.
+                        let hint_choice = hint.and_then(|h| h.choice.as_deref());
+                        let fallback_hint = if hint_choice.is_none() {
+                            self.last_step_hint.as_ref()
+                        } else {
+                            None
+                        };
+                        let pair_raw =
+                            hint_choice
+                                .and_then(|raw| raw.split_once("->"))
+                                .or_else(|| {
+                                    fallback_hint
+                                        .and_then(|h| h.choice.as_deref())
+                                        .and_then(|raw| raw.split_once("->"))
+                                });
                         if let Some((from_s, to_s)) = pair_raw {
                             if self.strict_mode && self.creature_type_prompt_idx > 1 {
                                 return Err(format!(
@@ -4273,16 +4280,9 @@ impl BenchmarkSession {
                                 }
                             }
                         } else if self.strict_mode {
-                            let single_raw = self
-                                .last_step_hint
-                                .as_ref()
-                                .and_then(|h| h.chosen_type.as_deref())
-                                .or_else(|| hint.and_then(|h| h.choice.as_deref()))
-                                .or_else(|| {
-                                    self.last_step_hint
-                                        .as_ref()
-                                        .and_then(|h| h.choice.as_deref())
-                                });
+                            let single_raw = hint_choice
+                                .or_else(|| fallback_hint.and_then(|h| h.chosen_type.as_deref()))
+                                .or_else(|| fallback_hint.and_then(|h| h.choice.as_deref()));
                             let Some(raw) = single_raw else {
                                 return Err(
                                     "strict mode: CreatureType prompt requires explicit chosen_type or choice"
@@ -4361,35 +4361,33 @@ impl BenchmarkSession {
                             "forest" => Some(LandType::Forest),
                             _ => None,
                         };
-                        let pair_raw = hint
+                        // Current step `hint` always takes precedence over `self.last_step_hint`.
+                        let active_hint = if hint
+                            .is_some_and(|h| h.chosen_type.is_some() || h.choice.is_some())
+                        {
+                            hint
+                        } else {
+                            self.last_step_hint.as_ref()
+                        };
+                        let pair_raw = active_hint
                             .and_then(|h| h.choice.as_deref())
-                            .or_else(|| {
-                                self.last_step_hint
-                                    .as_ref()
-                                    .and_then(|h| h.choice.as_deref())
-                            })
                             .and_then(|raw| raw.split_once("->"));
-                        let explicit_raw =
-                            hint.and_then(|h| h.chosen_type.as_deref()).or_else(|| {
-                                self.last_step_hint
-                                    .as_ref()
-                                    .and_then(|h| h.chosen_type.as_deref())
-                            });
+                        let explicit_raw = active_hint.and_then(|h| h.chosen_type.as_deref());
                         if let Some((from_s, to_s)) = pair_raw {
-                            if self.strict_mode && self.creature_type_prompt_idx > 1 {
+                            if self.strict_mode && self.basic_land_type_prompt_idx > 1 {
                                 return Err(format!(
                                     "strict mode: unexpected extra BasicLandType prompt (index {}) for pair '{}->{}'",
-                                    self.creature_type_prompt_idx, from_s, to_s
+                                    self.basic_land_type_prompt_idx, from_s, to_s
                                 ));
                             }
-                            let part = if self.creature_type_prompt_idx == 0 {
+                            let part = if self.basic_land_type_prompt_idx == 0 {
                                 from_s
                             } else {
                                 to_s
                             };
                             match parse_lt(part) {
                                 Some(lt) if allowed.contains(&lt) => {
-                                    self.creature_type_prompt_idx += 1;
+                                    self.basic_land_type_prompt_idx += 1;
                                     PromptChoiceReply::BasicLandType(lt)
                                 }
                                 _ if self.strict_mode => {
@@ -4416,12 +4414,7 @@ impl BenchmarkSession {
                                 ),
                             }
                         } else if self.strict_mode {
-                            let single_choice =
-                                hint.and_then(|h| h.choice.as_deref()).or_else(|| {
-                                    self.last_step_hint
-                                        .as_ref()
-                                        .and_then(|h| h.choice.as_deref())
-                                });
+                            let single_choice = active_hint.and_then(|h| h.choice.as_deref());
                             let Some(raw) = single_choice else {
                                 return Err(
                                     "strict mode: BasicLandType prompt requires explicit chosen_type or choice"
@@ -4469,12 +4462,12 @@ impl BenchmarkSession {
                                 }
                             }
                             let picked = ordered_types
-                                .get(self.creature_type_prompt_idx)
+                                .get(self.basic_land_type_prompt_idx)
                                 .copied()
                                 .or_else(|| ordered_types.first().copied())
                                 .or_else(|| allowed.first().copied())
                                 .unwrap_or(LandType::Island);
-                            self.creature_type_prompt_idx += 1;
+                            self.basic_land_type_prompt_idx += 1;
                             PromptChoiceReply::BasicLandType(picked)
                         }
                     }

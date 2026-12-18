@@ -3835,6 +3835,7 @@ impl BenchmarkSession {
                     self.last_cast_mv.insert(card_id, printed_mv);
                     self.last_step_hint = Some(hint.clone());
                     self.creature_type_prompt_idx = 0;
+                    self.basic_land_type_prompt_idx = 0;
                     if !self.next_step_orders_triggers {
                         while matches!(
                             self.game.pending_decision().map(|d| d.frame()),
@@ -7043,9 +7044,23 @@ impl BenchmarkSession {
                     attacker_aliases.push(s.to_owned());
                 }
                 if let Some(atts) = action.get("attackers").and_then(Value::as_array) {
+                    let has_attacker_lhs = |aliases: &[String], lhs: &str| {
+                        aliases.iter().any(|a| {
+                            a.split_once("->")
+                                .map_or(a.as_str(), |(existing_lhs, _)| existing_lhs.trim())
+                                == lhs
+                        })
+                    };
                     for av in atts {
                         if let Some(s) = av.as_str() {
-                            if !attacker_aliases.iter().any(|a| a == s) {
+                            let lhs = s.split_once("->").map_or(s, |(l, _)| l.trim());
+                            if has_attacker_lhs(&attacker_aliases, lhs) {
+                                if self.strict_mode {
+                                    return Err(format!(
+                                        "strict mode: duplicate attacker '{lhs}' in declaration"
+                                    ));
+                                }
+                            } else {
                                 attacker_aliases.push(s.to_owned());
                             }
                         } else if let Some(obj) = av.as_object() {
@@ -7074,17 +7089,21 @@ impl BenchmarkSession {
                                 obj.get("attacker").or_else(|| obj.get("object"))
                             {
                                 if let Some(s) = av_field.as_str() {
+                                    if self.strict_mode && obj_target.is_some() && s.contains("->")
+                                    {
+                                        return Err(format!(
+                                            "strict mode: attacker alias '{s}' cannot combine '->' with explicit 'target'"
+                                        ));
+                                    }
+                                    let lhs = s.split_once("->").map_or(s, |(l, _)| l.trim());
                                     let entry = match obj_target {
                                         Some(ref t) => format!("{s}->{t}"),
                                         None => s.to_owned(),
                                     };
-                                    let dup = attacker_aliases.iter().any(|a| {
-                                        a.split_once("->").map_or(a.as_str(), |(lhs, _)| lhs) == s
-                                    });
-                                    if dup {
+                                    if has_attacker_lhs(&attacker_aliases, lhs) {
                                         if self.strict_mode {
                                             return Err(format!(
-                                                "strict mode: duplicate attacker '{s}' in declaration"
+                                                "strict mode: duplicate attacker '{lhs}' in declaration"
                                             ));
                                         }
                                     } else {
@@ -7100,6 +7119,10 @@ impl BenchmarkSession {
                                     "strict mode: attacker object entry missing 'attacker'/'object': {av}"
                                 ));
                             }
+                        } else if self.strict_mode {
+                            return Err(format!(
+                                "strict mode: attacker entry must be a string or object, got {av}"
+                            ));
                         }
                     }
                 }

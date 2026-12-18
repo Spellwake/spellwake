@@ -888,7 +888,7 @@
     },
     {
       "id": "cm-teferis-protection-preserves-counters-and-tokens-across-phasing",
-      "name": "Collision Matrix: Teferi's Protection phases out permanents while preserving +1/+1 counters and tokens on phase-in",
+      "name": "Collision Matrix: Teferi's Protection phases out permanents while preserving level counters and tokens on phase-in",
       "summary": "Unlike blink, phasing out via Teferi's Protection preserves Barbed Batterfist's Rebel token and Ikiral Outrider's level counters when they phase back in on A's next untap (CR 702.26d).",
       "rules": [
         "702.26b",

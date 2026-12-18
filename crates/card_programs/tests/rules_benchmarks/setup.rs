@@ -1244,6 +1244,7 @@ impl BenchmarkSession {
             last_attackers: Vec::new(),
             last_step_hint: None,
             creature_type_prompt_idx: 0,
+            basic_land_type_prompt_idx: 0,
             preserve_library_search_pending: false,
             preserve_step_entry_stack: false,
             next_step_orders_triggers: false,

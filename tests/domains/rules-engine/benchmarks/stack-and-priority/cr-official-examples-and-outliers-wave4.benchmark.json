@@ -31,10 +31,6 @@
         "summary": "Layer 3: Text-changing effects are applied. See rule 612, “Text-Changing Effects.”"
       },
       {
-        "rule": "612.3",
-        "summary": "Effects that add or remove abilities don’t change the text of the objects they affect, so any abilities that are granted to an object can’t be modified..."
-      },
-      {
         "rule": "608.2c",
         "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
       },
@@ -1236,11 +1232,11 @@
       ]
     },
     {
-      "id": "cr612-3-artificial-evolution-changes-lord-of-atlantis-to-bear",
-      "name": "CR 612.3 outlier: Artificial Evolution changes Lord of Atlantis from Merfolk to Bear, buffing Grizzly Bears to 3/3 with Islandwalk",
+      "id": "cr612-2-artificial-evolution-changes-lord-of-atlantis-to-bear",
+      "name": "CR 612.2 outlier: Artificial Evolution changes Lord of Atlantis from Merfolk to Bear, buffing Grizzly Bears to 3/3 with Islandwalk",
       "summary": "After Artificial Evolution replaces Merfolk with Bear on Lord of Atlantis, Grizzly Bears becomes 3/3 and cannot be blocked while B controls an Island.",
       "rules": [
-        "612.3",
+        "612.2",
         "613.1c"
       ],
       "initial_state": {
@@ -1381,10 +1377,10 @@
       ],
       "invariants": [
         {
-          "id": "artificial-evolution-lord-612-3",
+          "id": "artificial-evolution-lord-612-2",
           "description": "Artificial Evolution rewrites creature type words in static lord abilities in Layer 3.",
           "rules": [
-            "612.3",
+            "612.2",
             "613.1c"
           ]
         }

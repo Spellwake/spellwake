@@ -31,10 +31,20 @@ impl BenchmarkSession {
                     .and_then(Value::as_str)
                     .and_then(parse_zone_name)
                     .ok_or_else(|| "object-zone missing zone".to_owned())?;
-                let obj = self
+                let got = match self
                     .object_of(alias)
-                    .or_else(|_| self.physical_object_of(alias))?;
-                let got = object_zone_label(obj.zone());
+                    .or_else(|_| self.physical_object_of(alias))
+                {
+                    Ok(obj) => object_zone_label(obj.zone()),
+                    Err(_)
+                        if want == "OUTSIDE_THE_GAME"
+                            && (self.aliases.contains_key(alias)
+                                || self.dynamic_aliases.contains_key(alias)) =>
+                    {
+                        "OUTSIDE_THE_GAME"
+                    }
+                    Err(e) => return Err(e),
+                };
                 if got != want {
                     return Err(format!("object-zone({alias}): expected {want}, got {got}"));
                 }
@@ -1691,6 +1701,7 @@ impl BenchmarkSession {
             last_attackers: Vec::new(),
             last_step_hint: None,
             creature_type_prompt_idx: 0,
+            basic_land_type_prompt_idx: 0,
             preserve_library_search_pending: false,
             preserve_step_entry_stack: false,
             next_step_orders_triggers: false,
@@ -2028,6 +2039,7 @@ impl BenchmarkSession {
             }
             session.devour_sacrificed.clear();
             session.creature_type_prompt_idx = 0;
+            session.basic_land_type_prompt_idx = 0;
             let game_before = session.game.clone();
             session
                 .execute_action(action)

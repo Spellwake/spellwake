@@ -130,8 +130,7 @@
       "summary": "A attacks B with Grizzly Bears (2) and C with Centaur Courser (3) simultaneously; B drops to 18 and C drops to 17.",
       "rules": [
         "806.1",
-        "102.1",
-        "102.2"
+        "102.1"
       ],
       "initial_state": {
         "table_variant": "standard_ffa",
@@ -244,8 +243,7 @@
           "description": "In Free-for-All multiplayer, the active player may attack multiple opponents in the same combat phase.",
           "rules": [
             "806.1",
-            "102.1",
-            "102.2"
+            "102.1"
           ]
         }
       ]
@@ -341,6 +339,11 @@
                 "kind": "player-alive",
                 "player": "C",
                 "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "OUTSIDE_THE_GAME"
               },
               {
                 "kind": "object-zone",
@@ -863,9 +866,10 @@
     },
     {
       "id": "cr903-10a-21-commander-combat-damage-loses-at-positive-life",
-      "name": "CR 903.10a: Taking 21 combat damage from the same commander loses the player even while at 19 life",
-      "summary": "Kudo (boosted by seven Giant Growths to 23/23? Simpler: 2/2 buffed to 23/23 via 7x Giant Growth) deals 23 combat damage to B (starting at 40 life); B drops to 17 life and immediately loses via CR 903.10a.",
+      "name": "CR 903.10a: Taking exact 21 combat damage from the same commander loses the player even while at 19 life",
+      "summary": "Commander Kudo (2/2 with one +1/+1 counter plus 6x Giant Growth = 21/21) deals exact 21 combat damage to B (starting at 40 life); B drops to 19 life and immediately loses via CR 903.10a.",
       "rules": [
+        "102.2",
         "903.10a"
       ],
       "initial_state": {
@@ -879,7 +883,7 @@
             "life": 40,
             "starting_life": 40,
             "mana_pool": {
-              "G": 7
+              "G": 6
             }
           },
           {
@@ -896,7 +900,10 @@
             "controller": "A",
             "zone": "BATTLEFIELD",
             "entered_turn": 1,
-            "is_commander": true
+            "is_commander": true,
+            "counters": {
+              "+1/+1": 1
+            }
           },
           {
             "alias": "gg1",
@@ -935,13 +942,6 @@
           },
           {
             "alias": "gg6",
-            "card": "giant_growth",
-            "owner": "A",
-            "controller": "A",
-            "zone": "HAND"
-          },
-          {
-            "alias": "gg7",
             "card": "giant_growth",
             "owner": "A",
             "controller": "A",
@@ -1013,23 +1013,13 @@
         {
           "step": 7,
           "action": {
-            "kind": "cast-spell",
-            "actor": "A",
-            "source": "gg7",
-            "target": "kudo_cmd",
-            "description": "A casts Giant Growth 7 on Kudo."
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve all 6 Giant Growths (Kudo becomes 21/21)."
           }
         },
         {
           "step": 8,
-          "action": {
-            "kind": "resolve-all",
-            "actor": "game",
-            "description": "Resolve all 7 Giant Growths (Kudo becomes 23/23)."
-          }
-        },
-        {
-          "step": 9,
           "action": {
             "kind": "advance-phase",
             "actor": "game",
@@ -1038,7 +1028,7 @@
           }
         },
         {
-          "step": 10,
+          "step": 9,
           "action": {
             "kind": "declare-attackers",
             "actor": "A",
@@ -1048,11 +1038,11 @@
                 "target": "B"
               }
             ],
-            "description": "A attacks B with 23/23 commander Kudo."
+            "description": "A attacks B with 21/21 commander Kudo."
           }
         },
         {
-          "step": 11,
+          "step": 10,
           "action": {
             "kind": "declare-blockers",
             "actor": "B",
@@ -1061,12 +1051,12 @@
           }
         },
         {
-          "step": 12,
+          "step": 11,
           "action": {
             "kind": "advance-phase",
             "actor": "game",
             "phase": "END_OF_COMBAT",
-            "description": "Resolve 23 commander combat damage and CR 903.10a SBA."
+            "description": "Resolve exact 21 commander combat damage and CR 903.10a SBA."
           },
           "checkpoint": {
             "id": "commander-21-damage-loss",
@@ -1074,7 +1064,7 @@
               {
                 "kind": "player-life",
                 "player": "B",
-                "life": 17
+                "life": 19
               },
               {
                 "kind": "player-alive",
@@ -1094,6 +1084,7 @@
           "id": "commander-21-combat-damage-903-10a",
           "description": "A player dealt 21 or more combat damage by a single commander loses as a state-based action even at positive life.",
           "rules": [
+            "102.2",
             "903.10a"
           ]
         }

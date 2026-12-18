@@ -263,6 +263,7 @@ struct BenchmarkSession {
     last_attackers: Vec<CardId>,
     last_step_hint: Option<StepHint>,
     creature_type_prompt_idx: usize,
+    basic_land_type_prompt_idx: usize,
     preserve_library_search_pending: bool,
     preserve_step_entry_stack: bool,
     next_step_orders_triggers: bool,
