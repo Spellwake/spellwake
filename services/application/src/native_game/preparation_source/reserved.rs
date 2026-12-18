@@ -74,6 +74,7 @@ impl NativeReservedGameMetadata {
     /// draws per shared deck slot, plus room for subsequent paid and free rolls.
     pub(in crate::native_game) fn variant_entropy_words(&self) -> usize {
         usize::from(self.profile.key == "kingdoms")
+            + usize::from(self.profile.key == "archenemy") * 20
             + if self.planechase_enabled {
                 2 * 60 + 512
             } else {
@@ -82,7 +83,7 @@ impl NativeReservedGameMetadata {
     }
 
     pub(in crate::native_game) fn entropy_bound(&self, library: u64) -> u64 {
-        if self.planechase_enabled {
+        if self.planechase_enabled || self.profile.key == "archenemy" {
             library.max(u64::from(u32::MAX))
         } else {
             library

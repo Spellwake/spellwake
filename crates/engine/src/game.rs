@@ -1511,6 +1511,12 @@ impl GameState {
                 .iter_mut()
                 .filter(|card| card.owner == seat)
             {
+                if setup.seed.archenemy.is_some()
+                    && card.destination == crate::object_identity::ObjectDestination::Command
+                    && card.program.has_type(crate::program::CardType::Scheme)
+                {
+                    continue;
+                }
                 if setup.seed.planechase.is_some()
                     && card.destination == crate::object_identity::ObjectDestination::Command
                     && (card.program.has_type(crate::program::CardType::Plane)
@@ -1532,7 +1538,9 @@ impl GameState {
                 }
             }
             let expected_life =
-                if setup.seed.table_variant == crate::variants::TableVariant::Kingdoms {
+                if setup.seed.table_variant == crate::variants::TableVariant::Archenemy {
+                    60.into()
+                } else if setup.seed.table_variant == crate::variants::TableVariant::Kingdoms {
                     setup
                         .seed
                         .kingdoms
@@ -3058,8 +3066,10 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule =
-                    turn.record_land_play(&self.execution.land_play_allowance(input.actor)?)?;
+                let schedule = turn.record_land_play(
+                    input.actor,
+                    &self.execution.land_play_allowance(input.actor)?,
+                )?;
                 let progress = self.execution.begin_land_play(
                     self.execution.revision(),
                     input.actor,
@@ -3075,8 +3085,10 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule =
-                    turn.record_land_play(&self.execution.land_play_allowance(input.actor)?)?;
+                let schedule = turn.record_land_play(
+                    input.actor,
+                    &self.execution.land_play_allowance(input.actor)?,
+                )?;
                 let progress = self.execution.begin_land_play(
                     self.execution.revision(),
                     input.actor,
@@ -3092,8 +3104,10 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule =
-                    turn.record_land_play(&self.execution.land_play_allowance(input.actor)?)?;
+                let schedule = turn.record_land_play(
+                    input.actor,
+                    &self.execution.land_play_allowance(input.actor)?,
+                )?;
                 let progress = self.execution.begin_land_play(
                     self.execution.revision(),
                     input.actor,
@@ -3932,7 +3946,7 @@ impl GameState {
         for seat in state.take_resolution_land_plays_consumed() {
             if let Some(turn) = self.turn.as_ref()
                 && let Ok(allowance) = state.land_play_allowance(seat)
-                && let Ok(updated) = turn.record_land_play(&allowance)
+                && let Ok(updated) = turn.record_land_play(seat, &allowance)
             {
                 self.turn = Some(updated);
             }
@@ -4542,6 +4556,10 @@ impl GameState {
                                     .map_err(EffectError::from)?
                                     .filter(|seat| *seat != active_player)
                                 {
+                                    if self.execution.window().is_active(seat) {
+                                        queue.push_back((seat, 1));
+                                        continue;
+                                    }
                                     let count = evaluated.controlled_rules(seat, |rule| {
                                         matches!(
                                             rule,
@@ -4659,6 +4677,25 @@ impl GameState {
                     self.accept_execution(transition, facts);
                 }
                 WindowPhase::Priority(PriorityPhase::Ready { .. }) | WindowPhase::StepEnded => {
+                    if self
+                        .archenemy()
+                        .is_some_and(|ae| ae.last_set_in_motion().is_some())
+                    {
+                        let pending =
+                            self.execution.window().entries().iter().any(|entry| {
+                                let crate::stack_window::StackKind::TriggeredAbility { source } =
+                                    entry.kind()
+                                else {
+                                    return false;
+                                };
+                                self.execution.copiable_program(source.id()).is_some_and(
+                                    |program| program.has_type(crate::program::CardType::Scheme),
+                                )
+                            });
+                        if !pending && let Some(ae) = self.execution.archenemy_mut() {
+                            ae.finish_reveal();
+                        }
+                    }
                     return Ok(self);
                 }
                 _ => return Err(GameError::UnexpectedKernelPhase),

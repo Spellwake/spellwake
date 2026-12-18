@@ -3536,7 +3536,7 @@ impl TriggerState {
                         .characteristics
                         .active_ongoing_schemes
                         .as_ref()
-                        .is_some_and(|active| !active.contains(&object.id()));
+                        .is_some_and(|active| !active.contains_key(&object.id()));
                 for (effect, granted) in &current.granted_triggers {
                     for ability in granted {
                         if scheme_inactive

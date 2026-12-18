@@ -8377,17 +8377,28 @@ fn match_single_trigger_event(
             if let RulesOccurrence::StepBegan { position, active } = value
                 && position.step == *step
             {
+                // A shared step begins once. "Your" step refers to the
+                // specific controller even if a teammate anchors the calendar.
+                let step_player = if matches!(
+                    player,
+                    TriggerPlayerScope::Relation(PlayerRelation::Controller)
+                ) && after.window.is_active(controller)
+                {
+                    controller
+                } else {
+                    *active
+                };
                 let player_ok = match *player {
                     TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant) => true,
-                    other => player_scope_matches(other, source, controller, *active, after),
+                    other => player_scope_matches(other, source, controller, step_player, after),
                 };
                 if player_ok {
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*active),
+                        related_player: Some(step_player),
                         related: TriggerRelated::Step {
                             position: *position,
-                            active: *active,
+                            active: step_player,
                         },
                     });
                 }

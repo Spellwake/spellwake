@@ -874,6 +874,9 @@ impl Projection<'_, '_> {
                 search_reveals,
                 seat_id: self.app_seat(native)?,
                 team_id: source.execution().seat_teams().get(&native).map(|t| t.0),
+                team_position: if source.table_variant().is_open_team_game(){
+                    source.execution().window().original_participants().iter().position(|&seat| seat==native).and_then(|index|u8::try_from(index).ok())
+                } else {None},
                 emperor_position: source.emperor().and_then(|state| {
                     state.play_order().iter().position(|&seat| seat == native)
                         .and_then(|index| u8::try_from(index).ok())
@@ -996,11 +999,12 @@ impl Projection<'_, '_> {
                 active_seat_ids: source
                     .execution()
                     .window()
-                    .active_participant()
+                    .participants()
+                    .iter()
+                    .copied()
+                    .filter(|seat| source.execution().window().is_active(*seat))
                     .map(|seat| self.app_seat(seat))
-                    .transpose()?
-                    .into_iter()
-                    .collect(),
+                    .collect::<Result<_, _>>()?,
                 priority_seat_ids,
                 phase: phase(position.step.phase()),
                 step: step(position.step),
@@ -1019,7 +1023,24 @@ impl Projection<'_, '_> {
             .iter()
             .map(|object| object.handle.clone())
             .collect();
+        let archenemy = if let Some(ae) = source.archenemy() {
+            Some(crate::player_wire::PlayerArchenemy {
+                seat_id: self.app_seat(ae.archenemy())?,
+                deck_size: u32::try_from(ae.scheme_deck().len()).unwrap_or(u32::MAX),
+                shared_life: ae.shared_life(),
+                current: ae.last_set_in_motion().map(|card| card.name.clone()),
+                ongoing: ae
+                    .ongoing_schemes()
+                    .iter()
+                    .map(|card| card.name.clone())
+                    .collect(),
+                departed: ae.departed().iter().map(|card| card.name.clone()).collect(),
+            })
+        } else {
+            None
+        };
         let snapshot = PlayerSnapshot {
+            archenemy,
             basis: self.scope.basis().clone(),
             viewer_seat_id: self.scope.viewer_seat_id(),
             players,
@@ -1115,6 +1136,17 @@ impl Projection<'_, '_> {
                 .iter()
                 .filter(|object| object.zone() == zone)
                 .filter(|object| {
+                    if zone == ObjectZone::Command
+                        && source.archenemy().is_some_and(|ae| {
+                            !ae.is_face_up(object.id())
+                                && ae
+                                    .scheme_deck()
+                                    .iter()
+                                    .any(|card| card.object_id == object.id())
+                        })
+                    {
+                        return false;
+                    }
                     zone != ObjectZone::Command
                         || !source.planechase().is_some_and(|pc| {
                             (source.turn().is_none() && pc.is_active_plane(object.id()))
@@ -1145,6 +1177,23 @@ impl Projection<'_, '_> {
             && self.metadata.disclosure == NativeDisclosure::LiveParticipant
             && match zone {
                 ObjectZone::Library(_) => true,
+                ObjectZone::Hand(seat) if source.table_variant().is_open_team_game() => {
+                    let actor = self.scope.binding.actor;
+                    let circle = source.execution().window().participants();
+                    seat != actor
+                        && !(circle.contains(&actor)
+                            && circle.contains(&seat)
+                            && spellwake_engine::variants::are_teammates(
+                                source.seat_teams(),
+                                actor,
+                                seat,
+                            )
+                            && (source.table_variant()
+                                == spellwake_engine::variants::TableVariant::TeamVsTeam
+                                || spellwake_engine::variants::circular_seat_distance(
+                                    circle, actor, seat,
+                                ) == Some(1)))
+                }
                 ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
                     seat != self.scope.binding.actor
                 }

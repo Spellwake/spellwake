@@ -1632,13 +1632,16 @@ fn probe_land_play(
     let Err(error) = propose_single(scope, &basic) else {
         return Some(basic);
     };
-    // All three land commands check the same turn allowance and land timing
-    // before processing an entry choice. Keep probing other lands: a flash
+    // All three land commands check the same zone permissions, turn allowance
+    // and timing before processing an entry choice. Keep probing other lands: a flash
     // land can be legal in the exact window where an ordinary land failed.
     if matches!(
         error.native_error(),
         Some(
             GameError::Turn(TurnError::LandLimitReached)
+                | GameError::Effect(
+                    EffectError::NotOwnHand | EffectError::CastingFromZoneProhibited
+                )
                 | GameError::Effect(EffectError::Timing(
                     TimingError::MainPhaseRequired | TimingError::StackNotEmpty
                 ))

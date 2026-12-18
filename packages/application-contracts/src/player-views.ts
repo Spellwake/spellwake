@@ -349,7 +349,7 @@ export const playerObjectIdentitySchema = z.discriminatedUnion("kind", [
 const playerEnchantmentTypes = [...ENCHANTMENT_SUBTYPES, "Aura", "Plan"] as const;
 export const playerPublicPropertiesSchema = z.strictObject({
   cardTypes: z
-    .array(z.union([playerCardTypeSchema, z.enum(["plane", "phenomenon"])]))
+    .array(z.union([playerCardTypeSchema, z.enum(["plane", "phenomenon", "scheme"])]))
     .max(8)
     .refine((xs) => uniquePlayerValues(xs, (x) => x)),
   supertypes: z
@@ -493,6 +493,7 @@ export const playerSeatViewSchema = z.strictObject({
   faceDownReveals: z.array(playerCharacteristicsSchema).max(PLAYER_ITEMS).optional(),
   seatId: identifierSchema,
   teamId: z.number().int().min(0).max(15).optional(),
+  teamPosition: z.number().int().min(0).max(5).optional(),
   emperorPosition: z.number().int().min(0).max(5).optional(),
   kingdomsRole: z.enum(["king", "knight", "bandit", "assassin", "usurper"]).optional(),
   kingdomsRevealed: z.boolean().optional(),
@@ -551,6 +552,14 @@ export const playerSnapshotSchema = z.strictObject({
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
   landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
   hasPriorityAction: z.boolean().optional(),
+  archenemy: z.strictObject({
+    sharedLife: z.boolean(),
+    seatId: identifierSchema,
+    deckSize: z.number().int().nonnegative(),
+    current: z.string().min(1).nullable(),
+    ongoing: z.array(z.string().min(1)).max(PLAYER_ITEMS),
+    departed: z.array(z.string().min(1)).max(PLAYER_ITEMS),
+  }).optional(),
   planechase: z.strictObject({
     rollsThisTurn: z.number().int().nonnegative().optional(),
     departed: z.array(z.string().min(1)).optional(),

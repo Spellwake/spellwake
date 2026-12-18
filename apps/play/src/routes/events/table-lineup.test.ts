@@ -5,13 +5,35 @@ import {
   hasIncomingMessage,
   seatPages,
   seatReady,
+  teamIssue,
 } from "./table-lineup";
 import {
+  gameModeErrorMessage,
   parseParticipant,
   parseTableSummary,
   parseChatMessage,
 } from "./tables-types";
 import { ApplicationApi } from "../../data/application-api";
+
+test("table creation uses game mode terminology and preserves unrelated errors", () => {
+  expect(gameModeErrorMessage("table profile unavailable")).toBe("This game mode is unavailable.");
+  expect(gameModeErrorMessage("table profile does not support planechase")).toContain("game mode");
+  expect(gameModeErrorMessage("targetSeats outside profile seat bounds")).toContain("game mode");
+  expect(gameModeErrorMessage("Invalid deck")).toBe("Invalid deck");
+});
+
+test("teams support mixed human and bot seats, a third side and uneven groups", () => {
+  const lineup = ["a", "a", "b", "b", "c", "c"].map((team, i) => ({
+    teamRef: "team_" + team,
+    controllerKind: i % 2 ? "ai" : "human",
+  }));
+  expect(teamIssue("alternating_teams", lineup)).toBeNull();
+  expect(teamIssue("teams", lineup.slice(0, 5))).toBeNull();
+  expect(teamIssue("alternating_teams", lineup.slice(0, 5))).toContain("equal");
+  expect(teamIssue("teams", lineup.slice(0, 2))).toContain("two teams");
+  expect(teamIssue("teams", [...lineup, { teamRef: null }])).toContain("every seat");
+  expect(teamIssue("emperor", lineup)).toBeNull();
+});
 
 const accountId = "11111111-1111-4111-8111-111111111111";
 const eventId = "22222222-2222-4222-8222-222222222222";

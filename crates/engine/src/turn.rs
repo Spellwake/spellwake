@@ -167,6 +167,7 @@ pub enum TurnError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnScheduler {
     lands_played: RulesInteger,
+    land_plays_by_seat: std::collections::BTreeMap<crate::priority::SeatId, RulesInteger>,
     position: TurnPosition,
     stage: TurnStage,
     skip_first_draw: bool,
@@ -193,6 +194,7 @@ impl TurnScheduler {
         }
         let mut state = Self {
             lands_played: 0.into(),
+            land_plays_by_seat: std::collections::BTreeMap::new(),
             position: TurnPosition {
                 number: start.number,
                 step: start.step,
@@ -263,11 +265,21 @@ impl TurnScheduler {
         &self.lands_played
     }
     /// The root separately establishes ordinary timing and the physical land play.
-    pub(crate) fn record_land_play(&self, allowance: &RulesInteger) -> Result<Self, TurnError> {
-        if &self.lands_played >= allowance {
+    pub(crate) fn record_land_play(
+        &self,
+        actor: crate::priority::SeatId,
+        allowance: &RulesInteger,
+    ) -> Result<Self, TurnError> {
+        let used = self
+            .land_plays_by_seat
+            .get(&actor)
+            .cloned()
+            .unwrap_or_else(|| 0.into());
+        if &used >= allowance {
             return Err(TurnError::LandLimitReached);
         }
         let mut next = self.clone();
+        next.land_plays_by_seat.insert(actor, used.plus(&1.into()));
         next.lands_played = self.lands_played.plus(&1.into());
         Ok(next)
     }
@@ -360,6 +372,7 @@ impl TurnScheduler {
                     next.position.additional_damage = false;
                     next.position.last_strike_damage = false;
                     next.lands_played = 0.into();
+                    next.land_plays_by_seat.clear();
                     next.enter(Step::Untap);
                 }
             }
@@ -449,6 +462,7 @@ impl TurnScheduler {
                 s.position.additional_damage = false;
                 s.position.last_strike_damage = false;
                 s.lands_played = 0.into();
+                s.land_plays_by_seat.clear();
                 s.enter(Step::End);
                 Ok(())
             };

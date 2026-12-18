@@ -309,6 +309,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
             cascade_reveals: vec![],
             seat_id: viewer,
             team_id: None,
+            team_position: None,
             emperor_position: None,
             kingdoms_role: None,
             kingdoms_revealed: false,
@@ -331,6 +332,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         land_play_offers: None,
         has_priority_action: None,
         planechase: None,
+        archenemy: None,
         through_event_sequence: 1u64.into(),
     }
 }
@@ -1173,7 +1175,9 @@ fn land_play_allowance_is_rechecked_after_a_main_phase_land() {
     );
     let state = main_phase_state(vec![
         seed_card(1, SEAT_A, ObjectDestination::Hand, forest.clone()),
-        seed_card(2, SEAT_A, ObjectDestination::Hand, forest),
+        seed_card(2, SEAT_A, ObjectDestination::Hand, forest.clone()),
+        // Visible lands without permission cannot be played via an entry choice.
+        seed_card(3, SEAT_A, ObjectDestination::Exile, forest),
     ]);
     let display = TestDisplay::new(&state).with_card("Forest", "", "");
     let mut scope = scope_for(&state, viewer_a());

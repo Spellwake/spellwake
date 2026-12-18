@@ -449,6 +449,43 @@ impl Root {
                 seat_teams.insert(binding.native_seat, TeamId(team_idx));
             }
         }
+        if table_variant == TableVariant::Archenemy {
+            if native_seats.len() != 4
+                || seat_teams
+                    .values()
+                    .filter(|team| **team == TeamId(0))
+                    .count()
+                    != 1
+                || seat_teams
+                    .values()
+                    .filter(|team| **team == TeamId(1))
+                    .count()
+                    != 3
+            {
+                return Err(NativeInitialError::Invalid);
+            }
+            active = native_seats
+                .iter()
+                .copied()
+                .find(|seat| seat_teams.get(seat) == Some(&TeamId(0)));
+            if !self.is_commander() {
+                for entry in &mut life {
+                    entry.total = if Some(entry.player) == active {
+                        40.into()
+                    } else {
+                        20.into()
+                    };
+                }
+            }
+        }
+        if table_variant.is_open_team_game() {
+            if seat_teams.values().any(|team| team.0 >= 6) {
+                return Err(NativeInitialError::Invalid);
+            }
+            native_seats = table_variant
+                .team_play_order(&native_seats, &seat_teams)
+                .map_err(|_| NativeInitialError::Invalid)?;
+        }
         let emperor = if table_variant == TableVariant::Emperor {
             // Keep reservation indexes stable for physical cards and replay. Only
             // the circular playing order changes when the host names emperors.
@@ -513,6 +550,13 @@ impl Root {
             },
             entropy: EntropyTape::new(entropy.collect()),
         };
+        if table_variant == TableVariant::Archenemy {
+            let count = if self.is_commander() { 10 } else { 20 };
+            install_scheme_deck(source, &mut setup, next_card, count)?;
+            next_card = next_card
+                .checked_add(count)
+                .ok_or(NativeInitialError::Invalid)?;
+        }
         if self.planechase_enabled {
             install_planar_deck(source, &mut setup, next_card)?;
         }
@@ -548,6 +592,78 @@ impl Root {
         })
     }
 }
+/// Select without replacement from the pinned, compiled scheme catalogue.
+/// Only the public reveals leave the native state. Replay consumes the same tape.
+fn scheme_pool(
+    source: &NativeProgramSource,
+) -> Vec<(&OracleId, &spellwake_content::InventoryCard)> {
+    use spellwake_engine::program::{CardType, Supertype, TriggerEvent};
+    let mut pool = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (oracle, card) in &source.catalogue {
+        if card.layout != "scheme" {
+            continue;
+        }
+        let Some(binding) = source.registry.resolve(oracle) else {
+            continue;
+        };
+        let program = binding.program();
+        if program.has_type(CardType::Scheme)
+            && (program.supertypes.contains(&Supertype::Ongoing)
+                || program
+                    .triggered
+                    .iter()
+                    .any(|t| matches!(t.condition.event, TriggerEvent::SchemeSetInMotion)))
+            && seen.insert(&card.name)
+        {
+            pool.push((oracle, card));
+        }
+    }
+    pool
+}
+
+fn install_scheme_deck(
+    source: &NativeProgramSource,
+    setup: &mut OpeningSetup,
+    first_card: u64,
+    count: u64,
+) -> Result<(), NativeInitialError> {
+    let mut pool = scheme_pool(source);
+    if pool.len() < usize::try_from(count).map_err(|_| NativeInitialError::Invalid)? {
+        return Err(NativeInitialError::Invalid);
+    }
+    let mut deck = Vec::new();
+    for slot in 0..count {
+        let (index, remaining, _) = setup
+            .entropy
+            .uniform_index_recorded(pool.len())
+            .map_err(|_| NativeInitialError::Invalid)?;
+        setup.entropy = remaining;
+        let (oracle, card) = pool.swap_remove(index);
+        let id = first_card
+            .checked_add(slot)
+            .ok_or(NativeInitialError::Invalid)?;
+        let scheme = source.registry.seed(
+            oracle,
+            CardId(id),
+            setup.seed.active,
+            ObjectDestination::Command,
+        )?;
+        deck.push((scheme, card.name.clone()));
+    }
+    setup
+        .seed
+        .install_scheme_deck(deck)
+        .map_err(|_| NativeInitialError::Invalid)?;
+    setup
+        .seed
+        .archenemy
+        .as_mut()
+        .ok_or(NativeInitialError::Invalid)?
+        .set_shared_life(count == 10);
+    Ok(())
+}
+
 /// Rebuild the shared planar deck from the pinned catalogue and recorded entropy.
 /// These cards never consume a player's collection entries.
 fn install_planar_deck(
@@ -784,6 +900,13 @@ fn map_reserved_seat_teams(
         if let Some(team_ref) = &seat.team_ref {
             let next_id = u8::try_from(team_indices.len()).unwrap_or(u8::MAX);
             let idx = match team_ref.as_str() {
+                "archenemy" if profile == "archenemy" => 0,
+                "allies" if profile == "archenemy" => 1,
+                _ if profile == "archenemy" => u8::MAX,
+                key if matches!(profile, "teams" | "alternating_teams") => match key.as_bytes() {
+                    [b't', b'e', b'a', b'm', b'_', letter @ b'a'..=b'f'] => letter - b'a',
+                    _ => u8::MAX,
+                },
                 "team_a" if profile == "emperor" => 0,
                 "team_b" if profile == "emperor" => 1,
                 key => *team_indices.entry(key).or_insert(next_id),
@@ -936,7 +1059,7 @@ pub fn prepare_reserved_commander_opening(
             entry_ids.extend(std::iter::repeat_n(entry.entry_id, quantity));
         }
         let commander_starting_life: i64 = match TableVariant::from_profile_key(&r.profile.key) {
-            TableVariant::TwoHeadedGiant => 60,
+            TableVariant::TwoHeadedGiant | TableVariant::Archenemy => 60,
             TableVariant::ThreeHeadedGiant => 90,
             _ => 40,
         };
@@ -1088,4 +1211,159 @@ mod wire_baseline {
         assert!(root.selected.is_none());
         assert_eq!(serde_json::to_vec(&root).unwrap(), bytes);
     }
+}
+
+#[test]
+#[ignore = "requires the dynamic catalogue and matching vocabulary"]
+fn commander_archenemy_deck_uses_compiled_schemes_and_replays() {
+    use spellwake_engine::turn::{Step, TurnStart};
+    let source = super::tests::source(NativeProgramPool::DynamicCatalog);
+    let seats: Vec<_> = (0..4).map(SeatId).collect();
+    let boss = seats[2];
+    let mut seed = GameSeed::with_uniform_life(
+        seats.clone(),
+        boss,
+        vec![],
+        vec![],
+        vec![],
+        60.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&source.vocabulary),
+        Arc::clone(&source.names),
+    );
+    seed.table_variant = TableVariant::Archenemy;
+    seed.seat_teams = seats
+        .iter()
+        .map(|&s| (s, TeamId(u8::from(s != boss))))
+        .collect();
+    let pool = scheme_pool(source);
+    let (index, expected_tokens) = pool
+        .iter()
+        .enumerate()
+        .find_map(|(index, (_, card))| match card.name.as_str() {
+            "Roots of All Evil" => Some((index, 5)),
+            "The Iron Guardian Stirs" | "Look Skyward and Despair" => Some((index, 1)),
+            _ => None,
+        })
+        .expect("compiled token scheme");
+    let forest = source
+        .catalogue
+        .iter()
+        .find(|(_, card)| card.name == "Forest")
+        .unwrap()
+        .0;
+    seed.cards.push(
+        source
+            .registry
+            .seed(forest, CardId(100), boss, ObjectDestination::LibraryBottom)
+            .unwrap(),
+    );
+    let mut entropy = vec![0; 32];
+    entropy[0] = u64::try_from(index).unwrap();
+    let mut setup = OpeningSetup {
+        seed,
+        entropy: EntropyTape::new(entropy),
+    };
+    let mut classic = setup.clone();
+    install_scheme_deck(source, &mut classic, 1, 20).unwrap();
+    assert_eq!(
+        classic.seed.archenemy.as_ref().unwrap().scheme_deck().len(),
+        20
+    );
+    assert!(!classic.seed.archenemy.as_ref().unwrap().shared_life());
+    let mut replay = setup.clone();
+    install_scheme_deck(source, &mut setup, 1, 10).unwrap();
+    install_scheme_deck(source, &mut replay, 1, 10).unwrap();
+    let ae = setup.seed.archenemy.as_ref().unwrap();
+    assert_eq!(Some(ae), replay.seed.archenemy.as_ref());
+    assert_eq!(ae.scheme_deck().len(), 10);
+    assert_eq!(ae.allies(), &[SeatId(0), SeatId(1), SeatId(3)]);
+    let mut seen = BTreeSet::new();
+    for card in ae.scheme_deck() {
+        assert!(seen.insert(card.name.clone()));
+        assert!(!ae.is_face_up(card.object_id));
+    }
+    use spellwake_engine::{
+        game::{GameCommand, GameInput},
+        object_identity::ObjectZone,
+        priority::PriorityPhase,
+        stack_window::WindowPhase,
+    };
+    let ids = super::tests::ids();
+    let mut game = GameState::initialize_scheduled(
+        GameId(ids.game_id.as_u128()),
+        source.context(ids.release_id, ids.profile_id).unwrap(),
+        setup.seed,
+        TurnStart {
+            number: 1,
+            step: Step::Untap,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let mut seen_trigger = false;
+    for _ in 0..32 {
+        let ae = game.archenemy().unwrap();
+        if let Some(revealed) = ae.last_set_in_motion() {
+            assert!(seen.contains(&revealed.name));
+            assert!(ae.is_face_up(revealed.object_id));
+            assert!(
+                game.execution()
+                    .copiable_program(revealed.object_id)
+                    .is_some()
+            );
+            seen_trigger |= !game.execution().window().entries().is_empty();
+        }
+        if !ae.departed().is_empty() {
+            break;
+        }
+        // Roots of All Evil puts five Saprolings onto the battlefield at once.
+        // Answer the same timestamp ordering prompt that the player sees.
+        let (actor, command) = if let Some(pending) = game.pending_decision() {
+            use spellwake_engine::{effects::DecisionReply, game::RuleFrame};
+            let RuleFrame::TimestampOrder(frame) = pending.frame() else {
+                panic!("unexpected scheme decision {:?}", pending.frame());
+            };
+            let order = frame.members().iter().map(|member| member.member).collect();
+            (
+                pending.chooser(),
+                GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: DecisionReply::TimestampOrder(order),
+                },
+            )
+        } else {
+            let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+                game.execution().window().phase()
+            else {
+                panic!(
+                    "expected priority, got {:?}",
+                    game.execution().window().phase()
+                )
+            };
+            (holder, GameCommand::Pass)
+        };
+        game = game
+            .advance(GameInput {
+                basis: game.basis().clone(),
+                actor,
+                command,
+            })
+            .unwrap()
+            .into_state();
+    }
+    let ae = game.archenemy().unwrap();
+    assert!(seen_trigger, "scheme trigger should reach the stack");
+    assert_eq!(ae.departed().len(), 1);
+    assert!(!ae.is_face_up(ae.departed()[0].object_id));
+    assert_eq!(ae.scheme_deck().back(), ae.departed().first());
+    assert_eq!(
+        game.execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|obj| obj.zone() == ObjectZone::Battlefield)
+            .count(),
+        expected_tokens
+    );
 }

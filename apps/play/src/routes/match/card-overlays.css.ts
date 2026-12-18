@@ -409,6 +409,13 @@ export const fanPlaneInspect = style({
   top: "51%",
   transform: "translate(-50%, -50%)",
   width: "min(92vw, 98dvh, 960px)",
+  selectors: {
+    "&[data-portrait]": {
+      width: "min(88vw, 58dvh, 600px)",
+      aspectRatio: "63 / 88",
+      borderRadius: "4.2% / 3%",
+    },
+  },
   aspectRatio: "88 / 63",
   background: "transparent",
   border: 0,

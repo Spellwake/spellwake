@@ -1,4 +1,4 @@
-//! Multiplayer table variants and modifiers (CR 801, 809, 810, 901, 904, and Kingdoms).
+//! Multiplayer table variants and modifiers (CR 801, 808–811, 901, 904, and Kingdoms).
 //!
 //! All state transitions here are pure, deterministic, and owned by the native engine.
 //! No networking, lobby persistence, or wall-clock logic belongs in this module.
@@ -38,6 +38,10 @@ pub enum TableVariant {
     /// Standard 1v1 or free-for-all multiplayer (2–6 seats).
     #[default]
     StandardFfa,
+    /// CR 808: team members sit together and take individual turns.
+    TeamVsTeam,
+    /// CR 811: equally sized teams sit in alternating order.
+    AlternatingTeams,
     /// Two-Headed Giant (2v2): shared team life (30 default), shared team turns, simultaneous combat.
     TwoHeadedGiant,
     /// Three-Headed Giant (3v3): shared team life (45 default), shared team turns, simultaneous combat.
@@ -56,13 +60,76 @@ impl TableVariant {
     pub const fn is_team_based(self) -> bool {
         matches!(
             self,
-            Self::TwoHeadedGiant | Self::ThreeHeadedGiant | Self::Emperor | Self::Archenemy
+            Self::TeamVsTeam
+                | Self::AlternatingTeams
+                | Self::TwoHeadedGiant
+                | Self::ThreeHeadedGiant
+                | Self::Emperor
+                | Self::Archenemy
         )
     }
 
-    /// Whether teams share turns, life totals, and simultaneous combat (2HG / 3HG).
+    /// Teams whose members take individual turns without designated roles.
+    #[must_use]
+    pub const fn is_open_team_game(self) -> bool {
+        matches!(self, Self::TeamVsTeam | Self::AlternatingTeams)
+    }
+
+    /// Build the playing circle in stable team order, preserving join order within each team.
+    ///
+    /// # Errors
+    /// Rejects missing, duplicate, or unopposed seats, and uneven alternating teams.
+    pub fn team_play_order(
+        self,
+        seats: &[SeatId],
+        teams: &BTreeMap<SeatId, TeamId>,
+    ) -> Result<Vec<SeatId>, VariantError> {
+        if !self.is_open_team_game()
+            || seats.len() != teams.len()
+            || seats.iter().collect::<BTreeSet<_>>().len() != seats.len()
+        {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        let mut sides = BTreeMap::<TeamId, Vec<SeatId>>::new();
+        for &seat in seats {
+            sides
+                .entry(
+                    *teams
+                        .get(&seat)
+                        .ok_or(VariantError::InvalidTeamConfiguration)?,
+                )
+                .or_default()
+                .push(seat);
+        }
+        if sides.len() < 2 {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        if self == Self::TeamVsTeam {
+            return Ok(sides.into_values().flatten().collect());
+        }
+        let size = seats.len() / sides.len();
+        if sides.values().any(|side| side.len() != size) {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        let mut order = Vec::with_capacity(seats.len());
+        for index in 0..size {
+            order.extend(sides.values().map(|side| side[index]));
+        }
+        Ok(order)
+    }
+
+    /// Whether teams share turns and simultaneous combat.
     #[must_use]
     pub const fn uses_shared_team_turns(self) -> bool {
+        matches!(
+            self,
+            Self::TwoHeadedGiant | Self::ThreeHeadedGiant | Self::Archenemy
+        )
+    }
+
+    /// Shared turns alone do not pool poison counters (CR 810.10).
+    #[must_use]
+    pub(crate) const fn shares_poison(self) -> bool {
         matches!(self, Self::TwoHeadedGiant | Self::ThreeHeadedGiant)
     }
 
@@ -71,7 +138,9 @@ impl TableVariant {
     pub const fn default_range_of_influence(self) -> Option<u8> {
         match self {
             Self::Emperor => Some(1),
-            Self::StandardFfa
+            Self::AlternatingTeams => Some(2),
+            Self::TeamVsTeam
+            | Self::StandardFfa
             | Self::TwoHeadedGiant
             | Self::ThreeHeadedGiant
             | Self::Kingdoms
@@ -85,7 +154,12 @@ impl TableVariant {
         match self {
             Self::TwoHeadedGiant => Some(TWO_HEADED_GIANT_STARTING_LIFE),
             Self::ThreeHeadedGiant => Some(THREE_HEADED_GIANT_STARTING_LIFE),
-            Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => None,
+            Self::TeamVsTeam
+            | Self::AlternatingTeams
+            | Self::StandardFfa
+            | Self::Emperor
+            | Self::Kingdoms
+            | Self::Archenemy => None,
         }
     }
 
@@ -95,9 +169,12 @@ impl TableVariant {
         match self {
             Self::TwoHeadedGiant => TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD,
             Self::ThreeHeadedGiant => THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD,
-            Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => {
-                STANDARD_POISON_LOSS_THRESHOLD
-            }
+            Self::TeamVsTeam
+            | Self::AlternatingTeams
+            | Self::StandardFfa
+            | Self::Emperor
+            | Self::Kingdoms
+            | Self::Archenemy => STANDARD_POISON_LOSS_THRESHOLD,
         }
     }
 
@@ -107,6 +184,8 @@ impl TableVariant {
         match key {
             "two_headed_giant" | "two-headed-giant" | "2hg" => Self::TwoHeadedGiant,
             "three_headed_giant" | "three-headed-giant" | "3hg" => Self::ThreeHeadedGiant,
+            "teams" => Self::TeamVsTeam,
+            "alternating_teams" => Self::AlternatingTeams,
             "emperor" => Self::Emperor,
             "kingdoms" => Self::Kingdoms,
             "archenemy" => Self::Archenemy,
@@ -900,7 +979,9 @@ pub struct ArchenemyState {
     allies: Vec<SeatId>,
     scheme_deck: VecDeque<SchemeCard>,
     ongoing_schemes: Vec<SchemeCard>,
-    last_set_in_motion: Option<SchemeCard>,
+    revealed: Vec<SchemeCard>,
+    departed: Vec<SchemeCard>,
+    shared_life: bool,
 }
 
 impl ArchenemyState {
@@ -929,8 +1010,31 @@ impl ArchenemyState {
             allies,
             scheme_deck: scheme_deck.into(),
             ongoing_schemes: Vec::new(),
-            last_set_in_motion: None,
+            shared_life: false,
+            revealed: Vec::new(),
+            departed: Vec::new(),
         })
+    }
+
+    /// Commander Archenemy pools the allies' life. Classic Archenemy does not.
+    pub fn set_shared_life(&mut self, shared: bool) {
+        self.shared_life = shared;
+    }
+
+    #[must_use]
+    pub const fn shared_life(&self) -> bool {
+        self.shared_life
+    }
+
+    /// CR 904.10 waits for every scheme trigger, including other schemes
+    /// revealed in the same main phase, before returning cards to the bottom.
+    pub(crate) fn finish_reveal(&mut self) {
+        for card in self.revealed.drain(..) {
+            if !card.ongoing {
+                self.scheme_deck.push_back(card.clone());
+                self.departed.push(card);
+            }
+        }
     }
 
     /// The Archenemy seat.
@@ -960,7 +1064,22 @@ impl ArchenemyState {
     /// Most recently set-in-motion scheme, if any.
     #[must_use]
     pub fn last_set_in_motion(&self) -> Option<&SchemeCard> {
-        self.last_set_in_motion.as_ref()
+        self.revealed.last()
+    }
+
+    /// Public schemes that have cycled out of the display, oldest first.
+    #[must_use]
+    pub fn departed(&self) -> &[SchemeCard] {
+        &self.departed
+    }
+
+    /// Only the current reveal and live ongoing schemes can be inspected.
+    #[must_use]
+    pub fn is_face_up(&self, id: ObjectId) -> bool {
+        self.revealed
+            .iter()
+            .chain(&self.ongoing_schemes)
+            .any(|card| card.object_id == id)
     }
 
     /// Set the top scheme of the scheme deck in motion (CR 701.24 / 904.8).
@@ -979,10 +1098,10 @@ impl ArchenemyState {
             .ok_or(VariantError::EmptySchemeDeck)?;
         if scheme.ongoing {
             self.ongoing_schemes.push(scheme.clone());
-        } else {
-            self.scheme_deck.push_back(scheme.clone());
         }
-        self.last_set_in_motion = Some(scheme.clone());
+        self.departed
+            .retain(|card| card.object_id != scheme.object_id);
+        self.revealed.push(scheme.clone());
         let occurrence = RulesOccurrence::SchemeSetInMotion {
             scheme: scheme.object_id,
             archenemy: self.archenemy,
@@ -1004,6 +1123,8 @@ impl ArchenemyState {
             .position(|scheme| scheme.object_id == scheme_id)
             .ok_or(VariantError::UnknownOngoingScheme)?;
         let scheme = self.ongoing_schemes.remove(pos);
+        self.revealed.retain(|card| card.object_id != scheme_id);
+        self.departed.push(scheme.clone());
         self.scheme_deck.push_back(scheme.clone());
         Ok(scheme)
     }
@@ -1726,7 +1847,7 @@ mod tests {
         )
         .unwrap();
 
-        // Non-ongoing scheme returns to bottom of scheme deck.
+        // Simultaneous schemes stay face up until all scheme triggers resolve.
         let (card1, occ1) = ae.set_top_scheme_in_motion().unwrap();
         assert_eq!(card1, s1);
         assert_eq!(
@@ -1737,7 +1858,7 @@ mod tests {
             }
         );
         assert!(ae.ongoing_schemes().is_empty());
-        assert_eq!(ae.scheme_deck().len(), 2);
+        assert_eq!(ae.scheme_deck().len(), 1);
 
         // Ongoing scheme moves into ongoing_schemes zone.
         let (card2, occ2) = ae.set_top_scheme_in_motion().unwrap();
@@ -1750,13 +1871,24 @@ mod tests {
             }
         );
         assert_eq!(ae.ongoing_schemes(), std::slice::from_ref(&s2));
+        assert!(ae.scheme_deck().is_empty());
+        assert!(ae.is_face_up(s1.object_id));
+        assert!(ae.is_face_up(s2.object_id));
+        assert!(ae.departed().is_empty());
+        ae.finish_reveal();
         assert_eq!(ae.scheme_deck().len(), 1);
+        assert_eq!(ae.departed(), std::slice::from_ref(&s1));
+        assert!(!ae.is_face_up(s1.object_id));
+        assert!(ae.is_face_up(s2.object_id));
 
         // Abandoning an ongoing scheme puts it on the bottom of the scheme deck.
         let abandoned = ae.abandon_ongoing_scheme(ObjectId::for_test(201)).unwrap();
         assert_eq!(abandoned, s2);
+        assert!(!ae.is_face_up(s2.object_id));
+        assert_eq!(ae.departed().len(), 2);
         assert!(ae.ongoing_schemes().is_empty());
         assert_eq!(ae.scheme_deck().len(), 2);
+        assert_eq!(ae.scheme_deck().back(), Some(&s2));
         assert_eq!(
             ae.abandon_ongoing_scheme(ObjectId::for_test(201)),
             Err(VariantError::UnknownOngoingScheme)

@@ -325,6 +325,9 @@ export function MatchSeatBar({
             const position = player.emperorPosition;
             const role = position !== undefined
               ? `${position < 3 ? "A" : "B"} · ${position % 3 === 1 ? "Emperor" : "General"}`
+              : snapshot.archenemy ? (player.seatId === snapshot.archenemy.seatId ? "Archenemy" : snapshot.archenemy.sharedLife ? "Ally · Shared life" : "Ally")
+              : player.teamPosition !== undefined && player.teamId !== undefined
+                ? `Team ${String.fromCharCode(65 + player.teamId)}`
               : player.kingdomsRevealed ? player.kingdomsRole : undefined;
             const out = player.eliminated;
             const isViewer = player.seatId === snapshot.viewerSeatId;

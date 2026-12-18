@@ -3516,8 +3516,12 @@ impl EffectWindow {
                     .collect();
                 surviving_teams.len() <= 1
             }
-            crate::variants::TableVariant::Archenemy if !self.seat_teams.is_empty() => {
-                // CR 904.4b: losing one ally does not eliminate the remaining allies.
+            crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
+            | crate::variants::TableVariant::Archenemy
+                if !self.seat_teams.is_empty() =>
+            {
+                // Individual losses leave the rest of the team in play.
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .window
                     .original_participants()
@@ -3530,6 +3534,8 @@ impl EffectWindow {
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
             | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
             | crate::variants::TableVariant::Archenemy => {
                 self.window
                     .original_participants()
@@ -3911,6 +3917,14 @@ impl EffectWindow {
                 seat_teams.insert(ally, crate::variants::TeamId(1));
             }
         }
+        if table_variant.is_open_team_game()
+            && table_variant
+                .team_play_order(&order, &seat_teams)
+                .as_deref()
+                != Ok(order.as_slice())
+        {
+            return Err(EffectError::InvalidSetup);
+        }
         if !table_variant.is_team_based() && !seat_teams.is_empty() {
             return Err(EffectError::InvalidSetup);
         }
@@ -4021,8 +4035,17 @@ impl EffectWindow {
                 .insert(seat, lib_size);
         }
         characteristics.register_initial_battlefield(&objects, &initial_battlefield_order)?;
-        let shared_life_teams = (table_variant.uses_shared_team_turns() && !seat_teams.is_empty())
-            .then(|| seat_teams.clone());
+        // The initial evaluation runs before the window exists. Face-down
+        // schemes must already be inactive when it builds static effects.
+        if let Some(ae) = &archenemy {
+            characteristics.initialize_schemes(ae);
+        }
+        let shared_life_teams = (table_variant.uses_shared_team_turns()
+            && !seat_teams.is_empty()
+            && archenemy
+                .as_ref()
+                .is_none_or(crate::variants::ArchenemyState::shared_life))
+        .then(|| seat_teams.clone());
         let life = crate::life::LifeState::new_with_shared_teams(&order, life, shared_life_teams)
             .ok_or(EffectError::InvalidSetup)?;
         let evaluated = evaluate(CharacteristicWorld {
@@ -4056,7 +4079,10 @@ impl EffectWindow {
         }
         // Establish the trusted starting world before creating the one initial
         // window. No game transition, stack revision or event is invented here.
-        let window = StackWindow::new(order, active, objects)?;
+        let mut window = StackWindow::new(order, active, objects)?;
+        if let Some(ae) = &archenemy {
+            window.allies = ae.allies().to_vec();
+        }
         let mut result = Self {
             turn_start_incarnation: window.cards().next_incarnation(),
             table_variant,
@@ -4339,14 +4365,6 @@ impl EffectWindow {
             .iter()
             .filter_map(|&seat| result.life.get(seat).map(|l| (seat, l.clone())))
             .collect();
-        if let Some(ae) = &result.archenemy {
-            result.characteristics.active_ongoing_schemes = Some(
-                ae.ongoing_schemes()
-                    .iter()
-                    .map(|scheme| scheme.object_id)
-                    .collect(),
-            );
-        }
         let evaluated = result.evaluated_characteristics()?;
         result.reconcile_day_night(None, &evaluated)?;
         let evaluated = result.evaluated_characteristics()?;
@@ -6390,7 +6408,7 @@ impl EffectWindow {
     /// In shared-team variants (2HG / 3HG, CR 810.10), poison counters are synchronized across
     /// every teammate on the same team.
     pub(super) fn set_poison_counters(&mut self, player: SeatId, after: RulesInteger) {
-        let seats: Vec<SeatId> = if self.table_variant.uses_shared_team_turns()
+        let seats: Vec<SeatId> = if self.table_variant.shares_poison()
             && let Some(&team) = self.seat_teams.get(&player)
         {
             self.seat_teams
@@ -6435,7 +6453,10 @@ impl EffectWindow {
     /// of its first turn. Returns `true` during each starting-team seat's first turn.
     #[must_use]
     pub(crate) fn is_starting_team_first_turn(&self, active: SeatId) -> bool {
-        if !self.table_variant.uses_shared_team_turns() || self.seat_teams.is_empty() {
+        if self.table_variant == crate::variants::TableVariant::Archenemy
+            || !self.table_variant.uses_shared_team_turns()
+            || self.seat_teams.is_empty()
+        {
             return false;
         }
         let Some(starting_player) = self.characteristics.starting_player_seat else {

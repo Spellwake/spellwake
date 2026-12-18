@@ -3327,7 +3327,22 @@ impl EffectWindow {
                     .characteristics
                     .nonlegendary_creature_card_names
                     .clone();
-                *self.characteristics = crate::characteristics::CharacteristicState::default();
+                let mut restarted = crate::characteristics::CharacteristicState::default();
+                if let Some(ae) = &self.archenemy {
+                    restarted.initialize_schemes(ae);
+                    for scheme in ae.ongoing_schemes() {
+                        if let Some(&seat) = self
+                            .characteristics
+                            .entry_player_choices
+                            .get(&scheme.object_id)
+                        {
+                            restarted
+                                .entry_player_choices
+                                .insert(scheme.object_id, seat);
+                        }
+                    }
+                }
+                *self.characteristics = restarted;
                 self.characteristics.track_damage_dealt_by = preserve_damage_track;
                 self.characteristics.commander_cards = preserve_commander_cards;
                 self.characteristics.commander_chosen_colors = preserve_commander_colors;

@@ -48,6 +48,7 @@ const LazyTableLobbyView = lazy(() =>
   import("./TableLobbyView").then((m) => ({ default: m.TableLobbyView })),
 );
 import {
+  gameModeErrorMessage,
   parseChatMessage,
   parseLentDeck,
   parseParticipant,
@@ -286,7 +287,7 @@ export function UnifiedEventLobbyRoute({
         signal,
       );
       if (res.status !== "success") {
-        throw new Error("Couldn’t load table profiles.");
+        throw new Error("Couldn’t load game modes.");
       }
       return res.data.items.map((p): TableProfileOption => {
         const parsedMin = Number(p.minimumSeats);
@@ -666,7 +667,7 @@ export function UnifiedEventLobbyRoute({
         void invalidateTables();
         await navigate(`/events/${created}`, { state: { hostDeckId } });
       } else {
-        toast.error(extractFailMessage(res, "Could not create table."));
+        toast.error(gameModeErrorMessage(extractFailMessage(res, "Could not create table.")));
       }
     } finally {
       setSubmittingHost(false);

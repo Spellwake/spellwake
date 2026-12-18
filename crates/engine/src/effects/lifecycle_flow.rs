@@ -643,8 +643,17 @@ impl EffectWindow {
         let ordinary = match self.resume_turn_order_at {
             Some(resume) => resume,
             None => {
-                let mut order = self.window.original_turn_order_from(current)?;
-                if reverse_order {
+                let mut order = self
+                    .window
+                    .original_turn_order_from(current)?
+                    .filter(|&seat| {
+                        self.archenemy.is_none()
+                            || (table.contains(&seat)
+                                && self.seat_teams.get(&seat) != self.seat_teams.get(&current))
+                    });
+                if self.archenemy.is_some() {
+                    order.next().ok_or(EffectError::WrongPhase)?
+                } else if reverse_order {
                     order.last().ok_or(EffectError::WrongPhase)?
                 } else {
                     order.nth(1).ok_or(EffectError::WrongPhase)?
@@ -675,6 +684,11 @@ impl EffectWindow {
         let mut cycle: Vec<SeatId> = self.window.original_turn_order_from(ordinary)?.collect();
         if reverse_order && cycle.len() > 1 {
             cycle[1..].reverse();
+        }
+        if self.archenemy.is_some() {
+            // One calendar anchor per surviving team, including skipped turns.
+            let mut visited = BTreeSet::new();
+            cycle.retain(|seat| table.contains(seat) && visited.insert(self.seat_teams.get(seat)));
         }
         if cycle.is_empty() {
             return Err(EffectError::WrongPhase);
@@ -714,6 +728,13 @@ impl EffectWindow {
         });
         let starts_turn = previous.is_none_or(|turn| turn.position().number != position.number);
         let mut next = self.clone();
+        if starts_turn
+            && next.archenemy.is_some()
+            && let Some(team) = next.shared_team_turn.as_mut()
+            && team.team_of(active) != Some(team.active_team())
+        {
+            team.advance_team_turn();
+        }
         let mut append = RulesJournal::default();
         if entered {
             if let Some(ended) = previous
@@ -1160,7 +1181,7 @@ impl EffectWindow {
                     let current = next.evaluated_characteristics()?;
                     let has_aggressive = current.objects.values().any(|p| {
                         p.zone == ObjectZone::Battlefield
-                            && p.controller == Some(active)
+                            && p.controller.is_some_and(|seat| next.window.is_active(seat))
                             && p.is_creature()
                             && p.has_keyword(KeywordAbility::Aggressive)
                     });
@@ -1175,7 +1196,9 @@ impl EffectWindow {
                 let current = next.evaluated_characteristics()?;
                 for (&id, permanent) in &current.objects {
                     if permanent.zone == ObjectZone::Battlefield
-                        && permanent.controller == Some(active)
+                        && permanent
+                            .controller
+                            .is_some_and(|seat| next.window.is_active(seat))
                         && permanent.final_saga_chapter().is_some()
                         && !permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
@@ -1200,7 +1223,9 @@ impl EffectWindow {
                 let current = next.evaluated_characteristics()?;
                 for (&id, permanent) in &current.objects {
                     if permanent.zone == ObjectZone::Battlefield
-                        && permanent.controller == Some(active)
+                        && permanent
+                            .controller
+                            .is_some_and(|seat| next.window.is_active(seat))
                         && permanent.final_saga_chapter().is_some()
                         && permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
@@ -1301,11 +1326,8 @@ impl EffectWindow {
                                 position,
                             });
                         } else {
-                            if scheme.ongoing
-                                && let Some(active_schemes) =
-                                    &mut next.characteristics.active_ongoing_schemes
-                            {
-                                active_schemes.insert(scheme.object_id);
+                            if scheme.ongoing {
+                                next.characteristics.activate_scheme(scheme.object_id);
                             }
                             next.emit_from(
                                 EventCause::StepBegan { position },

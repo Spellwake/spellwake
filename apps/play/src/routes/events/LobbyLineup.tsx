@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ActionButton,
   ActionMenu,
+  SelectMenu,
   EmptyState,
   TextField,
   type MenuCommand,
@@ -23,7 +24,7 @@ import {
   isAdvancedBotTier,
 } from "../../lib/bot-names";
 import { TableSeatAvatar } from "./TableAvatar";
-import { seatReady, seatPages, type LobbySeat } from "./table-lineup";
+import { openTeams, teamIssue, teamOptions, seatReady, seatPages, type LobbySeat } from "./table-lineup";
 import type {
   TableSummary,
   TableParticipantPreview as Player,
@@ -159,6 +160,8 @@ export function LobbyLineup({
     jump(i, p.id);
     closeSearch();
   }
+  const chooseTeams = openTeams(table.tableProfileKey);
+  const issue = teamIssue(table.tableProfileKey, players);
   function renderSeat(
     { index, player: p, anonymous }: LobbySeat,
     position: number,
@@ -325,6 +328,24 @@ export function LobbyLineup({
           </button>
         ) : (
           content
+        )}
+        {chooseTeams && p && !hidden && (
+          table.isHost || isSelf ? (
+            <div className={s.teamChoice}>
+              <SelectMenu
+                label={`Team for seat ${index + 1}, ${name}`}
+                size="compact"
+                variant="toolbar"
+                value={p.teamRef ?? ""}
+                placeholder="Team"
+                options={teamOptions}
+                disabled={locked || assigned}
+                onValueChange={(next) => onJoin(p.id, next)}
+              />
+            </div>
+          ) : (
+            <span className={s.role}>{teamOptions.find((t) => t.value === p.teamRef)?.label}</span>
+          )
         )}
         {menu && !isBot && (
           <ActionMenu
@@ -515,6 +536,13 @@ export function LobbyLineup({
           </nav>
         )}
         {assigned && blind && <h2 className={s.navigator}>Your draft pod</h2>}
+        {chooseTeams && (
+          <div className={s.teamHint} data-warning={!!issue} role="status">
+            {issue ?? (table.tableProfileKey === "alternating_teams"
+              ? "Equal teams sit in alternating order. Attack either neighbor."
+              : "Teammates sit together and can see each other’s hands. Everyone takes their own turn.")}
+          </div>
+        )}
         {teamMode ? (
           teams()
         ) : (

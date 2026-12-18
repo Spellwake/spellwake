@@ -7,6 +7,7 @@ import {
 } from "../cosmetics/card-foils";
 import { tokenKey } from "../data/token-key";
 import tokenPrints from "../data/token-prints.json";
+import schemePrints from "../data/scheme-prints.json";
 import planarPrints from "../data/planar-prints.json";
 import { scryfallImage } from "../data/scryfall-images";
 
@@ -86,6 +87,11 @@ type PrintSource = Pick<PlayerObject, "identity"> &
   Partial<Pick<PlayerObject, "faceDown" | "publicProperties">>;
 const colors = { white: "W", blue: "U", black: "B", red: "R", green: "G", colourless: "" };
 const tokenIds: Readonly<Record<string, string>> = tokenPrints;
+const schemeIds: Readonly<Record<string, string>> = schemePrints;
+export function schemePrint(name: string) {
+  const id = schemeIds[name.trim().toLowerCase()];
+  return id ? matchPrint({ externalPrintingRef: id, layout: "scheme", finish: "nonfoil" }) : undefined;
+}
 const planarIds: Readonly<Record<string, string>> = planarPrints;
 export function planarPrint(name: string) {
   const id = planarIds[name.trim().toLowerCase()];
@@ -126,6 +132,9 @@ export function visiblePrint(
   if (!identity.printingId && /^(Plane|Phenomenon)\b/i.test(identity.characteristics.typeLine)) {
     if (object.faceDown) return;
     return planarPrint(identity.characteristics.name);
+  }
+  if (!identity.printingId && /^(?:Ongoing )?Scheme\b/i.test(identity.characteristics.typeLine)) {
+    return object.faceDown ? undefined : schemePrint(identity.characteristics.name);
   }
   return identity.printingId ? prints.get(identity.printingId) : tokenPrint(object);
 }

@@ -2760,7 +2760,7 @@ impl EffectWindow {
                             }
                             let allowance = next.land_play_allowance(actor)?;
                             if let Some(t) = turn {
-                                t.record_land_play(&allowance)
+                                t.record_land_play(actor, &allowance)
                                     .map_err(|_| EffectError::IllegalOptionalEffect)?;
                             } else {
                                 let played = next

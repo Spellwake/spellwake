@@ -18,7 +18,7 @@ import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
 import { LobbyLineup } from "./LobbyLineup";
 import { LobbyAllowance } from "./LobbyAllowance";
-import { canUseAdvanced, canUseBasic, hasIncomingMessage } from "./table-lineup";
+import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./table-lineup";
 import * as c from "./lineup.css";
 import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
@@ -689,6 +689,7 @@ export function TableLobbyView({
   const selectingDeck = !selectedDeckRevId && (findingDeck || Boolean(autoDeck));
   const selectedDeck = autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
   const canReadySelf = Boolean(
+    !teamIssue(table.tableProfileKey, participants) &&
     selfParticipant &&
     (!isConstructed || (selectedDeckRevId && !selectedDeck?.hasIssues)),
   );
@@ -2020,7 +2021,7 @@ export function TableLobbyView({
                 )}
                 <dl className={s.rulesLedger}>
                   <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>Mode</dt>
+                    <dt className={s.rulesKey}>Play Mode</dt>
                     <dd className={s.rulesVal}>
                       {table.playMode === "open"
                         ? "Open Play"
@@ -2044,18 +2045,18 @@ export function TableLobbyView({
                         : cardSourceLabel(table.cardSource)}
                     </dd>
                   </div>
+                  {table.tableProfileKey && (
+                    <div className={s.rulesRow}>
+                      <dt className={s.rulesKey}>Game Mode</dt>
+                      <dd className={s.rulesVal}>
+                        {tableProfileLabel(table.tableProfileKey)}
+                      </dd>
+                    </div>
+                  )}
                   <div className={s.rulesRow}>
                     <dt className={s.rulesKey}>Structure</dt>
                     <dd className={s.rulesVal}>
-                      {[
-                        tableProfileLabel(table.tableProfileKey),
-                        structureLabel(
-                          table.tournamentStructure,
-                          table.totalRounds,
-                        ),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {structureLabel(table.tournamentStructure, table.totalRounds)}
                     </dd>
                   </div>
                   {(table.planechaseEnabled ||

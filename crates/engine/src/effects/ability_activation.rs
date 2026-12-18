@@ -5336,7 +5336,7 @@ impl EffectWindow {
         match restriction {
             ActivationRestriction::OwnTurnBeforeAttackers => {
                 let turn = turn.ok_or(TimingError::TurnRequired)?;
-                if self.window.active_player() != actor {
+                if !self.window.is_active(actor) {
                     return Err(TimingError::NotActivePlayer.into());
                 }
                 if !matches!(
@@ -5422,7 +5422,7 @@ impl EffectWindow {
                     validate_main_phase(&self.window, turn, actor)?;
                 }
             }
-            ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
+            ActivationRestriction::DuringYourTurn if !self.window.is_active(actor) => {
                 return Err(TimingError::NotActivePlayer.into());
             }
             ActivationRestriction::Exhaust

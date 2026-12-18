@@ -1,4 +1,4 @@
-import { planarPrint, visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { schemePrint, planarPrint, visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { MatchCardFace } from "./MatchCardFace";
 import { useAccountSummary } from "../../data/account";
 import {
@@ -106,6 +106,8 @@ function OpenPile({
   const landscape = !!cards[0]?.planarName;
   const cursor = Math.min(position.cursor, count - 1);
   const current = cards[cursor];
+  const preview = current?.planarName ? planarPrint(current.planarName)?.url
+    : current?.schemeName ? schemePrint(current.schemeName)?.url : undefined;
   const abilityTitle =
     ability && current?.id === ability && current.faceUp
       ? current.fallbackTitle
@@ -296,9 +298,9 @@ function OpenPile({
         </button>
       </div>
       {abilityTitle ? (
-        current?.planarName && planarPrint(current.planarName)?.url ? (
-          <button type="button" className={s.fanPlaneInspect} onClick={back}>
-            <img className={s.fanPlane} alt={abilityTitle} src={planarPrint(current.planarName)?.url ?? undefined} />
+        preview ? (
+          <button type="button" className={s.fanPlaneInspect} data-portrait={!landscape || undefined} onClick={back}>
+            <img className={landscape ? s.fanPlane : s.inspectCardImg} alt={abilityTitle} src={preview} />
           </button>
         ) : <button type="button" className={s.fanAbility} onClick={back}>
           <strong>{abilityTitle}</strong>
@@ -414,7 +416,9 @@ function OpenPile({
                   : null;
               const label =
                 known?.name ?? (card.faceUp ? card.fallbackTitle : undefined);
-              const image = visible ? faceOf(visible) : card.planarName ? planarPrint(card.planarName)?.url : undefined;
+              const image = visible ? faceOf(visible)
+                : card.planarName ? planarPrint(card.planarName)?.url
+                : card.schemeName ? schemePrint(card.schemeName)?.url : undefined;
               const slot = pileSlot(pose, count, cardWidth, stride);
               const tilt = active ? 0 : slot.angle;
               const lift = active ? -0.114 * cardWidth : slot.y;

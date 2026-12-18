@@ -641,6 +641,9 @@ pub struct PlayerSeatView {
     /// Shared team index in team variants (Two-Headed Giant / Three-Headed Giant).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<u8>,
+    /// Seat in the playing circle for Team vs. Team and Alternating Teams.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_position: Option<u8>,
     /// Position in the Emperor circle. The two center seats are 1 and 4.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emperor_position: Option<u8>,
@@ -871,6 +874,19 @@ pub struct PlayerCastOffer {
     )]
     pub payment: Option<PlayerPayment>,
 }
+/// Public scheme history and the designated seat. Hidden order stays in the engine.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerArchenemy {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub seat_id: Uuid,
+    pub deck_size: u32,
+    pub shared_life: bool,
+    pub current: Option<String>,
+    pub ongoing: Vec<String>,
+    pub departed: Vec<String>,
+}
+
 /// Public die information. Only face-up planes appear among visible command cards.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -919,6 +935,8 @@ pub struct PlayerSnapshot {
     pub has_priority_action: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planechase: Option<PlayerPlanechase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archenemy: Option<PlayerArchenemy>,
     pub through_event_sequence: Amount,
 }
 impl PlayerSnapshot {

@@ -185,7 +185,6 @@ function profileSupportsRoi(profileKey: string | undefined): boolean {
   return (
     profileKey === "commander_ffa" ||
     profileKey === "free_for_all" ||
-    profileKey === "emperor" ||
     profileKey === "kingdoms"
   );
 }
@@ -359,6 +358,8 @@ function seatOptionsFor(
       return [{ value: "2", label: "2 seats" }];
     case "commander_ffa":
       return [{ value: "4", label: "4 seats" }];
+    case "teams":
+    case "alternating_teams":
     case "free_for_all":
       return [
         { value: "3", label: "3 seats" },
@@ -389,7 +390,7 @@ function defaultSeatValueFor(
   }
   if (
     structure === "single_game" &&
-    profileKey === "free_for_all" &&
+    (profileKey === "free_for_all" || profileKey === "teams" || profileKey === "alternating_teams") &&
     options.some((o) => o.value === "4")
   ) {
     return "4";
@@ -691,8 +692,7 @@ export function HostTableDialog({
     setPackTray((prev) => prev.filter((e) => e.id !== entryId));
   }
 
-  // Keep default table profile aligned with format/cube (Commander/Oathbreaker/PreDH/Commander Cube -> Free-for-All,
-  // 1v1 formats & standard Limited -> 1v1 Duel) unless the host explicitly picked a custom table profile.
+  // Follow the format or cube's default game mode until the host picks one.
   useEffect(() => {
     if (hasCustomProfile || selectableProfiles.length === 0) return;
     const prefersFfa =
@@ -1428,7 +1428,7 @@ export function HostTableDialog({
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               >
                 <div className={s.collapsibleInner}>
-              <div className={s.modalFormGrid}>
+              <div className={s.modalFormGrid} data-wide-profile={selectedProfile?.key === "alternating_teams"}>
             {topMode === "constructed" ? (
               <div className={s.modalField}>
                 <span className={s.modalFieldLabel}>Format</span>
@@ -1454,11 +1454,11 @@ export function HostTableDialog({
             )}
 
             <div className={s.modalField}>
-              <span className={s.modalFieldLabel}>Table profile</span>
+              <span className={s.modalFieldLabel}>Game Mode</span>
               <SelectMenu
-                label="Table profile"
+                label="Game Mode"
                 searchable
-                searchPlaceholder="Search profiles…"
+                searchPlaceholder="Search game modes…"
                 value={selectedProfile?.id ?? ""}
                 options={profileOptions}
                 onValueChange={(next) => {

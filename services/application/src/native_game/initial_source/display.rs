@@ -93,10 +93,11 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
         }
         let physical = self.provenance.physical_card(object);
         // A physical card lacking its retained source is corruption, not a token.
-        // Shared planar cards belong to the pinned catalogue, outside player decks.
+        // Shared planar and scheme cards belong to the pinned catalogue, outside player decks.
         if object.zone() == spellwake_engine::object_identity::ObjectZone::Command
             && (definition.has_type(spellwake_engine::program::CardType::Plane)
-                || definition.has_type(spellwake_engine::program::CardType::Phenomenon))
+                || definition.has_type(spellwake_engine::program::CardType::Phenomenon)
+                || definition.has_type(spellwake_engine::program::CardType::Scheme))
             && physical.is_none()
         {
             return Ok(NativeObjectDisplay {

@@ -2514,6 +2514,7 @@ mod tests {
             cascade_reveals: vec![],
             seat_id,
             team_id: None,
+            team_position: None,
             emperor_position: None,
             kingdoms_role: None,
             kingdoms_revealed: false,
@@ -2541,6 +2542,7 @@ mod tests {
             land_play_offers: None,
             has_priority_action: None,
             planechase: None,
+            archenemy: None,
         }
     }
 

@@ -33,6 +33,7 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CheckProcess {
+    cleanup_seat: Option<SeatId>,
     boundary: CheckBoundary,
     event: CheckEventId,
     performed: bool,
@@ -150,6 +151,7 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.pending_work = Some(PendingWork::Checks(CheckProcess {
+            cleanup_seat: None,
             boundary: CheckBoundary::Priority,
             event: CheckEventId {
                 started_revision: revision,
@@ -171,7 +173,7 @@ impl EffectWindow {
         if self.pending_work.is_some() {
             return Err(EffectError::WrongPhase);
         }
-        let discard = self.cleanup_discard_phase()?;
+        let (cleanup_seat, discard) = self.cleanup_discard_phase(None)?;
         let mut next = self.clone();
         next.revision = revision;
         let mut append = RulesJournal::default();
@@ -184,7 +186,7 @@ impl EffectWindow {
         };
         next.pending_work = Some(PendingWork::Checks(CheckProcess {
             boundary,
-            // Slot zero belongs only to cleanup discard, even when none occurs.
+            cleanup_seat,
             event: CheckEventId {
                 started_revision: revision,
                 pass: u64::from(phase == CheckPhase::Observe),
@@ -223,8 +225,11 @@ impl EffectWindow {
             _ => Err(EffectError::WrongPhase),
         }
     }
-    fn cleanup_discard_count(&self, cards_in_hand: usize) -> Result<usize, EffectError> {
-        let active = self.window.active_player();
+    fn cleanup_discard_count(
+        &self,
+        active: SeatId,
+        cards_in_hand: usize,
+    ) -> Result<usize, EffectError> {
         let Some(max_hand_size) = self.effective_max_hand_size(active)? else {
             return Ok(0);
         };
@@ -427,8 +432,15 @@ impl EffectWindow {
         let max_hand_size = usize::try_from(adjusted).unwrap_or(0);
         Ok(Some(max_hand_size))
     }
-    fn cleanup_hand(&self) -> Vec<ObjectId> {
-        let active = self.window.active_player();
+    fn cleanup_seat(&self) -> SeatId {
+        match &self.pending_work {
+            Some(PendingWork::Checks(process)) => {
+                process.cleanup_seat.unwrap_or(self.window.active_player())
+            }
+            _ => self.window.active_player(),
+        }
+    }
+    fn cleanup_hand(&self, active: SeatId) -> Vec<ObjectId> {
         self.window
             .cards()
             .iter()
@@ -436,18 +448,53 @@ impl EffectWindow {
             .map(GameObject::id)
             .collect()
     }
-    fn cleanup_discard_phase(&self) -> Result<Option<CheckPhase>, EffectError> {
-        let domain = self.cleanup_hand();
-        let required = self.cleanup_discard_count(domain.len())?;
-        if required == 0 {
-            return Ok(None);
+    // Each active player discards from their own hand. Keep the chooser
+    // stable across replacement choices and expire turn effects only once.
+    fn cleanup_discard_phase(
+        &self,
+        after: Option<SeatId>,
+    ) -> Result<(Option<SeatId>, Option<CheckPhase>), EffectError> {
+        let mut ready = after.is_none();
+        for &seat in self.window.participants() {
+            if !ready {
+                ready = after == Some(seat);
+                continue;
+            }
+            if !self.window.is_active(seat) {
+                continue;
+            }
+            let domain = self.cleanup_hand(seat);
+            let required = self.cleanup_discard_count(seat, domain.len())?;
+            if required == 0 {
+                continue;
+            }
+            let phase = if self.has_cleanup_replacement_source()? {
+                CheckPhase::DiscardSelection { domain, required }
+            } else {
+                CheckPhase::Discard { domain, required }
+            };
+            return Ok((Some(seat), Some(phase)));
         }
-        let phase = if self.has_cleanup_replacement_source()? {
-            CheckPhase::DiscardSelection { domain, required }
-        } else {
-            CheckPhase::Discard { domain, required }
-        };
-        Ok(Some(phase))
+        Ok((None, None))
+    }
+    fn finish_cleanup_discard(
+        &mut self,
+        turn: &TurnScheduler,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        let (seat, phase) = self.cleanup_discard_phase(Some(self.cleanup_seat()))?;
+        if phase.is_none() {
+            self.cleanup_characteristics(turn, append)?;
+        }
+        let process = self.check_process_mut()?;
+        process.cleanup_seat = seat;
+        process.event.pass = process
+            .event
+            .pass
+            .checked_add(1)
+            .ok_or(CheckError::IterationExhausted)?;
+        process.phase = phase.unwrap_or(CheckPhase::Observe);
+        Ok(())
     }
     fn check_process(&self) -> Result<&CheckProcess, EffectError> {
         match &self.pending_work {
@@ -466,13 +513,13 @@ impl EffectWindow {
         match &process.phase {
             CheckPhase::Discard { domain, required }
             | CheckPhase::DiscardSelection { domain, required } => {
-                if self.cleanup_hand() != *domain
-                    || self.cleanup_discard_count(domain.len())? != *required
+                if self.cleanup_hand(self.cleanup_seat()) != *domain
+                    || self.cleanup_discard_count(self.cleanup_seat(), domain.len())? != *required
                 {
                     return Err(CheckError::WrongFrame.into());
                 }
                 let frame = CleanupDiscardChoice {
-                    player: self.window.active_player(),
+                    player: self.cleanup_seat(),
                     revision: self.revision,
                     boundary: process.boundary,
                     event: process.event,
@@ -719,14 +766,7 @@ impl EffectWindow {
                         after: change.after,
                     });
                 }
-                next.cleanup_characteristics(turn.ok_or(EffectError::WrongPhase)?, &mut append)?;
-                let process = next.check_process_mut()?;
-                process.event.pass = process
-                    .event
-                    .pass
-                    .checked_add(1)
-                    .ok_or(CheckError::IterationExhausted)?;
-                process.phase = CheckPhase::Observe;
+                next.finish_cleanup_discard(turn.ok_or(EffectError::WrongPhase)?, &mut append)?;
             }
             CheckChoice::BattleProtector { battle, protector } => {
                 let CheckPhase::Actions(actions) = &mut next.check_process_mut()?.phase else {

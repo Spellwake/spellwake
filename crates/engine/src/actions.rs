@@ -43,7 +43,7 @@ pub(crate) fn validate_land_timing(
         _ => return Err(TimingError::PriorityRequired),
     }
     let turn = turn.ok_or(TimingError::TurnRequired)?;
-    if window.active_player() != actor {
+    if !window.is_active(actor) {
         return Err(TimingError::NotActivePlayer);
     }
     if flash && turn.stage() == TurnStage::Priority {

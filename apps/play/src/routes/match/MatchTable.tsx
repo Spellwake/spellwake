@@ -420,7 +420,7 @@ export function MatchTable({
   onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard" | "exile" | "planar", seatId: string, back?: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile" | "planar" | "scheme", seatId: string, back?: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
@@ -983,7 +983,7 @@ export function MatchTable({
         count: placement.count,
         thickness: placement.thickness,
         rearRow: placement.rearRow,
-        pileSeatId: zone === "pile" && !placement.planar ? placement.seatId : undefined,
+        pileSeatId: zone === "pile" && !placement.planar && !placement.scheme ? placement.seatId : undefined,
         faceUrl,
         faceDownOverlayUrl,
         fallback: placement.roleCard && role
@@ -1208,7 +1208,7 @@ export function MatchTable({
     !onRollPlanarDie && "Roll in your main phase with priority, an empty stack and enough floating mana."]
     .filter(Boolean).join("\n");
   const hoverSource = !targetingActive && !freeLook && !cameraDisabled && !cameraDrag && !holding
-    ? visiblePlacements.find((p) => p.key === hoveredKey && (p.zone === "battlefield" || p.planar))
+    ? visiblePlacements.find((p) => p.key === hoveredKey && (p.zone === "battlefield" || p.planar || p.scheme))
     : undefined;
   const hoverHandle = hoverSource?.key;
   const [readingKey, setReadingKey] = useState<string>();
@@ -1285,6 +1285,9 @@ export function MatchTable({
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
     const label = placement.roleCard ? `${role?.name}, Kingdoms role. ${role?.oracleText}`
+      : placement.scheme === "departed" ? `Scheme discard, ${placement.count} cards`
+      : placement.scheme === "deck" ? `Scheme deck, ${placement.count} cards`
+      : placement.scheme ? `${name}, ${placement.scheme} scheme`
       : placement.planar === "active" ? `${name}, active planar card. ${planechase?.deckSize} in planar deck`
       : placement.planar === "departed" ? `Planar discard, ${placement.count} cards` : pile
       ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
@@ -1351,8 +1354,8 @@ export function MatchTable({
           className={s.hitButton}
           data-board-card={inFan ? undefined : placement.seatId}
           data-opponent-fan={placement.opponentFan || undefined}
-          data-pile={placement.planar ?? (pile ? kind : undefined)}
-          title={placement.planar && object?.identity.kind === "known"
+          data-pile={placement.scheme ? "scheme-" + placement.scheme : placement.planar ?? (pile ? kind : undefined)}
+          title={(placement.planar || placement.scheme) && object?.identity.kind === "known"
             ? `${label}\n${object.identity.characteristics.rulesText}`
             : pile ? label : counters?.description || undefined}
           data-home-library={mine && kind === "library" ? "" : undefined}
@@ -1475,7 +1478,7 @@ export function MatchTable({
               onCancelTargeting();
               return;
             }
-            if (placement.planar || placement.roleCard) {
+            if (placement.planar || placement.scheme || placement.roleCard) {
               event.preventDefault();
               setHoveredKey(placement.key);
               setReadingKey(placement.key);
@@ -1487,14 +1490,14 @@ export function MatchTable({
             }
           }}
           onClick={(event) => {
-            if (placement.planar === "departed") {
+            if (placement.planar === "departed" || placement.scheme === "departed") {
               setHoveredKey(null);
-              onPile("planar", placement.seatId);
+              onPile(placement.scheme ? "scheme" : "planar", placement.seatId);
               return;
             }
-            if (placement.roleCard || placement.planar) {
+            if (placement.roleCard || placement.planar || placement.scheme) {
               setHoveredKey(placement.key);
-              if (placement.planar) setReadingKey(placement.key);
+              if (placement.planar || placement.scheme) setReadingKey(placement.key);
               return;
             }
             if (inFan && skipHandClick.current && event.detail !== 0) {
@@ -1622,7 +1625,7 @@ export function MatchTable({
       <div ref={host} aria-hidden="true" />
       {hoverUrl && hoverRect && (
         <img alt="" draggable={false} src={hoverUrl} className={s.hoverFace}
-          data-table-preview={hoverSource?.planar}
+          data-table-preview={hoverSource?.planar ?? hoverSource?.scheme}
           style={{
             width: previewWidth, height: previewHeight,
             ...(hoverSource?.planar ? {

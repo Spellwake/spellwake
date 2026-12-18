@@ -100,6 +100,9 @@ impl CommanderRelease {
         Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2202)
     }
 
+    pub(crate) const TEAMS: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2206);
+    pub(crate) const ALTERNATING: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2207);
+    pub(crate) const ARCHENEMY: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2204);
     pub(crate) const EMPEROR: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2203);
     pub(crate) const KINGDOMS: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2205);
 
@@ -107,7 +110,10 @@ impl CommanderRelease {
         match (key, seats) {
             (Some("emperor"), Some(6)) => Some(Self::EMPEROR),
             (Some("kingdoms"), Some(5 | 6)) => Some(Self::KINGDOMS),
-            (Some("emperor" | "kingdoms"), _) => None,
+            (Some("archenemy"), Some(4)) => Some(Self::ARCHENEMY),
+            (Some("teams"), Some(2..=6)) => Some(Self::TEAMS),
+            (Some("alternating_teams"), Some(2..=6)) => Some(Self::ALTERNATING),
+            (Some("emperor" | "kingdoms" | "archenemy" | "teams" | "alternating_teams"), _) => None,
             (Some("two_headed_giant"), _) => Some(Self::two_headed_giant_profile_id()),
             _ => Some(self.profile_id),
         }
@@ -125,6 +131,12 @@ impl CommanderRelease {
             profile.key.as_str(),
             profile.revision_ref.as_str(),
         ) {
+            (Self::ARCHENEMY, "archenemy", "commander-archenemy-v1") => {
+                return profile.minimum_seats == crate::amount::Amount::from(4u64)
+                    && profile.seat_capacity == crate::amount::Amount::from(4u64);
+            }
+            (Self::TEAMS, "teams", "commander-teams-v1")
+            | (Self::ALTERNATING, "alternating_teams", "commander-alternating-teams-v1") => 2u64,
             (Self::EMPEROR, "emperor", "commander-emperor-v1") => 6u64,
             (Self::KINGDOMS, "kingdoms", "commander-kingdoms-v1") => 5u64,
             _ => return Self::is_two_headed_giant_profile(profile),
@@ -592,8 +604,25 @@ impl CommanderRelease {
 }
 
 // Reject an incomplete or unbalanced asymmetric table before reserving a match.
-fn valid_event_lineup<'a>(key: &str, teams: impl Iterator<Item = Option<&'a str>>) -> bool {
+pub(super) fn valid_event_lineup<'a>(
+    key: &str,
+    teams: impl Iterator<Item = Option<&'a str>>,
+) -> bool {
     match key {
+        "teams" | "alternating_teams" => {
+            let mut counts = BTreeMap::new();
+            for team in teams {
+                let Some(team @ ("team_a" | "team_b" | "team_c" | "team_d" | "team_e" | "team_f")) =
+                    team
+                else {
+                    return false;
+                };
+                *counts.entry(team).or_insert(0usize) += 1;
+            }
+            counts.len() >= 2
+                && counts.values().sum::<usize>() <= 6
+                && (key == "teams" || counts.values().all(|v| Some(v) == counts.values().next()))
+        }
         "emperor" => {
             let mut counts = BTreeMap::new();
             for team in teams {
@@ -601,6 +630,17 @@ fn valid_event_lineup<'a>(key: &str, teams: impl Iterator<Item = Option<&'a str>
                 *counts.entry(team).or_insert(0) += 1;
             }
             counts.len() == 2 && counts.values().all(|&count| count == 3)
+        }
+        "archenemy" => {
+            let mut counts = [0u8; 2];
+            for team in teams {
+                match team {
+                    Some("archenemy") => counts[0] += 1,
+                    Some("allies") => counts[1] += 1,
+                    _ => return false,
+                }
+            }
+            counts == [1, 3]
         }
         "kingdoms" => (5..=6).contains(&teams.count()),
         _ => true,
@@ -625,6 +665,9 @@ mod variant_tests {
             pin: None,
         };
         for (key, count, expected) in [
+            ("archenemy", 3, None),
+            ("archenemy", 4, Some(CommanderRelease::ARCHENEMY)),
+            ("archenemy", 5, None),
             ("emperor", 6, Some(CommanderRelease::EMPEROR)),
             ("emperor", 5, None),
             ("kingdoms", 4, None),
@@ -649,6 +692,31 @@ mod variant_tests {
             "emperor",
             [a, None, a, b, a, b].into_iter()
         ));
+        let c = Some("team_c");
+        for key in ["teams", "alternating_teams"] {
+            assert!(valid_event_lineup(key, [a, b, c, c, a, b].into_iter()));
+            assert!(!valid_event_lineup(key, [a, a].into_iter()));
+            assert!(!valid_event_lineup(key, [a, b, None].into_iter()));
+            assert!(!valid_event_lineup(key, [a, b, Some("team_g")].into_iter()));
+            assert_eq!(
+                valid_event_lineup(key, [a, b, a].into_iter()),
+                key == "teams"
+            );
+        }
+        let arch = Some("archenemy");
+        let ally = Some("allies");
+        assert!(valid_event_lineup(
+            "archenemy",
+            [ally, ally, arch, ally].into_iter()
+        ));
+        for bad in [
+            [ally; 4],
+            [arch, arch, ally, ally],
+            [arch, ally, None, ally],
+            [arch, ally, a, ally],
+        ] {
+            assert!(!valid_event_lineup("archenemy", bad.into_iter()));
+        }
         assert!(!valid_event_lineup("kingdoms", [None; 4].into_iter()));
         assert!(valid_event_lineup("kingdoms", [None; 5].into_iter()));
     }

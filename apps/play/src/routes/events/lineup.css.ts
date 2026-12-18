@@ -426,6 +426,20 @@ export const name = style({
   "@media": { [narrow]: { fontSize: type.lg }, [small]: { fontSize: type.md } },
 });
 globalStyle(name + " > span:last-child", truncate);
+export const teamChoice = style({
+  marginTop: "10px",
+  maxWidth: "96%",
+});
+export const teamHint = style({
+  position: "absolute",
+  top: "18%",
+  width: "90%",
+  textAlign: "center",
+  color: ink.secondary,
+  font: sub,
+  selectors: { "&[data-warning=true]": { color: ink.gold } },
+});
+
 export const role = style({
   font: sub,
   color: ink.gold,

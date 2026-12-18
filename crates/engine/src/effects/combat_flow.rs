@@ -485,7 +485,7 @@ impl EffectWindow {
                 card.zone() == ObjectZone::Battlefield
                     && card.tapped() == Some(false)
                     && evaluated.get(card.id()).is_some_and(|current| {
-                        current.controller == Some(actor)
+                        current.controller.is_some_and(|seat| seat == actor || (self.window.is_active(actor) && self.window.is_active(seat)))
                             && current.is_creature()
                             && !current.has_type(CardType::Battle)
                             && (!self.characteristics.current_combat_aggressive_only
@@ -539,7 +539,9 @@ impl EffectWindow {
 
     fn attackable_opponents(&self, actor: SeatId) -> Result<Vec<SeatId>, CombatError> {
         let mut opponents = self.opponents_of(actor)?;
-        if self.emperor.is_some() {
+        if self.emperor.is_some()
+            || self.table_variant == crate::variants::TableVariant::AlternatingTeams
+        {
             opponents.retain(|&defender| {
                 crate::variants::circular_seat_distance(self.window.participants(), actor, defender)
                     == Some(1)
@@ -548,7 +550,7 @@ impl EffectWindow {
         Ok(opponents)
     }
 
-    pub(super) fn attack_destinations(
+    pub(crate) fn attack_destinations(
         &self,
         controller: SeatId,
         current: &EvaluatedCharacteristics,

@@ -536,13 +536,14 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
 }): ReactElement {
   const dock = useLowerDock();
   const { snapshot: incomingSnapshot, seatNames, prints } = source;
-  // Seat ids remain stable while the host's two emperors sit between their generals.
+  // The playing circle can differ from the immutable reservation order.
   const snapshot = useMemo(() => incomingSnapshot.players[0]?.emperorPosition === undefined
+    && incomingSnapshot.players[0]?.teamPosition === undefined
     ? incomingSnapshot
     : {
         ...incomingSnapshot,
         players: [...incomingSnapshot.players].sort(
-          (a, b) => (a.emperorPosition ?? 0) - (b.emperorPosition ?? 0),
+          (a, b) => (a.emperorPosition ?? a.teamPosition ?? 0) - (b.emperorPosition ?? b.teamPosition ?? 0),
         ),
       }, [incomingSnapshot]);
   // Once the game is over nothing more is asked or offered at this table.

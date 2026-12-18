@@ -116,6 +116,16 @@ test("mixed libraries preserve disclosed handles and leave all other slots anony
   ).toBe(true);
 });
 
+test("scheme discard keeps the newest public reveal first without exposing any deck handles", () => {
+  const snapshot = { ...view([]), archenemy: {
+    sharedLife: true, seatId, current: "The Iron Guardian Stirs", deckSize: 10,
+    departed: ["Roots of All Evil", "Look Skyward and Despair"], ongoing: [],
+  }};
+  const pile = browsePile(snapshot, { zone: "scheme", seatId }, names);
+  expect(pile.cards.map(c => c.schemeName)).toEqual(["Look Skyward and Despair", "Roots of All Evil"]);
+  expect(pile.cards.every(c => c.faceUp && !c.playable && c.object === null)).toBe(true);
+});
+
 test("planar discard follows the live public history, newest first, without playable handles", () => {
   const snapshot = view([]);
   const pile = { zone: "planar", seatId } as const;

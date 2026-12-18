@@ -521,7 +521,9 @@ impl GameState {
                     let schedule = TurnScheduler::new(
                         TurnStart::default(),
                         self.execution.window().original_participants().len() == 2
-                            || self.execution.table_variant().uses_shared_team_turns(),
+                            || (self.execution.table_variant().uses_shared_team_turns()
+                                && self.execution.table_variant()
+                                    != crate::variants::TableVariant::Archenemy),
                     )?;
                     let active = self.execution.window().active_player();
                     let transition = self.execution.enter_calendar(

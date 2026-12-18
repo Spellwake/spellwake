@@ -431,6 +431,7 @@ describe("shared original player wire", () => {
 test("shared planar objects have displayable types", () => {
   const types = playerPublicPropertiesSchema.shape.cardTypes;
   expect(types.parse(["plane"])).toEqual(["plane"]);
+  expect(types.parse(["scheme"])).toEqual(["scheme"]);
   expect(types.parse(["phenomenon"])).toEqual(["phenomenon"]);
   expect(types.safeParse(["plane", "plane"]).success).toBe(false);
 });
@@ -1044,6 +1045,15 @@ test("wire parity covers discard-special-action, prompt text/artist/categories, 
     abilityBindings: [],
   };
   expect(validPlayerSnapshot(snapshot, facts)).toBe(true);
+  const archenemy = {
+    sharedLife: true,
+    seatId: viewer, deckSize: 9, current: "Roots of All Evil",
+    ongoing: ["The Very Soil Shall Shake"], departed: ["Look Skyward and Despair"],
+  };
+  expect(playerSnapshotSchema.parse({ ...snapshot, archenemy }).archenemy).toEqual(archenemy);
+  expect(playerSnapshotSchema.safeParse({
+    ...snapshot, archenemy: { ...archenemy, deck: ["hidden"] },
+  }).success).toBe(false);
   const planechase = {
     nextRollCost: 2, rollsThisTurn: 3, lastRoll: "planeswalk",
     deckSize: 39, canRoll: false, departed: ["Gavony"],

@@ -328,7 +328,7 @@ impl EffectWindow {
                         .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
                 }
                 crate::activated::ActivationRestriction::Sorcery => {
-                    if self.window.active_player() != actor
+                    if !self.window.is_active(actor)
                         || !self.window.entries().is_empty()
                         || !matches!(
                             self.current_step,

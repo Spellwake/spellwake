@@ -52,6 +52,65 @@ pub struct GameSeed {
     pub kingdoms: Option<KingdomsState>,
 }
 impl GameSeed {
+    /// Install a shuffled Commander scheme deck with stable command-zone identities.
+    /// # Errors
+    /// Rejects invalid teams, duplicates, undersized decks and non-schemes.
+    pub fn install_scheme_deck(
+        &mut self,
+        cards: Vec<(SeedCard, String)>,
+    ) -> Result<(), crate::effects::EffectError> {
+        use crate::{
+            effects::EffectError,
+            object_identity::{ObjectDestination, ObjectId},
+            program::{CardType, Supertype},
+            variants::SchemeCard,
+        };
+        if self.table_variant != TableVariant::Archenemy
+            || self.archenemy.is_some()
+            || self.seats.len() != 4
+            || self.seat_teams.len() != 4
+            || !self.seats.contains(&self.active)
+            || self.seats.iter().any(|seat| {
+                self.seat_teams.get(seat) != Some(&TeamId(u8::from(*seat != self.active)))
+            })
+            || cards.len() < 10
+        {
+            return Err(EffectError::InvalidSetup);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let deck = cards
+            .iter()
+            .enumerate()
+            .map(|(index, (card, name))| {
+                if card.owner != self.active
+                    || card.destination != ObjectDestination::Command
+                    || !card.program.has_type(CardType::Scheme)
+                    || !seen.insert(name)
+                {
+                    return Err(EffectError::InvalidSetup);
+                }
+                Ok(SchemeCard {
+                    object_id: ObjectId::for_seed_index(self.cards.len() + index)
+                        .ok_or(EffectError::InvalidSetup)?,
+                    name: name.clone(),
+                    ongoing: card.program.supertypes.contains(&Supertype::Ongoing),
+                })
+            })
+            .collect::<Result<_, EffectError>>()?;
+        let allies = self
+            .seats
+            .iter()
+            .copied()
+            .filter(|s| *s != self.active)
+            .collect();
+        self.archenemy = Some(
+            ArchenemyState::new(self.active, allies, deck)
+                .map_err(|_| EffectError::InvalidSetup)?,
+        );
+        self.cards.extend(cards.into_iter().map(|(card, _)| card));
+        Ok(())
+    }
+
     /// Attach an ordered, shared deck of engine-owned command-zone cards.
     /// # Errors
     /// Rejects duplicate setup, a missing opening plane, or invalid card types.

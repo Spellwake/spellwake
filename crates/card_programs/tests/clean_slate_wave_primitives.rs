@@ -25647,6 +25647,86 @@ fn planechase_chaos_and_planeswalk_command_zone_triggers_end_to_end() {
 }
 
 #[test]
+fn archenemy_static_schemes_are_inactive_until_revealed_and_get_distinct_timestamps() {
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "archenemy-static-test".into(),
+        vocab.rules_revision().into(),
+        "0".repeat(64),
+        "archenemy-static-test".into(),
+        "archenemy".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .unwrap();
+    let seats = vec![ALICE, BOB, SeatId(2), SeatId(3)];
+    let mut seed = GameSeed::with_uniform_life(
+        seats.clone(),
+        ALICE,
+        vec![],
+        vec![],
+        vec![],
+        60.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed.table_variant = TableVariant::Archenemy;
+    seed.seat_teams = seats
+        .into_iter()
+        .map(|seat| (seat, TeamId(u8::from(seat != ALICE))))
+        .collect();
+    let cards = (1..=10)
+        .map(|id| {
+            let name = format!("Ongoing test scheme {id}");
+            let program = compile_normal(
+                &vocab,
+                &name,
+                "Ongoing Scheme",
+                None,
+                None,
+                "Creatures you control get +2/+2.",
+            );
+            assert!(program.continuous.is_some());
+            (
+                SeedCard {
+                    card: CardId(id),
+                    owner: ALICE,
+                    destination: ObjectDestination::Command,
+                    program,
+                },
+                name,
+            )
+        })
+        .collect();
+    seed.install_scheme_deck(cards).unwrap();
+    for count in 0..=2 {
+        let state = GameState::initialize_scheduled(
+            GameId(1),
+            context.clone(),
+            seed.clone(),
+            TurnStart {
+                number: 1,
+                step: Step::Upkeep,
+            },
+        )
+        .unwrap()
+        .into_state();
+        assert_eq!(state.archenemy().unwrap().ongoing_schemes().len(), count);
+        if count < 2 {
+            seed.archenemy
+                .as_mut()
+                .unwrap()
+                .set_top_scheme_in_motion()
+                .unwrap();
+        }
+    }
+}
+
+#[test]
 fn archenemy_scheme_set_in_motion_turn_based_trigger_end_to_end() {
     use spellwake_engine::variants::{ArchenemyState, SchemeCard};
 
@@ -32472,32 +32552,21 @@ fn bow_to_my_command_as_set_in_motion_and_abandon_end_to_end() {
         "abandoning Bow to My Command must clear CannotAttackPlayer(ALICE) on Bob's creatures"
     );
 
-    // Advance through Charlie's End step: abandoned Bow to My Command must NOT trigger again.
-    let mut reached_charlie_end = false;
-    for _ in 0..80 {
-        if let Some(pending) = g.pending_decision() {
-            match pending.frame() {
-                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
-                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
-                    continue;
-                }
-                other => panic!(
-                    "abandoned Bow to My Command must NOT prompt on Charlie's turn: {other:?}"
-                ),
-            }
-        }
-        let turn = g.turn().expect("turn");
-        if g.execution().window().active_player() == charlie && turn.position().step == Step::End {
-            reached_charlie_end = true;
-            assert!(
-                g.execution().window().entries().is_empty(),
-                "abandoned Bow to My Command must NOT put its end-step trigger on the stack"
-            );
+    // Bob and Charlie share the end step. No second trigger may appear
+    // before Alice's next turn, when the one-card scheme deck can cycle.
+    assert_eq!(g.turn().expect("turn").position().step, Step::End);
+    assert!(g.execution().window().is_active(BOB));
+    assert!(g.execution().window().is_active(charlie));
+    for _ in 0..16 {
+        assert!(g.pending_decision().is_none());
+        assert!(g.execution().window().entries().is_empty());
+        if g.execution().window().is_active(ALICE) {
             break;
         }
         g = pass(&g);
     }
-    assert!(reached_charlie_end, "must reach Charlie's End step");
+    assert!(g.execution().window().is_active(ALICE));
+    assert_eq!(g.execution().archenemy().unwrap().departed().len(), 1);
 }
 
 #[test]

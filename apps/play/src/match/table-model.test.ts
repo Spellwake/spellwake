@@ -670,6 +670,44 @@ describe("viewer fan", () => {
   };
   const playableNow = (card: PlayerObject) => card !== blocked;
 
+  test("scheme deck reveals only public schemes and stays separate from commanders and planes", () => {
+    if (commander.identity.kind !== "known") throw Error("Expected commander");
+    const identity = commander.identity;
+    const names = ["Roots of All Evil", "The Very Soil Shall Shake", "Gavony"];
+    const cards = names.map((name, index) => ({
+      ...commander, handle: name, identity: { ...identity, characteristics: {
+        ...identity.characteristics, typeLine: ["Scheme", "Ongoing Scheme", "Plane — Innistrad"][index]!, name,
+      }},
+    }));
+    const game = {
+      ...testSnapshot,
+      archenemy: { sharedLife: true, seatId: seat, current: names[0]!, ongoing: [names[1]!], departed: ["Look Skyward and Despair"], deckSize: 9 },
+      planechase: { canRoll: false, lastRoll: null, nextRollCost: 0, deckSize: 39 },
+      visibleObjects: [...testSnapshot.visibleObjects, ...cards],
+      zones: testSnapshot.zones.map(zone => zone.zoneType === "command" && zone.visibility === "visible"
+        ? { ...zone, objects: [...zone.objects, ...names] } : zone),
+    };
+    expect(seatBoard(game, seat).command).toEqual([commander]);
+    const { placements } = layoutTable(game, view, stage);
+    const schemes = placements.filter(p => p.scheme);
+    expect(schemes.map(p => p.object)).toEqual([null, cards[0]!, cards[1]!]);
+    expect(schemes[0]).toMatchObject({ kind: "exile", scheme: "departed", count: 1 });
+    expect(schemes[1]).toMatchObject({ scheme: "current", count: 9, rotate: 0 });
+    expect(schemes[2]!.x).toBeLessThan(placements.find(p => p.planar === "active")!.x);
+    const extra = { ...cards[0]!, handle: "extra", identity: { ...identity,
+      characteristics: { ...identity.characteristics, name: "The Iron Guardian Stirs", typeLine: "Scheme" },
+    } };
+    const multiple = layoutTable({ ...game, visibleObjects: [...game.visibleObjects, extra],
+      zones: game.zones.map(zone => zone.zoneType === "command" && zone.visibility === "visible"
+        ? { ...zone, objects: [...zone.objects, extra.handle] } : zone),
+    }, view, stage).placements.filter(p => p.scheme === "current");
+    expect(multiple.map(p => p.object)).toEqual([cards[0]!, extra]);
+    const before = layoutTable({ ...testSnapshot, archenemy: {
+      sharedLife: true, seatId: seat, current: null, ongoing: [], departed: [], deckSize: 10,
+    } }, view, stage);
+    expect(before.placements.find(p => p.scheme)).toMatchObject({ scheme: "deck", count: 10, object: null });
+  });
+
   test("shared planes and phenomena stay out of the commander's fan", () => {
     if (commander.identity.kind !== "known") throw Error("Expected visible commander");
     const identity = commander.identity;

@@ -138,7 +138,15 @@ fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, Native
     // cards. Never take this path for an incomplete multi-face definition.
     if !matches!(
         card.layout.as_str(),
-        "normal" | "saga" | "class" | "case" | "mutate" | "prototype" | "leveler" | "planar"
+        "normal"
+            | "saga"
+            | "class"
+            | "case"
+            | "mutate"
+            | "prototype"
+            | "leveler"
+            | "planar"
+            | "scheme"
     ) {
         return Err(NativeInitialError::Invalid);
     }

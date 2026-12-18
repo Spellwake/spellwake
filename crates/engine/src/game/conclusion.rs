@@ -159,7 +159,8 @@ impl GameState {
             .iter()
             .copied()
             .filter(|&player| {
-                if self.execution.table_variant().uses_shared_team_turns()
+                if (self.execution.table_variant().uses_shared_team_turns()
+                    || self.execution.table_variant().is_open_team_game())
                     && !self.execution.seat_teams().is_empty()
                 {
                     !crate::variants::are_teammates(self.execution.seat_teams(), player, winner)
@@ -346,8 +347,12 @@ impl GameState {
                 }
                 return;
             }
-            crate::variants::TableVariant::Archenemy if !self.execution.seat_teams().is_empty() => {
-                // CR 904.4b: losing one ally does not eliminate the remaining allies.
+            crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
+            | crate::variants::TableVariant::Archenemy
+                if !self.execution.seat_teams().is_empty() =>
+            {
+                // Individual losses leave the rest of the team in play.
                 let teams = self.execution.seat_teams();
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .execution
@@ -388,6 +393,8 @@ impl GameState {
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
             | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
             | crate::variants::TableVariant::Archenemy => {}
         }
         if self
@@ -508,9 +515,12 @@ impl GameState {
                     ));
                 }
             }
-            crate::variants::TableVariant::Archenemy if !self.execution.seat_teams().is_empty() => {
-                // CR 904.4b: An ally conceding leaves the remaining allies in play; if the
-                // Archenemy or the last surviving ally concedes, the opposing side wins.
+            crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
+            | crate::variants::TableVariant::Archenemy
+                if !self.execution.seat_teams().is_empty() =>
+            {
+                // A concession ends the game when only one team remains.
                 let teams = self.execution.seat_teams();
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .execution
@@ -623,6 +633,8 @@ impl GameState {
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
             | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
             | crate::variants::TableVariant::Archenemy => {}
         }
         let [first, second] = self.execution.window().participants() else {
