@@ -1,0 +1,5105 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/goldmines-zones-and-special-actions-part02-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (zones-and-special-actions, Part 02): Clean-Room Paired Rules Closure",
+  "category": "zones-and-special-actions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "306.5b",
+        "summary": "A planeswalker has the intrinsic ability “This permanent enters with a number of loyalty counters on it equal to its printed loyalty number.” This..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "306.8",
+        "summary": "Damage dealt to a planeswalker results in that many loyalty counters being removed from it."
+      },
+      {
+        "rule": "704.5i",
+        "summary": "If a planeswalker has loyalty 0, it’s put into its owner’s graveyard."
+      },
+      {
+        "rule": "701.9a",
+        "summary": "To discard a card, move it from its owner’s hand to that player’s graveyard."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "702.29a",
+        "summary": "Cycling is an activated ability that functions only while the card with cycling is in a player’s hand. “Cycling [cost]” means “[Cost], Discard this..."
+      },
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in zones-and-special-actions (part 2)."
+  },
+  "required_capabilities": [
+    "wave5.zones-and-special-actions-goldmines-part-02"
+  ],
+  "cards": {
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "c_vraska_regal_gorgon": {
+      "name": "Vraska, Regal Gorgon",
+      "oracle_id": "7616e834-4852-40c8-9de6-d89f96119f12",
+      "mana_cost": "{5}{B}{G}",
+      "type_line": "Legendary Planeswalker — Vraska",
+      "oracle_text": "+2: Put a +1/+1 counter on up to one target creature. That creature gains menace until end of turn.\n−3: Destroy target creature.\n−10: For each creature card in your graveyard, put a +1/+1 counter on each creature you control.",
+      "loyalty": "5"
+    },
+    "c_vraska_swarm_s_eminence": {
+      "name": "Vraska, Swarm's Eminence",
+      "oracle_id": "cff8b4e9-c60c-42c1-ad2e-74ae9d7f3afb",
+      "mana_cost": "{2}{B/G}{B/G}",
+      "type_line": "Legendary Planeswalker — Vraska",
+      "oracle_text": "Whenever a creature you control with deathtouch deals damage to a player or planeswalker, put a +1/+1 counter on that creature.\n−2: Create a 1/1 black Assassin creature token with deathtouch and \"Whenever this token deals damage to a planeswalker, destroy that planeswalker.\"",
+      "loyalty": "5"
+    },
+    "c_vronos_masked_inquisitor": {
+      "name": "Vronos, Masked Inquisitor",
+      "oracle_id": "86851bdb-9b2f-4407-97a1-a6a9f2e0ef66",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Planeswalker — Vronos",
+      "oracle_text": "+1: Up to two other target planeswalkers you control phase out at the beginning of the next end step. (Treat them and anything attached to them as though they don't exist until your next turn.)\n−2: For each opponent, return up to one target nonland permanent that player controls to its owner's hand.\n−7: Target artifact you control becomes a 9/9 Construct artifact creature and gains vigilance, indestructible, and \"This creature can't be blocked.\"",
+      "loyalty": "5"
+    },
+    "c_waking_nightmare": {
+      "name": "Waking Nightmare",
+      "oracle_id": "f3f34ef2-1255-4da2-9f29-8c79fee7a2c5",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery — Arcane",
+      "oracle_text": "Target player discards two cards."
+    },
+    "c_wander_in_death": {
+      "name": "Wander in Death",
+      "oracle_id": "f25c5451-58fa-4916-8342-ae88c5e406cc",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return up to two target creature cards from your graveyard to your hand.\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "c_warped_tusker": {
+      "name": "Warped Tusker",
+      "oracle_id": "0a994401-d37c-4e30-9410-422e7ae5a715",
+      "mana_cost": "{7}",
+      "type_line": "Creature — Eldrazi Boar Beast",
+      "oracle_text": "Reach\nWhen you cast or cycle Warped Tusker, create a 0/1 colorless Eldrazi Spawn creature token with \"Sacrifice this token: Add {C}.\"\nCycling {2}{G} ({2}{G}, Discard this card: Draw a card.)",
+      "power": "6",
+      "toughness": "8"
+    },
+    "c_wasteland_scorpion": {
+      "name": "Wasteland Scorpion",
+      "oracle_id": "0bc418c3-ebde-4e52-9284-65d7e3433f27",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Scorpion",
+      "oracle_text": "Deathtouch\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_waxen_shapethief": {
+      "name": "Waxen Shapethief",
+      "oracle_id": "6c540822-4ceb-4ebf-b777-da172ada3f1b",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Flash\nYou may have this creature enter as a copy of an artifact or creature you control.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "c_will_of_the_all_hunter": {
+      "name": "Will of the All-Hunter",
+      "oracle_id": "dec281b4-e6d6-4b78-b755-358e07eb7c06",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/+2 until end of turn. If it's blocking, instead put two +1/+1 counters on it.\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "c_wilt": {
+      "name": "Wilt",
+      "oracle_id": "77b6c3bb-bd05-4547-8f3e-9c50879973f1",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment.\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "c_winged_shepherd": {
+      "name": "Winged Shepherd",
+      "oracle_id": "e18c93bc-2073-4bb6-83b4-c5c70f2d8a82",
+      "mana_cost": "{5}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying, vigilance\nCycling {W} ({W}, Discard this card: Draw a card.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "c_wipe_clean": {
+      "name": "Wipe Clean",
+      "oracle_id": "f5cbc4f3-4e73-405f-9daf-e5b7c73fa6ee",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target enchantment.\nCycling {3} ({3}, Discard this card: Draw a card.)"
+    },
+    "c_without_weakness": {
+      "name": "Without Weakness",
+      "oracle_id": "fffa9334-3576-4f70-9605-2ad062cdbc69",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature you control gains indestructible until end of turn. (Damage and effects that say \"destroy\" don't destroy it. If its toughness is 0 or less, it still dies.)\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "c_worzel_the_protector": {
+      "name": "Worzel, the Protector",
+      "oracle_id": "15084803-8470-469b-8cd9-154c2341b96d",
+      "mana_cost": "{1}{W}{W}{W}",
+      "type_line": "Legendary Planeswalker — Worzel",
+      "oracle_text": "0: Create a 1/1 white Cat creature token with \"{T}: Put a loyalty counter on each planeswalker you control.\"\n−1: Look at the top six cards of your library. You may reveal a planeswalker or basic Plains card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.\n−8: Create ten Scryb Sprites tokens. (They're {G} 1/1 Faerie creatures with flying.)\nWorzel, the Protector can be your commander.",
+      "loyalty": "4"
+    },
+    "c_wreck_remover": {
+      "name": "Wreck Remover",
+      "oracle_id": "89c89499-23a8-412d-9406-1a7ffc88c64d",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Whenever this creature enters or attacks, exile up to one target card from a graveyard. You gain 1 life.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "3",
+      "toughness": "4"
+    },
+    "c_wrenn_and_seven": {
+      "name": "Wrenn and Seven",
+      "oracle_id": "63a509ea-cedc-40e9-b4e8-0ff4fc356485",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Legendary Planeswalker — Wrenn",
+      "oracle_text": "+1: Reveal the top four cards of your library. Put all land cards revealed this way into your hand and the rest into your graveyard.\n0: Put any number of land cards from your hand onto the battlefield tapped.\n−3: Create a green Treefolk creature token with reach and \"This token's power and toughness are each equal to the number of lands you control.\"\n−8: Return all permanent cards from your graveyard to your hand. You get an emblem with \"You have no maximum hand size.\"",
+      "loyalty": "5"
+    },
+    "c_xander_s_lounge": {
+      "name": "Xander's Lounge",
+      "oracle_id": "8291543f-d086-48aa-b2b7-5481ca8c9198",
+      "mana_cost": "",
+      "type_line": "Land — Island Swamp Mountain",
+      "oracle_text": "({T}: Add {U}, {B}, or {R}.)\nThis land enters tapped.\nCycling {3} ({3}, Discard this card: Draw a card.)"
+    },
+    "c_yoked_plowbeast": {
+      "name": "Yoked Plowbeast",
+      "oracle_id": "07237694-b5d5-4c92-a429-55e343b8dd1c",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Cycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "c_zagoth_crystal": {
+      "name": "Zagoth Crystal",
+      "oracle_id": "87edb566-8929-4961-9c03-d3657a8c6feb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {B}, {G}, or {U}.\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "c_zariel_archduke_of_avernus": {
+      "name": "Zariel, Archduke of Avernus",
+      "oracle_id": "04ddb495-e9b0-47bf-b892-c7ae7b87c10c",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Planeswalker — Zariel",
+      "oracle_text": "+1: Creatures you control get +1/+0 and gain haste until end of turn.\n0: Create a 1/1 red Devil creature token with \"When this token dies, it deals 1 damage to any target.\"\n−6: You get an emblem with \"At the end of the first combat phase on your turn, untap target creature you control. After this phase, there is an additional combat phase.\"",
+      "loyalty": "4"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-pw-vraska-regal-gorgon-enters-with-5-loyalty",
+      "name": "Vraska, Regal Gorgon positive control: Planeswalker enters with 5 loyalty counters (CR 306.5b)",
+      "summary": "Casting Vraska, Regal Gorgon puts it on battlefield with 5 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5,
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_vraska_regal_gorgon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Vraska, Regal Gorgon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vraska, Regal Gorgon enters with 5 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-vraska-regal-gorgon-enters-with-5-loyalty-inv",
+          "description": "Vraska, Regal Gorgon enters with 5 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-vraska-regal-gorgon-dies-at-zero-loyalty-sba",
+      "name": "Vraska, Regal Gorgon control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 5 loyalty from Vraska, Regal Gorgon, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_vraska_regal_gorgon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Vraska, Regal Gorgon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Vraska, Regal Gorgon."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Vraska, Regal Gorgon."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Vraska, Regal Gorgon."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-vraska-regal-gorgon-dies-at-zero-loyalty-sba-inv",
+          "description": "Vraska, Regal Gorgon dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-vraska-swarm-s-eminence-enters-with-5-loyalty",
+      "name": "Vraska, Swarm's Eminence positive control: Planeswalker enters with 5 loyalty counters (CR 306.5b)",
+      "summary": "Casting Vraska, Swarm's Eminence puts it on battlefield with 5 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_vraska_swarm_s_eminence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Vraska, Swarm's Eminence."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vraska, Swarm's Eminence enters with 5 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-vraska-swarm-s-eminence-enters-with-5-loyalty-inv",
+          "description": "Vraska, Swarm's Eminence enters with 5 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-vraska-swarm-s-eminence-dies-at-zero-loyalty-sba",
+      "name": "Vraska, Swarm's Eminence control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 5 loyalty from Vraska, Swarm's Eminence, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_vraska_swarm_s_eminence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Vraska, Swarm's Eminence."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Vraska, Swarm's Eminence."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Vraska, Swarm's Eminence."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Vraska, Swarm's Eminence."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-vraska-swarm-s-eminence-dies-at-zero-loyalty-sba-inv",
+          "description": "Vraska, Swarm's Eminence dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-vronos-masked-inquisitor-enters-with-5-loyalty",
+      "name": "Vronos, Masked Inquisitor positive control: Planeswalker enters with 5 loyalty counters (CR 306.5b)",
+      "summary": "Casting Vronos, Masked Inquisitor puts it on battlefield with 5 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_vronos_masked_inquisitor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Vronos, Masked Inquisitor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vronos, Masked Inquisitor enters with 5 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-vronos-masked-inquisitor-enters-with-5-loyalty-inv",
+          "description": "Vronos, Masked Inquisitor enters with 5 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-vronos-masked-inquisitor-dies-at-zero-loyalty-sba",
+      "name": "Vronos, Masked Inquisitor control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 5 loyalty from Vronos, Masked Inquisitor, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_vronos_masked_inquisitor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Vronos, Masked Inquisitor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Vronos, Masked Inquisitor."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Vronos, Masked Inquisitor."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Vronos, Masked Inquisitor."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-vronos-masked-inquisitor-dies-at-zero-loyalty-sba-inv",
+          "description": "Vronos, Masked Inquisitor dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disc-waking-nightmare-discards-2",
+      "name": "Waking Nightmare positive control: target opponent discards 2 card(s) to graveyard (CR 701.9a)",
+      "summary": "B discards 2 card(s) from hand into graveyard.",
+      "rules": [
+        "701.9a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_waking_nightmare",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bh1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bh2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A casts Waking Nightmare targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B discards 2 card(s) to graveyard."
+          },
+          "checkpoint": {
+            "id": "discarded-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bh1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bh2",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disc-waking-nightmare-discards-2-inv",
+          "description": "Waking Nightmare forces B to discard 2 card(s).",
+          "rules": [
+            "701.9a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disc-waking-nightmare-exiled-under-rest-in-peace",
+      "name": "Waking Nightmare control: Rest in Peace replaces discarding 2 card(s) with exile (CR 701.9a / 614.1a)",
+      "summary": "Under Rest in Peace, discarded cards move directly to exile instead of graveyard.",
+      "rules": [
+        "701.9a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_waking_nightmare",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bh1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bh2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A casts Waking Nightmare targeting B under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Discarded cards go to exile instead of graveyard."
+          },
+          "checkpoint": {
+            "id": "discarded-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bh1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bh2",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disc-waking-nightmare-exiled-under-rest-in-peace-inv",
+          "description": "Rest in Peace exiles cards discarded to Waking Nightmare.",
+          "rules": [
+            "701.9a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wander-in-death-discards-and-draws",
+      "name": "Wander in Death positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Wander in Death's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wander_in_death",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wander in Death."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wander in Death is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wander-in-death-discards-and-draws-inv",
+          "description": "Cycling Wander in Death discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wander-in-death-exiled-under-rest-in-peace",
+      "name": "Wander in Death control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Wander in Death to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wander_in_death",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wander in Death under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wander in Death goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wander-in-death-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Wander in Death under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-warped-tusker-discards-and-draws",
+      "name": "Warped Tusker positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Warped Tusker's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_warped_tusker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Warped Tusker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Warped Tusker is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-warped-tusker-discards-and-draws-inv",
+          "description": "Cycling Warped Tusker discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-warped-tusker-exiled-under-rest-in-peace",
+      "name": "Warped Tusker control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Warped Tusker to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_warped_tusker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Warped Tusker under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Warped Tusker goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-warped-tusker-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Warped Tusker under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wasteland-scorpion-discards-and-draws",
+      "name": "Wasteland Scorpion positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Wasteland Scorpion's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wasteland_scorpion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wasteland Scorpion."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wasteland Scorpion is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wasteland-scorpion-discards-and-draws-inv",
+          "description": "Cycling Wasteland Scorpion discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wasteland-scorpion-exiled-under-rest-in-peace",
+      "name": "Wasteland Scorpion control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Wasteland Scorpion to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wasteland_scorpion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wasteland Scorpion under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wasteland Scorpion goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wasteland-scorpion-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Wasteland Scorpion under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-waxen-shapethief-discards-and-draws",
+      "name": "Waxen Shapethief positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Waxen Shapethief's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_waxen_shapethief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Waxen Shapethief."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Waxen Shapethief is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-waxen-shapethief-discards-and-draws-inv",
+          "description": "Cycling Waxen Shapethief discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-waxen-shapethief-exiled-under-rest-in-peace",
+      "name": "Waxen Shapethief control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Waxen Shapethief to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_waxen_shapethief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Waxen Shapethief under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Waxen Shapethief goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-waxen-shapethief-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Waxen Shapethief under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-will-of-the-all-hunter-discards-and-draws",
+      "name": "Will of the All-Hunter positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Will of the All-Hunter's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_will_of_the_all_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Will of the All-Hunter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Will of the All-Hunter is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-will-of-the-all-hunter-discards-and-draws-inv",
+          "description": "Cycling Will of the All-Hunter discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-will-of-the-all-hunter-exiled-under-rest-in-peace",
+      "name": "Will of the All-Hunter control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Will of the All-Hunter to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_will_of_the_all_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Will of the All-Hunter under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Will of the All-Hunter goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-will-of-the-all-hunter-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Will of the All-Hunter under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wilt-discards-and-draws",
+      "name": "Wilt positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Wilt's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wilt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wilt."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wilt is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wilt-discards-and-draws-inv",
+          "description": "Cycling Wilt discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wilt-exiled-under-rest-in-peace",
+      "name": "Wilt control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Wilt to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wilt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wilt under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wilt goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wilt-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Wilt under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-winged-shepherd-discards-and-draws",
+      "name": "Winged Shepherd positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Winged Shepherd's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_winged_shepherd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Winged Shepherd."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Winged Shepherd is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-winged-shepherd-discards-and-draws-inv",
+          "description": "Cycling Winged Shepherd discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-winged-shepherd-exiled-under-rest-in-peace",
+      "name": "Winged Shepherd control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Winged Shepherd to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_winged_shepherd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Winged Shepherd under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Winged Shepherd goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-winged-shepherd-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Winged Shepherd under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wipe-clean-discards-and-draws",
+      "name": "Wipe Clean positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Wipe Clean's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wipe_clean",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wipe Clean."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wipe Clean is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wipe-clean-discards-and-draws-inv",
+          "description": "Cycling Wipe Clean discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wipe-clean-exiled-under-rest-in-peace",
+      "name": "Wipe Clean control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Wipe Clean to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wipe_clean",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wipe Clean under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wipe Clean goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wipe-clean-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Wipe Clean under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-without-weakness-discards-and-draws",
+      "name": "Without Weakness positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Without Weakness's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_without_weakness",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Without Weakness."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Without Weakness is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-without-weakness-discards-and-draws-inv",
+          "description": "Cycling Without Weakness discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-without-weakness-exiled-under-rest-in-peace",
+      "name": "Without Weakness control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Without Weakness to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_without_weakness",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Without Weakness under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Without Weakness goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-without-weakness-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Without Weakness under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-worzel-the-protector-enters-with-4-loyalty",
+      "name": "Worzel, the Protector positive control: Planeswalker enters with 4 loyalty counters (CR 306.5b)",
+      "summary": "Casting Worzel, the Protector puts it on battlefield with 4 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_worzel_the_protector",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Worzel, the Protector."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Worzel, the Protector enters with 4 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-worzel-the-protector-enters-with-4-loyalty-inv",
+          "description": "Worzel, the Protector enters with 4 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-worzel-the-protector-dies-at-zero-loyalty-sba",
+      "name": "Worzel, the Protector control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 4 loyalty from Worzel, the Protector, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_worzel_the_protector",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 4
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Worzel, the Protector."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Worzel, the Protector."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Worzel, the Protector."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Worzel, the Protector."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-worzel-the-protector-dies-at-zero-loyalty-sba-inv",
+          "description": "Worzel, the Protector dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wreck-remover-discards-and-draws",
+      "name": "Wreck Remover positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Wreck Remover's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wreck_remover",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wreck Remover."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wreck Remover is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wreck-remover-discards-and-draws-inv",
+          "description": "Cycling Wreck Remover discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-wreck-remover-exiled-under-rest-in-peace",
+      "name": "Wreck Remover control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Wreck Remover to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_wreck_remover",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Wreck Remover under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wreck Remover goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-wreck-remover-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Wreck Remover under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-wrenn-and-seven-enters-with-5-loyalty",
+      "name": "Wrenn and Seven positive control: Planeswalker enters with 5 loyalty counters (CR 306.5b)",
+      "summary": "Casting Wrenn and Seven puts it on battlefield with 5 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_wrenn_and_seven",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Wrenn and Seven."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wrenn and Seven enters with 5 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-wrenn-and-seven-enters-with-5-loyalty-inv",
+          "description": "Wrenn and Seven enters with 5 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-wrenn-and-seven-dies-at-zero-loyalty-sba",
+      "name": "Wrenn and Seven control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 5 loyalty from Wrenn and Seven, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_wrenn_and_seven",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Wrenn and Seven."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Wrenn and Seven."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Wrenn and Seven."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Wrenn and Seven."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-wrenn-and-seven-dies-at-zero-loyalty-sba-inv",
+          "description": "Wrenn and Seven dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-xander-s-lounge-discards-and-draws",
+      "name": "Xander's Lounge positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Xander's Lounge's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_xander_s_lounge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Xander's Lounge."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Xander's Lounge is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-xander-s-lounge-discards-and-draws-inv",
+          "description": "Cycling Xander's Lounge discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-xander-s-lounge-exiled-under-rest-in-peace",
+      "name": "Xander's Lounge control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Xander's Lounge to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_xander_s_lounge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Xander's Lounge under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Xander's Lounge goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-xander-s-lounge-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Xander's Lounge under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-yoked-plowbeast-discards-and-draws",
+      "name": "Yoked Plowbeast positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Yoked Plowbeast's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_yoked_plowbeast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Yoked Plowbeast."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Yoked Plowbeast is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-yoked-plowbeast-discards-and-draws-inv",
+          "description": "Cycling Yoked Plowbeast discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-yoked-plowbeast-exiled-under-rest-in-peace",
+      "name": "Yoked Plowbeast control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Yoked Plowbeast to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_yoked_plowbeast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Yoked Plowbeast under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Yoked Plowbeast goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-yoked-plowbeast-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Yoked Plowbeast under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-zagoth-crystal-discards-and-draws",
+      "name": "Zagoth Crystal positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Zagoth Crystal's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_zagoth_crystal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Zagoth Crystal."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zagoth Crystal is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-zagoth-crystal-discards-and-draws-inv",
+          "description": "Cycling Zagoth Crystal discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cyc-zagoth-crystal-exiled-under-rest-in-peace",
+      "name": "Zagoth Crystal control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Zagoth Crystal to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_zagoth_crystal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Zagoth Crystal under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zagoth Crystal goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cyc-zagoth-crystal-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Zagoth Crystal under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-zariel-archduke-of-avernus-enters-with-4-loyalty",
+      "name": "Zariel, Archduke of Avernus positive control: Planeswalker enters with 4 loyalty counters (CR 306.5b)",
+      "summary": "Casting Zariel, Archduke of Avernus puts it on battlefield with 4 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_zariel_archduke_of_avernus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Zariel, Archduke of Avernus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zariel, Archduke of Avernus enters with 4 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-zariel-archduke-of-avernus-enters-with-4-loyalty-inv",
+          "description": "Zariel, Archduke of Avernus enters with 4 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pw-zariel-archduke-of-avernus-dies-at-zero-loyalty-sba",
+      "name": "Zariel, Archduke of Avernus control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 4 loyalty from Zariel, Archduke of Avernus, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_zariel_archduke_of_avernus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 4
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Zariel, Archduke of Avernus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Zariel, Archduke of Avernus."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Zariel, Archduke of Avernus."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Zariel, Archduke of Avernus."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pw-zariel-archduke-of-avernus-dies-at-zero-loyalty-sba-inv",
+          "description": "Zariel, Archduke of Avernus dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

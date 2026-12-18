@@ -1974,6 +1974,14 @@ impl BenchmarkSession {
                     }
                 }
             }
+            let checkpoint_expects_rejection = step
+                .get("checkpoint")
+                .and_then(|cp| cp.get("assertions"))
+                .and_then(Value::as_array)
+                .is_some_and(|arr| {
+                    arr.iter()
+                        .any(|a| a.get("kind").and_then(Value::as_str) == Some("action-rejected"))
+                });
             session.current_step_expects_rejection = if strict_mode {
                 matches!(
                     action.get("kind").and_then(Value::as_str),
@@ -1983,16 +1991,13 @@ impl BenchmarkSession {
                             | "attempt-illegal-attack"
                             | "attempt-illegal-block"
                     )
-                )
+                ) || (checkpoint_expects_rejection
+                    && matches!(
+                        action.get("kind").and_then(Value::as_str),
+                        Some("play-land" | "special-action")
+                    ))
             } else {
-                step.get("checkpoint")
-                    .and_then(|cp| cp.get("assertions"))
-                    .and_then(Value::as_array)
-                    .is_some_and(|arr| {
-                        arr.iter().any(|a| {
-                            a.get("kind").and_then(Value::as_str) == Some("action-rejected")
-                        })
-                    })
+                checkpoint_expects_rejection
             };
             let stack_copies_before: BTreeSet<spellwake_engine::stack_window::StackEntryId> =
                 session

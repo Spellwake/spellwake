@@ -1,0 +1,4907 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/goldmines-casting-and-costs-part01-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (casting-and-costs, Part 01): Clean-Room Paired Rules Closure",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "406.2",
+        "summary": "To exile an object is to put it into the exile zone from whatever zone it’s currently in. An exiled card is a card that’s been put into the exile zone."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "“Hexproof” on a permanent means “This permanent can’t be the target of spells or abilities your opponents control.”"
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "702.170a",
+        "summary": "Plot is a keyword ability that functions while the card with plot is in a player’s hand. “Plot [cost]” means “Any time you have priority during your..."
+      },
+      {
+        "rule": "702.170d",
+        "summary": "A plotted card’s owner may cast it from exile without paying its mana cost during their main phase while the stack is empty during any turn after the..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "120.3e",
+        "summary": "Damage dealt to a creature by a source with neither wither nor infect causes that much damage to be marked on that creature."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "If a creature has toughness greater than 0, it has damage marked on it, and the total damage marked on it is greater than or equal to its toughness,..."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "115.1a",
+        "summary": "An instant or sorcery spell is targeted if its spell ability identifies something it will affect by using the phrase “target [something],” where the..."
+      },
+      {
+        "rule": "702.11c",
+        "summary": "“Hexproof” on a player means “You can’t be the target of spells or abilities your opponents control.”"
+      },
+      {
+        "rule": "702.34a",
+        "summary": "Flashback appears on some instants and sorceries. It represents two static abilities: one that functions while the card is in a player’s graveyard and..."
+      },
+      {
+        "rule": "608.2m",
+        "summary": "If an instant spell, sorcery spell, or ability that can legally resolve leaves the stack once it starts to resolve, it will continue to resolve fully."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in casting-and-costs (part 1)."
+  },
+  "required_capabilities": [
+    "wave5.casting-and-costs-goldmines-part-01"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_stingerback_terror": {
+      "name": "Stingerback Terror",
+      "oracle_id": "5cc6ca73-c38f-4ef8-a2c9-4f0342eebb73",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature — Scorpion Dragon",
+      "oracle_text": "Flying, trample\nThis creature gets -1/-1 for each card in your hand.\nPlot {2}{R} (You may pay {2}{R} and exile this card from your hand. Cast it as a sorcery on a later turn without paying its mana cost. Plot only as a sorcery.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "c_strangle": {
+      "name": "Strangle",
+      "oracle_id": "1f570526-7fb0-4fe5-8014-b5793eb65f87",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Strangle deals 3 damage to target creature or planeswalker."
+    },
+    "c_tarfire": {
+      "name": "Tarfire",
+      "oracle_id": "f07b821c-bbc1-4def-b009-6c03689478d0",
+      "mana_cost": "{R}",
+      "type_line": "Kindred Instant — Goblin",
+      "oracle_text": "Tarfire deals 2 damage to any target."
+    },
+    "c_thundering_rebuke": {
+      "name": "Thundering Rebuke",
+      "oracle_id": "bb4d9770-f230-4413-a7a4-bb1f1303661a",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Thundering Rebuke deals 4 damage to target creature or planeswalker."
+    },
+    "c_tome_blast": {
+      "name": "Tome Blast",
+      "oracle_id": "f0163420-2f91-493c-bad4-2cd33e9856bf",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Tome Blast deals 2 damage to any target.\nFlashback {4}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "c_unfriendly_fire": {
+      "name": "Unfriendly Fire",
+      "oracle_id": "ebb5b792-3906-4cb5-b8f9-063f94c9d135",
+      "mana_cost": "{4}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Unfriendly Fire deals 4 damage to any target."
+    },
+    "c_unmake": {
+      "name": "Unmake",
+      "oracle_id": "c551ba63-2a74-439d-8996-d566e2efbd5f",
+      "mana_cost": "{W/B}{W/B}{W/B}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature."
+    },
+    "c_unyaro_bee_sting": {
+      "name": "Unyaro Bee Sting",
+      "oracle_id": "a500313b-35e3-4ebc-9144-e9486784757b",
+      "mana_cost": "{3}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Unyaro Bee Sting deals 2 damage to any target."
+    },
+    "c_visage_bandit": {
+      "name": "Visage Bandit",
+      "oracle_id": "db11596a-6704-427b-aaef-0211e7822127",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter Rogue",
+      "oracle_text": "You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.\nPlot {2}{U} (You may pay {2}{U} and exile this card from your hand. Cast it as a sorcery on a later turn without paying its mana cost. Plot only as a sorcery.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_wander_off": {
+      "name": "Wander Off",
+      "oracle_id": "b14d3226-adc2-4bdd-9e69-fefdc946ac04",
+      "mana_cost": "{3}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature."
+    },
+    "c_zuko_s_offense": {
+      "name": "Zuko's Offense",
+      "oracle_id": "90a2ec9c-2f1c-4ed4-820d-dfdb6b58c0db",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Zuko's Offense deals 2 damage to any target."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "craw": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    },
+    "darksteel_citadel": {
+      "name": "Darksteel Citadel",
+      "oracle_id": "8dc067bf-f78f-4ac4-b6e7-b305c42cf0bc",
+      "mana_cost": "",
+      "type_line": "Artifact Land",
+      "oracle_text": "Indestructible\n{T}: Add {C}."
+    },
+    "darksteel_myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "disemvowel": {
+      "name": "Disemvowel",
+      "oracle_id": "4149f964-38ab-44c3-b847-a2abfa5b9248",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target creature. That creature's controller loses 1 life for each unique vowel in the creature's name. (The vowels are A, E, I, O, U, and Y.)"
+    },
+    "gladecover": {
+      "name": "Gladecover Scout",
+      "oracle_id": "385c1208-bfea-44e2-b236-4f38bc90db9f",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Scout",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grafdiggers_cage": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "leyline_sanctity": {
+      "name": "Leyline of Sanctity",
+      "oracle_id": "492e0e6c-8c27-4376-938b-f8a8b6205810",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nYou have hexproof. (You can't be the target of spells or abilities your opponents control.)"
+    },
+    "mistakes_were_made": {
+      "name": "Mistakes Were Made",
+      "oracle_id": "fd090e72-d91f-45e9-906c-25242c5f81aa",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment. Create a 1/1 green Squirrel creature token for each fire extinguisher you can see from your seat."
+    },
+    "myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "sunder_from_within": {
+      "name": "Sunder from Within",
+      "oracle_id": "09f75f28-09b9-4a6e-a1b0-671208d274d3",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Sorcery — Arcane",
+      "oracle_text": "Destroy target artifact or land."
+    },
+    "tel_jilad_justice": {
+      "name": "Tel-Jilad Justice",
+      "oracle_id": "6c853b95-3d98-44fd-b05a-02d05d5eb0b8",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact. Scry 2. (Look at the top two cards of your library, then put any number of them on the bottom and the rest on top in any order.)"
+    },
+    "terashi_s_grasp": {
+      "name": "Terashi's Grasp",
+      "oracle_id": "d4738552-3a5e-43c5-a975-8b77618bacaf",
+      "mana_cost": "{2}{W}",
+      "type_line": "Sorcery — Arcane",
+      "oracle_text": "Destroy target artifact or enchantment. You gain life equal to its mana value."
+    },
+    "unwanted_remake": {
+      "name": "Unwanted Remake",
+      "oracle_id": "90aa9113-5148-486b-a1c6-b4230e6d3e41",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature. Its controller manifests dread. (That player looks at the top two cards of their library, then puts one onto the battlefield face down as a 2/2 creature and the other into their graveyard. If it's a creature card, it can be turned face up any time for its mana cost.)"
+    },
+    "victorious_destruction": {
+      "name": "Victorious Destruction",
+      "oracle_id": "fa5d6c02-53b2-4144-87cb-e223b529ba7d",
+      "mana_cost": "{4}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target artifact or land. Its controller loses 1 life."
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-exile-unmake-exiles-indestructible",
+      "name": "Unmake exiles indestructible Darksteel Myr",
+      "summary": "Exile is not destruction, so Unmake exiles indestructible Darksteel Myr.",
+      "rules": [
+        "406.2",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_unmake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "m",
+            "description": "A casts Unmake targeting Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr exiled."
+          },
+          "checkpoint": {
+            "id": "exiled-myr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-exile-unmake-exiles-indestructible-inv",
+          "description": "Unmake exiles indestructible permanent.",
+          "rules": [
+            "406.2",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-exile-unmake-blocked-by-hexproof",
+      "name": "Unmake negative control: Gladecover Scout's hexproof blocks exile targeting",
+      "summary": "A cannot target B's hexproof Gladecover Scout with Unmake.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_unmake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally targets hexproof Scout with Unmake."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-exile",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-exile-unmake-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Unmake.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-destx-disemvowel-destroys-bears",
+      "name": "Disemvowel positive control: destroys target Grizzly Bears (CR 701.8a)",
+      "summary": "Casting Disemvowel targeting B's Grizzly Bears moves Bears to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "disemvowel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Disemvowel targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is destroyed."
+          },
+          "checkpoint": {
+            "id": "bears-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-destx-disemvowel-destroys-bears-inv",
+          "description": "Disemvowel destroys target creature per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-destx-disemvowel-indestructible-myr-survives",
+      "name": "Disemvowel negative control: Indestructible Darksteel Myr survives destruction (CR 702.12b)",
+      "summary": "Casting Disemvowel on Darksteel Myr resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "disemvowel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dm",
+            "description": "A casts Disemvowel targeting Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr survives on battlefield."
+          },
+          "checkpoint": {
+            "id": "myr-indestructible",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-destx-disemvowel-indestructible-myr-survives-inv",
+          "description": "Indestructible prevents Disemvowel from destroying Darksteel Myr.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-mistakes-were-made-destroys-sol-ring",
+      "name": "Mistakes Were Made positive control: destroys target artifact Sol Ring (CR 701.8a)",
+      "summary": "Casting Mistakes Were Made targeting opponent B's Sol Ring moves Sol Ring to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "mistakes_were_made",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "sr",
+            "description": "A casts Mistakes Were Made targeting Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring is destroyed."
+          },
+          "checkpoint": {
+            "id": "sol-ring-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-mistakes-were-made-destroys-sol-ring-inv",
+          "description": "Mistakes Were Made destroys target artifact per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-mistakes-were-made-blocked-by-indestructible-citadel",
+      "name": "Mistakes Were Made negative control: Indestructible Darksteel Citadel survives destruction (CR 702.12b)",
+      "summary": "Casting Mistakes Were Made targeting Darksteel Citadel resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "mistakes_were_made",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dc",
+            "card": "darksteel_citadel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dc",
+            "description": "A casts Mistakes Were Made targeting Darksteel Citadel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Indestructible Darksteel Citadel remains on battlefield."
+          },
+          "checkpoint": {
+            "id": "citadel-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-mistakes-were-made-blocked-by-indestructible-citadel-inv",
+          "description": "Indestructible prevents Mistakes Were Made from destroying Darksteel Citadel.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-plot-stingerback-terror-exiles-and-casts-free-later-turn",
+      "name": "Stingerback Terror positive control: Plot exiles face up and casts free on a later turn (CR 702.170a/d)",
+      "summary": "A plots Stingerback Terror, advances to A's next turn, and casts it from exile without paying its mana cost.",
+      "rules": [
+        "702.170a",
+        "702.170d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pl",
+            "card": "c_stingerback_terror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "pl",
+            "ability": "plot",
+            "description": "A plots Stingerback Terror."
+          },
+          "checkpoint": {
+            "id": "plotted-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pl",
+            "from_zone": "EXILE",
+            "description": "A casts plotted Stingerback Terror free."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stingerback Terror enters battlefield."
+          },
+          "checkpoint": {
+            "id": "plotted-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-plot-stingerback-terror-exiles-and-casts-free-later-turn-inv",
+          "description": "Plotted Stingerback Terror casts free on a later turn.",
+          "rules": [
+            "702.170a",
+            "702.170d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-plot-stingerback-terror-cannot-cast-same-turn",
+      "name": "Stingerback Terror negative control: cannot cast a plotted card on the same turn it was plotted (CR 702.170d)",
+      "summary": "Attempting to cast Stingerback Terror from exile immediately after plotting on turn 3 is rejected.",
+      "rules": [
+        "702.170d",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pl",
+            "card": "c_stingerback_terror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "pl",
+            "ability": "plot",
+            "description": "A plots Stingerback Terror."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "pl",
+            "from_zone": "EXILE",
+            "description": "A illegally attempts to cast Stingerback Terror on the same turn it was plotted."
+          },
+          "checkpoint": {
+            "id": "plot-same-turn-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-plot-stingerback-terror-cannot-cast-same-turn-inv",
+          "description": "Plotted Stingerback Terror cannot be cast on the same turn.",
+          "rules": [
+            "702.170d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-strangle-kills-creature",
+      "name": "Strangle deals 3 lethal damage to target creature",
+      "summary": "Strangle deals 3 damage, sending B's creature to graveyard via lethal damage SBA.",
+      "rules": [
+        "120.3e",
+        "704.5g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_strangle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "v",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "v",
+            "description": "A casts Strangle targeting B's creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Strangle kills B's creature."
+          },
+          "checkpoint": {
+            "id": "burn-creature-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "v",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-strangle-kills-creature-inv",
+          "description": "Strangle deals lethal damage destroying B's creature.",
+          "rules": [
+            "120.3e",
+            "704.5g"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-strangle-blocked-by-hexproof",
+      "name": "Strangle negative control: Gladecover Scout's hexproof blocks targeting",
+      "summary": "Gladecover Scout has hexproof, so A cannot target it with Strangle.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_strangle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally attempts to target Gladecover Scout with Strangle."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-burn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-strangle-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Strangle from targeting opponent's creature.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-sunder-from-within-destroys-sol-ring",
+      "name": "Sunder from Within positive control: destroys target artifact Sol Ring (CR 701.8a)",
+      "summary": "Casting Sunder from Within targeting opponent B's Sol Ring moves Sol Ring to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "sunder_from_within",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "sr",
+            "description": "A casts Sunder from Within targeting Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring is destroyed."
+          },
+          "checkpoint": {
+            "id": "sol-ring-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-sunder-from-within-destroys-sol-ring-inv",
+          "description": "Sunder from Within destroys target artifact per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-sunder-from-within-blocked-by-indestructible-citadel",
+      "name": "Sunder from Within negative control: Indestructible Darksteel Citadel survives destruction (CR 702.12b)",
+      "summary": "Casting Sunder from Within targeting Darksteel Citadel resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "sunder_from_within",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dc",
+            "card": "darksteel_citadel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dc",
+            "description": "A casts Sunder from Within targeting Darksteel Citadel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Indestructible Darksteel Citadel remains on battlefield."
+          },
+          "checkpoint": {
+            "id": "citadel-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-sunder-from-within-blocked-by-indestructible-citadel-inv",
+          "description": "Indestructible prevents Sunder from Within from destroying Darksteel Citadel.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-tarfire-deals-2-to-player",
+      "name": "Tarfire deals 2 damage to target opponent B",
+      "summary": "Casting Tarfire targeting B deals 2 damage (20 -> 18).",
+      "rules": [
+        "120.3a",
+        "115.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_tarfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A casts Tarfire targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tarfire resolves dealing 2 to B."
+          },
+          "checkpoint": {
+            "id": "burn-player",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-tarfire-deals-2-to-player-inv",
+          "description": "Tarfire deals 2 damage to B.",
+          "rules": [
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-tarfire-blocked-by-leyline",
+      "name": "Tarfire negative control: Leyline of Sanctity prevents targeting opponent B",
+      "summary": "B has hexproof from Leyline of Sanctity, rejecting Tarfire targeting B.",
+      "rules": [
+        "702.11c",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_tarfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ley",
+            "card": "leyline_sanctity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A illegally attempts to target hexproof B with Tarfire."
+          },
+          "checkpoint": {
+            "id": "leyline-blocks-burn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-tarfire-blocked-by-leyline-inv",
+          "description": "Hexproof player B cannot be targeted by Tarfire.",
+          "rules": [
+            "702.11c",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-tel-jilad-justice-destroys-sol-ring",
+      "name": "Tel-Jilad Justice positive control: destroys target artifact Sol Ring (CR 701.8a)",
+      "summary": "Casting Tel-Jilad Justice targeting opponent B's Sol Ring moves Sol Ring to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "tel_jilad_justice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "sr",
+            "description": "A casts Tel-Jilad Justice targeting Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring is destroyed."
+          },
+          "checkpoint": {
+            "id": "sol-ring-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-tel-jilad-justice-destroys-sol-ring-inv",
+          "description": "Tel-Jilad Justice destroys target artifact per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-tel-jilad-justice-blocked-by-indestructible-citadel",
+      "name": "Tel-Jilad Justice negative control: Indestructible Darksteel Citadel survives destruction (CR 702.12b)",
+      "summary": "Casting Tel-Jilad Justice targeting Darksteel Citadel resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "tel_jilad_justice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dc",
+            "card": "darksteel_citadel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dc",
+            "description": "A casts Tel-Jilad Justice targeting Darksteel Citadel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Indestructible Darksteel Citadel remains on battlefield."
+          },
+          "checkpoint": {
+            "id": "citadel-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-tel-jilad-justice-blocked-by-indestructible-citadel-inv",
+          "description": "Indestructible prevents Tel-Jilad Justice from destroying Darksteel Citadel.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-terashi-s-grasp-destroys-sol-ring",
+      "name": "Terashi's Grasp positive control: destroys target artifact Sol Ring (CR 701.8a)",
+      "summary": "Casting Terashi's Grasp targeting opponent B's Sol Ring moves Sol Ring to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "terashi_s_grasp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "sr",
+            "description": "A casts Terashi's Grasp targeting Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring is destroyed."
+          },
+          "checkpoint": {
+            "id": "sol-ring-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-terashi-s-grasp-destroys-sol-ring-inv",
+          "description": "Terashi's Grasp destroys target artifact per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-terashi-s-grasp-blocked-by-indestructible-citadel",
+      "name": "Terashi's Grasp negative control: Indestructible Darksteel Citadel survives destruction (CR 702.12b)",
+      "summary": "Casting Terashi's Grasp targeting Darksteel Citadel resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "terashi_s_grasp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dc",
+            "card": "darksteel_citadel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dc",
+            "description": "A casts Terashi's Grasp targeting Darksteel Citadel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Indestructible Darksteel Citadel remains on battlefield."
+          },
+          "checkpoint": {
+            "id": "citadel-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-terashi-s-grasp-blocked-by-indestructible-citadel-inv",
+          "description": "Indestructible prevents Terashi's Grasp from destroying Darksteel Citadel.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-thundering-rebuke-kills-creature",
+      "name": "Thundering Rebuke deals 4 lethal damage to target creature",
+      "summary": "Thundering Rebuke deals 4 damage, sending B's creature to graveyard via lethal damage SBA.",
+      "rules": [
+        "120.3e",
+        "704.5g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_thundering_rebuke",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "v",
+            "card": "craw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "v",
+            "description": "A casts Thundering Rebuke targeting B's creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Thundering Rebuke kills B's creature."
+          },
+          "checkpoint": {
+            "id": "burn-creature-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "v",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-thundering-rebuke-kills-creature-inv",
+          "description": "Thundering Rebuke deals lethal damage destroying B's creature.",
+          "rules": [
+            "120.3e",
+            "704.5g"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-thundering-rebuke-blocked-by-hexproof",
+      "name": "Thundering Rebuke negative control: Gladecover Scout's hexproof blocks targeting",
+      "summary": "Gladecover Scout has hexproof, so A cannot target it with Thundering Rebuke.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_thundering_rebuke",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally attempts to target Gladecover Scout with Thundering Rebuke."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-burn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-thundering-rebuke-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Thundering Rebuke from targeting opponent's creature.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-fb-tome-blast-casts-from-gy-and-exiles",
+      "name": "Tome Blast positive control: Flashback casts from graveyard and exiles on resolution (CR 702.34a)",
+      "summary": "A casts Tome Blast from graveyard using Flashback; it resolves and goes to exile instead of graveyard.",
+      "rules": [
+        "702.34a",
+        "608.2m"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fb",
+            "card": "c_tome_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fb",
+            "from_zone": "GRAVEYARD",
+            "ability": "flashback",
+            "target": "B",
+            "description": "A casts Tome Blast via Flashback."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tome Blast resolves and is exiled by Flashback."
+          },
+          "checkpoint": {
+            "id": "flashback-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fb",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-fb-tome-blast-casts-from-gy-and-exiles-inv",
+          "description": "Flashback on Tome Blast casts from graveyard and exiles on resolution.",
+          "rules": [
+            "702.34a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-fb-tome-blast-blocked-by-grafdiggers-cage",
+      "name": "Tome Blast negative control: Grafdigger's Cage blocks Flashback casting from graveyard (CR 702.34a / 101.2)",
+      "summary": "Grafdigger's Cage prevents players from casting spells from graveyards, rejecting Tome Blast.",
+      "rules": [
+        "702.34a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fb",
+            "card": "c_tome_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gc",
+            "card": "grafdiggers_cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fb",
+            "from_zone": "GRAVEYARD",
+            "ability": "flashback",
+            "target": "B",
+            "description": "A illegally attempts Flashback on Tome Blast under Grafdigger's Cage."
+          },
+          "checkpoint": {
+            "id": "cage-blocks-flashback",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-fb-tome-blast-blocked-by-grafdiggers-cage-inv",
+          "description": "Grafdigger's Cage blocks Flashback casting of Tome Blast.",
+          "rules": [
+            "702.34a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-unfriendly-fire-deals-4-to-player",
+      "name": "Unfriendly Fire deals 4 damage to target opponent B",
+      "summary": "Casting Unfriendly Fire targeting B deals 4 damage (20 -> 16).",
+      "rules": [
+        "120.3a",
+        "115.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_unfriendly_fire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A casts Unfriendly Fire targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unfriendly Fire resolves dealing 4 to B."
+          },
+          "checkpoint": {
+            "id": "burn-player",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-unfriendly-fire-deals-4-to-player-inv",
+          "description": "Unfriendly Fire deals 4 damage to B.",
+          "rules": [
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-unfriendly-fire-blocked-by-leyline",
+      "name": "Unfriendly Fire negative control: Leyline of Sanctity prevents targeting opponent B",
+      "summary": "B has hexproof from Leyline of Sanctity, rejecting Unfriendly Fire targeting B.",
+      "rules": [
+        "702.11c",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_unfriendly_fire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ley",
+            "card": "leyline_sanctity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A illegally attempts to target hexproof B with Unfriendly Fire."
+          },
+          "checkpoint": {
+            "id": "leyline-blocks-burn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-unfriendly-fire-blocked-by-leyline-inv",
+          "description": "Hexproof player B cannot be targeted by Unfriendly Fire.",
+          "rules": [
+            "702.11c",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-destx-unwanted-remake-destroys-bears",
+      "name": "Unwanted Remake positive control: destroys target Grizzly Bears (CR 701.8a)",
+      "summary": "Casting Unwanted Remake targeting B's Grizzly Bears moves Bears to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "unwanted_remake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Unwanted Remake targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is destroyed."
+          },
+          "checkpoint": {
+            "id": "bears-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-destx-unwanted-remake-destroys-bears-inv",
+          "description": "Unwanted Remake destroys target creature per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-destx-unwanted-remake-indestructible-myr-survives",
+      "name": "Unwanted Remake negative control: Indestructible Darksteel Myr survives destruction (CR 702.12b)",
+      "summary": "Casting Unwanted Remake on Darksteel Myr resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "unwanted_remake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dm",
+            "description": "A casts Unwanted Remake targeting Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr survives on battlefield."
+          },
+          "checkpoint": {
+            "id": "myr-indestructible",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-destx-unwanted-remake-indestructible-myr-survives-inv",
+          "description": "Indestructible prevents Unwanted Remake from destroying Darksteel Myr.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-unyaro-bee-sting-deals-2-to-player",
+      "name": "Unyaro Bee Sting deals 2 damage to target opponent B",
+      "summary": "Casting Unyaro Bee Sting targeting B deals 2 damage (20 -> 18).",
+      "rules": [
+        "120.3a",
+        "115.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_unyaro_bee_sting",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A casts Unyaro Bee Sting targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unyaro Bee Sting resolves dealing 2 to B."
+          },
+          "checkpoint": {
+            "id": "burn-player",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-unyaro-bee-sting-deals-2-to-player-inv",
+          "description": "Unyaro Bee Sting deals 2 damage to B.",
+          "rules": [
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-unyaro-bee-sting-blocked-by-leyline",
+      "name": "Unyaro Bee Sting negative control: Leyline of Sanctity prevents targeting opponent B",
+      "summary": "B has hexproof from Leyline of Sanctity, rejecting Unyaro Bee Sting targeting B.",
+      "rules": [
+        "702.11c",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_unyaro_bee_sting",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ley",
+            "card": "leyline_sanctity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A illegally attempts to target hexproof B with Unyaro Bee Sting."
+          },
+          "checkpoint": {
+            "id": "leyline-blocks-burn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-unyaro-bee-sting-blocked-by-leyline-inv",
+          "description": "Hexproof player B cannot be targeted by Unyaro Bee Sting.",
+          "rules": [
+            "702.11c",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-victorious-destruction-destroys-sol-ring",
+      "name": "Victorious Destruction positive control: destroys target artifact Sol Ring (CR 701.8a)",
+      "summary": "Casting Victorious Destruction targeting opponent B's Sol Ring moves Sol Ring to graveyard.",
+      "rules": [
+        "701.8a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "victorious_destruction",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "sr",
+            "description": "A casts Victorious Destruction targeting Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring is destroyed."
+          },
+          "checkpoint": {
+            "id": "sol-ring-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-victorious-destruction-destroys-sol-ring-inv",
+          "description": "Victorious Destruction destroys target artifact per CR 701.8a.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disench-victorious-destruction-blocked-by-indestructible-citadel",
+      "name": "Victorious Destruction negative control: Indestructible Darksteel Citadel survives destruction (CR 702.12b)",
+      "summary": "Casting Victorious Destruction targeting Darksteel Citadel resolves without destroying it.",
+      "rules": [
+        "701.8a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "victorious_destruction",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dc",
+            "card": "darksteel_citadel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "dc",
+            "description": "A casts Victorious Destruction targeting Darksteel Citadel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Indestructible Darksteel Citadel remains on battlefield."
+          },
+          "checkpoint": {
+            "id": "citadel-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disench-victorious-destruction-blocked-by-indestructible-citadel-inv",
+          "description": "Indestructible prevents Victorious Destruction from destroying Darksteel Citadel.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-plot-visage-bandit-exiles-and-casts-free-later-turn",
+      "name": "Visage Bandit positive control: Plot exiles face up and casts free on a later turn (CR 702.170a/d)",
+      "summary": "A plots Visage Bandit, advances to A's next turn, and casts it from exile without paying its mana cost.",
+      "rules": [
+        "702.170a",
+        "702.170d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pl",
+            "card": "c_visage_bandit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "pl",
+            "ability": "plot",
+            "description": "A plots Visage Bandit."
+          },
+          "checkpoint": {
+            "id": "plotted-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pl",
+            "from_zone": "EXILE",
+            "description": "A casts plotted Visage Bandit free."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Visage Bandit enters battlefield."
+          },
+          "checkpoint": {
+            "id": "plotted-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-plot-visage-bandit-exiles-and-casts-free-later-turn-inv",
+          "description": "Plotted Visage Bandit casts free on a later turn.",
+          "rules": [
+            "702.170a",
+            "702.170d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-plot-visage-bandit-cannot-cast-same-turn",
+      "name": "Visage Bandit negative control: cannot cast a plotted card on the same turn it was plotted (CR 702.170d)",
+      "summary": "Attempting to cast Visage Bandit from exile immediately after plotting on turn 3 is rejected.",
+      "rules": [
+        "702.170d",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pl",
+            "card": "c_visage_bandit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "pl",
+            "ability": "plot",
+            "description": "A plots Visage Bandit."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "pl",
+            "from_zone": "EXILE",
+            "description": "A illegally attempts to cast Visage Bandit on the same turn it was plotted."
+          },
+          "checkpoint": {
+            "id": "plot-same-turn-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-plot-visage-bandit-cannot-cast-same-turn-inv",
+          "description": "Plotted Visage Bandit cannot be cast on the same turn.",
+          "rules": [
+            "702.170d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-exile-wander-off-exiles-indestructible",
+      "name": "Wander Off exiles indestructible Darksteel Myr",
+      "summary": "Exile is not destruction, so Wander Off exiles indestructible Darksteel Myr.",
+      "rules": [
+        "406.2",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_wander_off",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "m",
+            "description": "A casts Wander Off targeting Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr exiled."
+          },
+          "checkpoint": {
+            "id": "exiled-myr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-exile-wander-off-exiles-indestructible-inv",
+          "description": "Wander Off exiles indestructible permanent.",
+          "rules": [
+            "406.2",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-exile-wander-off-blocked-by-hexproof",
+      "name": "Wander Off negative control: Gladecover Scout's hexproof blocks exile targeting",
+      "summary": "A cannot target B's hexproof Gladecover Scout with Wander Off.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_wander_off",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally targets hexproof Scout with Wander Off."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-exile",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-exile-wander-off-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Wander Off.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-zuko-s-offense-deals-2-to-player",
+      "name": "Zuko's Offense deals 2 damage to target opponent B",
+      "summary": "Casting Zuko's Offense targeting B deals 2 damage (20 -> 18).",
+      "rules": [
+        "120.3a",
+        "115.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_zuko_s_offense",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A casts Zuko's Offense targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zuko's Offense resolves dealing 2 to B."
+          },
+          "checkpoint": {
+            "id": "burn-player",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-zuko-s-offense-deals-2-to-player-inv",
+          "description": "Zuko's Offense deals 2 damage to B.",
+          "rules": [
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-burn-zuko-s-offense-blocked-by-leyline",
+      "name": "Zuko's Offense negative control: Leyline of Sanctity prevents targeting opponent B",
+      "summary": "B has hexproof from Leyline of Sanctity, rejecting Zuko's Offense targeting B.",
+      "rules": [
+        "702.11c",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_zuko_s_offense",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ley",
+            "card": "leyline_sanctity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "B",
+            "description": "A illegally attempts to target hexproof B with Zuko's Offense."
+          },
+          "checkpoint": {
+            "id": "leyline-blocks-burn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-burn-zuko-s-offense-blocked-by-leyline-inv",
+          "description": "Hexproof player B cannot be targeted by Zuko's Offense.",
+          "rules": [
+            "702.11c",
+            "601.2c"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

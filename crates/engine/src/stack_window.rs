@@ -2531,7 +2531,11 @@ impl StackWindow {
             || !matches!(admitted.kind(), StackKind::ActivatedAbility { source: origin } if origin.id() == source)
             || !matches!(
                 destination,
-                ObjectDestination::Graveyard | ObjectDestination::Exile | ObjectDestination::Hand
+                ObjectDestination::Graveyard
+                    | ObjectDestination::Exile
+                    | ObjectDestination::Hand
+                    | ObjectDestination::LibraryTop
+                    | ObjectDestination::LibraryBottom
             )
         {
             return Err(StackWindowError::InconsistentStack);
@@ -2542,7 +2546,8 @@ impl StackWindow {
             .ok_or(ObjectIdentityError::UnknownObject)?;
         if !(card.zone() == ObjectZone::Battlefield
             && (card.controller() == Some(actor) || destination == ObjectDestination::Exile)
-            || card.zone() == ObjectZone::Graveyard(actor))
+            || card.zone() == ObjectZone::Graveyard(actor)
+            || card.zone() == ObjectZone::Hand(actor))
         {
             return Err(StackWindowError::WrongController);
         }

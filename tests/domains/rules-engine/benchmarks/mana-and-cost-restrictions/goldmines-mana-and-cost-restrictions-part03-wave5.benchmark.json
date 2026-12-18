@@ -1,0 +1,6654 @@
+{
+  "schema_version": 1,
+  "id": "mana-and-cost-restrictions/goldmines-mana-and-cost-restrictions-part03-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (mana-and-cost-restrictions, Part 03): Clean-Room Paired Rules Closure",
+  "category": "mana-and-cost-restrictions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability whenever they have priority, whenever they are casting a spell or activating an ability that requires a..."
+      },
+      {
+        "rule": "305.6",
+        "summary": "The basic land types are Plains, Island, Swamp, Mountain, and Forest. If an object uses the words “basic land type,” it’s referring to one of these..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in mana-and-cost-restrictions (part 3)."
+  },
+  "required_capabilities": [
+    "wave5.mana-and-cost-restrictions-goldmines-part-03"
+  ],
+  "cards": {
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "c_vigorbloom_annex": {
+      "name": "Vigorbloom Annex",
+      "oracle_id": "fcb35d42-bcd2-427c-9640-ff3602b79912",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped unless you control a planeswalker.\n{T}: Add {G} or {W}."
+    },
+    "c_vine_trellis": {
+      "name": "Vine Trellis",
+      "oracle_id": "57de8fe7-3d1b-41cd-8354-38aff3d2d052",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Plant Wall",
+      "oracle_text": "Defender (This creature can't attack.)\n{T}: Add {G}.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "c_vitu_ghazi_the_city_tree": {
+      "name": "Vitu-Ghazi, the City-Tree",
+      "oracle_id": "88fb9e82-28b9-4275-a1e2-cb3a9bfda127",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}{G}{W}, {T}: Create a 1/1 green Saproling creature token."
+    },
+    "c_vivid_grove": {
+      "name": "Vivid Grove",
+      "oracle_id": "b7a68899-c0d3-49e0-854b-19268ae9b89d",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped with two charge counters on it.\n{T}: Add {G}.\n{T}, Remove a charge counter from this land: Add one mana of any color."
+    },
+    "c_vivid_marsh": {
+      "name": "Vivid Marsh",
+      "oracle_id": "20b32052-f66f-4eb8-b56e-00d531907f19",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped with two charge counters on it.\n{T}: Add {B}.\n{T}, Remove a charge counter from this land: Add one mana of any color."
+    },
+    "c_vivid_meadow": {
+      "name": "Vivid Meadow",
+      "oracle_id": "dee99df5-628f-4a4e-a203-4dfddc927373",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped with two charge counters on it.\n{T}: Add {W}.\n{T}, Remove a charge counter from this land: Add one mana of any color."
+    },
+    "c_volatile_fjord": {
+      "name": "Volatile Fjord",
+      "oracle_id": "96262c15-9130-409c-8242-71f84be719b7",
+      "mana_cost": "",
+      "type_line": "Snow Land — Island Mountain",
+      "oracle_text": "({T}: Add {U} or {R}.)\nThis land enters tapped."
+    },
+    "c_voldaren_estate": {
+      "name": "Voldaren Estate",
+      "oracle_id": "fb0c0426-f1a6-4e52-9242-627786d3119a",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color. Spend this mana only to cast a Vampire spell.\n{5}, {T}: Create a Blood token. This ability costs {1} less to activate for each Vampire you control. (It's an artifact with \"{1}, {T}, Discard a card, Sacrifice this token: Draw a card.\")"
+    },
+    "c_wanderwine_hub": {
+      "name": "Wanderwine Hub",
+      "oracle_id": "c3b46bd6-b3ef-452d-a916-995c44f1da07",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "As this land enters, you may reveal a Merfolk card from your hand. If you don't, this land enters tapped.\n{T}: Add {W} or {U}."
+    },
+    "c_war_room": {
+      "name": "War Room",
+      "oracle_id": "71c52bf5-2a5d-488e-8b15-7ef290e4b77d",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{3}, {T}, Pay life equal to the number of colors in your commanders' color identity: Draw a card."
+    },
+    "c_warden_of_geometries": {
+      "name": "Warden of Geometries",
+      "oracle_id": "448da389-81db-4931-9cf7-3fde0ce9392f",
+      "mana_cost": "{4}",
+      "type_line": "Creature — Eldrazi Drone",
+      "oracle_text": "Vigilance\n{T}: Add {C}. ({C} represents colorless mana.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "c_warped_landscape": {
+      "name": "Warped Landscape",
+      "oracle_id": "543e6bb3-a867-43bf-a737-2f5d6d8dc631",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+    },
+    "c_waste_land": {
+      "name": "Waste Land",
+      "oracle_id": "b19fdaa8-5063-4b87-8ad3-5581cc54e226",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Sacrifice Waste Land: Destroy target nonbasic land. That land's controller creates a Wastes token. (It's a land with {T}: Add {C}.)"
+    },
+    "c_waterveil_cavern": {
+      "name": "Waterveil Cavern",
+      "oracle_id": "3debfa0d-9945-4a85-a714-7c3d3d74de4e",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}: Add {U} or {B}. This land doesn't untap during your next untap step."
+    },
+    "c_white_lotus_hideout": {
+      "name": "White Lotus Hideout",
+      "oracle_id": "2cdbfda3-98fc-4108-b551-c7049168924e",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a Lesson or Shrine spell.\n{1}, {T}: Add one mana of any color."
+    },
+    "c_winding_canyons": {
+      "name": "Winding Canyons",
+      "oracle_id": "622e2561-48b1-4aca-9abb-9a3c284dcceb",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: You may cast creature spells this turn as though they had flash."
+    },
+    "c_windurst_federation_center": {
+      "name": "Windurst, Federation Center",
+      "oracle_id": "e198126a-f280-47f7-8bd0-3dc9f5ff05a0",
+      "mana_cost": "",
+      "type_line": "Land — Town",
+      "oracle_text": "This land enters tapped.\n{T}: Add {G} or {W}."
+    },
+    "c_wintermoon_mesa": {
+      "name": "Wintermoon Mesa",
+      "oracle_id": "a4a6f95e-856c-4eb5-82ba-b2406be22b23",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Tap two target lands."
+    },
+    "c_wirewood_elf": {
+      "name": "Wirewood Elf",
+      "oracle_id": "4aab6794-506f-413c-91e0-d886e0019dce",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "c_wirewood_lodge": {
+      "name": "Wirewood Lodge",
+      "oracle_id": "1275653f-de4e-4fe9-aad8-88555fa11680",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{G}, {T}: Untap target Elf."
+    },
+    "c_witch_s_clinic": {
+      "name": "Witch's Clinic",
+      "oracle_id": "05899372-9784-4bdb-9c28-504c71fed906",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: Target commander gains lifelink until end of turn."
+    },
+    "c_witch_s_cottage": {
+      "name": "Witch's Cottage",
+      "oracle_id": "6c8f276e-4e7b-4974-ab02-9356cc0ffb2b",
+      "mana_cost": "",
+      "type_line": "Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)\nThis land enters tapped unless you control three or more other Swamps.\nWhen this land enters untapped, you may put target creature card from your graveyard on top of your library."
+    },
+    "c_witherbloom_campus": {
+      "name": "Witherbloom Campus",
+      "oracle_id": "6cd58a88-6434-4c55-bf93-a739b5ed9bc1",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B} or {G}.\n{4}, {T}: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)"
+    },
+    "c_wizards_school": {
+      "name": "Wizards' School",
+      "oracle_id": "51635f96-af1d-4b33-9118-432495aaf07f",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}, {T}: Add {U}.\n{2}, {T}: Add {W} or {B}."
+    },
+    "c_wooded_bastion": {
+      "name": "Wooded Bastion",
+      "oracle_id": "61b85077-64aa-4bcc-890d-2d88da9543c0",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{G/W}, {T}: Add {G}{G}, {G}{W}, or {W}{W}."
+    },
+    "c_wooded_ridgeline": {
+      "name": "Wooded Ridgeline",
+      "oracle_id": "c2ca3e20-23ca-4d2a-88a1-5e98ff884abb",
+      "mana_cost": "",
+      "type_line": "Land — Mountain Forest",
+      "oracle_text": "({T}: Add {R} or {G}.)\nThis land enters tapped."
+    },
+    "c_woodland_chasm": {
+      "name": "Woodland Chasm",
+      "oracle_id": "bf5482b6-dd3e-4fb7-bc62-29e23b417a5f",
+      "mana_cost": "",
+      "type_line": "Snow Land — Swamp Forest",
+      "oracle_text": "({T}: Add {B} or {G}.)\nThis land enters tapped."
+    },
+    "c_woodland_mystic": {
+      "name": "Woodland Mystic",
+      "oracle_id": "6996c354-d3fa-40c3-8534-27d2f5b74756",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_woodland_stream": {
+      "name": "Woodland Stream",
+      "oracle_id": "e887fb3f-d4c9-4022-8f75-1de6ec94af96",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {G} or {U}."
+    },
+    "c_xenobotanist": {
+      "name": "Xenobotanist",
+      "oracle_id": "a9df60bf-f327-4d50-ab4d-99324fc2dcfe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Vulcan Scientist",
+      "oracle_text": "{T}: Add one mana of any color.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "c_zhalfirin_void": {
+      "name": "Zhalfirin Void",
+      "oracle_id": "13aab4fc-4c89-45e6-8275-b074b00d0ee9",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "When this land enters, scry 1. (Look at the top card of your library. You may put that card on the bottom.)\n{T}: Add {C}."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-land-vigorbloom-annex-produces-printed-mana",
+      "name": "Vigorbloom Annex positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Vigorbloom Annex adds {'G': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vigorbloom_annex",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "G",
+            "description": "A taps Vigorbloom Annex for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vigorbloom-annex-produces-printed-mana-inv",
+          "description": "Vigorbloom Annex taps for {'G': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vigorbloom-annex-blood-moon-becomes-mountain",
+      "name": "Vigorbloom Annex control: Blood Moon turns nonbasic Vigorbloom Annex into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Vigorbloom Annex loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vigorbloom_annex",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Vigorbloom Annex for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vigorbloom-annex-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Vigorbloom Annex into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-vine-trellis-produces-mana",
+      "name": "Vine Trellis positive control: taps for mana when not summoning sick (CR 605.3a)",
+      "summary": "Turn-1 Vine Trellis taps on turn 3 to produce expected mana.",
+      "rules": [
+        "605.3a",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_vine_trellis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "src",
+            "description": "A taps Vine Trellis for mana."
+          },
+          "checkpoint": {
+            "id": "dork-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "src",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-vine-trellis-produces-mana-inv",
+          "description": "Vine Trellis produces expected mana.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-vine-trellis-summoning-sick-blocked",
+      "name": "Vine Trellis negative control: summoning sickness blocks tap mana ability (CR 302.6)",
+      "summary": "Cast on turn 3, creature Vine Trellis cannot activate its tap mana ability on turn 3.",
+      "rules": [
+        "302.6",
+        "605.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_vine_trellis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "src",
+            "description": "A casts Vine Trellis."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vine Trellis enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "src",
+            "description": "A illegally tries to tap summoning-sick Vine Trellis."
+          },
+          "checkpoint": {
+            "id": "sick-dork-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-vine-trellis-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Vine Trellis tap mana ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vitu-ghazi-the-city-tree-produces-printed-mana",
+      "name": "Vitu-Ghazi, the City-Tree positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Vitu-Ghazi, the City-Tree adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vitu_ghazi_the_city_tree",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Vitu-Ghazi, the City-Tree for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vitu-ghazi-the-city-tree-produces-printed-mana-inv",
+          "description": "Vitu-Ghazi, the City-Tree taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vitu-ghazi-the-city-tree-blood-moon-becomes-mountain",
+      "name": "Vitu-Ghazi, the City-Tree control: Blood Moon turns nonbasic Vitu-Ghazi, the City-Tree into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Vitu-Ghazi, the City-Tree loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vitu_ghazi_the_city_tree",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Vitu-Ghazi, the City-Tree for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vitu-ghazi-the-city-tree-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Vitu-Ghazi, the City-Tree into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vivid-grove-produces-printed-mana",
+      "name": "Vivid Grove positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Vivid Grove adds {'G': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vivid_grove",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "G",
+            "description": "A taps Vivid Grove for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vivid-grove-produces-printed-mana-inv",
+          "description": "Vivid Grove taps for {'G': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vivid-grove-blood-moon-becomes-mountain",
+      "name": "Vivid Grove control: Blood Moon turns nonbasic Vivid Grove into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Vivid Grove loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vivid_grove",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Vivid Grove for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vivid-grove-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Vivid Grove into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vivid-marsh-produces-printed-mana",
+      "name": "Vivid Marsh positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Vivid Marsh adds {'B': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vivid_marsh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "B",
+            "description": "A taps Vivid Marsh for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vivid-marsh-produces-printed-mana-inv",
+          "description": "Vivid Marsh taps for {'B': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vivid-marsh-blood-moon-becomes-mountain",
+      "name": "Vivid Marsh control: Blood Moon turns nonbasic Vivid Marsh into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Vivid Marsh loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vivid_marsh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Vivid Marsh for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vivid-marsh-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Vivid Marsh into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vivid-meadow-produces-printed-mana",
+      "name": "Vivid Meadow positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Vivid Meadow adds {'W': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vivid_meadow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "W",
+            "description": "A taps Vivid Meadow for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vivid-meadow-produces-printed-mana-inv",
+          "description": "Vivid Meadow taps for {'W': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-vivid-meadow-blood-moon-becomes-mountain",
+      "name": "Vivid Meadow control: Blood Moon turns nonbasic Vivid Meadow into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Vivid Meadow loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_vivid_meadow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Vivid Meadow for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-vivid-meadow-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Vivid Meadow into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-volatile-fjord-produces-printed-mana",
+      "name": "Volatile Fjord positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Volatile Fjord adds {'U': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_volatile_fjord",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "U",
+            "description": "A taps Volatile Fjord for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-volatile-fjord-produces-printed-mana-inv",
+          "description": "Volatile Fjord taps for {'U': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-volatile-fjord-blood-moon-becomes-mountain",
+      "name": "Volatile Fjord control: Blood Moon turns nonbasic Volatile Fjord into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Volatile Fjord loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_volatile_fjord",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Volatile Fjord for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-volatile-fjord-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Volatile Fjord into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-voldaren-estate-produces-printed-mana",
+      "name": "Voldaren Estate positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Voldaren Estate adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_voldaren_estate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Voldaren Estate for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-voldaren-estate-produces-printed-mana-inv",
+          "description": "Voldaren Estate taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-voldaren-estate-blood-moon-becomes-mountain",
+      "name": "Voldaren Estate control: Blood Moon turns nonbasic Voldaren Estate into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Voldaren Estate loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_voldaren_estate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Voldaren Estate for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-voldaren-estate-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Voldaren Estate into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wanderwine-hub-produces-printed-mana",
+      "name": "Wanderwine Hub positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Wanderwine Hub adds {'W': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wanderwine_hub",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "W",
+            "description": "A taps Wanderwine Hub for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wanderwine-hub-produces-printed-mana-inv",
+          "description": "Wanderwine Hub taps for {'W': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wanderwine-hub-blood-moon-becomes-mountain",
+      "name": "Wanderwine Hub control: Blood Moon turns nonbasic Wanderwine Hub into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Wanderwine Hub loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wanderwine_hub",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Wanderwine Hub for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wanderwine-hub-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Wanderwine Hub into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-war-room-produces-printed-mana",
+      "name": "War Room positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping War Room adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_war_room",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps War Room for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-war-room-produces-printed-mana-inv",
+          "description": "War Room taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-war-room-blood-moon-becomes-mountain",
+      "name": "War Room control: Blood Moon turns nonbasic War Room into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, War Room loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_war_room",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned War Room for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-war-room-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts War Room into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-warden-of-geometries-produces-mana",
+      "name": "Warden of Geometries positive control: taps for mana when not summoning sick (CR 605.3a)",
+      "summary": "Turn-1 Warden of Geometries taps on turn 3 to produce expected mana.",
+      "rules": [
+        "605.3a",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_warden_of_geometries",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "src",
+            "description": "A taps Warden of Geometries for mana."
+          },
+          "checkpoint": {
+            "id": "dork-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "src",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-warden-of-geometries-produces-mana-inv",
+          "description": "Warden of Geometries produces expected mana.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-warden-of-geometries-summoning-sick-blocked",
+      "name": "Warden of Geometries negative control: summoning sickness blocks tap mana ability (CR 302.6)",
+      "summary": "Cast on turn 3, creature Warden of Geometries cannot activate its tap mana ability on turn 3.",
+      "rules": [
+        "302.6",
+        "605.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_warden_of_geometries",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "src",
+            "description": "A casts Warden of Geometries."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Warden of Geometries enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "src",
+            "description": "A illegally tries to tap summoning-sick Warden of Geometries."
+          },
+          "checkpoint": {
+            "id": "sick-dork-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-warden-of-geometries-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Warden of Geometries tap mana ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-warped-landscape-produces-printed-mana",
+      "name": "Warped Landscape positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Warped Landscape adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_warped_landscape",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Warped Landscape for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-warped-landscape-produces-printed-mana-inv",
+          "description": "Warped Landscape taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-warped-landscape-blood-moon-becomes-mountain",
+      "name": "Warped Landscape control: Blood Moon turns nonbasic Warped Landscape into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Warped Landscape loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_warped_landscape",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Warped Landscape for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-warped-landscape-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Warped Landscape into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-waste-land-produces-printed-mana",
+      "name": "Waste Land positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Waste Land adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_waste_land",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Waste Land for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-waste-land-produces-printed-mana-inv",
+          "description": "Waste Land taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-waste-land-blood-moon-becomes-mountain",
+      "name": "Waste Land control: Blood Moon turns nonbasic Waste Land into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Waste Land loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_waste_land",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Waste Land for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-waste-land-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Waste Land into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-waterveil-cavern-produces-printed-mana",
+      "name": "Waterveil Cavern positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Waterveil Cavern adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_waterveil_cavern",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Waterveil Cavern for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-waterveil-cavern-produces-printed-mana-inv",
+          "description": "Waterveil Cavern taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-waterveil-cavern-blood-moon-becomes-mountain",
+      "name": "Waterveil Cavern control: Blood Moon turns nonbasic Waterveil Cavern into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Waterveil Cavern loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_waterveil_cavern",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Waterveil Cavern for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-waterveil-cavern-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Waterveil Cavern into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-white-lotus-hideout-produces-printed-mana",
+      "name": "White Lotus Hideout positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping White Lotus Hideout adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_white_lotus_hideout",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps White Lotus Hideout for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-white-lotus-hideout-produces-printed-mana-inv",
+          "description": "White Lotus Hideout taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-white-lotus-hideout-blood-moon-becomes-mountain",
+      "name": "White Lotus Hideout control: Blood Moon turns nonbasic White Lotus Hideout into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, White Lotus Hideout loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_white_lotus_hideout",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned White Lotus Hideout for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-white-lotus-hideout-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts White Lotus Hideout into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-winding-canyons-produces-printed-mana",
+      "name": "Winding Canyons positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Winding Canyons adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_winding_canyons",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Winding Canyons for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-winding-canyons-produces-printed-mana-inv",
+          "description": "Winding Canyons taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-winding-canyons-blood-moon-becomes-mountain",
+      "name": "Winding Canyons control: Blood Moon turns nonbasic Winding Canyons into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Winding Canyons loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_winding_canyons",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Winding Canyons for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-winding-canyons-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Winding Canyons into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-windurst-federation-center-produces-printed-mana",
+      "name": "Windurst, Federation Center positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Windurst, Federation Center adds {'G': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_windurst_federation_center",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "G",
+            "description": "A taps Windurst, Federation Center for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-windurst-federation-center-produces-printed-mana-inv",
+          "description": "Windurst, Federation Center taps for {'G': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-windurst-federation-center-blood-moon-becomes-mountain",
+      "name": "Windurst, Federation Center control: Blood Moon turns nonbasic Windurst, Federation Center into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Windurst, Federation Center loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_windurst_federation_center",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Windurst, Federation Center for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-windurst-federation-center-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Windurst, Federation Center into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wintermoon-mesa-produces-printed-mana",
+      "name": "Wintermoon Mesa positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Wintermoon Mesa adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wintermoon_mesa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Wintermoon Mesa for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wintermoon-mesa-produces-printed-mana-inv",
+          "description": "Wintermoon Mesa taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wintermoon-mesa-blood-moon-becomes-mountain",
+      "name": "Wintermoon Mesa control: Blood Moon turns nonbasic Wintermoon Mesa into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Wintermoon Mesa loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wintermoon_mesa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Wintermoon Mesa for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wintermoon-mesa-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Wintermoon Mesa into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-wirewood-elf-produces-mana",
+      "name": "Wirewood Elf positive control: taps for mana when not summoning sick (CR 605.3a)",
+      "summary": "Turn-1 Wirewood Elf taps on turn 3 to produce expected mana.",
+      "rules": [
+        "605.3a",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_wirewood_elf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "src",
+            "description": "A taps Wirewood Elf for mana."
+          },
+          "checkpoint": {
+            "id": "dork-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "src",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-wirewood-elf-produces-mana-inv",
+          "description": "Wirewood Elf produces expected mana.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-wirewood-elf-summoning-sick-blocked",
+      "name": "Wirewood Elf negative control: summoning sickness blocks tap mana ability (CR 302.6)",
+      "summary": "Cast on turn 3, creature Wirewood Elf cannot activate its tap mana ability on turn 3.",
+      "rules": [
+        "302.6",
+        "605.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_wirewood_elf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "src",
+            "description": "A casts Wirewood Elf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wirewood Elf enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "src",
+            "description": "A illegally tries to tap summoning-sick Wirewood Elf."
+          },
+          "checkpoint": {
+            "id": "sick-dork-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-wirewood-elf-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Wirewood Elf tap mana ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wirewood-lodge-produces-printed-mana",
+      "name": "Wirewood Lodge positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Wirewood Lodge adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wirewood_lodge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Wirewood Lodge for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wirewood-lodge-produces-printed-mana-inv",
+          "description": "Wirewood Lodge taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wirewood-lodge-blood-moon-becomes-mountain",
+      "name": "Wirewood Lodge control: Blood Moon turns nonbasic Wirewood Lodge into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Wirewood Lodge loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wirewood_lodge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Wirewood Lodge for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wirewood-lodge-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Wirewood Lodge into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-witch-s-clinic-produces-printed-mana",
+      "name": "Witch's Clinic positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Witch's Clinic adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_witch_s_clinic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Witch's Clinic for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-witch-s-clinic-produces-printed-mana-inv",
+          "description": "Witch's Clinic taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-witch-s-clinic-blood-moon-becomes-mountain",
+      "name": "Witch's Clinic control: Blood Moon turns nonbasic Witch's Clinic into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Witch's Clinic loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_witch_s_clinic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Witch's Clinic for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-witch-s-clinic-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Witch's Clinic into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-witch-s-cottage-produces-printed-mana",
+      "name": "Witch's Cottage positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Witch's Cottage adds {'B': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_witch_s_cottage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "B",
+            "description": "A taps Witch's Cottage for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-witch-s-cottage-produces-printed-mana-inv",
+          "description": "Witch's Cottage taps for {'B': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-witch-s-cottage-blood-moon-becomes-mountain",
+      "name": "Witch's Cottage control: Blood Moon turns nonbasic Witch's Cottage into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Witch's Cottage loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_witch_s_cottage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Witch's Cottage for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-witch-s-cottage-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Witch's Cottage into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-witherbloom-campus-produces-printed-mana",
+      "name": "Witherbloom Campus positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Witherbloom Campus adds {'B': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_witherbloom_campus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "B",
+            "description": "A taps Witherbloom Campus for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-witherbloom-campus-produces-printed-mana-inv",
+          "description": "Witherbloom Campus taps for {'B': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-witherbloom-campus-blood-moon-becomes-mountain",
+      "name": "Witherbloom Campus control: Blood Moon turns nonbasic Witherbloom Campus into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Witherbloom Campus loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_witherbloom_campus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Witherbloom Campus for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-witherbloom-campus-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Witherbloom Campus into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wizards-school-produces-printed-mana",
+      "name": "Wizards' School positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Wizards' School adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wizards_school",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Wizards' School for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wizards-school-produces-printed-mana-inv",
+          "description": "Wizards' School taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wizards-school-blood-moon-becomes-mountain",
+      "name": "Wizards' School control: Blood Moon turns nonbasic Wizards' School into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Wizards' School loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wizards_school",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Wizards' School for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wizards-school-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Wizards' School into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wooded-bastion-produces-printed-mana",
+      "name": "Wooded Bastion positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Wooded Bastion adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wooded_bastion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Wooded Bastion for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wooded-bastion-produces-printed-mana-inv",
+          "description": "Wooded Bastion taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wooded-bastion-blood-moon-becomes-mountain",
+      "name": "Wooded Bastion control: Blood Moon turns nonbasic Wooded Bastion into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Wooded Bastion loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wooded_bastion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Wooded Bastion for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wooded-bastion-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Wooded Bastion into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wooded-ridgeline-produces-printed-mana",
+      "name": "Wooded Ridgeline positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Wooded Ridgeline adds {'G': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wooded_ridgeline",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "G",
+            "description": "A taps Wooded Ridgeline for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wooded-ridgeline-produces-printed-mana-inv",
+          "description": "Wooded Ridgeline taps for {'G': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-wooded-ridgeline-blood-moon-becomes-mountain",
+      "name": "Wooded Ridgeline control: Blood Moon turns nonbasic Wooded Ridgeline into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Wooded Ridgeline loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_wooded_ridgeline",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Wooded Ridgeline for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-wooded-ridgeline-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Wooded Ridgeline into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-woodland-chasm-produces-printed-mana",
+      "name": "Woodland Chasm positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Woodland Chasm adds {'B': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_woodland_chasm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "B",
+            "description": "A taps Woodland Chasm for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-woodland-chasm-produces-printed-mana-inv",
+          "description": "Woodland Chasm taps for {'B': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-woodland-chasm-blood-moon-becomes-mountain",
+      "name": "Woodland Chasm control: Blood Moon turns nonbasic Woodland Chasm into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Woodland Chasm loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_woodland_chasm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Woodland Chasm for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-woodland-chasm-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Woodland Chasm into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-woodland-mystic-produces-mana",
+      "name": "Woodland Mystic positive control: taps for mana when not summoning sick (CR 605.3a)",
+      "summary": "Turn-1 Woodland Mystic taps on turn 3 to produce expected mana.",
+      "rules": [
+        "605.3a",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_woodland_mystic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "src",
+            "description": "A taps Woodland Mystic for mana."
+          },
+          "checkpoint": {
+            "id": "dork-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "src",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-woodland-mystic-produces-mana-inv",
+          "description": "Woodland Mystic produces expected mana.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-woodland-mystic-summoning-sick-blocked",
+      "name": "Woodland Mystic negative control: summoning sickness blocks tap mana ability (CR 302.6)",
+      "summary": "Cast on turn 3, creature Woodland Mystic cannot activate its tap mana ability on turn 3.",
+      "rules": [
+        "302.6",
+        "605.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_woodland_mystic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "src",
+            "description": "A casts Woodland Mystic."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Woodland Mystic enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "src",
+            "description": "A illegally tries to tap summoning-sick Woodland Mystic."
+          },
+          "checkpoint": {
+            "id": "sick-dork-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-woodland-mystic-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Woodland Mystic tap mana ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-woodland-stream-produces-printed-mana",
+      "name": "Woodland Stream positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Woodland Stream adds {'G': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_woodland_stream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "G",
+            "description": "A taps Woodland Stream for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-woodland-stream-produces-printed-mana-inv",
+          "description": "Woodland Stream taps for {'G': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-woodland-stream-blood-moon-becomes-mountain",
+      "name": "Woodland Stream control: Blood Moon turns nonbasic Woodland Stream into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Woodland Stream loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_woodland_stream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Woodland Stream for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-woodland-stream-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Woodland Stream into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-xenobotanist-produces-mana",
+      "name": "Xenobotanist positive control: taps for mana when not summoning sick (CR 605.3a)",
+      "summary": "Turn-1 Xenobotanist taps on turn 3 to produce expected mana.",
+      "rules": [
+        "605.3a",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_xenobotanist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "src",
+            "chosen_color": "G",
+            "description": "A taps Xenobotanist for mana."
+          },
+          "checkpoint": {
+            "id": "dork-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "src",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-xenobotanist-produces-mana-inv",
+          "description": "Xenobotanist produces expected mana.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-mana-xenobotanist-summoning-sick-blocked",
+      "name": "Xenobotanist negative control: summoning sickness blocks tap mana ability (CR 302.6)",
+      "summary": "Cast on turn 3, creature Xenobotanist cannot activate its tap mana ability on turn 3.",
+      "rules": [
+        "302.6",
+        "605.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "src",
+            "card": "c_xenobotanist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "src",
+            "description": "A casts Xenobotanist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Xenobotanist enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "src",
+            "chosen_color": "G",
+            "description": "A illegally tries to tap summoning-sick Xenobotanist."
+          },
+          "checkpoint": {
+            "id": "sick-dork-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-mana-xenobotanist-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Xenobotanist tap mana ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-zhalfirin-void-produces-printed-mana",
+      "name": "Zhalfirin Void positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Zhalfirin Void adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_zhalfirin_void",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Zhalfirin Void for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-zhalfirin-void-produces-printed-mana-inv",
+          "description": "Zhalfirin Void taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-land-zhalfirin-void-blood-moon-becomes-mountain",
+      "name": "Zhalfirin Void control: Blood Moon turns nonbasic Zhalfirin Void into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Zhalfirin Void loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_zhalfirin_void",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Zhalfirin Void for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-land-zhalfirin-void-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Zhalfirin Void into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}
