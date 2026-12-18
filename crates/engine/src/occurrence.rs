@@ -2705,6 +2705,16 @@ impl TriggerState {
         self.next_wave = self.next_wave.max(mark[2]);
     }
 
+    pub(crate) fn delayed_registrations_count(&self) -> usize {
+        self.delayed_steps.len()
+            + self.delayed_event_triggers.len()
+            + self.delayed_copy_steps.len()
+            + self.delayed_emblem_returns.len()
+            + self.earthbent_returns.len()
+            + self.next_spell_or_loyalty.len()
+            + self.ability_copy_watches.len()
+    }
+
     pub(crate) fn reset_once_each_turn(&mut self) {
         self.once_this_turn.clear();
         self.declared_attackers_this_turn.clear();

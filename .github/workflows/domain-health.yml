@@ -201,9 +201,42 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  tier-b-probes:
+    name: Tier B catalog behavioral probes (shard ${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUST_MIN_STACK: "134217728"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: domain-health-v2-rules-bench
+          cache-on-failure: true
+      - name: Prepare the pinned CI creature vocabulary
+        run: |
+          vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
+          python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
+          echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
+      - name: Run Tier B catalog behavioral probe shard ${{ matrix.shard }}/4
+        env:
+          SPELLWAKE_PROBE_SHARD: "${{ matrix.shard }}/4"
+        run: >-
+          cargo test --locked -p spellwake-card-programs --test catalog_behavioral_probes -- --nocapture
+
   health-checks:
     name: Real domain health checks and honest badges
-    needs: [partitions, rules-benchmarks]
+    needs: [partitions, rules-benchmarks, tier-b-probes]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -225,12 +258,13 @@ jobs:
         run: python3 scripts/verify_benchmark_shards.py --dir "$RUNNER_TEMP/domain-bench-receipts" --expected-shards 4 --forbid-staging-reuse
       - name: Check coverage and generate combined badges
         run: python3 scripts/ci_domains.py combine
-      - name: Require every partition, sharded benchmarks, and the journey report
+      - name: Require every partition, sharded benchmarks, Tier B probes, and the journey report
         if: always()
         env:
           RESULT: ${{ needs.partitions.result }}
           BENCH_RESULT: ${{ needs.rules-benchmarks.result }}
-        run: test "$RESULT" = success && test "$BENCH_RESULT" = success && test -s domain-health-out/journeys-status.json
+          PROBES_RESULT: ${{ needs.tier-b-probes.result }}
+        run: test "$RESULT" = success && test "$BENCH_RESULT" = success && test "$PROBES_RESULT" = success && test -s domain-health-out/journeys-status.json
       - name: Publish domain health summary
         if: always()
         run: |

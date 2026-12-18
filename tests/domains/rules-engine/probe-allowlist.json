@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "description": "Ratcheting Tier B behavioral probe allowlist for benchmark-oracle-faces.json. CI fails on any new regression AND on any stale entry that now passes cleanly.",
+  "entries": {
+    "07b222d7-24f2-4994-9004-ff6672ebe161": {
+      "name": "Electrolyze",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "0c936582-d4c0-4da8-bc7e-49da5a433939": {
+      "name": "Bone Splinters",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "12778951-7b11-400b-98ed-06434d7ecc11": {
+      "name": "Glimpse of Tomorrow",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(NotCastableSpell)"
+    },
+    "14b839ef-80b1-4e7d-b2fd-38e973899cde": {
+      "name": "Ragnarok, Divine Deliverance",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(NotCastableSpell)"
+    },
+    "14e23074-95b8-4477-b981-6231c19bacdc": {
+      "name": "Evermind",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(NotCastableSpell)"
+    },
+    "16c39265-72d9-4c86-a961-8dd38ff9adcd": {
+      "name": "Consign to Memory",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StackResponseBoard: Effect(TargetRequired)"
+    },
+    "198d31e4-1ae1-4bf9-a05a-7fa45c0aeddb": {
+      "name": "Command the Dreadhorde",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "1e77cf90-ac51-4ac7-b123-be04aabe1688": {
+      "name": "Blessings of Nature",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "24227761-b50e-4b9e-93a2-e82d053b3e3d": {
+      "name": "Fling",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "24b8177f-5697-4465-9305-cb84307972ae": {
+      "name": "Repay in Kind",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "28b46183-c62f-47b1-9fee-3ba148202cab": {
+      "name": "Crop Rotation",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "2ccbf0ee-c856-4f67-8579-811fe8571a2e": {
+      "name": "Wish",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "30377bd5-99ab-4888-9ea7-e5a069b527e8": {
+      "name": "Return the Favor",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StackResponseBoard: Effect(InvalidCastResource)"
+    },
+    "365548fb-5acc-4a8a-b20b-26d28b7d029f": {
+      "name": "Village Rites",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "38877c68-b69b-4ee1-8e8f-5137a184a8f7": {
+      "name": "Spell Snare",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StackResponseBoard: Effect(TargetRequired)"
+    },
+    "3939fbe0-3be4-41ef-828d-c93f2cb33b4f": {
+      "name": "Living End",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(NotCastableSpell)"
+    },
+    "481c3bfe-2293-447d-aa03-3ea6ed9321aa": {
+      "name": "Ancestral Hot Dog Minotaur",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(NotCastableSpell)"
+    },
+    "68227969-39cf-42cf-b3b8-cf8a04647d7e": {
+      "name": "Switcheroo",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "6a5ce1b0-ac78-4a74-9eb7-4064e1687bf1": {
+      "name": "Momentous Fall",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "8432729e-5fd4-4661-8b79-e41b1d03eb7b": {
+      "name": "Travel Preparations",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in GraveyardZoneBoard with zero measurable GameState delta"
+    },
+    "89457fa8-b0e2-4277-b6a9-c6601c59b46d": {
+      "name": "Hex",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "9651d197-a408-4665-a292-58d5471f4ffc": {
+      "name": "Ashling's Command",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "9728dec9-d482-4c7a-8cdc-44d010dc878d": {
+      "name": "Ancestral Vision",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(NotCastableSpell)"
+    },
+    "982f70af-077f-40df-b2fe-7c80ebcc7712": {
+      "name": "Rise of the Eldrazi",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(TargetRequired)"
+    },
+    "9c0073d7-a12a-45ba-8ac3-9e2230e2fb06": {
+      "name": "Burning Sun's Fury",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "9c47888b-28a5-4c43-9ee4-a9059e3c367d": {
+      "name": "Rolling Thunder",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "ab5b697b-ab62-4ee7-a10e-cc937fef3095": {
+      "name": "Grind",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in GraveyardZoneBoard with zero measurable GameState delta"
+    },
+    "ac8fba34-512c-4f24-999a-ab72f1ce4acb": {
+      "name": "Life from the Loam",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "ae120613-97d6-4393-b39d-c3e6c076f5d6": {
+      "name": "Deflecting Swat",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StackResponseBoard with zero measurable GameState delta"
+    },
+    "ae92942b-919c-4ea9-b693-85fcef765d5a": {
+      "name": "Fire",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "b3b00911-ece7-4484-bc36-f211ce72b6cc": {
+      "name": "Stifle",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StackResponseBoard: Effect(TargetRequired)"
+    },
+    "b6fee94a-30b8-415e-8567-ad03ccb1d658": {
+      "name": "Time and Tide",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "c11e84a1-dbda-429b-8cd6-fd0deaefc689": {
+      "name": "Demand Answers",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StandardMainBoard: Effect(InvalidCastResource)"
+    },
+    "c20a96f7-aa5a-4c15-b8b1-806685c99b27": {
+      "name": "Bolt Bend",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StackResponseBoard: Effect(TargetRequired)"
+    },
+    "cff5aca2-72c5-4053-a32c-c0bd3174c52d": {
+      "name": "Turtles Forever",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "d91b3c6f-f8a1-4859-90ca-22cd79517552": {
+      "name": "Minor Misstep",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in StackResponseBoard: Effect(TargetRequired)"
+    },
+    "d95f1797-56f9-41be-a5fe-8398961f4b8b": {
+      "name": "Prohibit",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StackResponseBoard with zero measurable GameState delta"
+    },
+    "ee79b00d-9b2a-454d-a20c-edb073ef69cf": {
+      "name": "Flash Foliage",
+      "category": "action_rejected",
+      "reason": "cast/play rejected in CombatStepBoard: Effect(TargetRequired)"
+    },
+    "f3f01fe8-0a2c-4afa-94d2-268d27c0d252": {
+      "name": "Extinction",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    },
+    "f6c079cd-69c2-4da4-ba41-91844a4d2f06": {
+      "name": "Command Performance",
+      "category": "silent_noop_resolution",
+      "reason": "spell resolved in StandardMainBoard with zero measurable GameState delta"
+    }
+  }
+}

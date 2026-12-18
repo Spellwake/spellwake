@@ -1398,6 +1398,29 @@ pub struct EffectCounters {
     pub next_batch: u64,
     pub next_attempt: u64,
 }
+/// Read-only counts of auxiliary turn/combat/delayed/permission effects tracked by `EffectWindow`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuxiliaryEffectCounts {
+    pub extra_turns: usize,
+    pub additional_combats: usize,
+    pub additional_steps: usize,
+    pub delayed_triggers: usize,
+    pub pending_turn_controls: usize,
+    pub skip_turns: usize,
+    pub skip_steps: usize,
+    pub regeneration_shields: usize,
+    pub damage_exile_until_cleanup: usize,
+    pub granted_flashback: usize,
+    pub card_play_permissions: usize,
+    pub combat_requirements: usize,
+    pub phased_permanents: usize,
+    pub delayed_exiled_spells: usize,
+    pub untap_locks: usize,
+    pub skip_next_controller_untap: usize,
+    pub turn_preventions: usize,
+    pub damage_multipliers: usize,
+    pub unpreventable_damage_rules: usize,
+}
 /// Permission to play an exact card from a specified zone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CardPlayPermission {
@@ -6496,6 +6519,53 @@ impl EffectWindow {
     #[must_use]
     pub fn temporary_rules_count(&self) -> usize {
         self.temporary_rules.len()
+    }
+    /// Read-only counts of auxiliary turn/combat/delayed/permission effects tracked by this window.
+    #[must_use]
+    pub fn auxiliary_effect_counts(&self) -> AuxiliaryEffectCounts {
+        AuxiliaryEffectCounts {
+            extra_turns: self.extra_turns.len(),
+            additional_combats: self.additional_combats + self.additional_combats_no_main,
+            additional_steps: self.additional_steps.len(),
+            delayed_triggers: self.triggers.delayed_registrations_count(),
+            pending_turn_controls: self.pending_turn_controls.len()
+                + usize::from(self.active_turn_controller.is_some()),
+            skip_turns: self
+                .skip_turns_remaining
+                .values()
+                .copied()
+                .map(usize::from)
+                .sum(),
+            skip_steps: self
+                .skip_steps_remaining
+                .values()
+                .copied()
+                .map(usize::from)
+                .sum(),
+            regeneration_shields: self.regeneration_shields.values().map(BTreeSet::len).sum(),
+            damage_exile_until_cleanup: self
+                .damage_exile_until_cleanup
+                .values()
+                .map(BTreeSet::len)
+                .sum(),
+            granted_flashback: self.granted_flashback.len() + self.granted_flashback_costs.len(),
+            card_play_permissions: self.card_play_permissions.len(),
+            combat_requirements: self.must_block_this_turn.len()
+                + self.must_be_blocked_this_turn.len()
+                + self.creatures_required_to_attack.len()
+                + usize::from(self.turn_attacking_chooser.is_some())
+                + usize::from(self.turn_blocking_chooser.is_some())
+                + usize::from(self.turn_camouflage_blockers),
+            phased_permanents: self.phased_permanents().count(),
+            delayed_exiled_spells: self.delayed_exiled_spells.len(),
+            untap_locks: self.untap_locks.len(),
+            skip_next_controller_untap: self.skip_next_controller_untap.len(),
+            turn_preventions: self.damage_state.turn_preventions.len(),
+            damage_multipliers: self.damage_state.multipliers().count(),
+            unpreventable_damage_rules: usize::from(
+                self.damage_state.prevention_disallowed_this_turn,
+            ) + self.damage_state.unpreventable_sources_this_turn.len(),
+        }
     }
     /// External match-coordinator metadata: whether winning the current game also wins the match (`Snap Judgment`).
     #[must_use]
