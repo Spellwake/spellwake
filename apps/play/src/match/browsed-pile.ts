@@ -9,6 +9,7 @@ export type StackBrowserCard = {
   object: PlayerObject | null;
   faceUp: boolean;
   playable?: boolean;
+  planarName?: string;
   /** A stack ability can have a public description without a visible source card. */
   fallbackTitle?: string | undefined;
   fallbackSubtitle?: string | undefined;
@@ -23,7 +24,7 @@ export type SharedPile = {
 };
 type DisplayPile = { title: string; cards: readonly StackBrowserCard[]; shared?: SharedPile };
 export type BrowsedPile =
-  { zone: "library" | "graveyard" | "exile"; seatId: string; back?: string | undefined } | DisplayPile;
+  { zone: "library" | "graveyard" | "exile" | "planar"; seatId: string; back?: string | undefined } | DisplayPile;
 
 function fromObject(
   object: PlayerObject,
@@ -69,6 +70,16 @@ export function browsePile(
     return { title: pile.title, cards };
   }
   const { seatId, zone } = pile;
+  if (zone === "planar") {
+    // Departed planes have public names but no playable object handles.
+    return {
+      title: "Planar discard",
+      cards: (snapshot.planechase?.departed ?? []).map((name, index) => ({
+        id: `planar:${index}:${name}`, faceUp: true, object: null, planarName: name,
+        fallbackTitle: name,
+      })).reverse(),
+    };
+  }
   const name = seatNames.get(seatId);
   const title =
     !spectating && seatId === snapshot.viewerSeatId

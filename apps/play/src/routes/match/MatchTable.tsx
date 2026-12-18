@@ -37,7 +37,7 @@ import {
 } from "@spellwake/rank-emblem";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
-import { planarPrint, visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
 import {
   CARD_RATIO,
@@ -420,7 +420,7 @@ export function MatchTable({
   onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard" | "exile", seatId: string, back?: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile" | "planar", seatId: string, back?: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
@@ -953,7 +953,6 @@ export function MatchTable({
         ? faceDownScryfallUrl(object?.faceDown)
         : undefined;
       const faceUrl = placement.roleCard ? role?.url :
-        placement.departedName ? planarPrint(placement.departedName)?.url ?? undefined :
         object && kind !== "back" && kind !== "library" && !isFaceDownPermanent
           ? faceOf(object)
           : undefined;
@@ -989,8 +988,6 @@ export function MatchTable({
         faceDownOverlayUrl,
         fallback: placement.roleCard && role
           ? { name: role.name, typeLine: role.typeLine, rulesText: role.oracleText }
-          : placement.departedName
-          ? { name: placement.departedName, typeLine: "Planechase", rulesText: "" }
           : printed
           ? {
               name: printed.name,
@@ -1225,7 +1222,6 @@ export function MatchTable({
   }, [hoverHandle]);
   const reading = hoverSource && readingKey === hoverHandle ? visibleObject(hoverSource) : null;
   const hoverUrl = !hoverSource || readingKey !== hoverHandle ? undefined
-    : hoverSource.departedName ? planarPrint(hoverSource.departedName)?.url
     : reading?.identity.kind === "known" ? faceOf(reading) : undefined;
   const hoverRect = hoverHandle && latestProjected.get(hoverHandle);
   const previewWidth = hoverSource?.planar
@@ -1290,7 +1286,7 @@ export function MatchTable({
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
     const label = placement.roleCard ? `${role?.name}, Kingdoms role. ${role?.oracleText}`
       : placement.planar === "active" ? `${name}, active planar card. ${planechase?.deckSize} in planar deck`
-      : placement.departedName ? `${placement.departedName}, ${placement.count} departed planar cards` : pile
+      : placement.planar === "departed" ? `Planar discard, ${placement.count} cards` : pile
       ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
       : zone === "exile"
         ? `${name}, ${mine ? "playable from exile" : "in exile"}`
@@ -1491,6 +1487,11 @@ export function MatchTable({
             }
           }}
           onClick={(event) => {
+            if (placement.planar === "departed") {
+              setHoveredKey(null);
+              onPile("planar", placement.seatId);
+              return;
+            }
             if (placement.roleCard || placement.planar) {
               setHoveredKey(placement.key);
               if (placement.planar) setReadingKey(placement.key);

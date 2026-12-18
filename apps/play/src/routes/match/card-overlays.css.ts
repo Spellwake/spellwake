@@ -393,6 +393,30 @@ export const fanEmpty = style({
   pointerEvents: "none",
 });
 
+export const fanPlane = style({
+  position: "absolute",
+  left: "50%",
+  top: "50%",
+  width: "calc(100% * 63 / 88)",
+  height: "calc(100% * 88 / 63)",
+  transform: "translate(-50%, -50%) rotate(90deg)",
+  pointerEvents: "none",
+});
+
+export const fanPlaneInspect = style({
+  position: "absolute",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%, -50%)",
+  width: "min(92vw, 98dvh, 960px)",
+  aspectRatio: "88 / 63",
+  background: "transparent",
+  border: 0,
+  overflow: "hidden",
+  borderRadius: "3% / 4.2%",
+  cursor: "zoom-out",
+});
+
 export const fanAbility = style({
   ...navigationGlass,
   position: "absolute",

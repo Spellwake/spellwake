@@ -1,4 +1,4 @@
-import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { planarPrint, visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { MatchCardFace } from "./MatchCardFace";
 import { useAccountSummary } from "../../data/account";
 import {
@@ -103,6 +103,7 @@ function OpenPile({
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const id = useId();
   const count = cards.length;
+  const landscape = !!cards[0]?.planarName;
   const cursor = Math.min(position.cursor, count - 1);
   const current = cards[cursor];
   const abilityTitle =
@@ -116,7 +117,9 @@ function OpenPile({
   const first = Math.min(position.first, lastStart);
   const center = first + 3;
   const { width, height } = bounds;
-  const cardWidth = long
+  const cardWidth = landscape
+    ? Math.min(510, height * .56, width * .92 / (1.28 + .6 * Math.min(6, count - 1)))
+    : long
     ? Math.min(310, height * 0.25, width * 0.33)
     : Math.min(
         342,
@@ -293,7 +296,11 @@ function OpenPile({
         </button>
       </div>
       {abilityTitle ? (
-        <button type="button" className={s.fanAbility} onClick={back}>
+        current?.planarName && planarPrint(current.planarName)?.url ? (
+          <button type="button" className={s.fanPlaneInspect} onClick={back}>
+            <img className={s.fanPlane} alt={abilityTitle} src={planarPrint(current.planarName)?.url ?? undefined} />
+          </button>
+        ) : <button type="button" className={s.fanAbility} onClick={back}>
           <strong>{abilityTitle}</strong>
           {current?.fallbackSubtitle}
         </button>
@@ -356,6 +363,7 @@ function OpenPile({
                   stride,
                   event.clientX - bounds.left - bounds.width / 2,
                   event.clientY - bounds.top - bounds.height / 2,
+                  landscape,
                 );
                 if (index !== null && cards[index]?.faceUp) select(index);
                 else if (
@@ -406,7 +414,7 @@ function OpenPile({
                   : null;
               const label =
                 known?.name ?? (card.faceUp ? card.fallbackTitle : undefined);
-              const image = visible ? faceOf(visible) : undefined;
+              const image = visible ? faceOf(visible) : card.planarName ? planarPrint(card.planarName)?.url : undefined;
               const slot = pileSlot(pose, count, cardWidth, stride);
               const tilt = active ? 0 : slot.angle;
               const lift = active ? -0.114 * cardWidth : slot.y;
@@ -428,6 +436,7 @@ function OpenPile({
                   aria-setsize={count}
                   style={{
                     width: cardWidth,
+                    aspectRatio: landscape ? "88 / 63" : undefined,
                     zIndex: active ? count + 1 : pose.depth,
                     transform: `translate(-50%, -50%) translate3d(${slot.x}px,${lift}px,0) rotate(${tilt}rad) scale(${scale})`,
                   }}
@@ -438,6 +447,8 @@ function OpenPile({
                     ) : (
                       <ObjectBack appearance={card.object ? appearances?.get(card.object.ownerSeatId) : undefined} />
                     )
+                  ) : image && landscape ? (
+                    <img src={image} alt={label} draggable={false} className={s.fanPlane} />
                   ) : image ? (
                     <MatchCardFace
                       url={image}

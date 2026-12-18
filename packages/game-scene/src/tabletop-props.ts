@@ -1,4 +1,4 @@
-import { d20Radius } from "./table-dice-layout";
+import { d6HalfSize, d20Radius } from "./table-dice-layout";
 import * as THREE from "three";
 import {
   ALL_COSMETIC_DICE_3D_SPECS,
@@ -174,7 +174,7 @@ export class TabletopPropsRig {
       includeCoin: true,
       includePolyhedralSet: true,
       d20Radius,
-      d6HalfSize: 0.34,
+      d6HalfSize,
       coinRadius: 0.46,
       includeLights: false,
       fastTabletop: true,

@@ -690,14 +690,22 @@ describe("viewer fan", () => {
     expect(seatBoard(game, seat).command).toEqual([commander]);
     const { placements, planarDie } = layoutTable(game, { kind: "overview" }, stage);
     const piles = placements.filter(p => p.planar);
-    expect(piles.map(p => p.object)).toEqual([...planar, null]);
-    expect(piles[0]).toMatchObject({ zone: "pile", count: 38, rotate: 90, x: stage.width / 2 });
-    expect(piles[1]).toMatchObject({ zone: "pile", count: 1, rotate: 90 });
-    expect(piles[2]).toMatchObject({ departedName: "Krosa", count: 2 });
-    expect(piles[2]!.x).toBeLessThan(piles[0]!.x);
+    expect(piles.map(p => p.object)).toEqual([null, ...planar]);
+    expect(piles[1]).toMatchObject({ zone: "pile", count: 38, rotate: 90, x: stage.width / 2 });
+    expect(piles[2]).toMatchObject({ zone: "pile", count: 1, rotate: 90 });
+    expect(piles[0]).toMatchObject({ kind: "exile", planar: "departed", count: 2 });
+    expect(piles[0]!.x).toBeLessThan(piles[1]!.x);
+    expect(piles[1]!.x - piles[0]!.x).toBeLessThan(piles[1]!.width);
+    const single = { ...game, visibleObjects: game.visibleObjects.filter(o => o !== planar[1]) };
+    const activeX = (width: number) => layoutTable(single, view,
+      { width, height: stage.height }).placements.find(p => p.planar === "active")!.x;
+    expect(layoutTable(single, { kind: "overview" }, stage).placements
+      .find(p => p.planar === "active")!.x).toBe(stage.width / 2);
+    expect(activeX(stage.width)).toBeGreaterThan(stage.width / 2);
+    expect(activeX(480)).toBe(240);
     const reversed = layoutTable({ ...game, visibleObjects: [...game.visibleObjects].reverse() }, view, stage);
-    expect(reversed.placements.filter(p => p.planar).map(p => p.object)).toEqual([...planar, null]);
-    expect(planarDie!.x).toBeGreaterThan(piles[1]!.x + piles[1]!.width);
+    expect(reversed.placements.filter(p => p.planar).map(p => p.object)).toEqual([null, ...planar]);
+    expect(planarDie!.x).toBeGreaterThan(piles[2]!.x + piles[2]!.width);
     expect(layoutTable(testSnapshot, view, stage).planarDie).toBeUndefined();
   });
 

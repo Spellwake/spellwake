@@ -131,7 +131,6 @@ export interface Placement {
   roleCard?: true;
   /** Shared face-up piles use the same physical plates as a graveyard. */
   planar?: "active" | "departed";
-  departedName?: string;
   /** A physical row outside the opponent mat, independent of the local fan. */
   opponentFan?: boolean;
   /** Related permanents in inspection order, top first. */
@@ -748,7 +747,7 @@ function placeHand(
 }
 
 function placePlanarDeck(
-  snapshot: PlayerSnapshot, stage: Stage, placements: Placement[], centerX: number,
+  snapshot: PlayerSnapshot, stage: Stage, placements: Placement[], focusX: number | undefined,
 ) {
   const game = snapshot.planechase;
   if (!game) return;
@@ -764,46 +763,45 @@ function placePlanarDeck(
     ? card.identity.characteristics.name : "";
   active.sort((a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0);
   const departed = game.departed ?? [];
-  const last = departed.at(-1);
   const unit = stage.height / 32;
   const y = stage.height / 2;
-  // Reserve space for the last plane even before the first walk. Keep the
-  // active plane in the middle and move the group together around crowded rows.
+  // Reserve the discard recess before the first walk so the deck stays put.
   const width = unit * Math.min(2.35, 13 / ((active.length + 1) * CARD_RATIO + 1.6));
   const pitch = width * (CARD_RATIO + .12);
-  const dieOffset = (active.length - 1) * pitch + width * 1.23;
-  const left = pitch + width * CARD_RATIO / 2;
-  const right = dieOffset + width * .46;
+  const dieOffset = (active.length - 1) * pitch + width * CARD_RATIO / 2 + unit * .8;
+  const exposed = width * .58;
+  const left = exposed + width * CARD_RATIO / 2;
+  const right = dieOffset + unit * .55;
   const clearance = (x: number) => placements.filter(c =>
     c.zone === "battlefield" && Math.abs(c.y - y) < (width + c.width * CARD_RATIO) / 2 &&
     c.x + c.width * CARD_RATIO / 2 > x - left &&
     c.x - c.width * CARD_RATIO / 2 < x + right).length;
-  let x = centerX;
-  let overlap = clearance(x);
-  for (const sign of [-1, 1]) {
-    const side = centerX + sign * 9.7 * unit + (sign < 0 ? left : -right);
-    const collisions = clearance(side);
-    if (collisions < overlap) {
-      x = side;
-      overlap = collisions;
-    }
-  }
+  // Use the right edge of the focused mat when there is room. Keep
+  // narrow screens and multi-plane encounters in the middle lane.
+  const edge = unit * 9.7;
+  const centerX = focusX ?? stage.width / 2;
+  const positions = focusX !== undefined && stage.width >= stage.height * 1.2 && active.length === 1
+    ? [centerX + edge - right, centerX - edge + left, centerX]
+    : [centerX];
+  const x = positions.reduce((best, candidate) =>
+    clearance(candidate) < clearance(best) ? candidate : best);
   const base = { seatId: snapshot.viewerSeatId, kind: "graveyard", zone: "pile", y,
     width, rotate: 90 } as const;
+  // Like exile under a graveyard, only the exposed lip accepts clicks.
+  if (departed.length) placements.push({
+    ...base, kind: "exile", key: "plane:departed", planar: "departed", object: null,
+    x: x - exposed, count: departed.length, order: placements.length,
+  });
   active.forEach((object, index) => placements.push({
     ...base, key: "plane:" + index, planar: "active", object, x: x + pitch * index,
     count: index ? 1 : Math.max(1, game.deckSize - departed.length + 1),
     order: placements.length,
   }));
-  if (last) placements.push({
-    ...base, key: "plane:departed", planar: "departed", object: null, departedName: last,
-    x: x - pitch, count: departed.length, order: placements.length,
-  });
-  return { x: x + dieOffset, y, width: width * .7 };
+  return { x: x + dieOffset, y };
 }
 
 export interface TableLayout {
-  planarDie?: { x: number; y: number; width: number } | undefined;
+  planarDie?: { x: number; y: number } | undefined;
   placements: Placement[];
   roomReversed: boolean;
   handOrder: HandOrder | undefined;
@@ -1006,9 +1004,9 @@ export function layoutTable(
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
   }
 
-  const focusX = view.kind === "seat" && seats.length > 2
+  const focusX = view.kind === "seat"
     ? playmats.find(mat => mat.seatId === view.seatId)?.x : undefined;
-  const planarDie = placePlanarDeck(snapshot, stage, placements, focusX ?? stage.width / 2);
+  const planarDie = placePlanarDeck(snapshot, stage, placements, focusX);
   const viewer = boards.get(snapshot.viewerSeatId);
   const handOrder = viewer
     ? arrangeHand(viewer, snapshot.basis.gameId, previousHand)

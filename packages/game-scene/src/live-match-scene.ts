@@ -110,6 +110,7 @@ import {
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
 import { specialtyFinish, specialtyMaterial } from "./specialty-sleeve";
+import { d6HalfSize } from "./table-dice-layout";
 import { tablePlanarDie, type PlanarOutcome } from "./planar-die";
 import {
   TabletopPropsRig,
@@ -269,7 +270,7 @@ export type LiveMatchCosmeticsUpdate = {
 
 export type LiveMatchSceneState = {
   planarDie?: {
-    x: number; y: number; width: number; key: string;
+    x: number; y: number; key: string;
     outcome: PlanarOutcome | null; index: number;
   } | undefined;
   stage: { width: number; height: number };
@@ -2443,8 +2444,8 @@ export function mountLiveMatchScene(
         planar = tablePlanarDie(scheduleRender);
         boardGroup.add(planar.pivot);
       }
-      const { x, z, scale } = stageToTableWorld(die.x, die.y, die.width, state.stage);
-      planar.sync(x, z, scale * SLEEVE_WIDTH / 2, die.key, die.outcome, die.index, fastMode, reducedMotion);
+      const { x, z } = stageToTableWorld(die.x, die.y, 0, state.stage);
+      planar.sync(x, z, d6HalfSize, die.key, die.outcome, die.index, fastMode, reducedMotion);
     } else if (planar) {
       planar.dispose();
       planar = undefined;
