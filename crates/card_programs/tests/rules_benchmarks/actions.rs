@@ -7049,14 +7049,7 @@ impl BenchmarkSession {
                                 attacker_aliases.push(s.to_owned());
                             }
                         } else if let Some(obj) = av.as_object() {
-                            if let Some(s) = obj
-                                .get("attacker")
-                                .or_else(|| obj.get("object"))
-                                .and_then(Value::as_str)
-                                && !attacker_aliases.iter().any(|a| a == s)
-                            {
-                                attacker_aliases.push(s.to_owned());
-                            }
+                            let mut obj_target: Option<String> = None;
                             if let Some(tv) = obj.get("target").or_else(|| obj.get("defender")) {
                                 if let Some(t) = tv.as_str() {
                                     if self.strict_mode
@@ -7067,6 +7060,7 @@ impl BenchmarkSession {
                                             "strict mode: attackers target '{t}' is not a declared player or object"
                                         ));
                                     }
+                                    obj_target = Some(t.to_owned());
                                     if inferred_defender_str.is_none() {
                                         inferred_defender_str = Some(t.to_owned());
                                     }
@@ -7075,6 +7069,36 @@ impl BenchmarkSession {
                                         "strict mode: attackers target must be a string, got {tv}"
                                     ));
                                 }
+                            }
+                            if let Some(av_field) =
+                                obj.get("attacker").or_else(|| obj.get("object"))
+                            {
+                                if let Some(s) = av_field.as_str() {
+                                    let entry = match obj_target {
+                                        Some(ref t) => format!("{s}->{t}"),
+                                        None => s.to_owned(),
+                                    };
+                                    let dup = attacker_aliases.iter().any(|a| {
+                                        a.split_once("->").map_or(a.as_str(), |(lhs, _)| lhs) == s
+                                    });
+                                    if dup {
+                                        if self.strict_mode {
+                                            return Err(format!(
+                                                "strict mode: duplicate attacker '{s}' in declaration"
+                                            ));
+                                        }
+                                    } else {
+                                        attacker_aliases.push(entry);
+                                    }
+                                } else if self.strict_mode {
+                                    return Err(format!(
+                                        "strict mode: attacker alias must be a string, got {av_field}"
+                                    ));
+                                }
+                            } else if self.strict_mode {
+                                return Err(format!(
+                                    "strict mode: attacker object entry missing 'attacker'/'object': {av}"
+                                ));
                             }
                         }
                     }
@@ -7188,11 +7212,22 @@ impl BenchmarkSession {
                         if let Some(&seat) = self.players.get(ds) {
                             (seat, None)
                         } else if let Ok(pw_obj) = self.object_of(ds) {
-                            (pw_obj.controller().unwrap_or(defender), Some(pw_obj.id()))
+                            (
+                                self.game
+                                    .execution()
+                                    .battle_protector(pw_obj.id())
+                                    .or_else(|| pw_obj.controller())
+                                    .unwrap_or(defender),
+                                Some(pw_obj.id()),
+                            )
+                        } else if self.strict_mode {
+                            return Err(format!(
+                                "strict mode: attacker '{att_alias}' target '{ds}' is not a declared player or object"
+                            ));
                         } else {
                             (defender, defending_pw)
                         }
-                    } else {
+                    } else if !self.strict_mode {
                         let att_low = att_alias.to_ascii_lowercase();
                         let per_att_seat = self.players.iter().find_map(|(pname, &seat)| {
                             let pl = pname.to_ascii_lowercase();
@@ -7206,6 +7241,8 @@ impl BenchmarkSession {
                         } else {
                             (defender, defending_pw)
                         }
+                    } else {
+                        (defender, defending_pw)
                     };
                     decls.push(AttackDeclaration {
                         attacker: att_id,

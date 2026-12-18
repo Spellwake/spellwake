@@ -1,0 +1,2838 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/collision-matrix-blink-phasing-theft-and-zone-locks",
+  "title": "Collision Matrix (Zones & Locks): Blink, Phasing, Control Theft, Solemnity, Grafdigger's Cage, Containment Priest, Torpor Orb, Pithing Needle, Collector Ouphe & Doubling Season",
+  "category": "zones-and-special-actions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "718.4",
+        "summary": "In every zone except the stack or the battlefield, and while on the stack or the battlefield when not cast as a prototyped spell, a prototype card has..."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down spells and face-down permanents have no characteristics other than those listed by the ability or rules that allowed the spell or permanent..."
+      },
+      {
+        "rule": "711.2",
+        "summary": "A level symbol is a keyword ability that represents a static ability. The level symbol includes either a range of numbers, indicated here as “N1-N2,”..."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Layer 2: Control-changing effects are applied."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "If a permanent phases out, its status changes to “phased out.” Except for rules and effects that specifically mention phased-out permanents, a..."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "The phasing event doesn’t actually cause a permanent to change zones or control, even though it’s treated as though it’s not on the battlefield and not..."
+      },
+      {
+        "rule": "702.26g",
+        "summary": "When a permanent phases out, any Auras, Equipment, or Fortifications attached to that permanent phase out at the same time. This alternate way of..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "122.6",
+        "summary": "Some spells and abilities refer to counters being put on an object. This refers to putting counters on that object while it’s on the battlefield and..."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability “This Saga enters with a lore counter on it.” This ability creates a replacement effect (see..."
+      },
+      {
+        "rule": "719.3a",
+        "summary": "“To solve — [Condition]” means “At the beginning of your end step, if [condition] and this Case is not solved, this Case becomes solved.”"
+      },
+      {
+        "rule": "719.3b",
+        "summary": "Solved is a designation a permanent can have. It has no rules meaning other than to act as a marker that spells and abilities can identify. Once a..."
+      },
+      {
+        "rule": "209.1",
+        "summary": "Each planeswalker card has a loyalty number printed in its lower right corner. This indicates its loyalty while it’s not on the battlefield, and it..."
+      },
+      {
+        "rule": "702.81a",
+        "summary": "Retrace is a static ability that functions while the card with retrace is in a player’s graveyard. “Retrace” means “You may cast this card from your..."
+      },
+      {
+        "rule": "702.128a",
+        "summary": "Embalm is an activated ability that functions while the card with embalm is in a graveyard. “Embalm [cost]” means “[Cost], Exile this card from your..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "702.163a",
+        "summary": "For Mirrodin! is a triggered ability. “For Mirrodin!” means “When this Equipment enters, create a 2/2 red Rebel creature token, then attach this..."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities trigger when a permanent enters the battlefield. These are written, “When [this object] enters, . . . “ or “Whenever a..."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "Once the steps described in 601.2a–h are completed, effects that modify the characteristics of the spell as it’s cast are applied, then the spell..."
+      },
+      {
+        "rule": "602.1",
+        "summary": "Activated abilities have a cost and an effect. They are written as “[Cost]: [Effect.] [Activation instructions (if any).]”"
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it meets all of the following criteria: it doesn’t require a target (see rule 115.6), it could add mana to a..."
+      },
+      {
+        "rule": "614.16",
+        "summary": "Some replacement effects apply “if an effect would create one or more tokens” or “if an effect would put one or more counters on a permanent.” These..."
+      },
+      {
+        "rule": "702.123a",
+        "summary": "Fabricate is a triggered ability. “Fabricate N” means “When this permanent enters, you may put N +1/+1 counters on it. If you don’t, create N 1/1..."
+      },
+      {
+        "rule": "701.46a",
+        "summary": "“Adapt N” means “If this permanent has no +1/+1 counters on it, put N +1/+1 counters on it.”"
+      },
+      {
+        "rule": "209.2",
+        "summary": "An activated ability with a loyalty symbol in its cost is a loyalty ability. Loyalty abilities follow special rules: A player may activate a loyalty..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Source #14 Combinatorial Mechanic Collision Matrix (Zones, Phasing & Lock Axis): Blink/Flicker, Teferi's Protection, Out of Time, Act of Treason, Solemnity, Grafdigger's Cage, Containment Priest, Torpor Orb, Pithing Needle, Collector Ouphe, and Doubling Season colliding with stateful mechanics.",
+    "scope_notes": "Milestone 5B Wave 4 Source #14 Combinatorial Mechanic Collision Matrix pack with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "phasing.indirect-phasing",
+    "replacements.counter-doubling",
+    "replacements.counter-prevention",
+    "replacements.entry-exile",
+    "restrictions.ability-locks",
+    "restrictions.graveyard-locks",
+    "zones.blink-identity-reset"
+  ],
+  "cards": {
+    "act_of_treason": {
+      "name": "Act of Treason",
+      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "aeromunculus": {
+      "name": "Aeromunculus",
+      "oracle_id": "a0cd19c1-9125-4627-83ba-d42c489b4e7d",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Creature — Homunculus Mutant",
+      "oracle_text": "Flying\n{2}{G}{U}: Adapt 1. (If this creature has no +1/+1 counters on it, put a +1/+1 counter on it.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "angel_of_invention": {
+      "name": "Angel of Invention",
+      "oracle_id": "28c7f2b6-ba67-4ccf-9e1b-99c89a9d1f72",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying, vigilance, lifelink\nFabricate 2 (When this creature enters, put two +1/+1 counters on it or create two 1/1 colorless Servo artifact creature tokens.)\nOther creatures you control get +1/+1.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "barbed_batterfist": {
+      "name": "Barbed Batterfist",
+      "oracle_id": "93c2b91d-7d4e-483c-a11f-4a525f881503",
+      "mana_cost": "{1}{R}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nEquipped creature gets +1/-1.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "case_of_the_crimson_pulse": {
+      "name": "Case of the Crimson Pulse",
+      "oracle_id": "955504bc-050a-42a2-b2e4-ab213183b2be",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment — Case",
+      "oracle_text": "When this Case enters, discard a card, then draw two cards.\nTo solve — You have no cards in hand. (If unsolved, solve at the beginning of your end step.)\nSolved — At the beginning of your upkeep, discard your hand, then draw two cards.",
+      "layout": "case"
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "collector_ouphe": {
+      "name": "Collector Ouphe",
+      "oracle_id": "0c4bc9ea-a5fd-4f44-96a1-5448eee228c4",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "Activated abilities of artifacts can't be activated.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "containment_priest": {
+      "name": "Containment Priest",
+      "oracle_id": "8a76a9b9-3127-45fe-b20f-a8f643276281",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "disenchant": {
+      "name": "Disenchant",
+      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "flame_jab": {
+      "name": "Flame Jab",
+      "oracle_id": "05eccdee-84f8-42d5-b79c-36d081656915",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Flame Jab deals 1 damage to any target.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "flicker_of_fate": {
+      "name": "Flicker of Fate",
+      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature or enchantment, then return it to the battlefield under its owner's control."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grafdiggers_cage": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "ikiral_outrider": {
+      "name": "Ikiral Outrider",
+      "oracle_id": "4c03e0db-ce26-41f6-a12c-861a919e52fb",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Level up {4} ({4}: Put a level counter on this. Level up only as a sorcery.)\nLEVEL 1-3\n2/6\nVigilance\nLEVEL 4+\n3/10\nVigilance",
+      "power": "1",
+      "toughness": "2",
+      "layout": "leveler"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "jace_beleren": {
+      "name": "Jace Beleren",
+      "oracle_id": "cc2b6e58-2d6f-495e-95f3-9496105c4cba",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+      "loyalty": "3"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "out_of_time": {
+      "name": "Out of Time",
+      "oracle_id": "8491de1e-dc37-4a89-b4f7-56a2c668f0fc",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, untap all creatures, then those creatures phase out until this enchantment leaves the battlefield. Put a time counter on this enchantment for each creature that phased out this way.\nVanishing (At the beginning of your upkeep, remove a time counter from this enchantment. When the last is removed, sacrifice it.)"
+    },
+    "phyrexian_fleshgorger": {
+      "name": "Phyrexian Fleshgorger",
+      "oracle_id": "d3a5a830-cd14-49da-9412-c50049c74c92",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Phyrexian Wurm",
+      "oracle_text": "Prototype {1}{B}{B} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nMenace, lifelink\nWard—Pay life equal to this creature's power.",
+      "power": "7",
+      "toughness": "5",
+      "layout": "prototype"
+    },
+    "pithing_needle": {
+      "name": "Pithing Needle",
+      "oracle_id": "a188fe7e-68de-4c7c-806c-bfe8fc7b44bf",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sacred_cat": {
+      "name": "Sacred Cat",
+      "oracle_id": "d85ea576-a794-44bf-b405-1f1c49477409",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "Lifelink\nEmbalm {W} ({W}, Exile this card from your graveyard: Create a token that's a copy of it, except it's a white Zombie Cat with no mana cost. Embalm only as a sorcery.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "teferis_protection": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    },
+    "torpor_orb": {
+      "name": "Torpor Orb",
+      "oracle_id": "97326cad-b13c-4e52-82ce-850a39e5ff08",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures entering don't cause abilities to trigger."
+    },
+    "urzas_saga": {
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "mana_cost": "",
+      "type_line": "Enchantment Land — Urza's Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
+      "layout": "saga"
+    },
+    "wall_of_omens": {
+      "name": "Wall of Omens",
+      "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Wall",
+      "oracle_text": "Defender\nWhen this creature enters, draw a card.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "willbender": {
+      "name": "Willbender",
+      "oracle_id": "0aae277e-e58e-4115-b5fd-0459451e17ec",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {1}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, change the target of target spell or ability with a single target.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "wretched_gryff": {
+      "name": "Wretched Gryff",
+      "oracle_id": "83d0c4bc-aab9-4c14-a7dc-a344fcce4fea",
+      "mana_cost": "{7}",
+      "type_line": "Creature — Eldrazi Hippogriff",
+      "oracle_text": "Emerge {5}{U} (You may cast this spell by sacrificing a creature and paying the emerge cost reduced by that creature's mana value.)\nWhen you cast this spell, draw a card.\nFlying",
+      "power": "3",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "cm-cloudshift-x-prototype-returns-full-size-7-5",
+      "name": "Collision Matrix: Cloudshifting a prototyped 3/3 Phyrexian Fleshgorger returns it as a full-size colorless 7/5",
+      "summary": "Under CR 400.7 and CR 718.4, exiling and returning a prototyped creature returns it with its full non-prototype 7/5 colorless characteristics.",
+      "rules": [
+        "400.7",
+        "718.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gorger",
+            "card": "phyrexian_fleshgorger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gorger",
+            "ability": "prototype",
+            "description": "A casts Phyrexian Fleshgorger as a 3/3 prototype."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve prototyped Fleshgorger."
+          },
+          "checkpoint": {
+            "id": "prototype-3-3-before-blink",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "gorger",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "gorger",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shift",
+            "target": "gorger",
+            "description": "A casts Cloudshift on prototyped Fleshgorger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "post-blink-full-7-5-colorless",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gorger",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "gorger",
+                "power": 7,
+                "toughness": 5
+              },
+              {
+                "kind": "object-colors",
+                "object": "gorger",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blink-x-prototype-718-4",
+          "description": "Blinking a prototyped permanent returns it as a new object with its normal full-sized characteristics.",
+          "rules": [
+            "400.7",
+            "718.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-cloudshift-x-morph-returns-face-up",
+      "name": "Collision Matrix: Cloudshifting a face-down Morph Willbender returns it face up as a 1/2",
+      "summary": "Exiling a face-down 2/2 Morph permanent and returning it via Cloudshift returns it face up with its printed 1/2 characteristics (CR 400.7, 708.2).",
+      "rules": [
+        "400.7",
+        "708.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wb",
+            "card": "willbender",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wb",
+            "alternative_cost": "morph",
+            "description": "A casts Willbender face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve face-down Willbender."
+          },
+          "checkpoint": {
+            "id": "morph-face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "wb",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "wb",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shift",
+            "target": "wb",
+            "description": "A casts Cloudshift on face-down Willbender."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "blink-returns-face-up-1-2",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "wb",
+                "face_down": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "wb",
+                "power": 1,
+                "toughness": 2
+              },
+              {
+                "kind": "object-name",
+                "object": "wb",
+                "name": "Willbender"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blink-x-morph-400-7",
+          "description": "Blinking a face-down permanent returns it face up as a new object.",
+          "rules": [
+            "400.7",
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-flicker-x-leveler-resets-level-counters",
+      "name": "Collision Matrix: Flicker of Fate resets a 4-level Ikiral Outrider back to 0 level counters and 1/2",
+      "summary": "Blinking Ikiral Outrider under CR 400.7 clears all 4 level counters, returning it as a base 1/2.",
+      "rules": [
+        "400.7",
+        "711.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ikiral",
+            "card": "ikiral_outrider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "level": 4
+            }
+          },
+          {
+            "alias": "flicker",
+            "card": "flicker_of_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flicker",
+            "target": "ikiral",
+            "description": "A casts Flicker of Fate on level-4 Ikiral Outrider."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Flicker of Fate."
+          },
+          "checkpoint": {
+            "id": "flicker-reset-leveler",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ikiral",
+                "counter": "level",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "ikiral",
+                "power": 1,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blink-resets-level-counters-400-7",
+          "description": "Blinking a leveler removes all level counters as it becomes a new object.",
+          "rules": [
+            "400.7",
+            "711.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-cloudshift-x-act-of-treason-keeps-stolen-creature-permanently",
+      "name": "Collision Matrix: Cloudshifting a creature stolen with Act of Treason returns it permanently under A's control past end step",
+      "summary": "A steals B's Grizzly Bears with Act of Treason, then Cloudshifts it; as a new object under A's control (CR 400.7), it does not return to B at end step.",
+      "rules": [
+        "400.7",
+        "613.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "act",
+            "card": "act_of_treason",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "act",
+            "target": "bears",
+            "description": "A casts Act of Treason on B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Act of Treason."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shift",
+            "target": "bears",
+            "description": "A casts Cloudshift on stolen Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance past cleanup to B's turn."
+          },
+          "checkpoint": {
+            "id": "cloudshift-kept-stolen-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cloudshift-x-theft-permanent-400-7",
+          "description": "Cloudshift returns the exiled card under its caster's control as a new object unaffected by Act of Treason's end-of-turn expiration.",
+          "rules": [
+            "400.7",
+            "613.1b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-teferis-protection-preserves-counters-and-tokens-across-phasing",
+      "name": "Collision Matrix: Teferi's Protection phases out permanents while preserving +1/+1 counters and tokens on phase-in",
+      "summary": "Unlike blink, phasing out via Teferi's Protection preserves Barbed Batterfist's Rebel token and Ikiral Outrider's level counters when they phase back in on A's next untap (CR 702.26d).",
+      "rules": [
+        "702.26b",
+        "702.26d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tp",
+            "card": "teferis_protection",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ikiral",
+            "card": "ikiral_outrider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "level": 4
+            }
+          },
+          {
+            "alias": "fist",
+            "card": "barbed_batterfist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fist",
+            "description": "A casts Barbed Batterfist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Barbed Batterfist creating Rebel token."
+          },
+          "bind_new_token": "rebel_token"
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tp",
+            "description": "A casts Teferi's Protection phasing out all controlled permanents."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Teferi's Protection."
+          },
+          "checkpoint": {
+            "id": "phased-out-state",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "ikiral",
+                "phased_out": true
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "rebel_token",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's next turn so permanents phase back in."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Verify counters and Rebel token survived phasing."
+          },
+          "checkpoint": {
+            "id": "phased-in-preserved",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "ikiral",
+                "phased_out": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "ikiral",
+                "counter": "level",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "ikiral",
+                "power": 3,
+                "toughness": 10
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "rebel_token",
+                "phased_out": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "rebel_token",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phasing-preserves-tokens-and-counters-702-26d",
+          "description": "Phasing out never causes zone changes, so tokens survive and counters remain intact on phase-in.",
+          "rules": [
+            "702.26b",
+            "702.26d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-out-of-time-indirectly-phases-out-attached-equipment-until-ltb",
+      "name": "Collision Matrix: Out of Time phases out creatures and indirectly phases out attached Barbed Batterfist until Out of Time leaves",
+      "summary": "Out of Time phases out the Rebel token and indirectly phases out attached Barbed Batterfist (CR 702.26g); Disenchanting Out of Time phases both back in attached.",
+      "rules": [
+        "702.26g",
+        "702.26b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fist",
+            "card": "barbed_batterfist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "oot",
+            "card": "out_of_time",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dis",
+            "card": "disenchant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bp1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bp2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bp3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fist",
+            "description": "A casts Barbed Batterfist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Barbed Batterfist creating Rebel token."
+          },
+          "bind_new_token": "rebel_token"
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to B's precombat main."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "oot",
+            "description": "B casts Out of Time."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Out of Time phasing out Rebel token and attached Barbed Batterfist."
+          },
+          "checkpoint": {
+            "id": "oot-phased-out-creature-and-equipment",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "rebel_token",
+                "phased_out": true
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "fist",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dis",
+            "target": "oot",
+            "description": "A casts Disenchant on Out of Time."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Disenchant so Rebel token and Batterfist phase back in."
+          },
+          "checkpoint": {
+            "id": "oot-ltb-phased-both-back-in",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oot",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "rebel_token",
+                "phased_out": false
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "fist",
+                "phased_out": false
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "fist",
+                "target": "rebel_token"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "out-of-time-indirect-phasing-702-26g",
+          "description": "Equipment attached to a phasing-out creature phases out indirectly with it and returns attached when it phases back in.",
+          "rules": [
+            "702.26g",
+            "702.26b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-solemnity-blocks-level-up-and-urzas-saga-lore-counters",
+      "name": "Collision Matrix: Solemnity prevents level counters on Ikiral Outrider and lore counters on Urza's Saga (which survives at 0 lore)",
+      "summary": "Under Solemnity, activating Level Up puts 0 level counters on Ikiral Outrider, and Urza's Saga enters with 0 lore counters without dying.",
+      "rules": [
+        "101.2",
+        "122.6",
+        "714.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ikiral",
+            "card": "ikiral_outrider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "saga",
+            "description": "A plays Urza's Saga under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ikiral",
+            "ability": "level up",
+            "description": "A activates Ikiral Outrider's Level Up under Solemnity."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Level Up."
+          },
+          "checkpoint": {
+            "id": "solemnity-prevented-both-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "saga",
+                "counter": "lore",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "ikiral",
+                "counter": "level",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "ikiral",
+                "power": 1,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "solemnity-blocks-level-and-lore-101-2",
+          "description": "Solemnity prevents counters on creatures and lands, leaving Urza's Saga alive at 0 lore counters.",
+          "rules": [
+            "101.2",
+            "122.6",
+            "714.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-solemnity-does-not-block-case-solved-designation",
+      "name": "Collision Matrix control: Solemnity does NOT prevent Case of the Crimson Pulse from becoming Solved (designation, not counter)",
+      "summary": "Solved is a designation (CR 719.3b), not a counter, so Case of the Crimson Pulse still solves at end step under Solemnity and triggers next upkeep.",
+      "rules": [
+        "719.3a",
+        "719.3b",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "POSTCOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "case_card",
+            "card": "case_of_the_crimson_pulse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Pass A's end step (Case solves under Solemnity) to B's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance back to A's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Resolve solved upkeep draw 2 + normal draw step draw 1."
+          },
+          "checkpoint": {
+            "id": "solemnity-allows-case-solved",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "solemnity-does-not-stop-solved-719-3b",
+          "description": "Solemnity prevents counters only and has no effect on the Solved designation.",
+          "rules": [
+            "719.3a",
+            "719.3b",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-solemnity-does-not-block-planeswalker-loyalty-counters",
+      "name": "Collision Matrix control: Solemnity does NOT prevent loyalty counters on Jace Beleren (planeswalkers not listed)",
+      "summary": "Solemnity covers artifacts, creatures, enchantments, lands, and players — NOT planeswalkers — so Jace Beleren enters with 3 loyalty and +2 reaches 5.",
+      "rules": [
+        "209.1",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "jace",
+            "card": "jace_beleren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "jace",
+            "description": "A casts Jace Beleren under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace Beleren."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jace",
+            "loyalty": "+2",
+            "description": "A activates Jace +2 under Solemnity."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace +2."
+          },
+          "checkpoint": {
+            "id": "jace-unaffected-by-solemnity",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counter": "loyalty",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "solemnity-ignores-planeswalkers-209-1",
+          "description": "Solemnity does not stop counters from being placed on planeswalkers.",
+          "rules": [
+            "209.1",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-grafdiggers-cage-blocks-retrace-from-graveyard",
+      "name": "Collision Matrix: Grafdigger's Cage prevents casting Flame Jab from graveyard via Retrace",
+      "summary": "Players can't cast spells from graveyards under Grafdigger's Cage, so casting Flame Jab via Retrace is rejected.",
+      "rules": [
+        "101.2",
+        "702.81a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cage",
+            "card": "grafdiggers_cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "jab",
+            "card": "flame_jab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "mtn",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "jab",
+            "target": "B",
+            "discard": "mtn",
+            "description": "A attempts to cast Flame Jab via Retrace under Grafdigger's Cage."
+          },
+          "checkpoint": {
+            "id": "cage-blocked-retrace",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "jab",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cage-blocks-retrace-101-2",
+          "description": "Grafdigger's Cage prohibits casting spells from graveyards, including via Retrace.",
+          "rules": [
+            "101.2",
+            "702.81a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-grafdiggers-cage-allows-embalm-activated-ability",
+      "name": "Collision Matrix control: Grafdigger's Cage does NOT stop Embalm because Embalm is an activated ability creating a token",
+      "summary": "Sacred Cat's Embalm activates from graveyard, exiles the card, and creates a token — neither casting a spell nor putting a creature card onto the battlefield — so it succeeds under Grafdigger's Cage.",
+      "rules": [
+        "702.128a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cage",
+            "card": "grafdiggers_cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cat",
+            "card": "sacred_cat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cat",
+            "ability": "embalm",
+            "description": "A activates Sacred Cat's Embalm under Grafdigger's Cage."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Embalm under Grafdigger's Cage."
+          },
+          "bind_new_token": "cat_token",
+          "checkpoint": {
+            "id": "cage-allows-embalm",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cat",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cat_token",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "cat_token",
+                "subtypes": [
+                  "Zombie",
+                  "Cat"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cage-allows-embalm-702-128a",
+          "description": "Grafdigger's Cage does not prevent activated abilities from graveyards that create creature tokens.",
+          "rules": [
+            "702.128a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-containment-priest-exiles-cloudshifted-creature",
+      "name": "Collision Matrix: Containment Priest exiles a Cloudshifted nontoken creature instead of returning it to the battlefield",
+      "summary": "When Cloudshift tries to return Grizzly Bears (a nontoken creature not cast), Containment Priest replaces its entry with exile (CR 614.1).",
+      "rules": [
+        "614.1a",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "priest",
+            "card": "containment_priest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shift",
+            "target": "bears",
+            "description": "A casts Cloudshift on Grizzly Bears with Containment Priest on board."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift (Containment Priest exiles returning Bears)."
+          },
+          "checkpoint": {
+            "id": "priest-exiled-blinked-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "containment-priest-exiles-blink-614-1a",
+          "description": "Containment Priest exiles any nontoken creature that would enter without being cast.",
+          "rules": [
+            "614.1a",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-containment-priest-allows-creature-tokens",
+      "name": "Collision Matrix control: Containment Priest does NOT exile creature tokens created by Barbed Batterfist",
+      "summary": "Containment Priest explicitly applies only to nontoken creatures, so Barbed Batterfist's Rebel token enters normally.",
+      "rules": [
+        "614.1a",
+        "702.163a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "priest",
+            "card": "containment_priest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fist",
+            "card": "barbed_batterfist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fist",
+            "description": "A casts Barbed Batterfist under Containment Priest."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Barbed Batterfist and For Mirrodin! trigger."
+          },
+          "bind_new_token": "rebel_token",
+          "checkpoint": {
+            "id": "priest-allows-rebel-token",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rebel_token",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "rebel_token",
+                "power": 3,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "containment-priest-ignores-tokens-614-1a",
+          "description": "Containment Priest never exiles entering creature tokens.",
+          "rules": [
+            "614.1a",
+            "702.163a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-torpor-orb-suppresses-wall-of-omens-etb-trigger",
+      "name": "Collision Matrix: Torpor Orb prevents Wall of Omens's ETB draw trigger from firing",
+      "summary": "Wall of Omens entering under Torpor Orb does not trigger its draw ability (CR 603.6a).",
+      "rules": [
+        "603.6a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wall",
+            "card": "wall_of_omens",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wall",
+            "description": "A casts Wall of Omens under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Wall of Omens."
+          },
+          "checkpoint": {
+            "id": "torpor-orb-blocked-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wall",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "torpor-orb-blocks-etb-603-6a",
+          "description": "Torpor Orb prevents creatures entering the battlefield from causing abilities to trigger.",
+          "rules": [
+            "603.6a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-torpor-orb-allows-wretched-gryff-cast-trigger",
+      "name": "Collision Matrix control: Torpor Orb does NOT suppress Wretched Gryff's on-cast draw trigger",
+      "summary": "On-cast triggers fire on the stack before entering the battlefield, so Wretched Gryff still draws 1 card under Torpor Orb.",
+      "rules": [
+        "603.6a",
+        "601.2i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gryff",
+            "card": "wretched_gryff",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gryff",
+            "description": "A casts Wretched Gryff under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve cast draw trigger and Wretched Gryff."
+          },
+          "checkpoint": {
+            "id": "torpor-orb-allowed-cast-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gryff",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "torpor-orb-ignores-cast-triggers-601-2i",
+          "description": "Torpor Orb does not suppress 'when you cast' triggered abilities.",
+          "rules": [
+            "603.6a",
+            "601.2i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-pithing-needle-blocks-level-up-but-not-mana-ability",
+      "name": "Collision Matrix: Pithing Needle naming Ikiral Outrider blocks Level Up, while naming Llanowar Elves does NOT block its mana ability",
+      "summary": "CR 602.1 & 605.1a: Pithing Needle stops non-mana activated abilities (Level Up) but explicitly exempts mana abilities (Llanowar Elves).",
+      "rules": [
+        "602.1",
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "needle1",
+            "card": "pithing_needle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "needle2",
+            "card": "pithing_needle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ikiral",
+            "card": "ikiral_outrider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "needle1",
+            "description": "B casts Pithing Needle 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "Ikiral Outrider",
+            "description": "B names Ikiral Outrider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "needle2",
+            "description": "B casts Pithing Needle 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "Llanowar Elves",
+            "description": "B names Llanowar Elves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's precombat main."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "elves",
+            "description": "A legally activates Llanowar Elves mana ability despite Pithing Needle."
+          },
+          "checkpoint": {
+            "id": "needle-allows-mana-ability",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "A taps Forest 1 for {G}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "A taps Forest 2 for {G}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f3",
+            "description": "A taps Forest 3 for {G}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ikiral",
+            "ability": "level up",
+            "description": "A attempts to activate Pithing-Needled Ikiral Outrider's Level Up with {4} in pool."
+          },
+          "checkpoint": {
+            "id": "needle-blocked-level-up",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-counters",
+                "object": "ikiral",
+                "counter": "level",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pithing-needle-mana-exemption-605-1a",
+          "description": "Pithing Needle blocks non-mana activated abilities while permitting mana abilities of named sources.",
+          "rules": [
+            "602.1",
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-collector-ouphe-blocks-sol-ring-mana-ability-not-elves",
+      "name": "Collision Matrix: Collector Ouphe shuts off Sol Ring's artifact mana ability while Llanowar Elves still produces {G}",
+      "summary": "Unlike Pithing Needle, Collector Ouphe has no mana-ability exemption for artifacts, blocking Sol Ring while leaving nonartifact Llanowar Elves functional.",
+      "rules": [
+        "101.2",
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ouphe",
+            "card": "collector_ouphe",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ring",
+            "description": "A attempts to tap Sol Ring under Collector Ouphe."
+          },
+          "checkpoint": {
+            "id": "ouphe-blocked-sol-ring",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "elves",
+            "description": "A taps nonartifact Llanowar Elves for {G}."
+          },
+          "checkpoint": {
+            "id": "ouphe-allows-elves",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "collector-ouphe-blocks-artifact-mana-101-2",
+          "description": "Collector Ouphe blocks all activated abilities of artifacts including mana abilities, but not nonartifact creatures.",
+          "rules": [
+            "101.2",
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-doubling-season-doubles-fabricate-tokens-and-adapt-counters",
+      "name": "Collision Matrix: Doubling Season doubles Angel of Invention's Fabricate 2 tokens (4 Servos) and Aeromunculus's Adapt 1 counters (2 +1/+1)",
+      "summary": "Under Doubling Season (CR 614.16), effect-created tokens and effect-placed counters are both doubled.",
+      "rules": [
+        "614.16",
+        "702.123a",
+        "701.46a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "G": 1,
+              "U": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ds",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "angel",
+            "card": "angel_of_invention",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "aero",
+            "card": "aeromunculus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "angel",
+            "description": "A casts Angel of Invention."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": false,
+            "description": "Choose tokens for Fabricate 2 under Doubling Season (4 Servos)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "aero",
+            "description": "A activates Aeromunculus's Adapt 1 under Doubling Season."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Adapt 1."
+          },
+          "checkpoint": {
+            "id": "doubling-season-4-servos-and-2-counters",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "aero",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "aero",
+                "power": 5,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "doubling-season-effects-doubled-614-16",
+          "description": "Doubling Season doubles tokens and counters created/placed by effects.",
+          "rules": [
+            "614.16",
+            "702.123a",
+            "701.46a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-doubling-season-doubles-jace-etb-loyalty-but-not-plus-cost",
+      "name": "Collision Matrix control: Doubling Season doubles Jace Beleren's ETB loyalty (3 -> 6) but NOT the +2 loyalty paid as an activation cost (6 + 2 = 8, not 10)",
+      "summary": "CR 614.16 & 209.2: Planeswalker entry loyalty is an effect (doubled 3 -> 6), whereas +2 is a cost (NOT doubled -> 8 total).",
+      "rules": [
+        "614.16",
+        "209.1",
+        "209.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ds",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "jace",
+            "card": "jace_beleren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "jace",
+            "description": "A casts Jace Beleren under Doubling Season."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace Beleren (enters with 6 loyalty)."
+          },
+          "checkpoint": {
+            "id": "jace-etb-doubled-to-6",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counter": "loyalty",
+                "count": 6
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jace",
+            "loyalty": "+2",
+            "description": "A activates Jace +2 (cost, NOT doubled)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace +2."
+          },
+          "checkpoint": {
+            "id": "jace-plus-cost-not-doubled-is-8",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counter": "loyalty",
+                "count": 8
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "doubling-season-etb-vs-loyalty-cost-614-16",
+          "description": "Doubling Season doubles planeswalker ETB loyalty counters (effect) but never doubles loyalty counters added as an activation cost.",
+          "rules": [
+            "614.16",
+            "209.1",
+            "209.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:40:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

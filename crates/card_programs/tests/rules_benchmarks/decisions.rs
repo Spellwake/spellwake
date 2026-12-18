@@ -4228,32 +4228,105 @@ impl BenchmarkSession {
                                 }
                             }
                         }
-                        let mut combined_text = String::new();
-                        if let Some(h) = self.last_step_hint.as_ref() {
-                            combined_text.push_str(&h.description);
-                            combined_text.push(' ');
-                        }
-                        if let Some(h) = hint {
-                            combined_text.push_str(&h.description);
-                        }
-                        // Extract single-quoted creature types in written order (e.g. "changing 'Rogue' to 'Elf'").
-                        let mut quoted_types = Vec::new();
-                        let mut rest = combined_text.as_str();
-                        while let Some(start) = rest.find('\'') {
-                            let after = &rest[start + 1..];
-                            let Some(end) = after.find('\'') else {
-                                break;
-                            };
-                            let token = &after[..end];
-                            if let Some(tid) = vocab.resolve_label(token)
-                                && (allowed.is_empty() || allowed.contains(&tid))
-                            {
-                                quoted_types.push(tid);
+                        let pair_raw = hint
+                            .and_then(|h| h.choice.as_deref())
+                            .or_else(|| {
+                                self.last_step_hint
+                                    .as_ref()
+                                    .and_then(|h| h.choice.as_deref())
+                            })
+                            .and_then(|raw| raw.split_once("->"));
+                        if let Some((from_s, to_s)) = pair_raw {
+                            if self.strict_mode && self.creature_type_prompt_idx > 1 {
+                                return Err(format!(
+                                    "strict mode: unexpected extra CreatureType prompt (index {}) for pair '{}->{}'",
+                                    self.creature_type_prompt_idx, from_s, to_s
+                                ));
                             }
-                            rest = &after[end + 1..];
-                        }
-                        let picked =
-                            if let Some(&tid) = quoted_types.get(self.creature_type_prompt_idx) {
+                            let part = if self.creature_type_prompt_idx == 0 {
+                                from_s.trim()
+                            } else {
+                                to_s.trim()
+                            };
+                            match vocab.resolve_label(part) {
+                                Some(tid) if allowed.is_empty() || allowed.contains(&tid) => {
+                                    self.creature_type_prompt_idx += 1;
+                                    PromptChoiceReply::CreatureType(tid)
+                                }
+                                _ if self.strict_mode => {
+                                    return Err(format!(
+                                        "strict mode: invalid or disallowed creature type '{part}' in pair '{from_s}->{to_s}'"
+                                    ));
+                                }
+                                _ => {
+                                    let cid = allowed
+                                        .first()
+                                        .copied()
+                                        .or_else(|| {
+                                            vocab
+                                                .members()
+                                                .first()
+                                                .and_then(|m| vocab.resolve_label(m))
+                                        })
+                                        .expect("non-empty creature vocabulary");
+                                    PromptChoiceReply::CreatureType(cid)
+                                }
+                            }
+                        } else if self.strict_mode {
+                            let single_raw = self
+                                .last_step_hint
+                                .as_ref()
+                                .and_then(|h| h.chosen_type.as_deref())
+                                .or_else(|| hint.and_then(|h| h.choice.as_deref()))
+                                .or_else(|| {
+                                    self.last_step_hint
+                                        .as_ref()
+                                        .and_then(|h| h.choice.as_deref())
+                                });
+                            let Some(raw) = single_raw else {
+                                return Err(
+                                    "strict mode: CreatureType prompt requires explicit chosen_type or choice"
+                                        .to_owned(),
+                                );
+                            };
+                            match vocab.resolve_label(raw.trim()) {
+                                Some(tid) if allowed.is_empty() || allowed.contains(&tid) => {
+                                    PromptChoiceReply::CreatureType(tid)
+                                }
+                                _ => {
+                                    return Err(format!(
+                                        "strict mode: invalid or disallowed creature type '{raw}'"
+                                    ));
+                                }
+                            }
+                        } else {
+                            let mut combined_text = String::new();
+                            if let Some(h) = self.last_step_hint.as_ref() {
+                                combined_text.push_str(&h.description);
+                                combined_text.push(' ');
+                            }
+                            if let Some(h) = hint {
+                                combined_text.push_str(&h.description);
+                            }
+                            // Extract single-quoted creature types in written order (e.g. "changing 'Rogue' to 'Elf'").
+                            let mut quoted_types = Vec::new();
+                            let mut rest = combined_text.as_str();
+                            while let Some(start) = rest.find('\'') {
+                                let after = &rest[start + 1..];
+                                let Some(end) = after.find('\'') else {
+                                    break;
+                                };
+                                let token = &after[..end];
+                                if let Some(tid) = vocab.resolve_label(token)
+                                    && (allowed.is_empty() || allowed.contains(&tid))
+                                {
+                                    quoted_types.push(tid);
+                                }
+                                rest = &after[end + 1..];
+                            }
+                            let picked = if let Some(&tid) =
+                                quoted_types.get(self.creature_type_prompt_idx)
+                            {
                                 self.creature_type_prompt_idx += 1;
                                 Some(tid)
                             } else {
@@ -4270,33 +4343,101 @@ impl BenchmarkSession {
                                 }
                                 found
                             };
-                        let cid = picked
-                            .or_else(|| allowed.first().copied())
-                            .or_else(|| {
-                                vocab.members().first().and_then(|m| vocab.resolve_label(m))
-                            })
-                            .expect("non-empty creature vocabulary");
-                        PromptChoiceReply::CreatureType(cid)
+                            let cid = picked
+                                .or_else(|| allowed.first().copied())
+                                .or_else(|| {
+                                    vocab.members().first().and_then(|m| vocab.resolve_label(m))
+                                })
+                                .expect("non-empty creature vocabulary");
+                            PromptChoiceReply::CreatureType(cid)
+                        }
                     }
                     ResolvedPromptDomain::BasicLandType { allowed } => {
-                        let explicit_lt = hint
-                            .and_then(|h| h.chosen_type.as_deref())
+                        let parse_lt = |raw: &str| match raw.trim().to_ascii_lowercase().as_str() {
+                            "plains" => Some(LandType::Plains),
+                            "island" => Some(LandType::Island),
+                            "swamp" => Some(LandType::Swamp),
+                            "mountain" => Some(LandType::Mountain),
+                            "forest" => Some(LandType::Forest),
+                            _ => None,
+                        };
+                        let pair_raw = hint
+                            .and_then(|h| h.choice.as_deref())
                             .or_else(|| {
                                 self.last_step_hint
                                     .as_ref()
+                                    .and_then(|h| h.choice.as_deref())
+                            })
+                            .and_then(|raw| raw.split_once("->"));
+                        let explicit_raw =
+                            hint.and_then(|h| h.chosen_type.as_deref()).or_else(|| {
+                                self.last_step_hint
+                                    .as_ref()
                                     .and_then(|h| h.chosen_type.as_deref())
-                            })
-                            .and_then(|raw| match raw.trim().to_ascii_lowercase().as_str() {
-                                "plains" => Some(LandType::Plains),
-                                "island" => Some(LandType::Island),
-                                "swamp" => Some(LandType::Swamp),
-                                "mountain" => Some(LandType::Mountain),
-                                "forest" => Some(LandType::Forest),
-                                _ => None,
-                            })
-                            .filter(|lt| allowed.contains(lt));
-                        if let Some(lt) = explicit_lt {
-                            PromptChoiceReply::BasicLandType(lt)
+                            });
+                        if let Some((from_s, to_s)) = pair_raw {
+                            if self.strict_mode && self.creature_type_prompt_idx > 1 {
+                                return Err(format!(
+                                    "strict mode: unexpected extra BasicLandType prompt (index {}) for pair '{}->{}'",
+                                    self.creature_type_prompt_idx, from_s, to_s
+                                ));
+                            }
+                            let part = if self.creature_type_prompt_idx == 0 {
+                                from_s
+                            } else {
+                                to_s
+                            };
+                            match parse_lt(part) {
+                                Some(lt) if allowed.contains(&lt) => {
+                                    self.creature_type_prompt_idx += 1;
+                                    PromptChoiceReply::BasicLandType(lt)
+                                }
+                                _ if self.strict_mode => {
+                                    return Err(format!(
+                                        "strict mode: invalid or disallowed basic land type '{part}' in pair '{from_s}->{to_s}'"
+                                    ));
+                                }
+                                _ => PromptChoiceReply::BasicLandType(
+                                    allowed.first().copied().unwrap_or(LandType::Island),
+                                ),
+                            }
+                        } else if let Some(raw) = explicit_raw {
+                            match parse_lt(raw) {
+                                Some(lt) if allowed.contains(&lt) => {
+                                    PromptChoiceReply::BasicLandType(lt)
+                                }
+                                _ if self.strict_mode => {
+                                    return Err(format!(
+                                        "strict mode: invalid or disallowed basic land type '{raw}'"
+                                    ));
+                                }
+                                _ => PromptChoiceReply::BasicLandType(
+                                    allowed.first().copied().unwrap_or(LandType::Island),
+                                ),
+                            }
+                        } else if self.strict_mode {
+                            let single_choice =
+                                hint.and_then(|h| h.choice.as_deref()).or_else(|| {
+                                    self.last_step_hint
+                                        .as_ref()
+                                        .and_then(|h| h.choice.as_deref())
+                                });
+                            let Some(raw) = single_choice else {
+                                return Err(
+                                    "strict mode: BasicLandType prompt requires explicit chosen_type or choice"
+                                        .to_owned(),
+                                );
+                            };
+                            match parse_lt(raw) {
+                                Some(lt) if allowed.contains(&lt) => {
+                                    PromptChoiceReply::BasicLandType(lt)
+                                }
+                                _ => {
+                                    return Err(format!(
+                                        "strict mode: invalid or disallowed basic land type '{raw}'"
+                                    ));
+                                }
+                            }
                         } else {
                             let combined = format!(
                                 "{} {}",

@@ -1,0 +1,2687 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/cr-official-examples-and-outliers-wave4",
+  "title": "Official CR Examples (CR 107.1b, 107.4e/f) & Source #15 Notorious 1-of-1 Outliers (Magical Hack, Artificial Evolution, Dead Ringers, Teferi, Grand Abolisher, Kudo, Bello, Reconnaissance & Ertai's Meddling)",
+  "category": "stack-and-priority",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.1b",
+        "summary": "Most of the time, the Magic game uses only positive numbers and zero. You can’t choose a negative number, deal negative damage, gain negative life, and..."
+      },
+      {
+        "rule": "107.4e",
+        "summary": "A hybrid mana symbol is also a colored mana symbol, even if one of its components is colorless. Each one represents a cost that can be paid in one of..."
+      },
+      {
+        "rule": "107.4f",
+        "summary": "Phyrexian mana symbols are colored mana symbols: {W/P} is white, {U/P} is blue, {B/P} is black, {R/P} is red, and {G/P} is green. A Phyrexian mana..."
+      },
+      {
+        "rule": "612.2",
+        "summary": "A text-changing effect changes only those words that are used in the correct way (for example, a Magic color word being used as a color word, a land..."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3: Text-changing effects are applied. See rule 612, “Text-Changing Effects.”"
+      },
+      {
+        "rule": "612.3",
+        "summary": "Effects that add or remove abilities don’t change the text of the objects they affect, so any abilities that are granted to an object can’t be modified..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "202.2",
+        "summary": "An object is the color or colors of the mana symbols in its mana cost, regardless of the color of its frame."
+      },
+      {
+        "rule": "307.5",
+        "summary": "If a spell, ability, or effect states that a player can do something only “any time they could cast a sorcery” or “only as a sorcery,” it means only..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "602.1",
+        "summary": "Activated abilities have a cost and an effect. They are written as “[Cost]: [Effect.] [Activation instructions (if any).]”"
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer, determining which order effects are applied in is usually done using a timestamp system. An effect with an earlier..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "613.6",
+        "summary": "If an effect should be applied in different layers and/or sublayers, the parts of the effect each apply in their appropriate ones. If an effect starts..."
+      },
+      {
+        "rule": "508.1k",
+        "summary": "Each chosen creature still controlled by the active player becomes an attacking creature. It remains an attacking creature until it’s removed from..."
+      },
+      {
+        "rule": "511.1",
+        "summary": "The end of combat step has no turn-based actions. Once it begins, the active player gets priority. (See rule 117, “Timing and Priority.”)"
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Implements uncited WotC Official CR Examples (negative power, hybrid/Phyrexian mana) and Source #15 Notorious 1-of-1 Outliers with paired positive and negative controls.",
+    "scope_notes": "Milestone 5B Wave 4 strict pack with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "casting.hybrid-and-phyrexian",
+    "combat.negative-power",
+    "combat.reconnaissance-eoc",
+    "layers.text-changing",
+    "layers.timestamps",
+    "restrictions.turn-locks"
+  ],
+  "cards": {
+    "artificial_evolution": {
+      "name": "Artificial Evolution",
+      "oracle_id": "c5ab6dc9-34af-434f-ae8e-b2389ee6c5ae",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Change the text of target spell or permanent by replacing all instances of one creature type with another. The new creature type can't be Wall. (This effect lasts indefinitely.)"
+    },
+    "bello": {
+      "name": "Bello, Bard of the Brambles",
+      "oracle_id": "fb773114-6161-46a3-ab30-1853958fbcb0",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Legendary Creature — Raccoon Bard",
+      "oracle_text": "During your turn, each non-Equipment artifact and non-Aura enchantment you control with mana value 4 or greater is a 4/4 Elemental creature in addition to its other types and has indestructible, haste, and \"Whenever this creature deals combat damage to a player, draw a card.\"",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bog_wraith": {
+      "name": "Bog Wraith",
+      "oracle_id": "508248d1-09a4-4e41-a4c9-286618e5061e",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Wraith",
+      "oracle_text": "Swampwalk (This creature can't be blocked as long as defending player controls a Swamp.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "dead_ringers": {
+      "name": "Dead Ringers",
+      "oracle_id": "fb34e487-f7a9-48ad-8f42-00295a80a160",
+      "mana_cost": "{4}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy two target nonblack creatures unless either one is a color the other isn't. They can't be regenerated."
+    },
+    "dismember": {
+      "name": "Dismember",
+      "oracle_id": "fd74f8eb-0253-42dd-8277-186d4934da38",
+      "mana_cost": "{1}{B/P}{B/P}",
+      "type_line": "Instant",
+      "oracle_text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn."
+    },
+    "dizzy_spell": {
+      "name": "Dizzy Spell",
+      "oracle_id": "7de04284-dcaa-4b63-a734-fcfe2698f83c",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -3/-0 until end of turn.\nTransmute {1}{U}{U} ({1}{U}{U}, Discard this card: Search your library for a card with the same mana value as this card, reveal it, put it into your hand, then shuffle. Transmute only as a sorcery.)"
+    },
+    "ertais_meddling": {
+      "name": "Ertai's Meddling",
+      "oracle_id": "609c529a-b3b3-46d5-b9d0-ae0117507d6e",
+      "mana_cost": "{X}{U}",
+      "type_line": "Instant",
+      "oracle_text": "X can't be 0.\nTarget spell's controller exiles it with X delay counters on it.\nAt the beginning of each of that player's upkeeps, if that card is exiled, remove a delay counter from it. If the card has no delay counters on it, the player puts it onto the stack as a copy of the original spell."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "gilded_lotus": {
+      "name": "Gilded Lotus",
+      "oracle_id": "9a02a9a7-39d9-4763-85d3-747a0540b60b",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add three mana of any one color."
+    },
+    "gitaxian_probe": {
+      "name": "Gitaxian Probe",
+      "oracle_id": "1d67f5ff-1fce-45e5-b6a1-416c569351e2",
+      "mana_cost": "{U/P}",
+      "type_line": "Sorcery",
+      "oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nLook at target player's hand.\nDraw a card."
+    },
+    "grand_abolisher": {
+      "name": "Grand Abolisher",
+      "oracle_id": "c749f23c-40c0-4159-b84c-a70cbb062c14",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "humility": {
+      "name": "Humility",
+      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "lord_of_atlantis": {
+      "name": "Lord of Atlantis",
+      "oracle_id": "cc7f290f-ca00-4285-9bdb-4b4402444f30",
+      "mana_cost": "{U}{U}",
+      "type_line": "Creature — Merfolk",
+      "oracle_text": "Other Merfolk get +1/+1 and have islandwalk. (They can't be blocked as long as defending player controls an Island.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "magical_hack": {
+      "name": "Magical Hack",
+      "oracle_id": "cba229fa-9035-405b-b091-3798898a37ee",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Change the text of target spell or permanent by replacing all instances of one basic land type with another. (For example, you may change \"swampwalk\" to \"plainswalk.\" This effect lasts indefinitely.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "reconnaissance": {
+      "name": "Reconnaissance",
+      "oracle_id": "32599d7c-243b-447b-9d5d-e8e29830ac61",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "{0}: Remove target attacking creature you control from combat and untap it. (If you activate during end of combat, the creature will untap after it deals combat damage.)"
+    },
+    "selesnya_guildmage": {
+      "name": "Selesnya Guildmage",
+      "oracle_id": "8fbdca3a-7aa3-4b5a-98d7-9168856045ac",
+      "mana_cost": "{G/W}{G/W}",
+      "type_line": "Creature — Elf Wizard",
+      "oracle_text": "{3}{G}: Create a 1/1 green Saproling creature token.\n{3}{W}: Creatures you control get +1/+1 until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "teferi_time_raveler": {
+      "name": "Teferi, Time Raveler",
+      "oracle_id": "ae7604bb-4818-45a3-960c-cf3d83f15964",
+      "mana_cost": "{1}{W}{U}",
+      "type_line": "Legendary Planeswalker — Teferi",
+      "oracle_text": "Each opponent can cast spells only any time they could cast a sorcery.\n+1: Until your next turn, you may cast sorcery spells as though they had flash.\n−3: Return up to one target artifact, creature, or enchantment to its owner's hand. Draw a card.",
+      "loyalty": "4"
+    },
+    "viridian_joiner": {
+      "name": "Viridian Joiner",
+      "oracle_id": "84244aa6-11be-4940-b102-e029f955fc9a",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add an amount of {G} equal to this creature's power.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "watchwolf": {
+      "name": "Watchwolf",
+      "oracle_id": "a35c2e20-eb90-4132-b65f-be1fcb569819",
+      "mana_cost": "{G}{W}",
+      "type_line": "Creature — Wolf",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "cr107-1b-negative-power-assigns-zero-combat-damage",
+      "name": "CR 107.1b official example: Creature with negative power (-1/2) assigns 0 combat damage (does not gain opponent life)",
+      "summary": "Dizzy Spell gives attacking Grizzly Bears -3/-0 making it -1/2; unblocked combat deals 0 damage, leaving B at 20 life.",
+      "rules": [
+        "107.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dizzy",
+            "card": "dizzy_spell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_isl",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dizzy",
+            "target": "bears",
+            "description": "B casts Dizzy Spell giving Grizzly Bears -3/-0."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dizzy Spell."
+          },
+          "checkpoint": {
+            "id": "bears-negative-power",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": -1,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "negative-power-deals-zero",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "negative-power-combat-zero-107-1b",
+          "description": "A creature with negative power assigns 0 combat damage under CR 107.1b.",
+          "rules": [
+            "107.1b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr107-1b-viridian-joiner-negative-power-produces-zero-mana",
+      "name": "CR 107.1b official example: Viridian Joiner with -2/2 power produces 0 green mana",
+      "summary": "After Dizzy Spell gives Viridian Joiner (1/2) -3/-0 (-2/2), activating its mana ability adds 0 {G}.",
+      "rules": [
+        "107.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "joiner",
+            "card": "viridian_joiner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dizzy",
+            "card": "dizzy_spell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dizzy",
+            "target": "joiner",
+            "description": "A casts Dizzy Spell on Viridian Joiner."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dizzy Spell."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "joiner",
+            "description": "A taps -2/2 Viridian Joiner for mana."
+          },
+          "checkpoint": {
+            "id": "viridian-joiner-zero-mana",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "joiner",
+                "power": -2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "joiner",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "viridian-joiner-negative-zero-107-1b",
+          "description": "Under CR 107.1b, negative power clamps to 0 when determining mana produced.",
+          "rules": [
+            "107.1b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr107-1b-viridian-joiner-pumped-produces-four-mana",
+      "name": "CR 107.1b control: Viridian Joiner pumped by Giant Growth (4/5) produces {G}{G}{G}{G}",
+      "summary": "Paired control verifying positive power on Viridian Joiner produces mana equal to its power.",
+      "rules": [
+        "107.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "joiner",
+            "card": "viridian_joiner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "growth",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "growth",
+            "target": "joiner",
+            "description": "A casts Giant Growth on Viridian Joiner."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "joiner",
+            "description": "A taps 4/5 Viridian Joiner."
+          },
+          "checkpoint": {
+            "id": "viridian-joiner-four-mana",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "joiner",
+                "power": 4,
+                "toughness": 5
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 4
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "viridian-joiner-positive-107-1b",
+          "description": "Viridian Joiner adds green mana equal to its positive power.",
+          "rules": [
+            "107.1b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr107-4e-hybrid-mana-paid-with-mixed-colors",
+      "name": "CR 107.4e official example: {G/W}{G/W} on Selesnya Guildmage can be paid with {G}{W}",
+      "summary": "A casts Selesnya Guildmage ({G/W}{G/W}) paying one {G} and one {W}.",
+      "rules": [
+        "107.4e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "guild",
+            "card": "selesnya_guildmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "guild",
+            "description": "A casts Selesnya Guildmage paying {G}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Selesnya Guildmage."
+          },
+          "checkpoint": {
+            "id": "hybrid-paid-gw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "guild",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-colors",
+                "object": "guild",
+                "colors": [
+                  "G",
+                  "W"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 0,
+                  "W": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hybrid-mixed-payment-107-4e",
+          "description": "Each hybrid mana symbol may be paid independently with either component color.",
+          "rules": [
+            "107.4e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr107-4f-phyrexian-mana-paid-with-life-or-mana",
+      "name": "CR 107.4f official example: Dismember ({1}{B/P}{B/P}) paid with {1} and 4 life kills Centaur Courser",
+      "summary": "A casts Dismember paying {1} + 4 life (dropping from 20 to 16) and kills Centaur Courser via -5/-5 SBA.",
+      "rules": [
+        "107.4f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dis",
+            "card": "dismember",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dis",
+            "target": "courser",
+            "description": "A casts Dismember paying {1} and 4 life."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dismember."
+          },
+          "checkpoint": {
+            "id": "dismember-paid-4-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 16
+              },
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phyrexian-life-payment-107-4f",
+          "description": "Each Phyrexian mana symbol may be paid with 2 life instead of colored mana.",
+          "rules": [
+            "107.4f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr107-4f-phyrexian-mana-rejected-at-1-life",
+      "name": "CR 107.4f control: Gitaxian Probe ({U/P}) cannot be paid with 2 life when caster is at 1 life with no blue mana",
+      "summary": "A player at 1 life cannot pay 2 life (CR 119.4), so casting Gitaxian Probe with 0 mana is rejected.",
+      "rules": [
+        "107.4f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 1
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "probe",
+            "card": "gitaxian_probe",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "probe",
+            "target": "B",
+            "description": "A at 1 life attempts to cast Gitaxian Probe paying 2 life."
+          },
+          "checkpoint": {
+            "id": "phyrexian-insufficient-life-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "probe",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phyrexian-life-floor-107-4f",
+          "description": "Phyrexian life payment is illegal when the player has fewer than 2 life.",
+          "rules": [
+            "107.4f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr612-2-magical-hack-changes-swampwalk-to-islandwalk",
+      "name": "CR 612.2 outlier: Magical Hack changes Bog Wraith's Swampwalk to Islandwalk so B's Island makes it unblockable",
+      "summary": "A casts Magical Hack on Bog Wraith replacing Swamp with Island; B controls an Island (no Swamp) so Grizzly Bears cannot block Bog Wraith.",
+      "rules": [
+        "612.2",
+        "613.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wraith",
+            "card": "bog_wraith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hack",
+            "card": "magical_hack",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hack",
+            "target": "wraith",
+            "description": "A casts Magical Hack targeting Bog Wraith."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "Swamp->Island",
+            "description": "Change Swamp to Island on Bog Wraith."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "wraith",
+                "target": "B"
+              },
+              {
+                "attacker": "ally",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bog Wraith and ally Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "b_bears",
+            "target": "wraith",
+            "description": "B attempts to block Islandwalk Bog Wraith while controlling an Island."
+          },
+          "checkpoint": {
+            "id": "magical-hack-islandwalk-unblockable",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "magical-hack-landwalk-612-2",
+          "description": "Layer 3 text-changing replaces basic land type words in landwalk abilities.",
+          "rules": [
+            "612.2",
+            "613.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr612-2-magical-hack-removes-old-swampwalk-block-restriction",
+      "name": "CR 612.2 control: After Magical Hack changes Bog Wraith from Swampwalk to Islandwalk, B controlling only a Swamp legally blocks it",
+      "summary": "Paired control verifying the replaced land type (Swamp) no longer grants landwalk.",
+      "rules": [
+        "612.2",
+        "613.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wraith",
+            "card": "bog_wraith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hack",
+            "card": "magical_hack",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swamp",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hack",
+            "target": "wraith",
+            "description": "A casts Magical Hack targeting Bog Wraith."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "Swamp->Island",
+            "description": "Change Swamp to Island on Bog Wraith."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "wraith",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bog Wraith."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b_bears",
+                "attacker": "wraith"
+              }
+            ],
+            "description": "B legally blocks Bog Wraith while controlling only a Swamp."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "magical-hack-swamp-no-longer-unblockable",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "magical-hack-old-landwalk-removed-612-2",
+          "description": "Replacing Swamp with Island removes Swampwalk so a Swamp no longer prevents blocking.",
+          "rules": [
+            "612.2",
+            "613.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr612-3-artificial-evolution-changes-lord-of-atlantis-to-bear",
+      "name": "CR 612.3 outlier: Artificial Evolution changes Lord of Atlantis from Merfolk to Bear, buffing Grizzly Bears to 3/3 with Islandwalk",
+      "summary": "After Artificial Evolution replaces Merfolk with Bear on Lord of Atlantis, Grizzly Bears becomes 3/3 and cannot be blocked while B controls an Island.",
+      "rules": [
+        "612.3",
+        "613.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lord",
+            "card": "lord_of_atlantis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "evo",
+            "card": "artificial_evolution",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "evo",
+            "target": "lord",
+            "description": "A casts Artificial Evolution targeting Lord of Atlantis."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "Merfolk->Bear",
+            "description": "Replace Merfolk with Bear on Lord of Atlantis."
+          },
+          "checkpoint": {
+            "id": "bears-buffed-by-evolved-lord",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              },
+              {
+                "attacker": "lord",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears and Lord."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "b_bears",
+            "target": "bears",
+            "description": "B attempts to block Islandwalk Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "evolved-lord-islandwalk-unblockable",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "artificial-evolution-lord-612-3",
+          "description": "Artificial Evolution rewrites creature type words in static lord abilities in Layer 3.",
+          "rules": [
+            "612.3",
+            "613.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-dead-ringers-destroys-exact-same-color-pair",
+      "name": "Source #15 outlier: Dead Ringers destroys two mono-green creatures sharing the exact same color set",
+      "summary": "Grizzly Bears (G) and Llanowar Elves (G) share exact color set {G}, so Dead Ringers destroys both.",
+      "rules": [
+        "608.2c",
+        "202.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr",
+            "card": "dead_ringers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dr",
+            "targets": [
+              "bears",
+              "elves"
+            ],
+            "description": "A casts Dead Ringers targeting Grizzly Bears and Llanowar Elves."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dead Ringers."
+          },
+          "checkpoint": {
+            "id": "dead-ringers-destroyed-both",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dead-ringers-exact-color-match",
+          "description": "Dead Ringers destroys both targeted nonblack creatures when their color sets are identical.",
+          "rules": [
+            "608.2c",
+            "202.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-dead-ringers-spares-mismatched-multicolor-pair",
+      "name": "Source #15 outlier control: Dead Ringers destroys NEITHER creature when one is mono-G and the other is G/W",
+      "summary": "Watchwolf is White (a color Grizzly Bears isn't), so Dead Ringers fails the exact-color check and destroys neither.",
+      "rules": [
+        "608.2c",
+        "202.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr",
+            "card": "dead_ringers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wolf",
+            "card": "watchwolf",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dr",
+            "targets": [
+              "bears",
+              "wolf"
+            ],
+            "description": "A casts Dead Ringers targeting Grizzly Bears (G) and Watchwolf (GW)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dead Ringers."
+          },
+          "checkpoint": {
+            "id": "dead-ringers-spared-both",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wolf",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dead-ringers-color-mismatch-spares-both",
+          "description": "If either targeted creature has a color the other lacks, Dead Ringers destroys neither.",
+          "rules": [
+            "608.2c",
+            "202.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-teferi-time-raveler-blocks-opponent-instant-on-active-turn",
+      "name": "Collision/Outlier: Teferi, Time Raveler prevents opponent from casting Shock on A's turn",
+      "summary": "With A's Teferi, Time Raveler on the battlefield, B cannot cast instant Shock during A's main phase (CR 307.5 + 101.2).",
+      "rules": [
+        "307.5",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tef",
+            "card": "teferi_time_raveler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B attempts to cast instant Shock on A's turn under Teferi."
+          },
+          "checkpoint": {
+            "id": "teferi-blocked-instant",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shock",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "teferi-sorcery-lock-307-5",
+          "description": "Teferi, Time Raveler restricts opponents to sorcery timing.",
+          "rules": [
+            "307.5",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-teferi-time-raveler-allows-opponent-cast-on-own-main",
+      "name": "Collision/Outlier control: Teferi, Time Raveler allows opponent to cast Shock on B's own main phase with empty stack",
+      "summary": "Paired control verifying B can legally cast Shock during B's own main phase while the stack is empty.",
+      "rules": [
+        "307.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tef",
+            "card": "teferi_time_raveler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B casts Shock on B's own main phase."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "teferi-allowed-own-main-cast",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "teferi-allows-sorcery-window-307-5",
+          "description": "Opponents may still cast spells during their own main phase with an empty stack under Teferi.",
+          "rules": [
+            "307.5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-grand-abolisher-blocks-opponent-spell-and-activation-on-active-turn",
+      "name": "Collision/Outlier: Grand Abolisher prevents opponent from casting Shock or activating Sol Ring during A's turn",
+      "summary": "During A's turn, A's Grand Abolisher blocks both B's Shock cast and B's Sol Ring activation.",
+      "rules": [
+        "101.2",
+        "602.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ab",
+            "card": "grand_abolisher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B attempts to cast Shock during A's turn under Grand Abolisher."
+          },
+          "checkpoint": {
+            "id": "abolisher-blocked-spell",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "ring",
+            "description": "B attempts to activate Sol Ring during A's turn under Grand Abolisher."
+          },
+          "checkpoint": {
+            "id": "abolisher-blocked-artifact-ability",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "grand-abolisher-turn-lock-101-2",
+          "description": "Grand Abolisher prevents opponents from casting spells or activating abilities of artifacts, creatures, or enchantments during its controller's turn.",
+          "rules": [
+            "101.2",
+            "602.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-grand-abolisher-allows-opponent-actions-on-opponents-turn",
+      "name": "Collision/Outlier control: On B's own turn, A's Grand Abolisher does not restrict B's Shock or Sol Ring",
+      "summary": "Paired control verifying Grand Abolisher's lock applies only during its controller's turn.",
+      "rules": [
+        "101.2",
+        "602.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ab",
+            "card": "grand_abolisher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "ring",
+            "description": "B activates Sol Ring on B's own turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B casts Shock on B's own turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "abolisher-inactive-on-b-turn",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "C": 2,
+                  "R": 0
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "grand-abolisher-inactive-off-turn-101-2",
+          "description": "Grand Abolisher imposes no restriction on opponents during opponents' own turns.",
+          "rules": [
+            "101.2",
+            "602.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-kudo-before-humility-timestamp-yields-1-1-bear",
+      "name": "Source #15 outlier: Kudo (ts 1) + Humility (ts 2) sets Centaur Courser to 1/1 Bear via Layer 7b timestamp",
+      "summary": "Kudo adds Bear subtype in Layer 4, then Humility (later timestamp) overwrites Kudo's 2/2 base P/T with 1/1 in Layer 7b.",
+      "rules": [
+        "613.1d",
+        "613.4b",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kudo",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Check Kudo (ts 1) + Humility (ts 2) on Centaur Courser."
+          },
+          "checkpoint": {
+            "id": "humility-later-wins-layer7b",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "courser",
+                "subtypes": [
+                  "Centaur",
+                  "Warrior",
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "courser",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kudo-then-humility-613-7",
+          "description": "When Humility has a later timestamp than Kudo, creatures are 1/1 Bears.",
+          "rules": [
+            "613.1d",
+            "613.4b",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-humility-before-kudo-timestamp-yields-2-2-bear-via-613-6",
+      "name": "Source #15 outlier control: Humility (ts 1) + Kudo (ts 2) yields a 2/2 Bear because CR 613.6 continues Kudo's Layer 4+7b effect into Layer 7b",
+      "summary": "Kudo's single static ability starts applying in Layer 4 (Bear) before Layer 6 Humility removes it, so under CR 613.6 it continues applying in Layer 7b where Kudo's later timestamp (ts 2) overwrites Humility's 1/1 with 2/2.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.6",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "kudo",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Check Humility (ts 1) + Kudo (ts 2) under CR 613.6 + 613.7."
+          },
+          "checkpoint": {
+            "id": "kudo-later-wins-layer7b-via-613-6",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "courser",
+                "subtypes": [
+                  "Centaur",
+                  "Warrior",
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "courser",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-then-kudo-613-6-timestamp",
+          "description": "Under CR 613.6, an effect that begins applying in Layer 4 continues applying in Layer 7b even if Layer 6 removes its source ability, so later timestamp Kudo sets 2/2.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b",
+            "613.6",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-bello-animates-gilded-lotus-on-active-turn-reverts-on-opponent-turn",
+      "name": "Source #15 outlier: Bello animates Gilded Lotus (MV 5) into a 4/4 Elemental with Indestructible and Haste on A's turn, reverting on B's turn",
+      "summary": "On A's turn, Gilded Lotus is a 4/4 Artifact Creature — Elemental with indestructible and haste; on B's turn it reverts to a noncreature Artifact.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bello",
+            "card": "bello",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lotus",
+            "card": "gilded_lotus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Verify Gilded Lotus is a 4/4 Elemental with Indestructible and Haste on A's turn."
+          },
+          "checkpoint": {
+            "id": "bello-active-turn-4-4",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "lotus",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lotus",
+                "subtypes": [
+                  "Elemental"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "lotus",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "lotus",
+                "abilities": [
+                  "Indestructible",
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Verify Gilded Lotus reverted to noncreature Artifact on B's turn."
+          },
+          "checkpoint": {
+            "id": "bello-opponent-turn-reverted",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "lotus",
+                "includes": [
+                  "Artifact"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bello-active-turn-animation",
+          "description": "Bello animates MV >= 4 non-Equipment artifacts and non-Aura enchantments only during its controller's turn.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-reconnaissance-untaps-attacker-in-end-of-combat-after-damage",
+      "name": "Source #15 outlier (CR 508.1k / 511.1): Reconnaissance untaps attacking Grizzly Bears during End of Combat AFTER dealing 2 combat damage",
+      "summary": "Attacking creatures remain attacking creatures until the End of Combat step ends (CR 508.1k), so Reconnaissance can untap Grizzly Bears in END_OF_COMBAT after B already took 2 damage.",
+      "rules": [
+        "508.1k",
+        "511.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "recon",
+            "card": "reconnaissance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Advance to End of Combat after combat damage is dealt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "recon",
+            "target": "bears",
+            "description": "A activates Reconnaissance on Grizzly Bears during End of Combat."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Reconnaissance."
+          },
+          "checkpoint": {
+            "id": "reconnaissance-post-damage-untap",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reconnaissance-end-of-combat-508-1k",
+          "description": "Attacking creatures remain legal targets for Reconnaissance during the End of Combat step after dealing combat damage.",
+          "rules": [
+            "508.1k",
+            "511.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outlier-ertais-meddling-delays-bolt-for-two-upkeeps",
+      "name": "Source #15 outlier: Ertai's Meddling (X=2) exiles Lightning Bolt and puts a copy on the stack after 2 of A's upkeeps",
+      "summary": "B casts Ertai's Meddling with X=2 targeting A's Lightning Bolt; Bolt does not resolve immediately, ticks down across 2 upkeeps, and deals 3 damage to B on upkeep 2.",
+      "rules": [
+        "608.2c",
+        "603.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "meddling",
+            "card": "ertais_meddling",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "meddling",
+            "target": "bolt",
+            "x_value": 2,
+            "description": "B casts Ertai's Meddling with X=2 targeting Lightning Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Ertai's Meddling exiling Lightning Bolt with 2 delay counters."
+          },
+          "checkpoint": {
+            "id": "meddling-exiled-bolt-2-delay",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bolt",
+                "counter": "delay",
+                "count": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's turn (upkeep 1 removes 1 delay counter)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Verify 1 delay counter remains and B still at 20."
+          },
+          "checkpoint": {
+            "id": "meddling-after-upkeep-1",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bolt",
+                "counter": "delay",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's turn (upkeep 2 removes last delay counter and resolves Bolt copy)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Verify delayed Bolt copy resolved dealing 3 damage to B."
+          },
+          "checkpoint": {
+            "id": "meddling-resolved-bolt-after-upkeep-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ertais-meddling-delay-copy",
+          "description": "Ertai's Meddling removes one delay counter per upkeep and puts the exiled card onto the stack as a copy when the last is removed.",
+          "rules": [
+            "608.2c",
+            "603.7"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:40:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

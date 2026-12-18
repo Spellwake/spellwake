@@ -1475,6 +1475,16 @@ impl BenchmarkSession {
     }
 
     pub(super) fn physical_object_of(&self, alias: &str) -> Result<&GameObject, String> {
+        if let Some(&oid) = self.dynamic_aliases.get(alias) {
+            return self
+                .game
+                .execution()
+                .window()
+                .cards()
+                .physical_objects()
+                .find(|o| o.id() == oid)
+                .ok_or_else(|| format!("physical dynamic object '{alias}' not found"));
+        }
         let &card = self
             .aliases
             .get(alias)

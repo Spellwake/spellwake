@@ -666,7 +666,16 @@ impl BenchmarkSession {
                         .window()
                         .participants()
                         .contains(&seat)
-                    || matches!(self.game.outcome(), Some(GameOutcome::Winner(w)) if w != seat);
+                    || matches!(
+                        self.game.outcome(),
+                        Some(GameOutcome::Winner(w))
+                            if w != seat
+                                && !spellwake_engine::variants::are_teammates(
+                                    self.game.execution().seat_teams(),
+                                    w,
+                                    seat,
+                                )
+                    );
                 let got = !eliminated;
                 if got != want {
                     return Err(format!("player-alive({pid}): expected {want}, got {got}"));
@@ -2018,6 +2027,7 @@ impl BenchmarkSession {
                 session.consumed_copy_target_seats.clear();
             }
             session.devour_sacrificed.clear();
+            session.creature_type_prompt_idx = 0;
             let game_before = session.game.clone();
             session
                 .execute_action(action)
