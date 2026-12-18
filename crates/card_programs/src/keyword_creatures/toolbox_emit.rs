@@ -793,13 +793,6 @@ pub(crate) fn lose_life(players: PlayerSelector, amount: ValueExpr) -> Instructi
 }
 
 #[must_use]
-pub(crate) fn pay_life(players: PlayerSelector, amount: ValueExpr) -> Instruction {
-    Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::pay(
-        players, amount,
-    )))
-}
-
-#[must_use]
 pub(crate) fn drain_life(
     losers: PlayerSelector,
     amount: ValueExpr,

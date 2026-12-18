@@ -1306,7 +1306,7 @@ impl EffectWindow {
                 .ok_or(EffectError::InconsistentSelectionWork)?;
             if let ResolutionSelectionOperation::CollectEvidence { minimum } = &operation {
                 let total_mv = domain.iter().fold(RulesInteger::from(0), |acc, id| {
-                    acc.plus(&self.permanent_mana_value(*id).unwrap_or_else(|| 0.into()))
+                    acc.plus(&self.object_mana_value(*id))
                 });
                 if !minimum.is_positive() || total_mv < *minimum {
                     required = 0;
@@ -1632,15 +1632,14 @@ impl EffectWindow {
                 }
                 if attacking
                     && self.combat.is_some()
-                    && self
+                    && let Some(ctrl) = self
                         .window
                         .cards()
                         .get(new_id)
                         .and_then(GameObject::controller)
-                        == Some(self.window.active_player())
+                        .filter(|&ctrl| self.is_active_seat(ctrl))
                     && let Ok(current_eval) = self.evaluated_characteristics()
-                    && let Ok(defenders) =
-                        self.attack_destinations(self.window.active_player(), &current_eval)
+                    && let Ok(defenders) = self.attack_destinations(ctrl, &current_eval)
                     && let Some((&target, &seat)) = defenders.first_key_value()
                 {
                     let _ = self.put_attacking_at(new_id, seat, target);
@@ -2351,10 +2350,25 @@ impl EffectWindow {
                 }
                 if let ResolutionSelectionOperation::CollectEvidence { minimum } = &work.operation {
                     let chosen_mv = objects.iter().fold(RulesInteger::from(0), |acc, id| {
-                        acc.plus(&self.permanent_mana_value(*id).unwrap_or_else(|| 0.into()))
+                        acc.plus(&self.object_mana_value(*id))
                     });
                     if objects.is_empty() || chosen_mv < *minimum {
                         return Err(EffectError::InvalidSelectionCount);
+                    }
+                    if let Some(entry) = self.window.resolving() {
+                        let remaining_steps = self.remaining_compound_cost_steps(
+                            entry,
+                            Some(&work.cursor),
+                            work.cursor.instruction,
+                            None,
+                        )?;
+                        if !remaining_steps.is_empty() {
+                            let chosen_set: BTreeSet<ObjectId> = objects.iter().copied().collect();
+                            if !self.can_complete_compound_steps(&remaining_steps, &chosen_set, &[])
+                            {
+                                return Err(EffectError::SelectionOutsideDomain);
+                            }
+                        }
                     }
                 } else if objects.len() != requirement.required {
                     return Err(EffectError::InvalidSelectionCount);

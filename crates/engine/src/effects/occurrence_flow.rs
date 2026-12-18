@@ -1653,14 +1653,14 @@ impl EffectWindow {
         }
         let before = self.rules_snapshot(turn)?;
         self.debit_restricted_mana(payment.payer, &payment.restricted_mana)?;
-        let spent = self.spend_mana_lots(
+        let (spent, spent_with_types) = self.spend_mana_lots_with_types(
             payment.payer,
             &payment.spend,
             &payment.restricted_mana,
             Some(&payment.from_lots),
         )?;
         let (spent_traits, spent_sources) =
-            self.consume_mana_source_traits(payment.payer, &payment.spend);
+            self.consume_mana_source_traits(payment.payer, &payment.spend, &spent_with_types);
         self.window.record_cast_mana_summary(
             payment.source,
             &payment.spend,
@@ -1778,7 +1778,15 @@ impl EffectWindow {
         origin: DrawOrigin,
         append: &mut RulesJournal,
     ) -> Result<DrawJournal, EffectError> {
-        self.draw_at_cuts_from_library_inner(player, library_owner, amount, origin, true, append)
+        self.draw_at_cuts_from_library_inner(
+            player,
+            library_owner,
+            amount,
+            origin,
+            true,
+            None,
+            append,
+        )
     }
 
     /// Draw after `draw_replacement.rs` has already interactively applied battlefield draw-amount
@@ -1789,11 +1797,23 @@ impl EffectWindow {
         library_owner: SeatId,
         amount: RulesInteger,
         origin: DrawOrigin,
+        excluded_bodies: Option<
+            &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        >,
         append: &mut RulesJournal,
     ) -> Result<DrawJournal, EffectError> {
-        self.draw_at_cuts_from_library_inner(player, library_owner, amount, origin, false, append)
+        self.draw_at_cuts_from_library_inner(
+            player,
+            library_owner,
+            amount,
+            origin,
+            false,
+            excluded_bodies,
+            append,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_at_cuts_from_library_inner(
         &mut self,
         player: SeatId,
@@ -1801,6 +1821,9 @@ impl EffectWindow {
         amount: RulesInteger,
         origin: DrawOrigin,
         apply_battlefield_amount_modifiers: bool,
+        excluded_bodies: Option<
+            &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        >,
         append: &mut RulesJournal,
     ) -> Result<DrawJournal, EffectError> {
         #[cfg(test)]
@@ -1823,7 +1846,9 @@ impl EffectWindow {
                         crate::characteristics::StaticContinuousAbility::DrawRule {
                             rule: crate::characteristics::StaticDrawRule::PlayersCannotDraw,
                             ..
-                        } => true,
+                        } => perm
+                            .controller
+                            .is_some_and(|c| self.seats_within_range_of_influence(c, player)),
                         crate::characteristics::StaticContinuousAbility::DrawRule {
                             rule: crate::characteristics::StaticDrawRule::OpponentsCannotDraw,
                             ..
@@ -1831,7 +1856,13 @@ impl EffectWindow {
                         _ => false,
                     })
             });
-            if draw_prohibited {
+            if draw_prohibited
+                || (self
+                    .cards_drawn_this_turn
+                    .get(&player)
+                    .is_some_and(RulesInteger::is_positive)
+                    && self.player_draw_capped_at_one(&context.evaluated, player)?)
+            {
                 amount = 0.into();
             }
         }
@@ -1842,7 +1873,7 @@ impl EffectWindow {
                 .cards()
                 .iter()
                 .all(|obj| obj.zone() != ObjectZone::Hand(player));
-            let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. });
+            let is_first_draw_step = self.is_first_draw_in_own_draw_step(player, origin);
             let mut total_add = 0i64;
             let mut factors: Vec<u8> = Vec::new();
             let mut skip_first_any = false;
@@ -1938,14 +1969,15 @@ impl EffectWindow {
                                             || (is_first_draw_step_now && amount <= 1.into())
                                             || (*only_on_opponent_turn
                                                 && !opponents
-                                                    .contains(&self.window.active_player()))
+                                                    .iter()
+                                                    .any(|s| self.is_active_seat(*s)))
                                         {
                                             continue;
                                         }
                                     } else if (*except_first_in_draw_step && is_first_draw_step_now)
                                         || (*only_first_each_turn && !is_first)
                                         || (*only_on_opponent_turn
-                                            && !opponents.contains(&self.window.active_player()))
+                                            && !opponents.iter().any(|s| self.is_active_seat(*s)))
                                     {
                                         continue;
                                     }
@@ -2065,7 +2097,10 @@ impl EffectWindow {
                                     body,
                                 } => {
                                     let key = (Some(perm.object), *id);
-                                    if !optional && !self.active_event_replacements.contains(&key) {
+                                    if !optional
+                                        && !self.active_event_replacements.contains(&key)
+                                        && !excluded_bodies.is_some_and(|ex| ex.contains(&key))
+                                    {
                                         skip_draw = true;
                                         body_replacements.push((
                                             super::event_replacement::EventBodyReplacement {
@@ -2122,14 +2157,14 @@ impl EffectWindow {
                                 if !is_first_extra
                                     || (is_first_draw_step_now && amount <= 1.into())
                                     || (*only_on_opponent_turn
-                                        && !opponents.contains(&self.window.active_player()))
+                                        && !opponents.iter().any(|s| self.is_active_seat(*s)))
                                 {
                                     continue;
                                 }
                             } else if (*except_first_in_draw_step && is_first_draw_step_now)
                                 || (*only_first_each_turn && !is_first)
                                 || (*only_on_opponent_turn
-                                    && !opponents.contains(&self.window.active_player()))
+                                    && !opponents.iter().any(|s| self.is_active_seat(*s)))
                             {
                                 continue;
                             }
@@ -2144,14 +2179,14 @@ impl EffectWindow {
                         ) => player == active.controller,
                         crate::program::AffectedPlayers::One(
                             crate::program::ResolvingPlayer::ActivePlayer,
-                        ) => player == self.window.active_player(),
+                        ) => self.is_active_seat(player),
                         crate::program::AffectedPlayers::One(
                             crate::program::ResolvingPlayer::UniqueRelatedPlayer,
                         ) => {
                             if !active.resolved_players.is_empty() {
                                 active.resolved_players.contains(&player)
                             } else {
-                                player == self.window.active_player()
+                                self.is_active_seat(player)
                             }
                         }
                         crate::program::AffectedPlayers::EachOpponent
@@ -2236,7 +2271,10 @@ impl EffectWindow {
                             body,
                         } => {
                             let key = (active.source_object, *id);
-                            if !optional && !self.active_event_replacements.contains(&key) {
+                            if !optional
+                                && !self.active_event_replacements.contains(&key)
+                                && !excluded_bodies.is_some_and(|ex| ex.contains(&key))
+                            {
                                 skip_draw = true;
                                 body_replacements.push((
                                     super::event_replacement::EventBodyReplacement {
@@ -2330,35 +2368,16 @@ impl EffectWindow {
                     }
                 }
             }
-        }
-        if amount.is_positive() {
-            let capped = self.opponents_of(player)?.into_iter().any(|controller| {
-                context.evaluated.controlled_rules(controller, |rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::OpponentsAtMostOne,
-                            ..
-                        }
-                    )
-                }) > 0
-            }) || self.window.participants().iter().any(|&controller| {
-                context.evaluated.controlled_rules(controller, |rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
-                            ..
-                        }
-                    )
-                }) > 0
-            });
-            if capped {
-                if self.cards_drawn_this_turn.contains_key(&player) {
-                    amount = 0.into();
-                } else if amount > 1.into() {
-                    amount = 1.into();
-                }
+            if amount.is_positive() && self.player_draw_capped_at_one(&context.evaluated, player)? {
+                let already_drawn = self
+                    .cards_drawn_this_turn
+                    .get(&player)
+                    .is_some_and(RulesInteger::is_positive);
+                amount = if already_drawn {
+                    0.into()
+                } else {
+                    amount.min(1.into())
+                };
             }
         }
         let mut before_evaluated = context.evaluated.clone();
@@ -2614,7 +2633,7 @@ impl EffectWindow {
                     context.characteristics = *updated_characteristics;
                     let is_turn_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
                         && self.current_step == Some(crate::turn::Step::Draw)
-                        && self.window.active_player() == player
+                        && self.is_active_seat(player)
                         && self
                             .characteristics
                             .cards_drawn_in_draw_step_counts
@@ -2654,9 +2673,17 @@ impl EffectWindow {
                     {
                         // The first impossible draw is replaced. Later draws never occur.
                         journal.events.pop();
+                        self.window = window;
                         if !self.player_cannot_win(&before_evaluated, player)? {
-                            self.won_by_effect = Some((player, source));
+                            let _ = self.record_effect_win(
+                                player,
+                                source,
+                                EventCause::Draw { player, origin },
+                                None,
+                                append,
+                            )?;
                         }
+                        return Ok(journal);
                     } else if matches!(journal.events.last(), Some(DrawEvent::EmptyLibrary { .. }))
                         && let Some((source, kind, count)) = before_evaluated
                             .objects
@@ -2842,37 +2869,62 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> Vec<Combatant> {
         let mut removed = Vec::new();
+        let mut removed_on_bf = Vec::new();
+        let mut cleared_attacked_permanents = Vec::new();
         if let Some(combat) = self.combat.as_mut() {
             let cards = self.window.cards();
             combat.reconcile(|participant, defender| {
-                let defender_current = defender.is_none_or(|(id, controller)| {
+                let defender_current = defender.is_none_or(|(id, defender_seat, perm_control)| {
                     cards.get(id).is_some_and(|card| {
                         card.zone() == ObjectZone::Battlefield
+                            && perm_control.is_none_or(|(ctrl, epoch)| {
+                                card.controller() == Some(ctrl)
+                                    && card.control_epoch() == Some(epoch)
+                            })
                             && evaluated.get(id).is_some_and(|view| {
                                 if view.has_type(CardType::Battle) {
                                     self.characteristics.battle_protectors.get(&id)
-                                        == Some(&controller)
+                                        == Some(&defender_seat)
                                 } else {
                                     view.has_type(CardType::Planeswalker)
-                                        && view.controller == Some(controller)
+                                        && view.controller == Some(defender_seat)
                                 }
                             })
                     })
                 });
-                let retained = defender_current
-                    && cards.get(participant.object()).is_some_and(|card| {
-                        card.zone() == ObjectZone::Battlefield
-                            && card.controller() == Some(participant.controller())
-                            && card.control_epoch() == Some(participant.control_epoch())
-                            && evaluated
-                                .get(card.id())
-                                .is_some_and(ObjectCharacteristics::is_creature)
-                    });
+                let on_battlefield = cards
+                    .get(participant.object())
+                    .is_some_and(|card| card.zone() == ObjectZone::Battlefield);
+                // CR 506.4 & 310.7: A permanent that leaves the battlefield, changes controllers,
+                // stops being a creature, or becomes a battle is removed from combat.
+                let retained = cards.get(participant.object()).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && card.controller() == Some(participant.controller())
+                        && card.control_epoch() == Some(participant.control_epoch())
+                        && evaluated.get(card.id()).is_some_and(|view| {
+                            view.is_creature() && !view.has_type(CardType::Battle)
+                        })
+                });
                 if !retained {
                     removed.push(participant);
+                    if on_battlefield {
+                        removed_on_bf.push(participant.object());
+                    }
+                } else if !defender_current {
+                    // CR 506.4c: When an attacked planeswalker or battle leaves the battlefield,
+                    // stops being a planeswalker/battle, or changes controller/protector, the
+                    // attacking creature remains attacking (and blockable) with no attacked
+                    // recipient.
+                    cleared_attacked_permanents.push(participant.object());
                 }
                 retained
             });
+            for id in removed_on_bf {
+                combat.mark_removed_from_combat(id);
+            }
+            for id in cleared_attacked_permanents {
+                combat.mark_attacked_permanent_removed(id);
+            }
         }
         removed
     }
@@ -3233,8 +3285,11 @@ impl EffectWindow {
                         })
                 });
         let refers_to_combatant = |causes: &crate::occurrence::TriggerCauseSet| {
-            causes.members().iter().any(|member|
-            matches!(member.related,crate::occurrence::TriggerRelated::Combatant(id) if id==source) || matches!(&member.related,crate::occurrence::TriggerRelated::ZoneChange {after,..} | crate::occurrence::TriggerRelated::TokenCreated {after,..} if after.object.id()==source))
+            causes.members().iter().any(|member| {
+                matches!(member.related, crate::occurrence::TriggerRelated::Combatant(id) if id == source)
+                    || matches!(&member.related, crate::occurrence::TriggerRelated::AttackGroup { creatures, .. } if creatures.contains(&source))
+                    || matches!(&member.related, crate::occurrence::TriggerRelated::ZoneChange { after, .. } | crate::occurrence::TriggerRelated::TokenCreated { after, .. } if after.object.id() == source)
+            })
         };
         let held_as_combatant=self.triggers.waiting().values().any(|trigger|refers_to_combatant(&trigger.causes))
             || self.payloads.values().any(|payload|matches!(payload,StackPayload::Instructions(p) if
@@ -3316,6 +3371,27 @@ impl EffectWindow {
         append: &mut RulesJournal,
         build: &mut EmitFromBuild<'_>,
     ) -> Result<(), EffectError> {
+        // Execute any mandatory entry-time life-payment replacements (e.g. Enduring Angel
+        // triggered by paying 2 life for a shockland at 2 life) BEFORE evaluating the post-entry
+        // board and publishing entry triggers, so intervening-if conditions observe the replaced
+        // life total and transformed permanent (CR 603.4 / 603.10 / 614.6 / 614.12a / 616.1g).
+        if !self.pending_entry_life_replacements.is_empty() {
+            let entry_life_reps = std::mem::take(&mut self.pending_entry_life_replacements);
+            let saved_reveals = std::mem::take(&mut self.pending_entry_reveals);
+            let saved_exiles = std::mem::take(&mut self.pending_entry_exile_movements);
+            let saved_life = std::mem::take(&mut self.pending_entry_life_changes);
+            for (rep, event_amount) in entry_life_reps {
+                self.execute_inline_replacement_body_with_amount(
+                    &rep,
+                    event_amount,
+                    cause.clone(),
+                    append,
+                )?;
+            }
+            self.pending_entry_reveals = saved_reveals;
+            self.pending_entry_exile_movements = saved_exiles;
+            self.pending_entry_life_changes = saved_life;
+        }
         // If a revealed cost card leaves hand, its characteristics immediately before
         // that move supply the resolving spell’s last known information.
         for payload in self.payloads.values_mut() {
@@ -3832,20 +3908,41 @@ impl EffectWindow {
                 });
             }
         }
-        if !self.pending_entry_reveals.is_empty() {
-            let mut reveals = std::mem::take(&mut self.pending_entry_reveals)
-                .into_iter()
-                .map(|object| RulesOccurrence::HandCardRevealed { object })
-                .collect::<Vec<_>>();
-            reveals.append(&mut values);
-            values = reveals;
-        }
-        if !self.pending_entry_life_changes.is_empty() {
-            values.extend(
-                std::mem::take(&mut self.pending_entry_life_changes)
-                    .into_iter()
-                    .map(RulesOccurrence::LifeChanged),
-            );
+        if !self.pending_entry_reveals.is_empty()
+            || !self.pending_entry_exile_movements.is_empty()
+            || !self.pending_entry_life_changes.is_empty()
+        {
+            let mut prefix = Vec::new();
+            if !self.pending_entry_reveals.is_empty() {
+                prefix.extend(
+                    std::mem::take(&mut self.pending_entry_reveals)
+                        .into_iter()
+                        .map(|object| RulesOccurrence::HandCardRevealed { object }),
+                );
+            }
+            if !self.pending_entry_exile_movements.is_empty() {
+                let exile_movements = std::mem::take(&mut self.pending_entry_exile_movements);
+                let before_view = before.view();
+                let after_view = self.rules_view_with_evaluated(turn, evaluated.clone());
+                for movement in exile_movements {
+                    prefix.push(zone_occurrence_at(
+                        &before_view,
+                        &after_view,
+                        &movement,
+                        ZoneReason::ExiledByEffect,
+                        &controllers,
+                    )?);
+                }
+            }
+            if !self.pending_entry_life_changes.is_empty() {
+                prefix.extend(
+                    std::mem::take(&mut self.pending_entry_life_changes)
+                        .into_iter()
+                        .map(RulesOccurrence::LifeChanged),
+                );
+            }
+            prefix.append(&mut values);
+            values = prefix;
         }
         if old_clock != clock || !flipped.is_empty() {
             values.extend(Self::day_change_occurrences(
@@ -5891,10 +5988,31 @@ impl EffectWindow {
                         }
                     }
                 }
+                RulesOccurrence::PlayerCounterChanged {
+                    player,
+                    kind: crate::effects::CounterKind::Energy,
+                    before: old_cnt,
+                    after: new_cnt,
+                } if new_cnt < old_cnt => {
+                    let delta = old_cnt.minus(new_cnt);
+                    if delta.is_positive() {
+                        let entry = self
+                            .characteristics
+                            .energy_paid_or_lost_this_turn
+                            .entry(*player)
+                            .or_insert_with(|| 0.into());
+                        *entry = entry.plus(&delta);
+                    }
+                }
                 RulesOccurrence::DamageDealt { damage, kind, .. }
                     if damage.amount.is_positive() =>
                 {
-                    if let crate::damage::DamageSourceId::Object(dealer) = damage.source.id() {
+                    if let crate::damage::DamageSource::Object {
+                        object: src_object, ..
+                    } = &damage.source
+                    {
+                        let dealer = src_object.id();
+                        let source_owner = Some(src_object.owner());
                         self.characteristics
                             .objects_that_dealt_damage_this_turn
                             .insert(dealer);
@@ -5961,26 +6079,64 @@ impl EffectWindow {
                                     BTreeSet::new(),
                                 )
                             };
-                        let (target_player, target_object) = match damage.target {
-                            crate::damage::DamageRecipient::Player(player) => (Some(player), None),
+                        let (
+                            target_player,
+                            target_object,
+                            target_object_controller,
+                            target_object_owner,
+                            target_object_protector,
+                        ) = match damage.target {
+                            crate::damage::DamageRecipient::Player(player) => {
+                                (Some(player), None, None, None, None)
+                            }
                             crate::damage::DamageRecipient::Creature(id)
                             | crate::damage::DamageRecipient::Planeswalker(id)
-                            | crate::damage::DamageRecipient::Battle(id) => (None, Some(id)),
+                            | crate::damage::DamageRecipient::Battle(id) => {
+                                let (ctrl, owner) = if let Some(v) = before.evaluated.get(id) {
+                                    (v.controller, Some(v.owner))
+                                } else if let Some(o) = self.window.cards().get(id) {
+                                    (o.controller(), Some(o.owner()))
+                                } else {
+                                    (None, None)
+                                };
+                                let prot = before
+                                    .characteristics
+                                    .battle_protectors
+                                    .get(&id)
+                                    .copied()
+                                    .or_else(|| {
+                                        self.characteristics.battle_protectors.get(&id).copied()
+                                    });
+                                (None, Some(id), ctrl, owner, prot)
+                            }
                         };
                         let dmg_u32 = damage
                             .amount
                             .to_usize()
                             .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
                         let is_combat = *kind == crate::damage::DamageKind::Combat;
+                        let source_protector = before
+                            .characteristics
+                            .battle_protectors
+                            .get(&dealer)
+                            .copied()
+                            .or_else(|| {
+                                self.characteristics.battle_protectors.get(&dealer).copied()
+                            });
                         self.characteristics.turn_damage_records.push(
                             crate::characteristics::TurnDamageRecord {
                                 source: dealer,
                                 source_controller,
+                                source_owner,
+                                source_protector,
                                 source_types,
                                 source_colors,
                                 source_subtypes,
                                 target_player,
                                 target_object,
+                                target_object_controller,
+                                target_object_owner,
+                                target_object_protector,
                                 combat: is_combat,
                                 amount: dmg_u32,
                             },
@@ -6528,7 +6684,7 @@ impl EffectWindow {
         }
         let triggers = std::mem::take(&mut self.triggers);
         let updated = triggers.publish(
-            cause,
+            cause.clone(),
             values,
             &before.view(),
             &self.rules_view_with_evaluated(turn, evaluated),
@@ -6623,8 +6779,26 @@ impl EffectWindow {
         }
         .cloned();
         self.departed_damage_sources.retain(|source, _| {
-            let refers_to_source = |causes: &crate::occurrence::TriggerCauseSet| causes.members().iter().any(|member|
-                matches!(member.related, crate::occurrence::TriggerRelated::SubtypeCombatDamage {creature,..} | crate::occurrence::TriggerRelated::AttachedCreatureDamaged {creature, ..} | crate::occurrence::TriggerRelated::Combatant(creature) if creature == *source) || matches!(&member.related,crate::occurrence::TriggerRelated::ZoneChange {after,..} | crate::occurrence::TriggerRelated::TokenCreated {after,..} if after.object.id()==*source));
+            let refers_to_source = |causes: &crate::occurrence::TriggerCauseSet| {
+                causes.members().iter().any(|member| {
+                    matches!(
+                        member.related,
+                        crate::occurrence::TriggerRelated::SubtypeCombatDamage { creature, .. }
+                            | crate::occurrence::TriggerRelated::AttachedCreatureDamaged { creature, .. }
+                            | crate::occurrence::TriggerRelated::Combatant(creature)
+                            if creature == *source
+                    ) || matches!(
+                        &member.related,
+                        crate::occurrence::TriggerRelated::AttackGroup { creatures, .. }
+                            if creatures.contains(source)
+                    ) || matches!(
+                        &member.related,
+                        crate::occurrence::TriggerRelated::ZoneChange { after, .. }
+                            | crate::occurrence::TriggerRelated::TokenCreated { after, .. }
+                            if after.object.id() == *source
+                    )
+                })
+            };
             captured_power_cohort.as_ref().is_some_and(|(_, subjects)| subjects.contains(source))
                 || self.payloads.values().any(|payload| matches!(payload, StackPayload::Instructions(p)
                     if p.granting_damage_source.as_ref().is_some_and(|grant|

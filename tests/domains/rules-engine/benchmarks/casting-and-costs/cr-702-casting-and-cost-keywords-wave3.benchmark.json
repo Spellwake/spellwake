@@ -1,0 +1,2968 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/cr-702-casting-and-cost-keywords-wave3",
+  "title": "CR 702 Casting & Cost Keywords: Entwine, Replicate, Escalate, Improvise, Spectacle, Retrace, Dash, Extort, Surge, Emerge, Awaken & Prowl",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.42a",
+        "summary": "Entwine is a static ability of modal spells (see rule 700.2) that functions while the spell is on the stack. “Entwine [cost]” means “You may choose..."
+      },
+      {
+        "rule": "112.1",
+        "summary": "A spell is a card on the stack. As the first step of being cast (see rule 601, “Casting Spells”), the card becomes a spell and is moved to the top..."
+      },
+      {
+        "rule": "702.56a",
+        "summary": "Replicate is a keyword that represents two abilities. The first is a static ability that functions while the spell with replicate is on the stack...."
+      },
+      {
+        "rule": "702.120a",
+        "summary": "Escalate is a static ability of modal spells (see rule 700.2) that functions while the spell with escalate is on the stack. “Escalate [cost]” means..."
+      },
+      {
+        "rule": "702.126a",
+        "summary": "Improvise is a static ability that functions while the spell with improvise is on the stack. “Improvise” means “For each generic mana in this spell..."
+      },
+      {
+        "rule": "702.137a",
+        "summary": "Spectacle is a static ability that functions on the stack. “Spectacle [cost]” means “You may pay [cost] rather than pay this spell’s mana cost if a..."
+      },
+      {
+        "rule": "702.81a",
+        "summary": "Retrace is a static ability that functions while the card with retrace is in a player’s graveyard. “Retrace” means “You may cast this card from you..."
+      },
+      {
+        "rule": "702.109a",
+        "summary": "Dash represents three abilities: two static abilities that function while the card with dash is on the stack, one of which may create a delayed tri..."
+      },
+      {
+        "rule": "702.101a",
+        "summary": "Extort is a triggered ability. “Extort” means “Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain lif..."
+      },
+      {
+        "rule": "702.117a",
+        "summary": "Surge is a static ability that functions while the spell with surge is on the stack. “Surge [cost]” means “You may pay [cost] rather than pay this..."
+      },
+      {
+        "rule": "702.119a",
+        "summary": "Emerge represents two static abilities that function while the spell with emerge is on the stack. “Emerge [cost]” means “You may cast this spell by..."
+      },
+      {
+        "rule": "702.113a",
+        "summary": "Awaken appears on some instants and sorceries. It represents two abilities: a static ability that functions while the spell with awaken is on the s..."
+      },
+      {
+        "rule": "702.76a",
+        "summary": "Prowl is a static ability that functions on the stack. “Prowl [cost]” means “You may pay [cost] rather than pay this spell’s mana cost if a player..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Closes 12 previously uncited CR 702.x casting, alternative-cost, and additional-cost keywords plus CR 112.1 with paired positive and negative controls.",
+    "scope_notes": "Milestone 5A Wave 3 strict pack closing previously uncited Comprehensive Rules sections with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "casting.additional-costs",
+    "casting.alternative-costs",
+    "casting.cost-reduction",
+    "casting.modal-spells",
+    "combat.combat-damage"
+  ],
+  "cards": {
+    "aunties_snitch": {
+      "name": "Auntie's Snitch",
+      "oracle_id": "d2964a68-36d9-4b05-8f34-540969b410bf",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Goblin Rogue",
+      "oracle_text": "This creature can't block.\nProwl {1}{B} (You may cast this for its prowl cost if you dealt combat damage to a player this turn with a Goblin or Rogue.)\nWhenever a Goblin or Rogue you control deals combat damage to a player, if this card is in your graveyard, you may return this card to your hand.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "barbed_lightning": {
+      "name": "Barbed Lightning",
+      "oracle_id": "f6e1eb52-9f13-425c-8309-1b08ed6557db",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Barbed Lightning deals 3 damage to target creature.\n• Barbed Lightning deals 3 damage to target player or planeswalker.\nEntwine {2} (Choose both if you pay the entwine cost.)"
+    },
+    "borrowed_hostility": {
+      "name": "Borrowed Hostility",
+      "oracle_id": "b45fc33b-0658-4fe1-89da-54a07a12ebd4",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Escalate {3} (Pay this cost for each mode chosen beyond the first.)\nChoose one or both —\n• Target creature gets +3/+0 until end of turn.\n• Target creature gains first strike until end of turn."
+    },
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "coastal_discovery": {
+      "name": "Coastal Discovery",
+      "oracle_id": "f7c84690-8c7c-41a6-b430-a9771030f903",
+      "mana_cost": "{3}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards.\nAwaken 4—{5}{U} (If you cast this spell for {5}{U}, also put four +1/+1 counters on target land you control and it becomes a 0/0 Elemental creature with haste. It's still a land.)"
+    },
+    "comparative_analysis": {
+      "name": "Comparative Analysis",
+      "oracle_id": "59b869b9-cb48-4152-ad91-52f582e2df5b",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surge {2}{U} (You may cast this spell for its surge cost if you or a teammate has cast another spell this turn.)\nTarget player draws two cards."
+    },
+    "flame_jab": {
+      "name": "Flame Jab",
+      "oracle_id": "05eccdee-84f8-42d5-b79c-36d081656915",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Flame Jab deals 1 damage to any target.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "raging_goblin": {
+      "name": "Raging Goblin",
+      "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goblin Berserker",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "reverse_engineer": {
+      "name": "Reverse Engineer",
+      "oracle_id": "f56596be-e12f-4ab6-af61-3ef8dc87134c",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Improvise (Your artifacts can help cast this spell. Each artifact you tap after you're done activating mana abilities pays for {1}.)\nDraw three cards."
+    },
+    "screamreach_brawler": {
+      "name": "Screamreach Brawler",
+      "oracle_id": "ffc84ff4-22eb-4652-9723-2f40d637a427",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Orc Berserker",
+      "oracle_text": "Dash {1}{R} (You may cast this spell for its dash cost. If you do, it gains haste, and it's returned from the battlefield to its owner's hand at the beginning of the next end step.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "skewer_the_critics": {
+      "name": "Skewer the Critics",
+      "oracle_id": "c43b616e-ef87-4c12-810b-a1a3260168fa",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Spectacle {R} (You may cast this spell for its spectacle cost rather than its mana cost if an opponent lost life this turn.)\nSkewer the Critics deals 3 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "syndic_of_tithes": {
+      "name": "Syndic of Tithes",
+      "oracle_id": "8f5c52d2-0583-4c94-a043-15b2118877fa",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Extort (Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "train_of_thought": {
+      "name": "Train of Thought",
+      "oracle_id": "90ba0366-57ff-4dc4-a290-3925548129ce",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Replicate {1}{U} (When you cast this spell, copy it for each time you paid its replicate cost.)\nDraw a card."
+    },
+    "wind_drake": {
+      "name": "Wind Drake",
+      "oracle_id": "d6ffdaf0-ac08-4de9-bbce-2eab2f86bcca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Drake",
+      "oracle_text": "Flying",
+      "power": "2",
+      "toughness": "2"
+    },
+    "wretched_gryff": {
+      "name": "Wretched Gryff",
+      "oracle_id": "83d0c4bc-aab9-4c14-a7dc-a344fcce4fea",
+      "mana_cost": "{7}",
+      "type_line": "Creature — Eldrazi Hippogriff",
+      "oracle_text": "Emerge {5}{U} (You may cast this spell by sacrificing a creature and paying the emerge cost reduced by that creature's mana value.)\nWhen you cast this spell, draw a card.\nFlying",
+      "power": "3",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "cr702-42a-entwine-barbed-lightning-both-modes",
+      "name": "CR 702.42a: Paying entwine on Barbed Lightning executes both modes",
+      "summary": "A pays {2}{R} + entwine {2} for Barbed Lightning, dealing 3 damage to B's Centaur Courser and 3 damage to B.",
+      "rules": [
+        "702.42a",
+        "112.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bl",
+            "card": "barbed_lightning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bl",
+            "ability": "entwine",
+            "modes": [
+              0,
+              1
+            ],
+            "targets": [
+              "courser",
+              "B"
+            ],
+            "description": "A casts Barbed Lightning entwined targeting Centaur Courser and player B."
+          },
+          "checkpoint": {
+            "id": "entwine-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "bl"
+                ]
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "bl",
+                "cost": "{4}{R}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve entwined Barbed Lightning."
+          },
+          "checkpoint": {
+            "id": "entwine-both-modes",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "entwine-both-modes-702-42a",
+          "description": "Paying a modal spell's entwine cost chooses all modes.",
+          "rules": [
+            "702.42a",
+            "112.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-42a-unentwined-barbed-lightning-single-mode",
+      "name": "CR 702.42a control: Casting Barbed Lightning without entwine executes only the chosen mode",
+      "summary": "A pays only {2}{R} for mode 0 targeting Centaur Courser; B takes no damage.",
+      "rules": [
+        "702.42a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bl",
+            "card": "barbed_lightning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bl",
+            "modes": [
+              0
+            ],
+            "targets": [
+              "courser"
+            ],
+            "description": "A casts Barbed Lightning unentwined choosing mode 0 targeting Centaur Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve unentwined Barbed Lightning."
+          },
+          "checkpoint": {
+            "id": "unentwined-single-mode",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unentwined-single-mode-702-42a",
+          "description": "Without paying entwine, only the single chosen mode executes.",
+          "rules": [
+            "702.42a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-56a-replicate-train-of-thought-twice",
+      "name": "CR 702.56a: Replicating Train of Thought twice creates two copies and draws three cards",
+      "summary": "A casts Train of Thought paying replicate {1}{U} twice (total {3}{U}{U}{U}), drawing three cards.",
+      "rules": [
+        "702.56a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tot",
+            "card": "train_of_thought",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tot",
+            "replicate": 2,
+            "description": "A casts Train of Thought replicated twice."
+          },
+          "checkpoint": {
+            "id": "replicate-total-cost",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "tot",
+                "cost": "{3}{U}{U}{U}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve replicate trigger, two copies, and original Train of Thought."
+          },
+          "checkpoint": {
+            "id": "replicate-draws-three",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "tot",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "replicate-copies-per-payment-702-56a",
+          "description": "Paying a spell's replicate cost N times creates N copies of the spell.",
+          "rules": [
+            "702.56a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-56a-unreplicated-train-of-thought-draws-one",
+      "name": "CR 702.56a control: Casting Train of Thought without paying replicate draws only one card",
+      "summary": "Without paying replicate, no copies are created and only one card is drawn.",
+      "rules": [
+        "702.56a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tot",
+            "card": "train_of_thought",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tot",
+            "description": "A casts Train of Thought without paying replicate."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve unreplicated Train of Thought."
+          },
+          "checkpoint": {
+            "id": "unreplicated-draws-one",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "tot",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unreplicated-no-copy-702-56a",
+          "description": "Casting a spell with replicate without paying its replicate cost creates no copies.",
+          "rules": [
+            "702.56a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-120a-escalate-borrowed-hostility-both-modes",
+      "name": "CR 702.120a: Escalating Borrowed Hostility for {3} grants both +3/+0 and first strike",
+      "summary": "A casts Borrowed Hostility choosing both modes (total {3}{R}) on Grizzly Bears (5/2 first strike), which kills blocking Centaur Courser without dying.",
+      "rules": [
+        "702.120a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bh",
+            "card": "borrowed_hostility",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "courser",
+                "attacker": "bears"
+              }
+            ],
+            "description": "B blocks with Centaur Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bh",
+            "modes": [
+              0,
+              1
+            ],
+            "targets": [
+              "bears",
+              "bears"
+            ],
+            "description": "A casts Borrowed Hostility choosing both modes targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve escalated Borrowed Hostility."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve first strike combat damage."
+          },
+          "checkpoint": {
+            "id": "escalate-both-modes-wins-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "m1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "m4",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "escalate-both-modes-702-120a",
+          "description": "Paying escalate adds the extra mode's effect and cost.",
+          "rules": [
+            "702.120a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-120a-unescalated-borrowed-hostility-single-mode",
+      "name": "CR 702.120a control: Casting Borrowed Hostility with one mode costs only {R} and omits first strike",
+      "summary": "Choosing only mode 0 (+3/+0) makes Grizzly Bears 5/2 without first strike so it trades with blocking Centaur Courser.",
+      "rules": [
+        "702.120a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bh",
+            "card": "borrowed_hostility",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "courser",
+                "attacker": "bears"
+              }
+            ],
+            "description": "B blocks with Centaur Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bh",
+            "modes": [
+              0
+            ],
+            "targets": [
+              "bears"
+            ],
+            "description": "A casts Borrowed Hostility choosing only mode 0."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve single-mode Borrowed Hostility."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve regular combat damage."
+          },
+          "checkpoint": {
+            "id": "unescalated-trades",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unescalated-single-mode-702-120a",
+          "description": "Choosing a single mode on an escalate spell pays no escalate cost and applies only that mode.",
+          "rules": [
+            "702.120a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-126a-improvise-taps-artifacts-for-generic",
+      "name": "CR 702.126a: Improvise taps three untapped artifacts to pay {3} of Reverse Engineer's {3}{U}{U}",
+      "summary": "A casts Reverse Engineer using {U}{U} and tapping three Sol Rings via improvise, drawing three cards.",
+      "rules": [
+        "702.126a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "re",
+            "card": "reverse_engineer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "r1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "r2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "r3",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "re",
+            "improvise": [
+              "r1",
+              "r2",
+              "r3"
+            ],
+            "description": "A casts Reverse Engineer improvising with three Sol Rings."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Reverse Engineer."
+          },
+          "checkpoint": {
+            "id": "improvise-draws-three",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "r1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "r2",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "r3",
+                "tapped": true
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "improvise-pays-generic-702-126a",
+          "description": "Each untapped artifact tapped with improvise pays {1} of generic cost.",
+          "rules": [
+            "702.126a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-126a-improvise-cannot-pay-colored-mana",
+      "name": "CR 702.126a control: Improvise cannot pay colored {U} pips in Reverse Engineer's cost",
+      "summary": "With only {U} in pool and four untapped Sol Rings, attempting to cast Reverse Engineer ({3}{U}{U}) is rejected.",
+      "rules": [
+        "702.126a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "re",
+            "card": "reverse_engineer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "r1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "r2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "r3",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "r4",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "re",
+            "improvise": [
+              "r1",
+              "r2",
+              "r3",
+              "r4"
+            ],
+            "description": "A attempts to cast Reverse Engineer improvising colored mana."
+          },
+          "checkpoint": {
+            "id": "improvise-colored-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "re",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "improvise-generic-only-702-126a",
+          "description": "Improvise pays only generic mana and cannot satisfy colored mana requirements.",
+          "rules": [
+            "702.126a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-137a-spectacle-after-opponent-lost-life",
+      "name": "CR 702.137a: Skewer the Critics can be cast for spectacle {R} after an opponent lost life this turn",
+      "summary": "A shocks B (B drops to 18) and then casts Skewer the Critics for spectacle {R} (B drops to 15).",
+      "rules": [
+        "702.137a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "skewer",
+            "card": "skewer_the_critics",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock so B loses 2 life."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "skewer",
+            "target": "B",
+            "alternative_cost": "spectacle",
+            "description": "A casts Skewer the Critics for its spectacle cost {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Skewer the Critics."
+          },
+          "checkpoint": {
+            "id": "spectacle-deals-3",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              },
+              {
+                "kind": "object-zone",
+                "object": "skewer",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spectacle-enabled-after-life-loss-702-137a",
+          "description": "Spectacle alternative cost is legal when an opponent lost life this turn.",
+          "rules": [
+            "702.137a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-137a-spectacle-rejected-without-life-loss",
+      "name": "CR 702.137a control: Spectacle is illegal when no opponent lost life this turn",
+      "summary": "With {R} in pool and no opponent having lost life, casting Skewer the Critics for spectacle {R} is rejected.",
+      "rules": [
+        "702.137a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "skewer",
+            "card": "skewer_the_critics",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "skewer",
+            "target": "B",
+            "alternative_cost": "spectacle",
+            "description": "A attempts to cast Skewer the Critics for spectacle without prior opponent life loss."
+          },
+          "checkpoint": {
+            "id": "spectacle-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "skewer",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spectacle-requires-life-loss-702-137a",
+          "description": "A spell cannot be cast for its spectacle cost unless an opponent lost life this turn.",
+          "rules": [
+            "702.137a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-81a-retrace-casts-from-graveyard-discarding-land",
+      "name": "CR 702.81a: Retrace casts Flame Jab from graveyard by discarding a land card",
+      "summary": "A casts Flame Jab from graveyard paying {R} and discarding Mountain, dealing 1 damage to B and returning Flame Jab to graveyard.",
+      "rules": [
+        "702.81a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "jab",
+            "card": "flame_jab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "mtn",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "jab",
+            "target": "B",
+            "discard": "mtn",
+            "description": "A casts Flame Jab from graveyard with retrace discarding Mountain."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve retraced Flame Jab."
+          },
+          "checkpoint": {
+            "id": "retrace-deals-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "mtn",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "jab",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "retrace-discards-land-702-81a",
+          "description": "Retrace permits casting the card from a graveyard by discarding a land card as an additional cost.",
+          "rules": [
+            "702.81a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-81a-retrace-rejects-nonland-discard",
+      "name": "CR 702.81a control: Retrace rejects discarding a nonland card",
+      "summary": "Attempting to cast Flame Jab from graveyard by discarding Grizzly Bears is rejected.",
+      "rules": [
+        "702.81a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "jab",
+            "card": "flame_jab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "jab",
+            "target": "B",
+            "discard": "bears",
+            "description": "A attempts to cast Flame Jab from graveyard discarding nonland Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "retrace-nonland-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "jab",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "retrace-land-only-702-81a",
+          "description": "Retrace requires discarding a land card, not a nonland card.",
+          "rules": [
+            "702.81a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-109a-dash-grants-haste-and-bounces-at-end-step",
+      "name": "CR 702.109a: Dashed Screamreach Brawler gains haste, attacks immediately, and returns to hand at end step",
+      "summary": "A casts Screamreach Brawler for dash {1}{R}, attacks B for 2 damage, and returns it to hand at the end step.",
+      "rules": [
+        "702.109a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "brawler",
+            "card": "screamreach_brawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brawler",
+            "alternative_cost": "dash",
+            "description": "A casts Screamreach Brawler for its dash cost {1}{R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve dashed Screamreach Brawler."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "brawler",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks immediately with hasted Screamreach Brawler."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve dash delayed bounce trigger."
+          },
+          "checkpoint": {
+            "id": "dash-attacked-and-bounced",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "brawler",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dash-haste-and-bounce-702-109a",
+          "description": "A dashed creature has haste and returns to its owner's hand at the beginning of the next end step.",
+          "rules": [
+            "702.109a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-109a-normal-cast-does-not-bounce-at-end-step",
+      "name": "CR 702.109a control: Casting Screamreach Brawler normally neither grants haste nor bounces at end step",
+      "summary": "Cast for normal {2}{R}, Screamreach Brawler cannot attack immediately and stays on the battlefield past end step.",
+      "rules": [
+        "702.109a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "brawler",
+            "card": "screamreach_brawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ally",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brawler",
+            "description": "A casts Screamreach Brawler normally for {2}{R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Screamreach Brawler."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "brawler",
+                "target": "B"
+              }
+            ],
+            "description": "A attempts to attack with summoning-sick Screamreach Brawler."
+          },
+          "checkpoint": {
+            "id": "normal-brawler-no-haste",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [],
+            "description": "A declares no attackers."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pass through end step."
+          },
+          "checkpoint": {
+            "id": "normal-brawler-stays",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "brawler",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "normal-cast-no-dash-702-109a",
+          "description": "A creature with dash cast for its normal mana cost does not gain haste or return to hand.",
+          "rules": [
+            "702.109a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-101a-extort-drains-when-paid",
+      "name": "CR 702.101a: Paying {W/B} for Syndic of Tithes's extort drains 1 life from each opponent",
+      "summary": "A casts Shock targeting B and pays {W} for Syndic of Tithes's extort trigger: B drops to 17 and A rises to 21.",
+      "rules": [
+        "702.101a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "syndic",
+            "card": "syndic_of_tithes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "A casts Shock triggering extort."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": true,
+            "description": "Pay extort {W} and resolve Shock."
+          },
+          "checkpoint": {
+            "id": "extort-paid",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0,
+                  "W": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "extort-drains-opponent-702-101a",
+          "description": "Paying {W/B} when an extort trigger resolves causes each opponent to lose 1 life and the controller to gain that much.",
+          "rules": [
+            "702.101a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-101a-extort-declined-no-drain",
+      "name": "CR 702.101a control: Declining extort leaves life totals changed only by the spell",
+      "summary": "A casts Shock and declines extort; B drops to 18, A remains at 20, and {W} stays unspent.",
+      "rules": [
+        "702.101a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "syndic",
+            "card": "syndic_of_tithes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "A casts Shock triggering extort."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": false,
+            "description": "Decline extort and resolve Shock."
+          },
+          "checkpoint": {
+            "id": "extort-declined",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "extort-optional-702-101a",
+          "description": "Declining to pay for an extort trigger causes no life drain.",
+          "rules": [
+            "702.101a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-117a-surge-after-prior-spell",
+      "name": "CR 702.117a: Comparative Analysis can be cast for surge {2}{U} after casting another spell this turn",
+      "summary": "A casts Shock first and then casts Comparative Analysis for surge {2}{U}, drawing two cards.",
+      "rules": [
+        "702.117a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "comp",
+            "card": "comparative_analysis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "A casts Shock first."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "comp",
+            "target": "A",
+            "alternative_cost": "surge",
+            "description": "A casts Comparative Analysis for surge {2}{U}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Comparative Analysis."
+          },
+          "checkpoint": {
+            "id": "surge-draws-two",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0,
+                  "U": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "surge-enabled-after-spell-702-117a",
+          "description": "Surge allows casting for the reduced surge cost if the player or a teammate cast another spell this turn.",
+          "rules": [
+            "702.117a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-117a-surge-rejected-as-first-spell",
+      "name": "CR 702.117a control: Surge is illegal when no prior spell was cast this turn",
+      "summary": "Attempting to cast Comparative Analysis for surge {2}{U} as the first spell of the turn is rejected.",
+      "rules": [
+        "702.117a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "comp",
+            "card": "comparative_analysis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "comp",
+            "target": "A",
+            "alternative_cost": "surge",
+            "description": "A attempts to cast Comparative Analysis for surge with no prior spell."
+          },
+          "checkpoint": {
+            "id": "surge-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "comp",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "surge-requires-prior-spell-702-117a",
+          "description": "Surge cannot be used if neither the caster nor a teammate has cast another spell this turn.",
+          "rules": [
+            "702.117a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-119a-emerge-reduces-cost-by-sacrificed-mv",
+      "name": "CR 702.119a: Emerging Wretched Gryff by sacrificing 3-MV Wind Drake reduces {5}{U} to {2}{U}",
+      "summary": "A sacrifices Wind Drake (MV 3) and pays {2}{U} to cast Wretched Gryff via emerge, drawing 1 card on cast.",
+      "rules": [
+        "702.119a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gryff",
+            "card": "wretched_gryff",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "drake",
+            "card": "wind_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gryff",
+            "alternative_cost": "emerge",
+            "sacrifice": "drake",
+            "description": "A casts Wretched Gryff for emerge sacrificing Wind Drake."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve cast draw trigger and Wretched Gryff."
+          },
+          "checkpoint": {
+            "id": "emerge-succeeded",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "drake",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gryff",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "emerge-cost-reduction-702-119a",
+          "description": "Emerge sacrifices a creature and reduces the emerge cost by that creature's mana value.",
+          "rules": [
+            "702.119a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-119a-emerge-rejects-noncreature-sacrifice",
+      "name": "CR 702.119a control: Emerge rejects sacrificing a noncreature artifact",
+      "summary": "Attempting to cast Wretched Gryff for emerge sacrificing Sol Ring is rejected.",
+      "rules": [
+        "702.119a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gryff",
+            "card": "wretched_gryff",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gryff",
+            "alternative_cost": "emerge",
+            "sacrifice": "ring",
+            "description": "A attempts to emerge Wretched Gryff sacrificing noncreature Sol Ring."
+          },
+          "checkpoint": {
+            "id": "emerge-noncreature-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gryff",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "emerge-creature-only-702-119a",
+          "description": "Standard emerge requires sacrificing a creature.",
+          "rules": [
+            "702.119a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-113a-awaken-animates-land-with-counters",
+      "name": "CR 702.113a: Casting Coastal Discovery for awaken {5}{U} draws two and makes target land a 4/4 Elemental",
+      "summary": "A casts Coastal Discovery for awaken 4—{5}{U} targeting Island; A draws two cards and Island becomes a 4/4 creature with 4 +1/+1 counters.",
+      "rules": [
+        "702.113a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cd",
+            "card": "coastal_discovery",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cd",
+            "alternative_cost": "awaken",
+            "target": "isl",
+            "description": "A casts Coastal Discovery for awaken targeting Island."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve awakened Coastal Discovery."
+          },
+          "checkpoint": {
+            "id": "awaken-animates-island",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "isl",
+                "counter_type": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "isl",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-types",
+                "object": "isl",
+                "includes": [
+                  "Land",
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "awaken-animates-land-702-113a",
+          "description": "Paying awaken adds the land animation and +1/+1 counter effect to the spell.",
+          "rules": [
+            "702.113a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-113a-unawakened-coastal-discovery-leaves-land-unanimated",
+      "name": "CR 702.113a control: Casting Coastal Discovery normally draws two without animating any land",
+      "summary": "Casting Coastal Discovery for {3}{U} draws two cards and leaves Island a noncreature land with 0 counters.",
+      "rules": [
+        "702.113a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cd",
+            "card": "coastal_discovery",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cd",
+            "description": "A casts Coastal Discovery normally for {3}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve normal Coastal Discovery."
+          },
+          "checkpoint": {
+            "id": "unawakened-normal-draw",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "isl",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-types",
+                "object": "isl",
+                "excludes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unawakened-no-animation-702-113a",
+          "description": "Casting an awaken spell for its normal mana cost does not animate any land.",
+          "rules": [
+            "702.113a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-76a-prowl-after-goblin-combat-damage",
+      "name": "CR 702.76a: Auntie's Snitch can be cast for prowl {1}{B} after a Goblin dealt combat damage to a player",
+      "summary": "Raging Goblin deals 1 combat damage to B, enabling A to cast Auntie's Snitch (Goblin Rogue) for prowl {1}{B} in postcombat main.",
+      "rules": [
+        "702.76a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "goblin",
+            "card": "raging_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "snitch",
+            "card": "aunties_snitch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "goblin",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Raging Goblin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to postcombat main after combat damage."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "snitch",
+            "alternative_cost": "prowl",
+            "description": "A casts Auntie's Snitch for its prowl cost {1}{B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve prowled Auntie's Snitch."
+          },
+          "checkpoint": {
+            "id": "prowl-succeeded",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "snitch",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "s1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "s2",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prowl-enabled-by-shared-subtype-702-76a",
+          "description": "Prowl is legal after a creature sharing a creature type with the spell dealt combat damage to a player this turn.",
+          "rules": [
+            "702.76a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr702-76a-prowl-rejected-without-subtype-combat-damage",
+      "name": "CR 702.76a control: Prowl is rejected when only a non-Goblin, non-Rogue creature dealt combat damage",
+      "summary": "Grizzly Bears (Bear) deals combat damage to B, which does not unlock prowl {1}{B} for Auntie's Snitch (Goblin Rogue).",
+      "rules": [
+        "702.76a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "snitch",
+            "card": "aunties_snitch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to postcombat main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "s1",
+            "description": "A taps Swamp 1 for {B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "s2",
+            "description": "A taps Swamp 2 for {B}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "snitch",
+            "alternative_cost": "prowl",
+            "description": "A attempts to cast Auntie's Snitch for prowl after Bear combat damage."
+          },
+          "checkpoint": {
+            "id": "prowl-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "snitch",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prowl-requires-shared-subtype-702-76a",
+          "description": "Combat damage by a creature not sharing a creature type does not enable prowl.",
+          "rules": [
+            "702.76a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:12:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

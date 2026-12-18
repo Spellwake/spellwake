@@ -1023,6 +1023,39 @@ pub enum StaticDamageRecipient {
     SubgameNonWinners,
 }
 
+impl StaticDamageRecipient {
+    /// Whether this recipient filter references `role` via an embedded `ObjectFilter`.
+    #[must_use]
+    pub fn references_resolving_player(&self, role: crate::program::ResolvingPlayer) -> bool {
+        match self {
+            Self::MatchingPermanent(filter)
+            | Self::MatchingPermanentOrPlayer {
+                permanent: filter, ..
+            } => filter.has_resolving_player_role(role),
+            Self::Any
+            | Self::Opponents
+            | Self::OpponentOrOpponentPermanent
+            | Self::Controller
+            | Self::ControllerOrControlledPermanent
+            | Self::ControllerOrControlledCreatures
+            | Self::ControlledCreatures
+            | Self::Creatures
+            | Self::OpponentCreatures
+            | Self::Players
+            | Self::SelfObject
+            | Self::AttachedHost
+            | Self::TargetObject
+            | Self::TargetAny
+            | Self::BoundTarget(_)
+            | Self::ChosenPlayerOrPermanent
+            | Self::TargetPlayerOrPermanent
+            | Self::OtherChosenPlayerOrPermanent
+            | Self::PlayerOrSelf(_)
+            | Self::SubgameNonWinners => false,
+        }
+    }
+}
+
 /// Whether a generalized [`StaticDamageRule::ModifyDamage`] matches combat, noncombat, or any damage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticDamageKind {
@@ -1053,14 +1086,47 @@ pub enum DamagePreventFollowup {
     PutCountersOnRecipient {
         kind: crate::effects::CounterKind,
         per_prevented: bool,
+        /// CR 615.12: When true ("that many"), scales by attempted damage even if unpreventable;
+        /// when false ("for each damage prevented this way"), scales strictly by actual prevented.
+        use_attempted: bool,
     },
     RemoveCountersFromSource {
         kind: crate::effects::CounterKind,
         per_prevented: bool,
+        /// CR 615.12: When true ("that many"), scales by attempted damage even if unpreventable;
+        /// when false ("for each damage prevented this way"), scales strictly by actual prevented.
+        use_attempted: bool,
     },
     InlineBody(Box<crate::program::ExecutableBody>),
     /// Deal damage equal to the prevented amount to the source permanent's controller.
     DealPreventedToSourceController,
+}
+
+impl DamagePreventFollowup {
+    /// CR 615.12: Whether this prevention followup still executes when damage can't be prevented.
+    #[must_use]
+    pub fn applies_when_unpreventable(&self) -> bool {
+        matches!(
+            self,
+            Self::InlineBody(_)
+                | Self::PutCountersOnRecipient {
+                    per_prevented: false,
+                    ..
+                }
+                | Self::PutCountersOnRecipient {
+                    use_attempted: true,
+                    ..
+                }
+                | Self::RemoveCountersFromSource {
+                    per_prevented: false,
+                    ..
+                }
+                | Self::RemoveCountersFromSource {
+                    use_attempted: true,
+                    ..
+                }
+        )
+    }
 }
 
 /// Replacement operation applied by [`StaticDamageRule::ModifyDamage`].
@@ -1205,6 +1271,58 @@ pub enum StaticDamageRule {
     DamagedCreaturesCannotBeRegenerated,
     /// Damage this source would deal to permanents matching `filter` can't be prevented or redirected (Lava Burst).
     DamageToFilterCantBePreventedOrRedirected(Box<crate::program::ObjectFilter>),
+}
+
+impl StaticDamageOp {
+    /// Whether any dynamic expression inside this damage op references `role`.
+    #[must_use]
+    pub fn references_resolving_player(&self, role: crate::program::ResolvingPlayer) -> bool {
+        match self {
+            Self::AddExpr(expr) | Self::FloorToExpr(expr) | Self::PreventUpToExpr(expr) => {
+                expr.references_resolving_player(role)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl StaticDamageRule {
+    /// Whether any nested condition, filter, recipient, or value expression references `role`.
+    #[must_use]
+    pub fn references_resolving_player(&self, role: crate::program::ResolvingPlayer) -> bool {
+        match self {
+            Self::ModifyDamage {
+                source,
+                recipient,
+                op,
+                ..
+            } => {
+                source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || recipient.references_resolving_player(role)
+                    || op.references_resolving_player(role)
+            }
+            Self::ConditionalModifyDamage {
+                condition,
+                source,
+                recipient,
+                op,
+                ..
+            } => {
+                condition.references_resolving_player(role)
+                    || source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || recipient.references_resolving_player(role)
+                    || op.references_resolving_player(role)
+            }
+            Self::RedirectDamage { source, from, .. } => {
+                source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || from.references_resolving_player(role)
+            }
+            Self::DamageToFilterCantBePreventedOrRedirected(filter) => {
+                filter.has_resolving_player_role(role)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Event kind intercepted by [`StaticContinuousAbility::EventReplacement`] (CR 614.1).
@@ -1368,6 +1486,565 @@ pub enum ReplaceableEvent {
     EnterHand {
         player: crate::program::AffectedPlayers,
     },
+}
+
+impl ReplaceableEvent {
+    /// Exhaustively report whether this replaceable event references `role` in any player selector
+    /// or `ObjectFilter`.
+    #[must_use]
+    pub fn references_resolving_player(&self, role: crate::program::ResolvingPlayer) -> bool {
+        let ap_uses = |ap: crate::program::AffectedPlayers| {
+            matches!(
+                ap,
+                crate::program::AffectedPlayers::One(r)
+                    | crate::program::AffectedPlayers::OpponentsOf(r)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(r)
+                    if r == role
+            )
+        };
+        match self {
+            Self::Draw { player }
+            | Self::LifeGain { player }
+            | Self::LifeLoss { player }
+            | Self::Mill { player }
+            | Self::Scry { player }
+            | Self::Surveil { player }
+            | Self::ExtraTurn { player }
+            | Self::LoseGame { player }
+            | Self::DrawFiltered { player, .. }
+            | Self::Discard { player }
+            | Self::Proliferate { player }
+            | Self::BeginStep { player, .. }
+            | Self::RollDice { player, .. }
+            | Self::FlipCoin { player }
+            | Self::CounterSpell {
+                source_controller: player,
+            }
+            | Self::CopySpell { player }
+            | Self::Learn { player }
+            | Self::LifeToZeroOrLess { player }
+            | Self::BeginTurn { player }
+            | Self::PayLife { player }
+            | Self::SearchLibrary { player }
+            | Self::VillainousChoice { player }
+            | Self::Planeswalk { player }
+            | Self::EnterHand { player } => ap_uses(*player),
+            Self::Explore { filter }
+            | Self::AssembleContraption { filter }
+            | Self::Untap { filter, .. }
+            | Self::Destroy { filter }
+            | Self::LeavesBattlefield { filter }
+            | Self::EnterBattlefield { filter, .. }
+            | Self::DestroyPermanent { filter, .. }
+            | Self::Connive { filter }
+            | Self::ZoneChange { filter, .. } => filter.has_resolving_player_role(role),
+            Self::CreateTokens { player, filter } => {
+                ap_uses(*player) || filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::PutCounters {
+                selector, players, ..
+            } => {
+                players.is_some_and(ap_uses)
+                    || selector.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::CyclingDraw { player, filter } => {
+                ap_uses(*player) || filter.has_resolving_player_role(role)
+            }
+        }
+    }
+}
+
+impl StaticContinuousAbility {
+    /// Exhaustively report whether this static ability references `role` in any embedded
+    /// player selector, `ObjectFilter`, `ValueExpr`, or `ConditionExpr` (used for CR 805.9
+    /// active-player and CR 805.4d defending-player choices on `TemporaryRuleKind::TemporaryStatic`).
+    #[must_use]
+    pub fn references_resolving_player(&self, role: crate::program::ResolvingPlayer) -> bool {
+        let ap_uses = |ap: crate::program::AffectedPlayers| {
+            matches!(
+                ap,
+                crate::program::AffectedPlayers::One(r)
+                    | crate::program::AffectedPlayers::OpponentsOf(r)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(r)
+                    if r == role
+            )
+        };
+        let cost_amount_uses = |amt: &SpellDiscount| match amt {
+            SpellDiscount::Dynamic(expr) => expr.references_resolving_player(role),
+            SpellDiscount::SourcePlusOneCounters
+            | SpellDiscount::PerExperienceCounter(_)
+            | SpellDiscount::PerTarget(_)
+            | SpellDiscount::Fixed(_)
+            | SpellDiscount::ControlledCreaturesWithPlusOneCounters => false,
+        };
+        let res_cond_uses = |c: &crate::program::ResolutionCondition| {
+            c.left.references_resolving_player(role) || c.right.references_resolving_player(role)
+        };
+        let activated_scope_uses = |scope: &ActivatedCostScope| {
+            fn go(scope: &ActivatedCostScope, role: crate::program::ResolvingPlayer) -> bool {
+                match scope {
+                    ActivatedCostScope::PermanentFilter(f)
+                    | ActivatedCostScope::Targeting(f)
+                    | ActivatedCostScope::EquipTargeting(f)
+                    | ActivatedCostScope::GraveyardCardFilter(f) => {
+                        f.has_resolving_player_role(role)
+                    }
+                    ActivatedCostScope::PermanentAndTargeting { source, target } => {
+                        source.has_resolving_player_role(role)
+                            || target.has_resolving_player_role(role)
+                    }
+                    ActivatedCostScope::CategoryOnPermanent { category, source } => {
+                        go(category, role) || source.has_resolving_player_role(role)
+                    }
+                    _ => false,
+                }
+            }
+            go(scope, role)
+        };
+        match self {
+            Self::CostModifier { modifier, .. } => match modifier {
+                SpellCostModifier::Discount {
+                    matching, amount, ..
+                }
+                | SpellCostModifier::Increase {
+                    matching, amount, ..
+                } => matching.object.has_resolving_player_role(role) || cost_amount_uses(amount),
+                SpellCostModifier::IncreaseMana { matching, .. }
+                | SpellCostModifier::DiscountHalfGeneric { matching, .. } => {
+                    matching.object.has_resolving_player_role(role)
+                }
+                SpellCostModifier::DiscountMana {
+                    matching, scale, ..
+                } => {
+                    matching.object.has_resolving_player_role(role)
+                        || scale
+                            .as_deref()
+                            .is_some_and(|e| e.references_resolving_player(role))
+                }
+                SpellCostModifier::FirstSpellRule {
+                    filter,
+                    scaled_mana_discount,
+                    ..
+                } => {
+                    filter.object.has_resolving_player_role(role)
+                        || scaled_mana_discount
+                            .as_ref()
+                            .is_some_and(|(_, e)| e.references_resolving_player(role))
+                }
+                SpellCostModifier::AlternativeForMatching { filter, .. }
+                | SpellCostModifier::AlternativeForMatchingWithRider { filter, .. } => {
+                    filter.object.has_resolving_player_role(role)
+                }
+                SpellCostModifier::KeywordCastCostDynamic { scale, .. } => {
+                    scale.references_resolving_player(role)
+                }
+                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. }
+                | SpellCostModifier::AdditionalExtraCost { filter, .. }
+                | SpellCostModifier::OptionalVariableManaForCounters { filter, .. } => {
+                    filter.has_resolving_player_role(role)
+                }
+                SpellCostModifier::IncreaseExceptType { .. }
+                | SpellCostModifier::MinimumSpellCost(_)
+                | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
+                | SpellCostModifier::ChosenTypeOneLessOfEachColor
+                | SpellCostModifier::FreeSubtypeCreatureSpells(_)
+                | SpellCostModifier::FreeColorlessHandSpellOnce
+                | SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce
+                | SpellCostModifier::NonartifactSpellsHaveImprovise
+                | SpellCostModifier::HighManaValueProtected { .. }
+                | SpellCostModifier::KeywordCastCost { .. } => false,
+            },
+            Self::CastPermission { permission, .. } => match permission {
+                CastPermissionRule::Flash { matching, .. }
+                | CastPermissionRule::GrantSpellKeyword { matching, .. }
+                | CastPermissionRule::GrantSpellCascade { matching, .. } => {
+                    matching.object.has_resolving_player_role(role)
+                }
+                CastPermissionRule::GrantSpellAbility {
+                    matching, grant, ..
+                } => {
+                    matching.object.has_resolving_player_role(role)
+                        || matches!(
+                            grant.as_ref(),
+                            GrantedSpellKeyword::Affinity(filter)
+                                if filter.has_resolving_player_role(role)
+                        )
+                }
+                CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(sf)
+                | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(sf) => {
+                    sf.object.has_resolving_player_role(role)
+                }
+                CastPermissionRule::PlayLibraryTopMatching { filter, .. }
+                | CastPermissionRule::SuspendFromHandAtManaValue { filter }
+                | CastPermissionRule::TapFilterForMana { filter, .. }
+                | CastPermissionRule::GraveyardMatching { filter, .. }
+                | CastPermissionRule::ExileMatching { filter, .. }
+                | CastPermissionRule::PlayLibraryTopFiltered { filter, .. }
+                | CastPermissionRule::GraveyardMatchingOwnTurn { filter, .. }
+                | CastPermissionRule::ExileMatchingExt { filter, .. }
+                | CastPermissionRule::CastAsThoughNamedCard { filter, .. } => {
+                    filter.has_resolving_player_role(role)
+                }
+                CastPermissionRule::ZoneCastExt(spec) => {
+                    spec.filter.has_resolving_player_role(role)
+                        || spec
+                            .max_mv
+                            .as_deref()
+                            .is_some_and(|e| e.references_resolving_player(role))
+                }
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
+                | CastPermissionRule::ExileSelfConditional { condition } => {
+                    res_cond_uses(condition)
+                }
+                CastPermissionRule::SeeLibraryTop { .. }
+                | CastPermissionRule::AllPlayersRevealLibraryTop
+                | CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers
+                | CastPermissionRule::RevealHands { .. }
+                | CastPermissionRule::PlayLibraryTop(_)
+                | CastPermissionRule::GraveyardCreatureCast
+                | CastPermissionRule::GraveyardLandPlay
+                | CastPermissionRule::GraveyardSubtypeEncore(_)
+                | CastPermissionRule::SubtypeSpellsHaveReplicate(_)
+                | CastPermissionRule::ColorlessHandSpellsHaveCascade { .. }
+                | CastPermissionRule::AdditionalLandPlays(_)
+                | CastPermissionRule::AllPlayersAdditionalLandPlays(_)
+                | CastPermissionRule::PlayersWithNamedChoiceAdditionalLandPlays { .. }
+                | CastPermissionRule::UnlimitedLandPlays { .. }
+                | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
+                | CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered
+                | CastPermissionRule::LookAtSourceExiledCards
+                | CastPermissionRule::LookAtFaceDown { .. }
+                | CastPermissionRule::LoyaltyAsInstant { .. }
+                | CastPermissionRule::OwnerMayCastFromOpponentHand => false,
+            },
+            Self::DamageRule { rule, .. } => rule.references_resolving_player(role),
+            Self::DrawRule { rule, .. } => match rule {
+                StaticDrawRule::MaxHandSizeExpr { player, value } => {
+                    ap_uses(*player) || value.references_resolving_player(role)
+                }
+                StaticDrawRule::RevealFirstCardDrawn { filter, .. } => {
+                    filter.has_resolving_player_role(role)
+                }
+                StaticDrawRule::ExileDrawn { player, .. }
+                | StaticDrawRule::DrawFromExiledPile { player }
+                | StaticDrawRule::RevealOptionalOpponentPayLife { player, .. }
+                | StaticDrawRule::OptionalSkipDraw { player } => ap_uses(*player),
+                _ => false,
+            },
+            Self::UntapRule { rule, .. } => match rule {
+                StaticUntapRule::UntapCap { filter, .. } => filter.has_resolving_player_role(role),
+                _ => false,
+            },
+            Self::Restriction { rule, .. } => match rule {
+                StaticRestriction::OthersEnterTappedAndAttacking { condition, .. } => condition
+                    .as_deref()
+                    .is_some_and(|c| c.references_resolving_player(role)),
+                StaticRestriction::PreventMatchingActivations {
+                    player_condition, ..
+                }
+                | StaticRestriction::PreventMatchingNonManaActivations {
+                    player_condition, ..
+                } => player_condition.as_deref().is_some_and(res_cond_uses),
+                StaticRestriction::ProhibitCasting {
+                    filter,
+                    player_condition,
+                    ..
+                } => {
+                    filter.object.has_resolving_player_role(role)
+                        || player_condition.as_deref().is_some_and(res_cond_uses)
+                }
+                StaticRestriction::CantPlayLands {
+                    player_condition,
+                    filter,
+                    ..
+                } => {
+                    player_condition.as_deref().is_some_and(res_cond_uses)
+                        || filter
+                            .as_deref()
+                            .is_some_and(|f| f.has_resolving_player_role(role))
+                }
+                StaticRestriction::CantBeTargetedByExtended {
+                    source_filter,
+                    abilities_from_filter,
+                    ..
+                } => {
+                    source_filter
+                        .as_deref()
+                        .is_some_and(|f| f.has_resolving_player_role(role))
+                        || abilities_from_filter
+                            .as_deref()
+                            .is_some_and(|f| f.has_resolving_player_role(role))
+                }
+                _ => false,
+            },
+            Self::Modifier { rule, .. } => {
+                let sel_uses = |sel: &PermanentSelector| {
+                    sel.source_condition
+                        .as_ref()
+                        .is_some_and(|c| c.references_resolving_player(role))
+                };
+                match rule {
+                    StaticModifierRule::OthersEnterWithCountersExpr {
+                        selector, amount, ..
+                    } => sel_uses(selector) || amount.references_resolving_player(role),
+                    StaticModifierRule::OthersEnterWithCounters { selector, .. }
+                    | StaticModifierRule::OthersEnterWithCopyOfEachCounterKindOnSelf { selector }
+                    | StaticModifierRule::ModifyCounters { selector, .. }
+                    | StaticModifierRule::IgnoreLegendForSelector(selector)
+                    | StaticModifierRule::CrewAndSaddlePowerBonus { selector, .. }
+                    | StaticModifierRule::OtherPermanentsEntryTap { selector, .. }
+                    | StaticModifierRule::ObjectsAreTokens(selector)
+                    | StaticModifierRule::HasAllCardNames(selector)
+                    | StaticModifierRule::HasTextBoxOfExiledWithSelf(selector)
+                    | StaticModifierRule::GraveyardCreaturesCanAttackAndBlock(selector)
+                    | StaticModifierRule::TopOfLibraryAlsoOnBattlefield(selector)
+                    | StaticModifierRule::CanAttackDuringOpponentsTurns(selector)
+                    | StaticModifierRule::CountsAsMultipleObjects { selector, .. }
+                    | StaticModifierRule::ObjectsAreMonoAndContinuous(selector)
+                    | StaticModifierRule::MakeAllChoicesFor(selector)
+                    | StaticModifierRule::TargetsChosenRandomly(selector)
+                    | StaticModifierRule::ToughnessBecomesLoyalty(selector)
+                    | StaticModifierRule::ShareAttachmentsWith(selector)
+                    | StaticModifierRule::ShareCountersAndStickersWith(selector) => {
+                        sel_uses(selector)
+                    }
+                    StaticModifierRule::TwiceLoyaltyPerTurn {
+                        boast_selector: selector,
+                        ..
+                    }
+                    | StaticModifierRule::StateBasedActionsDontApply { selector, .. } => {
+                        selector.as_deref().is_some_and(sel_uses)
+                    }
+                    StaticModifierRule::CanBlockOrBeBlockedOnlyBy {
+                        selector, filter, ..
+                    } => sel_uses(selector) || filter.has_resolving_player_role(role),
+                    StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
+                        res_cond_uses(condition)
+                    }
+                    StaticModifierRule::HalveTokens { filter, .. } => filter
+                        .as_deref()
+                        .is_some_and(|f| f.has_resolving_player_role(role)),
+                    StaticModifierRule::AssignAttackerCombatDamage { filter, .. }
+                    | StaticModifierRule::AsFilterEntersBecome { filter, .. }
+                    | StaticModifierRule::ModifyTokensFiltered { filter, .. }
+                    | StaticModifierRule::BonusTokenFiltered { filter, .. }
+                    | StaticModifierRule::AttachmentRestriction(filter)
+                    | StaticModifierRule::TapToRerollDie(filter)
+                    | StaticModifierRule::TapToModifyDieRoll { filter, .. } => {
+                        filter.has_resolving_player_role(role)
+                    }
+                    StaticModifierRule::StealCreatedTokens { token_filter, .. } => token_filter
+                        .as_deref()
+                        .is_some_and(|f| f.has_resolving_player_role(role)),
+                    StaticModifierRule::ActivatedAbilityCost { scope, scale, .. } => {
+                        activated_scope_uses(scope)
+                            || scale
+                                .as_deref()
+                                .is_some_and(|e| e.references_resolving_player(role))
+                    }
+                    StaticModifierRule::SpendManaAsAnyColor {
+                        filter,
+                        ability_source,
+                        ..
+                    } => {
+                        filter
+                            .as_deref()
+                            .is_some_and(|sf| sf.object.has_resolving_player_role(role))
+                            || ability_source
+                                .as_deref()
+                                .is_some_and(|f| f.has_resolving_player_role(role))
+                    }
+                    StaticModifierRule::AdditionalTrigger(trigger) => {
+                        fn event_uses(
+                            ev: &TriggerMultiplierEvent,
+                            role: crate::program::ResolvingPlayer,
+                        ) -> bool {
+                            match ev {
+                                TriggerMultiplierEvent::Enters(f)
+                                | TriggerMultiplierEvent::Dies(f)
+                                | TriggerMultiplierEvent::LeavesBattlefield(f)
+                                | TriggerMultiplierEvent::Attacks(f)
+                                | TriggerMultiplierEvent::TurnedFaceUp(f)
+                                | TriggerMultiplierEvent::DealtDamage(f) => {
+                                    f.has_resolving_player_role(role)
+                                }
+                                TriggerMultiplierEvent::SpellCastOrCopy(sf) => {
+                                    sf.object.has_resolving_player_role(role)
+                                }
+                                TriggerMultiplierEvent::DealsDamage {
+                                    source_controller, ..
+                                } => source_controller.has_resolving_player_role(role),
+                                TriggerMultiplierEvent::AnyOf(items) => {
+                                    items.iter().any(|item| event_uses(item, role))
+                                }
+                                TriggerMultiplierEvent::Any
+                                | TriggerMultiplierEvent::DungeonRoom
+                                | TriggerMultiplierEvent::PlayerDraw
+                                | TriggerMultiplierEvent::PlayerGainsLife(_) => false,
+                            }
+                        }
+                        event_uses(&trigger.event, role)
+                    }
+                    StaticModifierRule::DoubleCreatedTokens
+                    | StaticModifierRule::DoublePlacedCounters
+                    | StaticModifierRule::DoubleActorPlacedCounters
+                    | StaticModifierRule::DevotionBonus(_)
+                    | StaticModifierRule::NotLegendaryIfToken
+                    | StaticModifierRule::DamageAsThoughWither
+                    | StaticModifierRule::AttackingPlayerChoosesBlockers
+                    | StaticModifierRule::DiscardFromHandAnyTimeAsInstant
+                    | StaticModifierRule::PayLifeInsteadOfManaSymbol { .. }
+                    | StaticModifierRule::DamageToControllerAsInfect
+                    | StaticModifierRule::UnspentManaLossCausesLifeLoss
+                    | StaticModifierRule::ActivateExhaustAsThoughNotActivated
+                    | StaticModifierRule::GainLifeFromRadiation
+                    | StaticModifierRule::AdditionalSelfPlusOneCounter
+                    | StaticModifierRule::OtherCreaturesEnterWithSourceCounters
+                    | StaticModifierRule::ModifyTokens { .. }
+                    | StaticModifierRule::ModifyTokenSubtype { .. }
+                    | StaticModifierRule::BonusTokenOnCreate { .. }
+                    | StaticModifierRule::HalveOpponentCounters
+                    | StaticModifierRule::AllPlayersAddMana
+                    | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                    | StaticModifierRule::ExileSelfIfWouldLeaveBattlefield
+                    | StaticModifierRule::PlayerIsSubtype { .. }
+                    | StaticModifierRule::ModifyLifeGain { .. }
+                    | StaticModifierRule::MaximumLifeTotal { .. }
+                    | StaticModifierRule::BecomesDayIfNeither
+                    | StaticModifierRule::ExtraEntryLoyalty
+                    | StaticModifierRule::AdditionalCreatureDeathTrigger
+                    | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
+                    | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
+                    | StaticModifierRule::IgnoreLegendRule
+                    | StaticModifierRule::RetainMana { .. }
+                    | StaticModifierRule::ConvertUnspentMana(_)
+                    | StaticModifierRule::ModifyMaxHandSize { .. }
+                    | StaticModifierRule::ThresholdDesignation(_)
+                    | StaticModifierRule::AdditionalBlockWhileMonarch
+                    | StaticModifierRule::PlanarDieBlankIsChaos
+                    | StaticModifierRule::PlanarDiePlaneswalkIsChaos
+                    | StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+                    | StaticModifierRule::StackIsFifo
+                    | StaticModifierRule::ReverseTurnPhases
+                    | StaticModifierRule::ReverseTurnOrder
+                    | StaticModifierRule::TokensBecomeCards { .. }
+                    | StaticModifierRule::ModifyDieRollResult { .. }
+                    | StaticModifierRule::DoubleDoublingEffects
+                    | StaticModifierRule::YouAreStartingPlayer
+                    | StaticModifierRule::ChooseAnyNumberOfModes { .. }
+                    | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
+                    | StaticModifierRule::ChecklistNodes { .. }
+                    | StaticModifierRule::CombatDamageUsesTheStack
+                    | StaticModifierRule::SequentialPhases
+                    | StaticModifierRule::PartyIsAlwaysFull
+                    | StaticModifierRule::AllGraveyardsAreAlsoYours
+                    | StaticModifierRule::TopOfLibraryIsFoodToken
+                    | StaticModifierRule::CountersAreAlsoPredefinedTokens { .. }
+                    | StaticModifierRule::YouChooseAllTargets
+                    | StaticModifierRule::SwapCoinFlipWithD20
+                    | StaticModifierRule::SwapD20WithCoinFlip
+                    | StaticModifierRule::UninstallDieResultToReplaceRoll
+                    | StaticModifierRule::CastFromGraveyardLifeLossManaOnly
+                    | StaticModifierRule::AdditionalCardPlay { .. }
+                    | StaticModifierRule::DayNightMarkerRule
+                    | StaticModifierRule::ChecklistCardTypes(_)
+                    | StaticModifierRule::ChecklistObjective { .. }
+                    | StaticModifierRule::GrantAdventureToHandCards { .. }
+                    | StaticModifierRule::RansomCost { .. }
+                    | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
+                    | StaticModifierRule::MayEnterStuckTo { .. }
+                    | StaticModifierRule::MayActivateAbilitiesFromHand { .. }
+                    | StaticModifierRule::CantCastSource { .. }
+                    | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
+                    | StaticModifierRule::ChangeAllChosenNumberInstancesInText
+                    | StaticModifierRule::EntersAsCopyOfXDifferentCreatures
+                    | StaticModifierRule::WhileSearchingLibraryAction { .. }
+                    | StaticModifierRule::SupplementalVariantRule { .. }
+                    | StaticModifierRule::TabletopHonorStaticRule { .. } => false,
+                }
+            }
+            Self::ZoneEntryProhibition { filter, .. }
+            | Self::MustTargetFilter { filter, .. }
+            | Self::CostSacrificeRestriction { filter, .. } => {
+                filter.has_resolving_player_role(role)
+            }
+            Self::FlexibleCombatDamage { target_filter, .. } => {
+                target_filter.has_resolving_player_role(role)
+            }
+            Self::CastTargetRestriction {
+                forbidden_filter, ..
+            } => forbidden_filter.has_resolving_player_role(role),
+            Self::AlternativePowerCost { from_filter, .. } => {
+                from_filter.has_resolving_player_role(role)
+            }
+            Self::EventReplacement {
+                event,
+                condition,
+                action,
+                ..
+            } => {
+                event.references_resolving_player(role)
+                    || condition
+                        .as_deref()
+                        .is_some_and(|c| c.references_resolving_player(role))
+                    || match action {
+                        StaticReplacementAction::ModifyAmount { add, .. } => {
+                            add.references_resolving_player(role)
+                        }
+                        StaticReplacementAction::ReplaceTokensWithCopyOf { donor, .. } => {
+                            donor.references_resolving_player(role)
+                        }
+                        StaticReplacementAction::EnterThenSacrificeExcess { filter } => {
+                            filter.has_resolving_player_role(role)
+                        }
+                        StaticReplacementAction::RerollDieResult { reroller, .. } => {
+                            ap_uses(*reroller)
+                        }
+                        _ => false,
+                    }
+            }
+            Self::IgnorableStatic { inner, .. } => {
+                inner.iter().any(|ab| ab.references_resolving_player(role))
+            }
+            Self::CombatTargetRule { rule, .. } => match rule {
+                CombatTargetRule::CanBlockAdditionalExpr(expr) => {
+                    expr.references_resolving_player(role)
+                }
+                CombatTargetRule::ControllerCantBeAttackedExceptBy { filter }
+                | CombatTargetRule::CanBlockAsThoughKeyword { filter, .. } => {
+                    filter.has_resolving_player_role(role)
+                }
+                CombatTargetRule::CannotBeAttacked
+                | CombatTargetRule::MustAttackPlayer(_)
+                | CombatTargetRule::ControllerCantBeAttacked
+                | CombatTargetRule::CanBlockAsThoughUntapped
+                | CombatTargetRule::CanAttackOpponentsAsThoughHaste
+                | CombatTargetRule::CanAttackPlayersAsThoughNoDefender { .. }
+                | CombatTargetRule::AssignCombatDamageAsPositivePower => false,
+            },
+            Self::Battlefield { .. }
+            | Self::CharacteristicDefining { .. }
+            | Self::CommandZoneActive { .. }
+            | Self::PregameRule { .. }
+            | Self::SupplementalRule { .. }
+            | Self::Companion { .. }
+            | Self::CommanderDeckRule { .. }
+            | Self::DeckMaxCopies { .. }
+            | Self::GraveyardCountAsNamed { .. }
+            | Self::ManaReplacement { .. }
+            | Self::PlayerKeywordGrant { .. }
+            | Self::ControlChangeProhibition { .. }
+            | Self::IgnoreOpponentsPlayerHexproof { .. }
+            | Self::ManaSpendConversion { .. }
+            | Self::AsBecomesAttachedChoice { .. }
+            | Self::AdditionalVotes { .. }
+            | Self::OpponentEffectProhibition { .. }
+            | Self::CountersRemainOnZoneChange { .. }
+            | Self::PayLifeAsManaAbility { .. }
+            | Self::AsYouCascade { .. }
+            | Self::DynamicCardCopy { .. } => false,
+        }
+    }
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).

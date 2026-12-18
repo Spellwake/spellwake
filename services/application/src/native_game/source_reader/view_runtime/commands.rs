@@ -535,10 +535,13 @@ impl NativeGameRuntime {
             let snapshot = issued.view().snapshot();
             if !matches!(authority, NativePlayerAuthority::Human(..))
                 || !snapshot.decisions.is_empty()
-                || !snapshot
-                    .turn
-                    .as_ref()
-                    .is_some_and(|turn| turn.priority_seat_ids.contains(&snapshot.viewer_seat_id))
+                || !issued
+                    .view()
+                    .scope()
+                    .source
+                    .execution()
+                    .window()
+                    .has_priority(issued.view().scope().binding.actor)
             {
                 return Ok(refusal("action", "not permitted"));
             }

@@ -3031,6 +3031,117 @@ fn run_static_ir_lints(
         }
     }
 
+    // Lint 83 (Bloodchief Ascension class): Oracle text says "at the beginning of each <step>"
+    // (without an "at the beginning of your <step>" clause), yet a compiled Step trigger is
+    // restricted to `PlayerRelation::Controller`.
+    {
+        let step_phrases = [
+            (
+                "at the beginning of each end step",
+                "at the beginning of your end step",
+                spellwake_engine::turn::Step::End,
+            ),
+            (
+                "at the beginning of each upkeep",
+                "at the beginning of your upkeep",
+                spellwake_engine::turn::Step::Upkeep,
+            ),
+            (
+                "at the beginning of each draw step",
+                "at the beginning of your draw step",
+                spellwake_engine::turn::Step::Draw,
+            ),
+        ];
+        let mut bad_each_step = false;
+        for (each_phrase, your_phrase, step_kind) in step_phrases {
+            if oracle_clean_lower.contains(each_phrase)
+                && !oracle_clean_lower.contains(your_phrase)
+                && !oracle_clean_lower.contains("at the beginning of each of your")
+            {
+                let has_controller_only = all_programs.iter().any(|p| {
+                    p.triggered.iter().any(|t| {
+                        matches!(
+                            t.condition.event,
+                            spellwake_engine::program::TriggerEvent::StepBegan {
+                                step,
+                                player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                                    spellwake_engine::program::PlayerRelation::Controller,
+                                ),
+                            } if step == step_kind
+                        )
+                    })
+                });
+                let has_any_participant = all_programs.iter().any(|p| {
+                    p.triggered.iter().any(|t| {
+                        matches!(
+                            t.condition.event,
+                            spellwake_engine::program::TriggerEvent::StepBegan {
+                                step,
+                                player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                                    spellwake_engine::program::PlayerRelation::AnyParticipant,
+                                ),
+                            } if step == step_kind
+                        )
+                    })
+                });
+                if has_controller_only && !has_any_participant {
+                    bad_each_step = true;
+                }
+            }
+        }
+        if bad_each_step {
+            hits.push(LintHit {
+                bug_tag: "each_step_trigger_scoped_to_controller",
+                summary: "Oracle text triggers 'at the beginning of each <step>', but compiled TriggerEvent::Step is restricted to PlayerRelation::Controller.".to_owned(),
+                ir_clue: "TriggerEvent::Step { player: Controller } on 'each <step>' oracle text".to_owned(),
+            });
+        }
+    }
+
+    // Lint 84 (Attacked planeswalker collapse): Oracle text explicitly deals damage to
+    // "the player or planeswalker [it's|that creature is] attacking" (or player/planeswalker/battle),
+    // yet compiled DealDamage targets only `DamageTargetQuery::Players(Resolving(DefendingPlayer))`
+    // instead of `CapturedAttackedPlayerOrPlaneswalker` / `CapturedAttackedDefender`.
+    if oracle_clean_lower.contains("to the player or planeswalker it's attacking")
+        || oracle_clean_lower.contains("to the player or planeswalker it is attacking")
+        || oracle_clean_lower.contains("to the player or planeswalker that creature is attacking")
+        || oracle_clean_lower.contains("to the player, planeswalker, or battle it's attacking")
+        || oracle_clean_lower.contains("to the player, planeswalker, or battle it is attacking")
+        || oracle_clean_lower
+            .contains("to the player, planeswalker, or battle that creature is attacking")
+    {
+        let mut collapsed_attacked_pw = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                for ins in &body.instructions {
+                    if let spellwake_engine::program::Instruction::DealDamage(spec) = ins
+                        && matches!(
+                            &spec.recipients,
+                            spellwake_engine::toolbox::DamageTargetQuery::Players(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::DefendingPlayer
+                                ) | spellwake_engine::toolbox::PlayerSelector::Group(
+                                    spellwake_engine::program::AffectedPlayers::One(
+                                        spellwake_engine::program::ResolvingPlayer::DefendingPlayer
+                                    )
+                                )
+                            )
+                        )
+                    {
+                        collapsed_attacked_pw = true;
+                    }
+                }
+            }
+        }
+        if collapsed_attacked_pw {
+            hits.push(LintHit {
+                bug_tag: "attacked_planeswalker_collapsed_to_defending_player",
+                summary: "Oracle text deals damage to the player or planeswalker being attacked, but compiled DealDamage targets only ResolvingPlayer::DefendingPlayer.".to_owned(),
+                ir_clue: "DealDamage recipients = Players(DefendingPlayer) instead of CapturedAttackedPlayerOrPlaneswalker".to_owned(),
+            });
+        }
+    }
+
     hits
 }
 
@@ -3734,6 +3845,7 @@ mod lint_negative_controls {
                 op: ObjectMutation::Regenerate,
                 bind_mutated: None,
                 bind_succeeded: None,
+                require_exact_min: false,
             }))],
         ));
         let dbg_wp = format!("{bad_wp:?}");
@@ -3836,6 +3948,114 @@ mod lint_negative_controls {
                 .iter()
                 .any(|h| h.bug_tag == "multitarget_body_leaves_raw_targets"),
             "Lint 82 must fire on MultiTarget(>=2) with raw ObjectQuery::Targets"
+        );
+
+        // Lint 83: Bloodchief Ascension class ("At the beginning of each end step" -> Controller)
+        let l83_card = dummy_card(
+            "Each End Step Test",
+            "Enchantment",
+            "At the beginning of each end step, if an opponent lost 2 or more life this turn, you may put a quest counter on this enchantment.",
+        );
+        let mut bad_l83 = base_spell_program(ExecutableBody::new(BodyTarget::None, vec![]));
+        bad_l83
+            .triggered
+            .push(spellwake_engine::program::TriggeredAbility {
+                id: spellwake_engine::program::TriggeredAbilityId(0),
+                condition: spellwake_engine::program::TriggerSpec {
+                    event: spellwake_engine::program::TriggerEvent::StepBegan {
+                        step: spellwake_engine::turn::Step::End,
+                        player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                            spellwake_engine::program::PlayerRelation::Controller,
+                        ),
+                    },
+                    zone: spellwake_engine::program::TriggerZone::Battlefield,
+                    intervening_if: None,
+                    recheck_on_resolution: false,
+                },
+                grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(BodyTarget::None, vec![]),
+            });
+        let dbg_l83_bad = format!("{bad_l83:?}");
+        assert!(
+            run_static_ir_lints(&l83_card, &bad_l83, &dbg_l83_bad, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "each_step_trigger_scoped_to_controller"),
+            "Lint 83 must fire when 'each end step' lowers to PlayerRelation::Controller"
+        );
+        let mut good_l83 = bad_l83.clone();
+        good_l83.triggered[0].condition.event =
+            spellwake_engine::program::TriggerEvent::StepBegan {
+                step: spellwake_engine::turn::Step::End,
+                player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                    spellwake_engine::program::PlayerRelation::AnyParticipant,
+                ),
+            };
+        let dbg_l83_good = format!("{good_l83:?}");
+        assert!(
+            !run_static_ir_lints(&l83_card, &good_l83, &dbg_l83_good, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "each_step_trigger_scoped_to_controller"),
+            "Lint 83 must NOT fire when PlayerRelation::AnyParticipant is used"
+        );
+
+        // Lint 84: Attacked planeswalker collapsed to ResolvingPlayer::DefendingPlayer
+        let l84_card = dummy_card(
+            "Attacked PW Ping",
+            "Creature — Devil",
+            "Whenever this creature attacks, it deals 2 damage to the player or planeswalker it's attacking.",
+        );
+        let mut bad_l84 = base_spell_program(ExecutableBody::new(BodyTarget::None, vec![]));
+        bad_l84
+            .triggered
+            .push(spellwake_engine::program::TriggeredAbility {
+                id: spellwake_engine::program::TriggeredAbilityId(0),
+                condition: spellwake_engine::program::TriggerSpec::attacks(
+                    ObjectFilter::self_object(),
+                    spellwake_engine::program::AttackTriggerMode::Individual {
+                        capture_defender: true,
+                    },
+                ),
+                grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec::new(
+                            spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                            spellwake_engine::toolbox::DamageTargetQuery::Players(
+                                PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer),
+                            ),
+                            spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::Literal(
+                                2.into(),
+                            )),
+                        ),
+                    ))],
+                ),
+            });
+        let dbg_l84_bad = format!("{bad_l84:?}");
+        assert!(
+            run_static_ir_lints(&l84_card, &bad_l84, &dbg_l84_bad, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "attacked_planeswalker_collapsed_to_defending_player"),
+            "Lint 84 must fire when 'player or planeswalker it's attacking' targets Players(DefendingPlayer)"
+        );
+        let mut good_l84 = bad_l84.clone();
+        good_l84.triggered[0].body.instructions[0] = Instruction::DealDamage(Box::new(
+            spellwake_engine::toolbox::DealDamageSpec::new(
+                spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                    spellwake_engine::program::DamageRecipientsRef::Group(
+                        spellwake_engine::program::DamageGroup::CapturedAttackedPlayerOrPlaneswalker,
+                    ),
+                )),
+                spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::Literal(2.into())),
+            ),
+        ));
+        let dbg_l84_good = format!("{good_l84:?}");
+        assert!(
+            !run_static_ir_lints(&l84_card, &good_l84, &dbg_l84_good, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "attacked_planeswalker_collapsed_to_defending_player"),
+            "Lint 84 must NOT fire when CapturedAttackedPlayerOrPlaneswalker is used"
         );
     }
 }

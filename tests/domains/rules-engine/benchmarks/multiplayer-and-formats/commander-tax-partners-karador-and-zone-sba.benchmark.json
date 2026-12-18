@@ -1,0 +1,568 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/commander-tax-partners-karador-and-zone-sba",
+  "title": "Commander Tax (CR 903.8) with Partner Recast, Karador Authentic Recast Reduction (CR 601.2f), and CR 903.9a Dies-Before-Command-Zone SBA",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "601.2f",
+        "summary": "Total cost applies additional costs (including commander tax) before cost reductions."
+      },
+      {
+        "rule": "903.8",
+        "summary": "Each commander tracks its own +{2} command-zone cast tax independently."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "A commander put into a graveyard triggers dies triggers before the CR 903.9a SBA optionally returns it to the command zone."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room Commander suite verifying real partner recast tax accumulation, authentic Karador second-cast reduction, and Elenda + Blood Artist CR 903.9a SBA.",
+    "scope_notes": "Fixes Karador cast history (actually casts Karador #1 -> Murder -> Command Zone -> recasts Karador #2), uses singleton creatures, and recasts Reyhan to prove tax actually increments."
+  },
+  "required_capabilities": [
+    "commander.partner-tax",
+    "commander.tax-cost-ordering",
+    "commander.zone-change-sba"
+  ],
+  "cards": {
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "elenda": {
+      "name": "Elenda, the Dusk Rose",
+      "oracle_id": "ce35f262-b93f-4409-8b33-26a7ed7abac8",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Creature — Vampire Knight",
+      "oracle_text": "Lifelink\nWhenever another creature dies, put a +1/+1 counter on Elenda.\nWhen Elenda dies, create X 1/1 white Vampire creature tokens with lifelink, where X is Elenda's power.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "ikra": {
+      "name": "Ikra Shidiqi, the Usurper",
+      "oracle_id": "a1a1761c-88e5-40b4-ba4c-60735c054b09",
+      "mana_cost": "{3}{B}{G}",
+      "type_line": "Legendary Creature — Snake Wizard",
+      "oracle_text": "Menace\nWhenever a creature you control deals combat damage to a player, you gain life equal to that creature's toughness.\nPartner (You can have two commanders if both have partner.)",
+      "power": "3",
+      "toughness": "7"
+    },
+    "karador": {
+      "name": "Karador, Ghost Chieftain",
+      "oracle_id": "304c194f-fa0b-42e5-93ca-8c587181d33c",
+      "mana_cost": "{5}{W}{B}{G}",
+      "type_line": "Legendary Creature — Centaur Spirit",
+      "oracle_text": "This spell costs {1} less to cast for each creature card in your graveyard.\nOnce during each of your turns, you may cast a creature spell from your graveyard.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "reyhan": {
+      "name": "Reyhan, Last of the Abzan",
+      "oracle_id": "3e7df01c-75af-440d-97fd-1b1b794281b9",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Reyhan enters with three +1/+1 counters on it.\nWhenever a creature you control dies or is put into the command zone, if it had one or more +1/+1 counters on it, you may put that many +1/+1 counters on target creature.\nPartner (You can have two commanders if both have partner.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "savannah_lions": {
+      "name": "Savannah Lions",
+      "oracle_id": "60ba93eb-39e6-4af2-9c66-cd38f72daff2",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "partner-recast-increments-own-tax-without-taxing-other-partner",
+      "name": "Recasting Reyhan incurs +{2} commander tax ({2}{B}{G} -> {4}{B}{G}) while partner Ikra Shidiqi stays untaxed at {3}{B}{G} (CR 903.8)",
+      "summary": "A casts Reyhan #1 ({1}{B}{G}), B kills Reyhan with Murder (returns to command zone via SBA), A recasts Reyhan #2 paying {3}{B}{G} (+2 tax verified) and casts Ikra #1 paying base {3}{B}{G} (0 tax verified).",
+      "rules": [
+        "903.8",
+        "903.9a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "B": 3,
+              "G": 3,
+              "C": 7
+            }
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "reyhan_cmd",
+            "card": "reyhan",
+            "owner": "a",
+            "controller": "a",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "ikra_cmd",
+            "card": "ikra",
+            "owner": "a",
+            "controller": "a",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "murder_b",
+            "card": "murder",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts partner Reyhan #1 from command zone for {1}{B}{G}",
+            "source": "reyhan_cmd"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Reyhan #1"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B kills Reyhan with Murder",
+            "source": "murder_b",
+            "target": "reyhan_cmd"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder and return Reyhan to command zone via CR 903.9a",
+            "choices": {
+              "return_commander": true
+            }
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A recasts Reyhan #2 from command zone with +{2} tax ({3}{B}{G})",
+            "source": "reyhan_cmd"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Reyhan #2"
+          },
+          "checkpoint": {
+            "id": "reyhan-recast-taxed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reyhan_cmd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "reyhan_cmd",
+                "cost": "{3}{B}{G}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts partner Ikra Shidiqi #1 from command zone with 0 tax ({3}{B}{G})",
+            "source": "ikra_cmd"
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Ikra Shidiqi"
+          },
+          "checkpoint": {
+            "id": "ikra-untaxed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ikra_cmd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "ikra_cmd",
+                "cost": "{3}{B}{G}"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "independent-partner-tax-verified",
+          "rules": [
+            "903.8"
+          ],
+          "description": "Recasting Reyhan adds +{2} tax to Reyhan only; Ikra Shidiqi remains at base {3}{B}{G}."
+        }
+      ]
+    },
+    {
+      "id": "karador-recast-reduction-offsets-accumulated-commander-tax",
+      "name": "Karador recast #2 (+{2} tax) with 2 distinct graveyard creatures reduces {7}{W}{B}{G} back to {5}{W}{B}{G} (CR 903.8 / 601.2f)",
+      "summary": "A casts Karador #1 for {3}{W}{B}{G} (base {5}{W}{B}{G} minus 2 distinct singleton creatures in graveyard), B kills Karador with Murder (returns to command zone), and A recasts Karador #2 paying {5}{W}{B}{G} (+2 tax minus 2 reduction).",
+      "rules": [
+        "903.8",
+        "903.9a",
+        "601.2f"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "W": 2,
+              "B": 2,
+              "G": 2,
+              "C": 8
+            }
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "karador_cmd",
+            "card": "karador",
+            "owner": "a",
+            "controller": "a",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "bear_gy",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lion_gy",
+            "card": "savannah_lions",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "murder_b",
+            "card": "murder",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Karador #1 from command zone for {3}{W}{B}{G}",
+            "source": "karador_cmd"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Karador #1"
+          },
+          "checkpoint": {
+            "id": "karador-cast-1",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "karador_cmd",
+                "cost": "{3}{W}{B}{G}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B kills Karador with Murder",
+            "source": "murder_b",
+            "target": "karador_cmd"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder and return Karador to command zone",
+            "choices": {
+              "return_commander": true
+            }
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A recasts Karador #2 from command zone for {5}{W}{B}{G}",
+            "source": "karador_cmd"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Karador #2"
+          },
+          "checkpoint": {
+            "id": "karador-cast-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "karador_cmd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "karador_cmd",
+                "cost": "{5}{W}{B}{G}"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "karador-tax-then-reduction",
+          "rules": [
+            "903.8",
+            "601.2f"
+          ],
+          "description": "Karador's second cast adds +{2} tax then subtracts {2} for 2 singleton graveyard creatures, totaling {5}{W}{B}{G}."
+        }
+      ]
+    },
+    {
+      "id": "elenda-commander-dying-fires-blood-artist-and-creates-vampire-before-command-zone-sba",
+      "name": "Commander Elenda dying triggers both Elenda and Blood Artist before moving to Command Zone (CR 903.9a)",
+      "summary": "B bolts A's 1/1 commander Elenda while A controls Blood Artist; Elenda hits the graveyard, triggering Blood Artist (A=41, B=39) and Elenda (1 Vampire token), then moves to Command Zone via SBA.",
+      "rules": [
+        "903.9a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elenda_cmd",
+            "card": "elenda",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "is_commander": true
+          },
+          {
+            "alias": "artist",
+            "card": "blood_artist",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Lightning Bolt targeting commander Elenda",
+            "source": "bolt",
+            "target": "elenda_cmd"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt, return Elenda to command zone via SBA, and resolve both dies triggers (Blood Artist targeting B)",
+            "choices": {
+              "return_commander": true,
+              "trigger_target": "b"
+            }
+          },
+          "checkpoint": {
+            "id": "after-elenda-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "elenda_cmd",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 41
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 39
+              },
+              {
+                "kind": "token-count",
+                "controller": "a",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dies-triggers-fire-before-cmd-sba",
+          "rules": [
+            "903.9a"
+          ],
+          "description": "Commanders hit graveyard first so both Blood Artist and Elenda's dies triggers fire before CR 903.9a SBA."
+        }
+      ]
+    }
+  ]
+}

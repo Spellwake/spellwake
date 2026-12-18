@@ -8,7 +8,7 @@ use spellwake_engine::{
     effects::PendingWorkKind, game::RuleFrame, priority::PriorityPhase, stack_window::WindowPhase,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Waiting {
     Terminal,
     Decision(Uuid),
@@ -55,6 +55,11 @@ pub(super) fn waiting(
     if source.pending_turn_work().is_some() || source.execution().pending_work_kind().is_some() {
         return Ok(Waiting::Blocked);
     }
+    // CR 805.6 shared-priority clock & AI scheduling policy:
+    // `PriorityPhase::Ready { holder }` always points to the first unpassed teammate in seat order
+    // (advancing to the next unpassed teammate on `Pass`, and resetting to the acting teammate on
+    // any priority action). Both clock debit (`Waiting::Priority`) and AI turn scheduling
+    // (`acting_seat`) attribute priority wait to `holder` until that teammate acts or passes.
     match source.execution().window().phase() {
         WindowPhase::Priority(PriorityPhase::Ready { holder }) => {
             Ok(Waiting::Priority(seat(holder)?))

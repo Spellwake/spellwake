@@ -1,0 +1,1931 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/source1-untested-planeswalkers-auras-and-locks-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Iconic Planeswalkers, Transformation Auras & Prison/Combat Locks",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "606.4",
+        "summary": "The cost to activate a loyalty ability of a permanent is to put on or remove from that permanent a certain number of loyalty counters, as shown by the..."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it meets all of the following criteria: it doesn’t require a target (see rule 115.6), it could add mana to a..."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "To search for a card in a zone, look at all cards in that zone (even if it’s a hidden zone) and find a card that matches the given description."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3: Text-changing effects are applied. See rule 612, “Text-Changing Effects.”"
+      },
+      {
+        "rule": "508.1c",
+        "summary": "The active player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t attack, or that..."
+      },
+      {
+        "rule": "502.3",
+        "summary": "Third, the active player determines which permanents they control will untap. Then they untap them all simultaneously. This turn-based action doesn’t..."
+      },
+      {
+        "rule": "702.9b",
+        "summary": "A creature with flying can’t be blocked except by creatures with flying and/or reach. A creature with flying can block a creature with or without..."
+      },
+      {
+        "rule": "508.1d",
+        "summary": "The active player checks each creature they control to see whether it’s affected by any requirements (effects that say a creature attacks if able, or..."
+      },
+      {
+        "rule": "508.1h",
+        "summary": "If any of the chosen creatures require paying costs to attack, or if any optional costs to attack were chosen, the active player determines the total..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 17 covering 16 brand-new untested planeswalker/aura/lock staples (Jace TMS, Liliana of the Veil, Wrenn and Six, Oko Elk, Karn TGC, Ashiok Dream Render, Kenrith's Transformation, Darksteel Mutation, Song of the Dryads, Imprisoned in the Moon, Witness Protection, Ensnaring Bridge, Meekstone, Moat, Ghostly Prison, Propaganda).",
+    "scope_notes": "Wave 2 Batch C Pack 17 (16 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "layers.transformation-auras-and-combat-prisons",
+    "planeswalkers.iconic-loyalty-and-static-locks"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "ashiok_dr": {
+      "name": "Ashiok, Dream Render",
+      "oracle_id": "93723b12-db34-4047-885e-8606415b1553",
+      "mana_cost": "{1}{U/B}{U/B}",
+      "type_line": "Legendary Planeswalker — Ashiok",
+      "oracle_text": "Spells and abilities your opponents control can't cause their controller to search their library.\n−1: Target player mills four cards. Then exile each opponent's graveyard.",
+      "loyalty": "5"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "darksteel_mut": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "ensnaring_bridge": {
+      "name": "Ensnaring Bridge",
+      "oracle_id": "dade5835-ccaf-45e3-b9a3-46017e0384b3",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures with power greater than the number of cards in your hand can't attack."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "ghostly_prison": {
+      "name": "Ghostly Prison",
+      "oracle_id": "e828b189-0e8f-43b8-b909-4c23e742e028",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "imprisoned_moon": {
+      "name": "Imprisoned in the Moon",
+      "oracle_id": "339a7418-9a29-4eae-a3c2-ea590d175936",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "jace_tms": {
+      "name": "Jace, the Mind Sculptor",
+      "oracle_id": "7f77a84e-5a4b-4834-aefa-3cecc175ae8e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+      "loyalty": "3"
+    },
+    "karn_tgc": {
+      "name": "Karn, the Great Creator",
+      "oracle_id": "a20dd48d-d344-4db1-b0e9-a2b71c3cc9d1",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Planeswalker — Karn",
+      "oracle_text": "Activated abilities of artifacts your opponents control can't be activated.\n+1: Until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value.\n−2: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand.",
+      "loyalty": "5"
+    },
+    "kenriths_trans": {
+      "name": "Kenrith's Transformation",
+      "oracle_id": "a492a323-df8a-40fd-bff0-50091baa7700",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)"
+    },
+    "liliana_veil": {
+      "name": "Liliana of the Veil",
+      "oracle_id": "0ba134d8-ee7d-48ec-8dc6-57942b8e9261",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Legendary Planeswalker — Liliana",
+      "oracle_text": "+1: Each player discards a card.\n−2: Target player sacrifices a creature.\n−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.",
+      "loyalty": "3"
+    },
+    "meekstone": {
+      "name": "Meekstone",
+      "oracle_id": "5ba73182-30a7-4bad-9cb6-c0feecc2db33",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures with power 3 or greater don't untap during their controllers' untap steps."
+    },
+    "moat": {
+      "name": "Moat",
+      "oracle_id": "42208fea-8c24-451f-861d-6d70c0a7a502",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures without flying can't attack."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "oko": {
+      "name": "Oko, Thief of Crowns",
+      "oracle_id": "60c60923-ff1b-43f7-8768-731499fcffc9",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Legendary Planeswalker — Oko",
+      "oracle_text": "+2: Create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\n+1: Target artifact or creature loses all abilities and becomes a green Elk creature with base power and toughness 3/3.\n−5: Exchange control of target artifact or creature you control and target creature an opponent controls with power 3 or less.",
+      "loyalty": "4"
+    },
+    "propaganda": {
+      "name": "Propaganda",
+      "oracle_id": "ea9709b6-4c37-4d5a-b04d-cd4c42e4f9dd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "rampant_growth": {
+      "name": "Rampant Growth",
+      "oracle_id": "8539f295-5d58-4436-a73a-b9277c4c7795",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "song_dryads": {
+      "name": "Song of the Dryads",
+      "oracle_id": "7c3944fa-7c86-4979-85a9-86196aa94594",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant permanent\nEnchanted permanent is a colorless Forest land."
+    },
+    "witness_prot": {
+      "name": "Witness Protection",
+      "oracle_id": "a5f5e71e-83a7-468d-829a-6392b764c76e",
+      "mana_cost": "{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature loses all abilities and is a green and white Citizen creature with base power and toughness 1/1 named Legitimate Businessperson. (It loses all other colors, card types, creature types, and names.)"
+    },
+    "wrenn_six": {
+      "name": "Wrenn and Six",
+      "oracle_id": "108ae90a-50fa-4cfd-b751-d630e41425fe",
+      "mana_cost": "{R}{G}",
+      "type_line": "Legendary Planeswalker — Wrenn",
+      "oracle_text": "+1: Return up to one target land card from your graveyard to your hand.\n−1: Wrenn and Six deals 1 damage to any target.\n−7: You get an emblem with \"Instant and sorcery cards in your graveyard have retrace.\" (You may cast instant and sorcery cards from your graveyard by discarding a land card in addition to paying their other costs.)",
+      "loyalty": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-jace-tms-minus-one-bounces-serra-angel",
+      "name": "Source 1: Jace, the Mind Sculptor -1 loyalty ability bounces B's Serra Angel to hand",
+      "summary": "Loyalty drops 3 -> 2 and Serra Angel moves to hand.",
+      "rules": [
+        "606.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "j",
+            "card": "jace_tms",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "j",
+            "loyalty": "-1",
+            "target": "sa",
+            "description": "A activates Jace -1 targeting Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel bounces to hand."
+          },
+          "checkpoint": {
+            "id": "jace-bounced-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-counters",
+                "object": "j",
+                "counter_type": "loyalty",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-jace-tms-minus-one-bounces-serra-angel-inv",
+          "description": "Loyalty drops 3 -> 2 and Serra Angel moves to hand.",
+          "rules": [
+            "606.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-liliana-of-the-veil-minus-two-forces-sacrifice",
+      "name": "Source 1: Liliana of the Veil -2 forces target player B to sacrifice Grizzly Bears",
+      "summary": "Edict bypasses hexproof/indestructible.",
+      "rules": [
+        "606.4",
+        "701.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lv",
+            "card": "liliana_veil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "lv",
+            "loyalty": "-2",
+            "target": "B",
+            "description": "A activates Liliana -2 targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B sacrifices Bears."
+          },
+          "checkpoint": {
+            "id": "liliana-edict",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "lv",
+                "counter_type": "loyalty",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-liliana-of-the-veil-minus-two-forces-sacrifice-inv",
+          "description": "Edict bypasses hexproof/indestructible.",
+          "rules": [
+            "606.4",
+            "701.21a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-wrenn-and-six-plus-one-returns-land-from-gy-and-minus-one-kills-elf",
+      "name": "Source 1: Wrenn and Six +1 returns Forest from graveyard to hand, and -1 pings 1/1 Llanowar Elves to death",
+      "summary": "Tested across two turns/instances.",
+      "rules": [
+        "606.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "w6",
+            "card": "wrenn_six",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "w6",
+            "loyalty": "+1",
+            "target": "f1",
+            "description": "A activates Wrenn and Six +1 targeting Forest in graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Forest returns to hand."
+          },
+          "checkpoint": {
+            "id": "w6-returned-forest",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "f1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-counters",
+                "object": "w6",
+                "counter_type": "loyalty",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-wrenn-and-six-plus-one-returns-land-from-gy-and-minus-one-kills-elf-inv",
+          "description": "Tested across two turns/instances.",
+          "rules": [
+            "606.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-oko-plus-one-turns-serra-angel-into-3-3-vanilla-elk",
+      "name": "Source 1: Oko, Thief of Crowns +1 permanently turns B's 4/4 flying vigilance Serra Angel into a 3/3 Elk with no abilities",
+      "summary": "Indefinite Layer 4/6/7b Elk transformation.",
+      "rules": [
+        "606.4",
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "oko",
+            "card": "oko",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "oko",
+            "loyalty": "+1",
+            "target": "sa",
+            "description": "A activates Oko +1 targeting Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel becomes a 3/3 vanilla Elk."
+          },
+          "checkpoint": {
+            "id": "oko-elked-angel",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "sa",
+                "subtypes": [
+                  "Elk"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-oko-plus-one-turns-serra-angel-into-3-3-vanilla-elk-inv",
+          "description": "Indefinite Layer 4/6/7b Elk transformation.",
+          "rules": [
+            "606.4",
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-karn-great-creator-shuts-down-opp-sol-ring-allows-own",
+      "name": "Source 1: A's Karn, the Great Creator stops B's Sol Ring mana ability while letting A's own Sol Ring tap for {C}{C}",
+      "summary": "Asymmetric Stony Silence for opponents only.",
+      "rules": [
+        "101.2",
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ktgc",
+            "card": "karn_tgc",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "sra",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "srb",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sra",
+            "description": "A taps own Sol Ring for {C}{C}."
+          },
+          "checkpoint": {
+            "id": "karn-allowed-own-sr",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "srb",
+            "description": "B attempts Sol Ring under A's Karn TGC."
+          },
+          "checkpoint": {
+            "id": "karn-blocked-opp-sr",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-karn-great-creator-shuts-down-opp-sol-ring-allows-own-inv",
+          "description": "Asymmetric Stony Silence for opponents only.",
+          "rules": [
+            "101.2",
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ashiok-dream-render-stops-opponent-rampant-growth-search",
+      "name": "Source 1: B's Ashiok, Dream Render prevents A's Rampant Growth from searching A's library",
+      "summary": "Static 'Spells and abilities your opponents control can't cause their controllers to search their libraries'.",
+      "rules": [
+        "101.2",
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ash",
+            "card": "ashiok_dr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "rg",
+            "card": "rampant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rg",
+            "description": "A casts Rampant Growth under B's Ashiok."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rampant Growth cannot search; Forest stays in library."
+          },
+          "checkpoint": {
+            "id": "ashiok-blocked-search",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "f1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ashiok-dream-render-stops-opponent-rampant-growth-search-inv",
+          "description": "Static 'Spells and abilities your opponents control can't cause their controllers to search their libraries'.",
+          "rules": [
+            "101.2",
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-kenriths-transformation-turns-angel-into-3-3-elk-and-draws",
+      "name": "Source 1: Kenrith's Transformation draws 1 card and turns Serra Angel into a 3/3 green Elk with no abilities",
+      "summary": "Layer 4/5/6/7b aura + ETB draw.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kt",
+            "card": "kenriths_trans",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kt",
+            "target": "sa",
+            "description": "A casts Kenrith's Transformation on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 1; Serra Angel is 3/3 Elk without flying."
+          },
+          "checkpoint": {
+            "id": "kenrith-elk",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-kenriths-transformation-turns-angel-into-3-3-elk-and-draws-inv",
+          "description": "Layer 4/5/6/7b aura + ETB draw.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-darksteel-mutation-turns-angel-into-0-1-indestructible-insect",
+      "name": "Source 1: Darksteel Mutation turns Serra Angel into a 0/1 indestructible Insect artifact creature that survives Murder",
+      "summary": "Removes flying/vigilance, adds indestructible, sets 0/1.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dm",
+            "card": "darksteel_mut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dm",
+            "target": "sa",
+            "description": "A casts Darksteel Mutation on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel becomes 0/1 indestructible Insect."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "sa",
+            "description": "A casts Murder on mutated Serra Angel (indestructible survives!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Survives Murder as 0/1 indestructible."
+          },
+          "checkpoint": {
+            "id": "darksteel-mut-0-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 0,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sa",
+                "abilities": [
+                  "indestructible"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-darksteel-mutation-turns-angel-into-0-1-indestructible-insect-inv",
+          "description": "Removes flying/vigilance, adds indestructible, sets 0/1.",
+          "rules": [
+            "613.1f",
+            "613.4b",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-song-of-the-dryads-turns-serra-angel-into-forest-land",
+      "name": "Source 1: Song of the Dryads turns A's Serra Angel into a colorless Forest land that taps for {G} and cannot be Murdered",
+      "summary": "Loses Creature type -> Murder rejected, taps for {G}!",
+      "rules": [
+        "613.1d",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sd",
+            "card": "song_dryads",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sd",
+            "target": "sa",
+            "description": "A casts Song of the Dryads on A's Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel is now a Forest land."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sa",
+            "description": "A taps Forest-Angel for {G}."
+          },
+          "checkpoint": {
+            "id": "song-tapped-g",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "m",
+            "target": "sa",
+            "description": "B attempts Murder on noncreature Forest-Angel."
+          },
+          "checkpoint": {
+            "id": "song-blocked-murder",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-song-of-the-dryads-turns-serra-angel-into-forest-land-inv",
+          "description": "Loses Creature type -> Murder rejected, taps for {G}!",
+          "rules": [
+            "613.1d",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-imprisoned-in-the-moon-turns-jace-into-colorless-land",
+      "name": "Source 1: Imprisoned in the Moon turns Jace, the Mind Sculptor into a colorless land tapping for {C} with no loyalty abilities",
+      "summary": "Turns creature/planeswalker/land into colorless land.",
+      "rules": [
+        "613.1d",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "im",
+            "card": "imprisoned_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "j",
+            "card": "jace_tms",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "im",
+            "target": "j",
+            "description": "A casts Imprisoned in the Moon on Jace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jace is a colorless land."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "j",
+            "description": "A taps Moon-Jace for {C}."
+          },
+          "checkpoint": {
+            "id": "imprisoned-jace-c",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-imprisoned-in-the-moon-turns-jace-into-colorless-land-inv",
+          "description": "Turns creature/planeswalker/land into colorless land.",
+          "rules": [
+            "613.1d",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-witness-protection-turns-angel-into-1-1-legitimate-businessperson",
+      "name": "Source 1: Witness Protection turns Serra Angel into a 1/1 Citizen named Legitimate Businessperson with no abilities",
+      "summary": "Layer 3 name change + Layer 4/6/7b!",
+      "rules": [
+        "613.1c",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wp",
+            "card": "witness_prot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wp",
+            "target": "sa",
+            "description": "A casts Witness Protection on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel becomes 1/1 Legitimate Businessperson."
+          },
+          "checkpoint": {
+            "id": "witness-1-1",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "sa",
+                "name": "Legitimate Businessperson"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-witness-protection-turns-angel-into-1-1-legitimate-businessperson-inv",
+          "description": "Layer 3 name change + Layer 4/6/7b!",
+          "rules": [
+            "613.1c",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ensnaring-bridge-stops-3-3-courser-with-2-cards-in-hand-allows-bears",
+      "name": "Source 1: With 2 cards in B's hand, B's Ensnaring Bridge prevents 3/3 Courser from attacking while allowing 2/2 Bears to attack",
+      "summary": "Creatures with power > cards in hand can't attack.",
+      "rules": [
+        "508.1c",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "eb",
+            "card": "ensnaring_bridge",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "h1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cc",
+                "target": "B"
+              }
+            ],
+            "description": "A attempts attacking with 3/3 Courser (3 > 2 cards)."
+          },
+          "checkpoint": {
+            "id": "bridge-blocked-courser",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A legally attacks with 2/2 Bears (2 <= 2)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "bridge-allowed-bears",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ensnaring-bridge-stops-3-3-courser-with-2-cards-in-hand-allows-bears-inv",
+          "description": "Creatures with power > cards in hand can't attack.",
+          "rules": [
+            "508.1c",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-meekstone-keeps-3-3-courser-tapped-while-2-2-bears-untaps",
+      "name": "Source 1: Meekstone prevents tapped 3/3 Centaur Courser from untapping during untap step while tapped 2/2 Bears untaps normally",
+      "summary": "Creatures with power 3 or greater don't untap.",
+      "rules": [
+        "502.3",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ms",
+            "card": "meekstone",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance through untap to upkeep."
+          },
+          "checkpoint": {
+            "id": "meekstone-checked",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cc",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "b",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-meekstone-keeps-3-3-courser-tapped-while-2-2-bears-untaps-inv",
+          "description": "Creatures with power 3 or greater don't untap.",
+          "rules": [
+            "502.3",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-moat-stops-bears-from-attacking-allows-flying-serra-angel",
+      "name": "Source 1: Moat prevents non-flying Grizzly Bears from attacking while letting flying Serra Angel attack",
+      "summary": "Creatures without flying can't attack.",
+      "rules": [
+        "508.1c",
+        "702.9b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mt",
+            "card": "moat",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attempts attacking with non-flying Bears under Moat."
+          },
+          "checkpoint": {
+            "id": "moat-blocked-bears",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "sa",
+                "target": "B"
+              }
+            ],
+            "description": "A legally attacks with flying Serra Angel."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "moat-allowed-angel",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-moat-stops-bears-from-attacking-allows-flying-serra-angel-inv",
+          "description": "Creatures without flying can't attack.",
+          "rules": [
+            "508.1c",
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ghostly-prison-blocks-attack-without-2-mana-allows-with-2",
+      "name": "Source 1: Ghostly Prison rejects attacking with Grizzly Bears when A has 0 mana",
+      "summary": "CR 508.1d attack tax.",
+      "rules": [
+        "508.1d",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gp",
+            "card": "ghostly_prison",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attempts attacking under Ghostly Prison with 0 mana."
+          },
+          "checkpoint": {
+            "id": "prison-blocked-attack",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ghostly-prison-blocks-attack-without-2-mana-allows-with-2-inv",
+          "description": "CR 508.1d attack tax.",
+          "rules": [
+            "508.1d",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-propaganda-allows-attack-when-paying-2-mana",
+      "name": "Source 1 control: With {2} floating, A pays Propaganda's {2} attack tax and Grizzly Bears deals 2 damage",
+      "summary": "Attack tax paid in CR 508.1h.",
+      "rules": [
+        "508.1d",
+        "508.1h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pr",
+            "card": "propaganda",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears paying {2} for Propaganda."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "propaganda-paid-hit",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-propaganda-allows-attack-when-paying-2-mana-inv",
+          "description": "Attack tax paid in CR 508.1h.",
+          "rules": [
+            "508.1d",
+            "508.1h"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

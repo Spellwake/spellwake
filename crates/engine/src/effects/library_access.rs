@@ -219,7 +219,7 @@ impl EffectWindow {
                         },
                 } if ctrl == Some(owner)
                     && viewer == owner
-                    && (!*own_turn_only || self.window.active_player() == owner) =>
+                    && (!*own_turn_only || self.is_active_seat(owner)) =>
                 {
                     access.visible = true;
                     let used = *once_each_turn
@@ -246,7 +246,7 @@ impl EffectWindow {
                     && spec
                         .zones
                         .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
-                    && (!spec.own_turn_only || self.window.active_player() == viewer)
+                    && (!spec.own_turn_only || self.is_active_seat(viewer))
                     && (!spec.linked_to_source
                         || source_id
                             .is_some_and(|src| self.is_linked_exile_of(src, card.object)))
@@ -436,7 +436,9 @@ impl EffectWindow {
                             },
                     } if source_controlled
                         && own_library
-                        && (!*own_turn_only || self.window.is_active(actor))
+                        && (!*own_turn_only
+                            || self.is_active_seat(actor)
+                            || self.window.is_active(actor))
                         && self.matches_zone_play_filter(
                             *lands_allowed,
                             **filter,
@@ -467,7 +469,9 @@ impl EffectWindow {
                         && spec
                             .zones
                             .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
-                        && (!spec.own_turn_only || self.window.is_active(actor))
+                        && (!spec.own_turn_only
+                            || self.is_active_seat(actor)
+                            || self.window.is_active(actor))
                         && (!spec.linked_to_source
                             || self.is_linked_exile_of(source.object, card.object))
                         && (!spec.exiled_this_turn
@@ -547,7 +551,9 @@ impl EffectWindow {
                     ..
                 } if emblem_controlled
                     && own_library
-                    && (!*own_turn_only || self.window.is_active(actor))
+                    && (!*own_turn_only
+                        || self.is_active_seat(actor)
+                        || self.window.is_active(actor))
                     && self.matches_zone_play_filter(
                         *lands_allowed,
                         **filter,
@@ -571,7 +577,9 @@ impl EffectWindow {
                     && spec
                         .zones
                         .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
-                    && (!spec.own_turn_only || self.window.is_active(actor))
+                    && (!spec.own_turn_only
+                        || self.is_active_seat(actor)
+                        || self.window.is_active(actor))
                     && (!spec.exiled_this_turn
                         || (card.zone == ObjectZone::Exile
                             && card.object >= self.turn_start_incarnation))
@@ -642,7 +650,9 @@ impl EffectWindow {
                     ..
                 } if temp_controlled
                     && own_library
-                    && (!*own_turn_only || self.window.is_active(actor))
+                    && (!*own_turn_only
+                        || self.is_active_seat(actor)
+                        || self.window.is_active(actor))
                     && self.matches_zone_play_filter(
                         *lands_allowed,
                         **filter,
@@ -668,7 +678,9 @@ impl EffectWindow {
                     && spec
                         .zones
                         .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
-                    && (!spec.own_turn_only || self.window.is_active(actor))
+                    && (!spec.own_turn_only
+                        || self.is_active_seat(actor)
+                        || self.window.is_active(actor))
                     && (!spec.linked_to_source
                         || active
                             .source_object
@@ -849,7 +861,7 @@ impl EffectWindow {
             if !zone_ok {
                 return;
             }
-            if spec.own_turn_only && !self.window.is_active(actor) {
+            if spec.own_turn_only && !(self.is_active_seat(actor) || self.window.is_active(actor)) {
                 return;
             }
             if !self.zone_cast_max_mv_ok(
@@ -1059,7 +1071,9 @@ impl EffectWindow {
                                 },
                             ..
                         } => {
-                            (!*own_turn_only || self.window.is_active(actor))
+                            (!*own_turn_only
+                                || self.is_active_seat(actor)
+                                || self.window.is_active(actor))
                                 && (!*linked_to_source
                                     || active
                                         .source_object
@@ -1082,7 +1096,9 @@ impl EffectWindow {
                                 && spec
                                     .zones
                                     .contains(&crate::characteristics::CastPermissionZone::Exile)
-                                && (!spec.own_turn_only || self.window.is_active(actor))
+                                && (!spec.own_turn_only
+                                    || self.is_active_seat(actor)
+                                    || self.window.is_active(actor))
                                 && (!spec.exiled_this_turn || id >= self.turn_start_incarnation)
                                 && (!spec.linked_to_source
                                     || active
@@ -1127,7 +1143,9 @@ impl EffectWindow {
                             },
                         ..
                     } => {
-                        (!*own_turn_only || self.window.is_active(actor))
+                        (!*own_turn_only
+                            || self.is_active_seat(actor)
+                            || self.window.is_active(actor))
                             && self.matches_zone_play_filter(
                                 true, **filter, view, actor, None, &evaluated,
                             )
@@ -1141,7 +1159,9 @@ impl EffectWindow {
                             && spec
                                 .zones
                                 .contains(&crate::characteristics::CastPermissionZone::Exile)
-                            && (!spec.own_turn_only || self.window.is_active(actor))
+                            && (!spec.own_turn_only
+                                || self.is_active_seat(actor)
+                                || self.window.is_active(actor))
                             && (!spec.exiled_this_turn || id >= self.turn_start_incarnation)
                             && spec
                                 .exiled_with_source_named
@@ -1184,7 +1204,9 @@ impl EffectWindow {
                             },
                     } => {
                         source.controller == Some(actor)
-                            && (!*own_turn_only || self.window.is_active(actor))
+                            && (!*own_turn_only
+                                || self.is_active_seat(actor)
+                                || self.window.is_active(actor))
                             && (!*once_each_turn
                                 || !self
                                     .source_cast_uses
@@ -1208,7 +1230,9 @@ impl EffectWindow {
                             && spec
                                 .zones
                                 .contains(&crate::characteristics::CastPermissionZone::Exile)
-                            && (!spec.own_turn_only || self.window.is_active(actor))
+                            && (!spec.own_turn_only
+                                || self.is_active_seat(actor)
+                                || self.window.is_active(actor))
                             && (!spec.once_each_turn
                                 || !self
                                     .source_cast_uses
@@ -1378,7 +1402,7 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if own_turn_only && !self.window.is_active(actor) {
+                if own_turn_only && !(self.is_active_seat(actor) || self.window.is_active(actor)) {
                     continue;
                 }
                 if linked_to_source
@@ -1497,7 +1521,7 @@ impl EffectWindow {
                 max_mv,
                 exiled_with_source_named,
             )) = matched
-                && (!own_turn_only || self.window.is_active(actor))
+                && (!own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                 && (!exiled_this_turn || spell >= self.turn_start_incarnation)
                 && exiled_with_source_named
                     .is_none_or(|name| self.was_exiled_by_source_named(spell, name))
@@ -1598,7 +1622,7 @@ impl EffectWindow {
                 max_mv,
                 exiled_with_source_named,
             )) = matched
-                && (!own_turn_only || self.window.is_active(actor))
+                && (!own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                 && (!exiled_this_turn || spell >= self.turn_start_incarnation)
                 && (!linked_to_source
                     || active
@@ -1815,7 +1839,7 @@ impl EffectWindow {
                                 },
                             ..
                         } => {
-                            self.window.is_active(actor)
+                            (self.is_active_seat(actor) || self.window.is_active(actor))
                                 && self.matches_zone_play_filter(
                                     true,
                                     **filter,
@@ -1857,7 +1881,7 @@ impl EffectWindow {
                             },
                         ..
                     } => {
-                        self.window.is_active(actor)
+                        (self.is_active_seat(actor) || self.window.is_active(actor))
                             && self.matches_zone_play_filter(
                                 true, **filter, view, actor, None, &evaluated,
                             )
@@ -1906,7 +1930,7 @@ impl EffectWindow {
                                 once_each_turn,
                             },
                     } => {
-                        self.window.is_active(actor)
+                        (self.is_active_seat(actor) || self.window.is_active(actor))
                             && (!*once_each_turn
                                 || !self
                                     .source_cast_uses

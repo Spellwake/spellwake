@@ -1,0 +1,3045 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/source4-modern-combat-shield-toxic-backup-offspring-wave2",
+  "title": "Wave 2 Source 4 Modern Combat: Shield Counters, Toxic, Backup, Valiant, Offspring, Reconfigure, Ninjutsu, Mobilize & Endure",
+  "category": "combat-and-sba",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "122.1c",
+        "summary": "One or more shield counters on a permanent create a single replacement effect and a single prevention effect that protect the permanent. These effects..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "To exile an object, move it to the exile zone from wherever it is. See rule 406, “Exile.”"
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t..."
+      },
+      {
+        "rule": "702.164a",
+        "summary": "Toxic is a static ability. It is written “toxic N,” where N is a number."
+      },
+      {
+        "rule": "120.3g",
+        "summary": "Combat damage dealt to a player by a creature with toxic causes that creature’s controller to give the player a number of poison counters equal to that..."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "If at least one attacking or blocking creature has first strike (see rule 702.7) or double strike as the combat damage step begins, the only creatures..."
+      },
+      {
+        "rule": "702.165a",
+        "summary": "Backup is a triggered ability. “Backup N” means “When this creature enters, put N +1/+1 counters on target creature. If that’s another creature, it..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game (such as the number of creatures on the battlefield), the answer is determined only once, when the..."
+      },
+      {
+        "rule": "702.175a",
+        "summary": "Offspring represents two abilities. “Offspring [cost]” means “You may pay an additional [cost] as you cast this spell” and “When this permanent enters,..."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Some copy effects modify a characteristic as part of the copying process. The final set of values for that characteristic becomes part of the copiable..."
+      },
+      {
+        "rule": "613.2a",
+        "summary": "Layer 1a: Copiable effects are applied. This includes copy effects (see rule 707, “Copying Objects”) and changes to an object’s characteristics..."
+      },
+      {
+        "rule": "702.151b",
+        "summary": "Attaching an Equipment with reconfigure to another creature causes the Equipment to stop being a creature until it becomes unattached from that creature."
+      },
+      {
+        "rule": "301.5c",
+        "summary": "An Equipment that’s also a creature can’t equip a creature unless that Equipment has reconfigure (see rule 702.151, “Reconfigure”). An Equipment that..."
+      },
+      {
+        "rule": "702.151a",
+        "summary": "Reconfigure represents two activated abilities. Reconfigure [cost] means “[Cost]: Attach this permanent to another target creature you control...."
+      },
+      {
+        "rule": "702.49a",
+        "summary": "Ninjutsu is an activated ability that functions only while the card with ninjutsu is in a player’s hand. “Ninjutsu [cost]” means “[Cost], Reveal this..."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "An attacking creature with one or more creatures declared as blockers for it becomes a blocked creature; one with no creatures declared as blockers for..."
+      },
+      {
+        "rule": "702.181a",
+        "summary": "Mobilize is a triggered ability. “Mobilize N” means “Whenever this creature attacks, create N 1/1 red Warrior creature tokens. Those tokens enter..."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "701.63a",
+        "summary": "Certain abilities instruct a permanent to endure N. To do so, that permanent’s controller creates an N/N white Spirit creature token unless they put N..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch D Pack 22 covering Source 4 modern combat & creature mechanics with paired controls: Shield Counters vs Damage/Destroy/Exile/-X-X/Sacrifice (CR 122.1c), Toxic vs Power Pump & Double Strike (CR 702.164), Backup (CR 702.165), Valiant once-per-turn & opponent control, Offspring Layer 1 copy + LKI + Dress Down (CR 702.175), Reconfigure attach/detach (CR 702.151), Ninjutsu unblocked/blocked (CR 702.49), Mobilize (CR 702.181), and Endure LKI (CR 701.63a).",
+    "scope_notes": "Wave 2 Batch D Pack 22 (24 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "combat.shield-toxic-backup-valiant-offspring-reconfigure-ninjutsu-mobilize"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "boon_safety": {
+      "name": "Boon of Safety",
+      "oracle_id": "34f0beae-a8e2-4474-9f7f-4735d3f26863",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Put a shield counter on target creature. (If it would be dealt damage or destroyed, remove a shield counter from it instead.)\nScry 1."
+    },
+    "boon_valk": {
+      "name": "Boon-Bringer Valkyrie",
+      "oracle_id": "8652d88f-edca-4235-b942-6e7467608de8",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel Warrior",
+      "oracle_text": "Backup 1 (When this creature enters, put a +1/+1 counter on target creature. If that's another creature, it gains the following abilities until end of turn.)\nFlying, first strike, lifelink",
+      "power": "4",
+      "toughness": "4"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "crawling_chorus": {
+      "name": "Crawling Chorus",
+      "oracle_id": "99ba0d4f-b2bf-48ea-95d6-b6b85ee077ab",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Phyrexian Horror",
+      "oracle_text": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nWhen this creature dies, create a 1/1 colorless Phyrexian Mite artifact creature token with toxic 1 and \"This token can't block.\"",
+      "power": "1",
+      "toughness": "1"
+    },
+    "diabolic_edict": {
+      "name": "Diabolic Edict",
+      "oracle_id": "058917c1-21ab-488a-9f9c-591c55f3c596",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target player sacrifices a creature of their choice."
+    },
+    "dismember": {
+      "name": "Dismember",
+      "oracle_id": "fd74f8eb-0253-42dd-8277-186d4934da38",
+      "mana_cost": "{1}{B/P}{B/P}",
+      "type_line": "Instant",
+      "oracle_text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn."
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "fortress_kin": {
+      "name": "Fortress Kin-Guard",
+      "oracle_id": "fa3ed0f6-e44e-433d-80d3-824de5e6135a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Dog Soldier",
+      "oracle_text": "When this creature enters, it endures 1. (Put a +1/+1 counter on it or create a 1/1 white Spirit creature token.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "heartfire": {
+      "name": "Heartfire Hero",
+      "oracle_id": "49e1e202-37bf-46ed-93d1-1adb13726039",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Mouse Soldier",
+      "oracle_text": "Valiant — Whenever this creature becomes the target of a spell or ability you control for the first time each turn, put a +1/+1 counter on it.\nWhen this creature dies, it deals damage equal to its power to each opponent.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "iridescent": {
+      "name": "Iridescent Vinelasher",
+      "oracle_id": "4f8c4927-46c2-4c18-b5af-c6288dbaff6d",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Lizard Assassin",
+      "oracle_text": "Offspring {2} (You may pay an additional {2} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nLandfall — Whenever a land you control enters, this creature deals 1 damage to target opponent.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "jawbone": {
+      "name": "Jawbone Duelist",
+      "oracle_id": "14af3ec5-d90a-4560-a70a-8645765f1253",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Phyrexian Soldier",
+      "oracle_text": "Double strike\nToxic 1 (Players dealt combat damage by this creature also get a poison counter.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "ninja_deep": {
+      "name": "Ninja of the Deep Hours",
+      "oracle_id": "1f3c2b00-0000-4ae1-9650-9553accac52e",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Ninja",
+      "oracle_text": "Ninjutsu {1}{U} ({1}{U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may draw a card.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "pawpatch": {
+      "name": "Pawpatch Recruit",
+      "oracle_id": "50ab0194-c7dc-4f11-abc0-1a82393cc42e",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Rabbit Warrior",
+      "oracle_text": "Offspring {2} (You may pay an additional {2} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nTrample\nWhenever a creature you control becomes the target of a spell or ability an opponent controls, put a +1/+1 counter on target creature you control other than that creature.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rabbit_bat": {
+      "name": "Rabbit Battery",
+      "oracle_id": "c739e180-2f14-41ed-8e7e-50b7df985f35",
+      "mana_cost": "{R}",
+      "type_line": "Artifact Creature — Equipment Rabbit",
+      "oracle_text": "Haste\nEquipped creature gets +1/+1 and has haste.\nReconfigure {R} ({R}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "swords_plow": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "voice_victory": {
+      "name": "Voice of Victory",
+      "oracle_id": "b12cbda1-ac09-49eb-96b3-a4df27bc37ea",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Bard",
+      "oracle_text": "Mobilize 2 (Whenever this creature attacks, create two tapped and attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next end step.)\nYour opponents can't cast spells during your turn.",
+      "power": "1",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s4-shield-counter-prevents-lightning-bolt-damage",
+      "name": "Source 4 CR 122.1c: Shield counter on Grizzly Bears prevents Lightning Bolt's 3 damage and removes the shield counter",
+      "summary": "Bears survives with 0 damage marked and 0 shield counters.",
+      "rules": [
+        "122.1c",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "boon_safety",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "target": "b",
+            "description": "A casts Boon of Safety on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears gets a shield counter."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "b",
+            "description": "A bolts shielded Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shield counter prevents damage and is removed."
+          },
+          "checkpoint": {
+            "id": "shield-prevented-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "b",
+                "damage": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "shield",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-shield-counter-prevents-lightning-bolt-damage-inv",
+          "description": "Bears survives with 0 damage marked and 0 shield counters.",
+          "rules": [
+            "122.1c",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-shield-counter-prevents-murder-destruction",
+      "name": "Source 4 CR 122.1c: Shield counter prevents Murder's destruction effect and removes the shield counter",
+      "summary": "Destruction replaced by removing 1 shield counter.",
+      "rules": [
+        "122.1c",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "boon_safety",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "target": "b",
+            "description": "A casts Boon of Safety on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears gets shield counter."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A casts Murder on shielded Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears survives with 0 shield counters."
+          },
+          "checkpoint": {
+            "id": "shield-prevented-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "shield",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-shield-counter-prevents-murder-destruction-inv",
+          "description": "Destruction replaced by removing 1 shield counter.",
+          "rules": [
+            "122.1c",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-shield-counter-bypassed-by-exile-swords",
+      "name": "Source 4 CR 122.1c control: Exiling (Swords to Plowshares) is neither damage nor destruction, bypassing a shield counter",
+      "summary": "Shield counter does not stop exile.",
+      "rules": [
+        "122.1c",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "stp",
+            "card": "swords_plow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "shield": 1
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stp",
+            "target": "b",
+            "description": "A casts Swords to Plowshares on shielded Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is exiled."
+          },
+          "checkpoint": {
+            "id": "shield-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-shield-counter-bypassed-by-exile-swords-inv",
+          "description": "Shield counter does not stop exile.",
+          "rules": [
+            "122.1c",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-shield-counter-bypassed-by-zero-toughness-dismember",
+      "name": "Source 4 CR 122.1c & 704.5f control: Dismember (-5/-5) kills a shielded Grizzly Bears via 0-toughness SBA (not destruction!)",
+      "summary": "0 toughness SBA is not destruction; shield counter does not save it.",
+      "rules": [
+        "122.1c",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dm",
+            "card": "dismember",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "shield": 1
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dm",
+            "target": "b",
+            "description": "A casts Dismember on shielded Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies to 0 toughness SBA."
+          },
+          "checkpoint": {
+            "id": "shield-zero-toughness",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-shield-counter-bypassed-by-zero-toughness-dismember-inv",
+          "description": "0 toughness SBA is not destruction; shield counter does not save it.",
+          "rules": [
+            "122.1c",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-shield-counter-bypassed-by-sacrifice-edict",
+      "name": "Source 4 CR 122.1c & 701.21a control: Diabolic Edict forces sacrificing a shielded Grizzly Bears (sacrifice is not destruction)",
+      "summary": "Shield counter cannot prevent sacrifice.",
+      "rules": [
+        "122.1c",
+        "701.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "de",
+            "card": "diabolic_edict",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "shield": 1
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "de",
+            "target": "B",
+            "description": "A casts Diabolic Edict targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B sacrifices shielded Bears."
+          },
+          "checkpoint": {
+            "id": "shield-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-shield-counter-bypassed-by-sacrifice-edict-inv",
+          "description": "Shield counter cannot prevent sacrifice.",
+          "rules": [
+            "122.1c",
+            "701.21a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-toxic-crawling-chorus-deals-life-loss-and-1-poison",
+      "name": "Source 4 CR 702.164a: Unblocked Crawling Chorus (1/1 Toxic 1) deals 1 normal combat damage (B at 19) AND gives B 1 poison counter",
+      "summary": "Unlike Infect, Toxic deals normal life loss plus fixed N poison.",
+      "rules": [
+        "702.164a",
+        "120.3g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "crawling_chorus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cc",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Crawling Chorus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "toxic-1-damage-1-poison",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-poison",
+                "player": "B",
+                "counters": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-toxic-crawling-chorus-deals-life-loss-and-1-poison-inv",
+          "description": "Unlike Infect, Toxic deals normal life loss plus fixed N poison.",
+          "rules": [
+            "702.164a",
+            "120.3g"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-toxic-pumping-power-does-not-increase-poison-counters",
+      "name": "Source 4 CR 702.164a contrast: Pumping Crawling Chorus (Toxic 1) with Giant Growth to 4/4 deals 4 life loss (B at 16) but STILL only 1 poison counter!",
+      "summary": "Toxic N is fixed regardless of creature power.",
+      "rules": [
+        "702.164a",
+        "120.3g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "crawling_chorus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gg",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cc",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Crawling Chorus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "f1",
+            "description": "Tap Forest."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "cc",
+            "description": "A casts Giant Growth on Crawling Chorus (4/4)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "toxic-pumped-still-1-poison",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "player-poison",
+                "player": "B",
+                "counters": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-toxic-pumping-power-does-not-increase-poison-counters-inv",
+          "description": "Toxic N is fixed regardless of creature power.",
+          "rules": [
+            "702.164a",
+            "120.3g"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-toxic-double-strike-jawbone-duelist-gives-2-poison",
+      "name": "Source 4 CR 702.164a & 702.4b: Unblocked Jawbone Duelist (1/1 Double Strike, Toxic 1) hits twice for 2 damage (B at 18) and 2 poison counters",
+      "summary": "First strike + regular combat damage steps each apply Toxic 1.",
+      "rules": [
+        "702.164a",
+        "702.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "jd",
+            "card": "jawbone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "jd",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Jawbone Duelist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve both combat damage steps."
+          },
+          "checkpoint": {
+            "id": "toxic-ds-2-poison",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-poison",
+                "player": "B",
+                "counters": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-toxic-double-strike-jawbone-duelist-gives-2-poison-inv",
+          "description": "First strike + regular combat damage steps each apply Toxic 1.",
+          "rules": [
+            "702.164a",
+            "702.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-backup-boon-bringer-valkyrie-grants-keywords-to-other-creature",
+      "name": "Source 4 CR 702.165a: Boon-Bringer Valkyrie (Backup 1) targeting Bears puts a +1/+1 counter on Bears (3/3) and grants Flying, First Strike, Lifelink until EOT",
+      "summary": "Backup on another creature grants all printed abilities below Backup.",
+      "rules": [
+        "702.165a",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bbv",
+            "card": "boon_valk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bbv",
+            "description": "A casts Boon-Bringer Valkyrie."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "b",
+            "description": "Backup targets Bears."
+          },
+          "checkpoint": {
+            "id": "backup-granted-keywords",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "b",
+                "abilities": [
+                  "flying",
+                  "first strike",
+                  "lifelink"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-backup-boon-bringer-valkyrie-grants-keywords-to-other-creature-inv",
+          "description": "Backup on another creature grants all printed abilities below Backup.",
+          "rules": [
+            "702.165a",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-backup-on-self-puts-counter-on-valkyrie",
+      "name": "Source 4 CR 702.165a: Boon-Bringer Valkyrie targeting itself with Backup 1 becomes a 5/5 with 1 +1/+1 counter",
+      "summary": "Backup can legally target itself.",
+      "rules": [
+        "702.165a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bbv",
+            "card": "boon_valk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bbv",
+            "description": "A casts Boon-Bringer Valkyrie alone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Backup targets self -> 5/5."
+          },
+          "checkpoint": {
+            "id": "backup-self-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bbv",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "bbv",
+                "counter_type": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-backup-on-self-puts-counter-on-valkyrie-inv",
+          "description": "Backup can legally target itself.",
+          "rules": [
+            "702.165a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-valiant-heartfire-hero-triggers-once-per-turn-on-own-spells",
+      "name": "Source 4 BLB Valiant: Heartfire Hero gets +1/+1 counter on A's 1st Giant Growth (5/5), NOT on A's 2nd Giant Growth same turn (8/8 with only 1 counter)",
+      "summary": "Valiant triggers only the FIRST time targeted by a spell or ability you control each turn.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hh",
+            "card": "heartfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "g1",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g2",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "g1",
+            "target": "hh",
+            "description": "A casts 1st Giant Growth on Heartfire Hero."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Valiant triggers -> 1 +1/+1 counter (5/5)."
+          },
+          "checkpoint": {
+            "id": "valiant-1st",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "hh",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "hh",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "g2",
+            "target": "hh",
+            "description": "A casts 2nd Giant Growth on Heartfire Hero."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Valiant does NOT trigger a 2nd time -> still 1 counter (8/8)."
+          },
+          "checkpoint": {
+            "id": "valiant-2nd-no-trigger",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "hh",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "hh",
+                "power": 8,
+                "toughness": 8
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-valiant-heartfire-hero-triggers-once-per-turn-on-own-spells-inv",
+          "description": "Valiant triggers only the FIRST time targeted by a spell or ability you control each turn.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-valiant-control-opponent-spell-does-not-trigger",
+      "name": "Source 4 BLB Valiant control: Opponent B targeting A's Heartfire Hero with Giant Growth does NOT trigger Valiant (0 counters)",
+      "summary": "Valiant requires a spell or ability YOU control.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hh",
+            "card": "heartfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "g1",
+            "card": "growth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "g1",
+            "target": "hh",
+            "description": "B casts Giant Growth on A's Heartfire Hero."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "0 counters put on Heartfire Hero."
+          },
+          "checkpoint": {
+            "id": "valiant-opp-no-trigger",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "hh",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "hh",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-valiant-control-opponent-spell-does-not-trigger-inv",
+          "description": "Valiant requires a spell or ability YOU control.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-heartfire-hero-death-trigger-deals-power-to-opponent",
+      "name": "Source 4 BLB: Heartfire Hero pumped to 5/5 (1 counter + Giant Growth) deals 5 damage to B when murdered (B at 15)",
+      "summary": "Uses LKI power on death trigger.",
+      "rules": [
+        "603.10a",
+        "608.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hh",
+            "card": "heartfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "g1",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "g1",
+            "target": "hh",
+            "description": "A casts Giant Growth on Heartfire Hero (becomes 5/5)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Heartfire Hero is 5/5."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "hh",
+            "description": "A murders own Heartfire Hero."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Death trigger deals 5 to B (15)."
+          },
+          "checkpoint": {
+            "id": "heartfire-death-5",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-heartfire-hero-death-trigger-deals-power-to-opponent-inv",
+          "description": "Uses LKI power on death trigger.",
+          "rules": [
+            "603.10a",
+            "608.2h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-offspring-iridescent-vinelasher-creates-1-1-token-copy",
+      "name": "Source 4 CR 702.175a: Casting Iridescent Vinelasher with Offspring {2} (total {2}{B}) creates a 1/1 token copy, then Forest deals 2 total damage!",
+      "summary": "Original (1/2) + Offspring token (1/1) both trigger Landfall on Forest!",
+      "rules": [
+        "702.175a",
+        "707.9b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "iv",
+            "card": "iridescent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "iv",
+            "ability": "offspring",
+            "description": "A casts Iridescent Vinelasher paying Offspring {2}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Offspring creates 1/1 token copy."
+          },
+          "bind_new_token": "iv_tok",
+          "checkpoint": {
+            "id": "offspring-1-1-tok",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "iv",
+                "power": 1,
+                "toughness": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "iv_tok",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "f1",
+            "description": "A plays Forest triggering both Vinelashers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Landfall triggers deal 2 total damage to B (18)."
+          },
+          "checkpoint": {
+            "id": "offspring-double-landfall",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-offspring-iridescent-vinelasher-creates-1-1-token-copy-inv",
+          "description": "Original (1/2) + Offspring token (1/1) both trigger Landfall on Forest!",
+          "rules": [
+            "702.175a",
+            "707.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-offspring-unpaid-creates-zero-tokens",
+      "name": "Source 4 CR 702.175a control: Casting Iridescent Vinelasher without Offspring ({B}) creates 0 tokens",
+      "summary": "Control: unpaid Offspring does not trigger.",
+      "rules": [
+        "702.175a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "iv",
+            "card": "iridescent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "iv",
+            "description": "A casts Iridescent Vinelasher without Offspring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "No token created."
+          },
+          "checkpoint": {
+            "id": "offspring-unpaid-0",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-offspring-unpaid-creates-zero-tokens-inv",
+          "description": "Control: unpaid Offspring does not trigger.",
+          "rules": [
+            "702.175a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-offspring-lki-creates-token-even-if-original-killed-in-response",
+      "name": "Source 4 CR 702.175a & 608.2h: Killing Iridescent Vinelasher while its Offspring ETB is on the stack STILL creates the 1/1 token copy via LKI!",
+      "summary": "Offspring ETB uses LKI of the permanent that entered.",
+      "rules": [
+        "702.175a",
+        "608.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "iv",
+            "card": "iridescent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "iv",
+            "ability": "offspring",
+            "description": "A casts Iridescent Vinelasher with Offspring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Vinelasher enters; Offspring ETB goes on stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "iv",
+            "description": "B shocks Vinelasher in response to Offspring ETB."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Original dies, Offspring ETB still creates 1/1 token!"
+          },
+          "bind_new_token": "iv_tok",
+          "checkpoint": {
+            "id": "offspring-lki-survived",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "iv",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "iv_tok",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-offspring-lki-creates-token-even-if-original-killed-in-response-inv",
+          "description": "Offspring ETB uses LKI of the permanent that entered.",
+          "rules": [
+            "702.175a",
+            "608.2h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-offspring-clone-of-token-is-1-1-layer1-exception",
+      "name": "Source 4 CR 707.9b & 613.2a: Clone copying a 1/1 Offspring token of Pawpatch Recruit (2/1) enters as a 1/1 (NOT 2/1) because 1/1 is a Layer 1 copy exception!",
+      "summary": "Offspring's 1/1 exception is copiable.",
+      "rules": [
+        "702.175a",
+        "707.9b",
+        "613.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 5,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pr",
+            "card": "pawpatch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cl",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pr",
+            "ability": "offspring",
+            "description": "A casts Pawpatch Recruit paying Offspring {2}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Original 2/1 and Offspring 1/1 token enter."
+          },
+          "bind_new_token": "pr_tok"
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl",
+            "description": "A casts Clone choosing the 1/1 Offspring token."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "pr_tok",
+            "description": "Clone enters as 1/1 (inheriting Layer 1 copy exception!)."
+          },
+          "checkpoint": {
+            "id": "offspring-clone-1-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cl",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-offspring-clone-of-token-is-1-1-layer1-exception-inv",
+          "description": "Offspring's 1/1 exception is copiable.",
+          "rules": [
+            "702.175a",
+            "707.9b",
+            "613.2a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-offspring-under-dress-down-suppresses-etb",
+      "name": "Source 4 CR 702.175a & 614.12 control: Casting Iridescent Vinelasher with Offspring while Dress Down is on the battlefield suppresses the Offspring ETB (0 tokens!)",
+      "summary": "Dress Down removes Offspring's ETB trigger ability as creature enters.",
+      "rules": [
+        "702.175a",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "iv",
+            "card": "iridescent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "iv",
+            "ability": "offspring",
+            "description": "A casts Iridescent Vinelasher with Offspring under Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dress Down suppresses ETB -> 0 tokens."
+          },
+          "checkpoint": {
+            "id": "offspring-dress-down-0",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-offspring-under-dress-down-suppresses-etb-inv",
+          "description": "Dress Down removes Offspring's ETB trigger ability as creature enters.",
+          "rules": [
+            "702.175a",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-reconfigure-rabbit-battery-stops-being-creature-when-attached",
+      "name": "Source 4 CR 702.151b & 301.5c: Reconfiguring Rabbit Battery onto Bears makes Bears 3/3 haste and makes Rabbit Battery a noncreature Equipment",
+      "summary": "Attached Reconfigure equipment loses Creature type (immune to Murder!).",
+      "rules": [
+        "702.151b",
+        "301.5c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rb",
+            "card": "rabbit_bat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rb",
+            "target": "b",
+            "ability": "Reconfigure",
+            "description": "A activates Rabbit Battery's Reconfigure {R} targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rabbit Battery attaches; Bears is 3/3 haste; Battery is noncreature."
+          },
+          "checkpoint": {
+            "id": "reconfig-attached",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "b",
+                "abilities": [
+                  "haste"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "rb",
+                "excludes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "m",
+            "target": "rb",
+            "description": "Murder cannot target attached noncreature Rabbit Battery."
+          },
+          "checkpoint": {
+            "id": "reconfig-noncreature-unmurderable",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-reconfigure-rabbit-battery-stops-being-creature-when-attached-inv",
+          "description": "Attached Reconfigure equipment loses Creature type (immune to Murder!).",
+          "rules": [
+            "702.151b",
+            "301.5c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-reconfigure-unattaching-restores-creature-type",
+      "name": "Source 4 CR 702.151a: Activating Rabbit Battery's unattach Reconfigure {R} detaches it from Bears and restores it as a 1/1 Creature",
+      "summary": "Detaching restores Creature type and removes +1/+1 bonus from Bears.",
+      "rules": [
+        "702.151a",
+        "702.151b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rb",
+            "card": "rabbit_bat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rb",
+            "target": "b",
+            "ability": "Reconfigure",
+            "description": "A attaches Rabbit Battery to Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Attached."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rb",
+            "ability": "unattach",
+            "description": "A unattaches Rabbit Battery via Reconfigure {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Detached -> Rabbit Battery is 1/1 Creature again, Bears is 2/2."
+          },
+          "checkpoint": {
+            "id": "reconfig-detached",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "rb",
+                "includes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "rb",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-reconfigure-unattaching-restores-creature-type-inv",
+          "description": "Detaching restores Creature type and removes +1/+1 bonus from Bears.",
+          "rules": [
+            "702.151a",
+            "702.151b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-ninjutsu-ninja-of-the-deep-hours-swaps-unblocked-attacker-and-draws",
+      "name": "Source 4 CR 702.49a: Ninjutsu {1}{U} bounces unblocked Bears to hand, puts Ninja of the Deep Hours in attacking, deals 2 damage and draws 1 card!",
+      "summary": "Unblocked attacker returned to hand; Ninja deals 2 damage and triggers draw.",
+      "rules": [
+        "702.49a",
+        "509.1h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ndh",
+            "card": "ninja_deep",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ndh",
+            "target": "b",
+            "description": "A activates Ninjutsu bouncing unblocked Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ninja enters tapped and attacking; Bears is in hand."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "ninjutsu-hit-and-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ndh",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-ninjutsu-ninja-of-the-deep-hours-swaps-unblocked-attacker-and-draws-inv",
+          "description": "Unblocked attacker returned to hand; Ninja deals 2 damage and triggers draw.",
+          "rules": [
+            "702.49a",
+            "509.1h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-ninjutsu-rejected-on-blocked-attacker",
+      "name": "Source 4 CR 702.49a control: Ninjutsu CANNOT return a blocked attacker (B's Centaur Courser blocked A's Bears)",
+      "summary": "Ninjutsu requires an UNBLOCKED attacker.",
+      "rules": [
+        "702.49a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ndh",
+            "card": "ninja_deep",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "cc",
+                "attacker": "b"
+              }
+            ],
+            "description": "B blocks Bears with Centaur Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ndh",
+            "target": "b",
+            "description": "A attempts Ninjutsu bouncing blocked Bears."
+          },
+          "checkpoint": {
+            "id": "ninjutsu-blocked-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-ninjutsu-rejected-on-blocked-attacker-inv",
+          "description": "Ninjutsu requires an UNBLOCKED attacker.",
+          "rules": [
+            "702.49a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-mobilize-voice-of-victory-creates-two-attacking-warriors-and-sacrifices-at-end-step",
+      "name": "Source 4 CR 702.181a: Attacking with Voice of Victory (1/3 Mobilize 2) creates two tapped & attacking 1/1 Warriors (3 total combat dmg -> B at 17) then sacrifices them at end step",
+      "summary": "Mobilize 2 creates two attacking 1/1 Warriors sacrificed at end step.",
+      "rules": [
+        "702.181a",
+        "603.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vv",
+            "card": "voice_victory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "vv",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Voice of Victory."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mobilize 2 creates two attacking 1/1 Warriors."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat damage (1+1+1=3 dmg)."
+          },
+          "checkpoint": {
+            "id": "mobilize-dealt-3",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Warriors sacrificed at end step."
+          },
+          "checkpoint": {
+            "id": "mobilize-sacrificed",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-mobilize-voice-of-victory-creates-two-attacking-warriors-and-sacrifices-at-end-step-inv",
+          "description": "Mobilize 2 creates two attacking 1/1 Warriors sacrificed at end step.",
+          "rules": [
+            "702.181a",
+            "603.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-voice-of-victory-blocks-opponent-casting-on-your-turn",
+      "name": "Source 4 TDM: Voice of Victory prevents opponent B from casting Shock during A's turn",
+      "summary": "Static 'Your opponents can't cast spells during your turn.'",
+      "rules": [
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vv",
+            "card": "voice_victory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B on A's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B attempts casting Shock on A's turn under Voice of Victory."
+          },
+          "checkpoint": {
+            "id": "vov-blocked-b",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-voice-of-victory-blocks-opponent-casting-on-your-turn-inv",
+          "description": "Static 'Your opponents can't cast spells during your turn.'",
+          "rules": [
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-endure-fortress-kin-guard-creates-spirit-when-killed-in-response",
+      "name": "Source 4 CR 701.63a: Killing Fortress Kin-Guard with Shock while its Endure 1 ETB is on stack forces creating a 1/1 Spirit token",
+      "summary": "When source is no longer on battlefield, Endure N creates N/N Spirit token.",
+      "rules": [
+        "701.63a",
+        "608.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fk",
+            "card": "fortress_kin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fk",
+            "description": "A casts Fortress Kin-Guard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Kin-Guard enters (1/2); Endure 1 on stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "fk",
+            "description": "B shocks Kin-Guard in response."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kin-Guard dies; Endure 1 creates 1/1 Spirit token!"
+          },
+          "bind_new_token": "sp",
+          "checkpoint": {
+            "id": "endure-lki-spirit",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fk",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sp",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-endure-fortress-kin-guard-creates-spirit-when-killed-in-response-inv",
+          "description": "When source is no longer on battlefield, Endure N creates N/N Spirit token.",
+          "rules": [
+            "701.63a",
+            "608.2h"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

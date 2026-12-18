@@ -18246,6 +18246,15 @@ fn lower_damage_recipients(
             acc.register_target(bt, tc)?;
             Ok(DamageTargetQuery::Targets)
         }
+        v2::SubjectRef::AttackedPlayerOrPlaneswalker { include_battles } => {
+            Ok(DamageTargetQuery::Relative(Box::new(
+                spellwake_engine::program::DamageRecipientsRef::Group(if *include_battles {
+                    spellwake_engine::program::DamageGroup::CapturedAttackedDefender
+                } else {
+                    spellwake_engine::program::DamageGroup::CapturedAttackedPlayerOrPlaneswalker
+                }),
+            )))
+        }
         v2::SubjectRef::Player(player_ref) => Ok(DamageTargetQuery::Players(
             lower_player_selector(*player_ref, acc, ctx)?,
         )),
@@ -26897,12 +26906,27 @@ pub(super) fn lower_branch_condition(
             base_kind,
             SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
         )
-        && let [
-            v2::Effect::ForEach {
-                over: v2::ForEachDomain::Object(fe_flt),
-                ..
-            },
-        ] = effective_then
+        && let Some(fe_flt) = match effective_then {
+            [
+                v2::Effect::ForEach {
+                    over: v2::ForEachDomain::Object(fe_flt),
+                    ..
+                },
+            ] => Some(fe_flt.as_ref()),
+            [
+                v2::Effect::ZoneOp {
+                    subject: v2::SubjectRef::Each(fe_flt) | v2::SubjectRef::All(fe_flt),
+                    ..
+                },
+            ]
+            | [
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::Each(fe_flt) | v2::SubjectRef::All(fe_flt),
+                    ..
+                },
+            ] => Some(fe_flt.as_ref()),
+            _ => None,
+        }
         && let Some(kicked_player_kind) = match fe_flt.controller {
             Some(ast::ControllerRelation::TargetOpponent) => Some(SingleTargetKind::Player {
                 opponents_only: true,
@@ -41242,6 +41266,7 @@ fn try_fuse_prevent_damage_shield_followup(
                     DamagePreventFollowup::PutCountersOnRecipient {
                         kind: ek,
                         per_prevented: true,
+                        use_attempted: false,
                     }
                 } else if let Some(folded) = fold_prevented_damage_loop_effects(expr, body) {
                     let mut rewritten = folded;
@@ -41550,6 +41575,7 @@ fn try_fuse_prevent_damage_static_followup(
                 DamagePreventFollowup::PutCountersOnRecipient {
                     kind: ek,
                     per_prevented: true,
+                    use_attempted: false,
                 }
             }
             v2::Effect::MutateObject {
@@ -41559,8 +41585,8 @@ fn try_fuse_prevent_damage_static_followup(
                         kind,
                         count:
                             v2::ValueExpr::PriorActionCount(
-                                v2::PriorActionKind::DamagePreventedThisWay
-                                | v2::PriorActionKind::ThatMany,
+                                prior_kind @ (v2::PriorActionKind::DamagePreventedThisWay
+                                | v2::PriorActionKind::ThatMany),
                             ),
                     },
                 duration: v2::Duration::Instant | v2::Duration::Permanent,
@@ -41572,6 +41598,7 @@ fn try_fuse_prevent_damage_static_followup(
                 DamagePreventFollowup::PutCountersOnRecipient {
                     kind: ek,
                     per_prevented: true,
+                    use_attempted: matches!(prior_kind, v2::PriorActionKind::ThatMany),
                 }
             }
             v2::Effect::BranchCondition {
@@ -41627,6 +41654,7 @@ fn try_fuse_prevent_damage_static_followup(
                     DamagePreventFollowup::PutCountersOnRecipient {
                         kind: ek,
                         per_prevented: true,
+                        use_attempted: false,
                     }
                 } else {
                     let mut rewritten = then_body.clone();
@@ -44042,6 +44070,7 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
         | PlayerSelector::EachOtherOpponent
+        | PlayerSelector::EachDefendingPlayer
         | PlayerSelector::AttackedByController
         | PlayerSelector::SubgameWinners
         | PlayerSelector::SubgameNonWinners
@@ -47192,6 +47221,16 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
     let counter_amt = value::lower_value_expr(count, ctx)?;
     let keep_slot = ctx.alloc_binding()?;
     let sac_slot = ctx.alloc_binding()?;
+    acc.push(Instruction::BindEnv {
+        binding: keep_slot,
+        value: Box::new(ExecValue::Objects(Vec::new())),
+    });
+    acc.push(Instruction::BindEnv {
+        binding: sac_slot,
+        value: Box::new(ExecValue::Objects(Vec::new())),
+    });
+    // Phase 1 (CR 101.4): Each player chooses in APNAP order without mutating the battlefield,
+    // accumulating every player's kept and unchosen creatures into `keep_slot` and `sac_slot`.
     let mut sub_acc = BodyAcc::new();
     sub_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
         chooser: PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
@@ -47208,7 +47247,7 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
             max_total_power: None,
             min_total_power: None,
             hidden: false,
-            append_bindings: false,
+            append_bindings: true,
         },
         category: ChoiceCategory::Generic,
         bind_to: keep_slot,
@@ -47217,25 +47256,27 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
         auto_resolve_trivial: true,
         option_branches: Vec::new(),
     })));
-    sub_acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
-        ObjectQuery::Bound(keep_slot),
-        EngineObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add {
-            kind: counter_kind,
-            amount: counter_amt,
-        }),
-    ))));
-    sub_acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-        ObjectQuery::Bound(sac_slot),
-        EngineZoneDest::Graveyard {
-            semantics: GraveyardSemantics::Sacrifice,
-        },
-    ))));
     let sub_body = sub_acc.into_body()?;
     acc.push(Instruction::ForEachPlayerQuery {
         selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
         bind_player: BindingId::LOOP_PLAYER,
         body: Box::new(sub_body),
     });
+    // Phase 2 (CR 603.10a): Put counters on all chosen creatures and sacrifice all unchosen
+    // creatures simultaneously so death triggers observe every simultaneous sacrifice.
+    acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Bound(keep_slot),
+        EngineObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add {
+            kind: counter_kind,
+            amount: counter_amt,
+        }),
+    ))));
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Bound(sac_slot),
+        EngineZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
     ctx.last_moved_binding = Some(keep_slot);
     Ok(Some(i + 2))
 }
@@ -47809,6 +47850,7 @@ fn try_lower_extremum_tie_choice_effects(
             }),
             bind_mutated: None,
             bind_succeeded: None,
+            require_exact_min: false,
         })));
         return Ok(true);
     }

@@ -900,10 +900,11 @@ mod tests {
             if let Some(pos) = state.turn.as_ref().map(|t| t.position())
                 && pos.step == crate::turn::Step::PrecombatMain
             {
-                let active = state.execution().window().active_player();
-                seen_main_hands
-                    .entry(active)
-                    .or_insert_with(|| state.opening_hand(active).len());
+                for seat in state.execution().active_team_seats() {
+                    seen_main_hands
+                        .entry(seat)
+                        .or_insert_with(|| state.opening_hand(seat).len());
+                }
             }
             if let Some(decision) = state.pending_decision() {
                 let chooser = decision.chooser();

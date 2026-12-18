@@ -36,6 +36,8 @@ pub enum PlayerSelector {
     /// Every active opponent of the resolving controller other than `UniqueRelatedPlayer`
     /// (e.g. "each other opponent" on combat-damage-to-opponent triggers like Hydra Omnivore).
     EachOtherOpponent,
+    /// Every distinct active defending player in the current combat, in APNAP order (CR 508.5 / 802.2).
+    EachDefendingPlayer,
     /// Filter players produced by `base` to those for whom `condition` holds.
     Filtered {
         base: Box<PlayerSelector>,
@@ -155,7 +157,11 @@ impl PlayerSelector {
                     | ResolvingPlayer::TargetOwner
                     | ResolvingPlayer::ExiledTargetController
             ),
-            Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
+            Self::Group(_)
+            | Self::Bound(_)
+            | Self::Fixed(_)
+            | Self::EachOtherOpponent
+            | Self::EachDefendingPlayer => false,
             Self::OwnersOf(q) | Self::ControllersOf(q) | Self::ExilersOf(q) => q.uses_target(),
             Self::Filtered { base, condition } => base.uses_target() || condition.uses_target(),
             Self::StatExtremum { base, stat, .. } => {
@@ -194,6 +200,73 @@ impl PlayerSelector {
         }
     }
 
+    /// Whether this selector references `ResolvingPlayer::DefendingPlayer` or
+    /// `ControllerFilter::DefendingPlayer`.
+    #[must_use]
+    pub fn references_defending_player(&self) -> bool {
+        self.references_resolving_player(ResolvingPlayer::DefendingPlayer)
+    }
+
+    /// Whether this selector references `role` (or its matching `ControllerFilter`).
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        match self {
+            Self::Resolving(p)
+            | Self::Group(
+                AffectedPlayers::One(p)
+                | AffectedPlayers::OpponentsOf(p)
+                | AffectedPlayers::EachPlayerExcept(p),
+            ) => *p == role,
+            Self::Group(_)
+            | Self::Bound(_)
+            | Self::Fixed(_)
+            | Self::EachOtherOpponent
+            | Self::EachDefendingPlayer => false,
+            Self::OwnersOf(q) | Self::ControllersOf(q) | Self::ExilersOf(q) => {
+                q.references_resolving_player(role)
+            }
+            Self::Filtered { base, condition } => {
+                base.references_resolving_player(role)
+                    || condition.references_resolving_player(role)
+            }
+            Self::StatExtremum { base, stat, .. } => {
+                base.references_resolving_player(role)
+                    || matches!(
+                        stat,
+                        PlayerExtremumStat::ControlledObjects(f)
+                            if f.has_resolving_player_role(role)
+                    )
+            }
+            Self::DealtCombatDamageByNameThisGame { base, .. }
+            | Self::WithDesignation { base, .. }
+            | Self::TeamMembersOf { base, .. }
+            | Self::SeatingNeighbor { base, .. }
+            | Self::WithoutBound { base, .. } => base.references_resolving_player(role),
+            Self::AttackedByController
+            | Self::SubgameWinners
+            | Self::SubgameNonWinners
+            | Self::VotersFor(_)
+            | Self::TeamMembers { .. }
+            | Self::TabletopUnGamePlayers => false,
+            Self::Union(sels) => sels.iter().any(|s| s.references_resolving_player(role)),
+            Self::LastDamageSourceController {
+                source_filter,
+                recipient,
+                ..
+            } => {
+                source_filter.has_resolving_player_role(role)
+                    || recipient.references_resolving_player(role)
+            }
+            Self::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => {
+                attackers.references_resolving_player(role)
+                    || blockers.references_resolving_player(role)
+            }
+        }
+    }
+
     /// Validate any creature-type vocabulary references inside nested queries.
     ///
     /// # Errors
@@ -207,7 +280,8 @@ impl PlayerSelector {
             | Self::Group(_)
             | Self::Bound(_)
             | Self::Fixed(_)
-            | Self::EachOtherOpponent => Ok(()),
+            | Self::EachOtherOpponent
+            | Self::EachDefendingPlayer => Ok(()),
             Self::OwnersOf(q) | Self::ControllersOf(q) | Self::ExilersOf(q) => {
                 q.validate_vocabulary(vocabulary)
             }
@@ -302,6 +376,30 @@ impl QueryZone {
         }
     }
 
+    #[must_use]
+    pub fn references_defending_player(&self) -> bool {
+        self.references_resolving_player(ResolvingPlayer::DefendingPlayer)
+    }
+
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        match self {
+            Self::Hand(p)
+            | Self::Library(p)
+            | Self::Graveyard(p)
+            | Self::ExileOwnedBy(p)
+            | Self::BattlefieldControlledBy(p)
+            | Self::OutsideTheGame(p) => p.references_resolving_player(role),
+            Self::Battlefield
+            | Self::Exile
+            | Self::Stack
+            | Self::Command
+            | Self::Ante
+            | Self::HandContainingSource
+            | Self::AllZones => false,
+        }
+    }
+
     pub(crate) fn validate_vocabulary(
         &self,
         vocabulary: &CreatureTypeVocabulary,
@@ -367,6 +465,34 @@ impl QuerySlice {
                 filter_uses_target(filter)
                     || count.uses_target()
                     || max_cards.as_ref().is_some_and(|m| m.uses_target())
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn references_defending_player(&self) -> bool {
+        self.references_resolving_player(ResolvingPlayer::DefendingPlayer)
+    }
+
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        match self {
+            Self::All => false,
+            Self::Top(expr)
+            | Self::Bottom(expr)
+            | Self::AllButBottom(expr)
+            | Self::UntilTotalManaValue(expr) => expr.references_resolving_player(role),
+            Self::UntilMatch {
+                filter,
+                count,
+                max_cards,
+                ..
+            } => {
+                filter.has_resolving_player_role(role)
+                    || count.references_resolving_player(role)
+                    || max_cards
+                        .as_ref()
+                        .is_some_and(|m| m.references_resolving_player(role))
             }
         }
     }
@@ -719,6 +845,102 @@ impl ObjectQuery {
         }
     }
 
+    /// Whether this query references `ResolvingPlayer::DefendingPlayer` or
+    /// `ControllerFilter::DefendingPlayer`.
+    #[must_use]
+    pub fn references_defending_player(&self) -> bool {
+        self.references_resolving_player(ResolvingPlayer::DefendingPlayer)
+    }
+
+    /// Whether this query references `role` (or its matching `ControllerFilter`).
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        match self {
+            Self::Targets
+            | Self::TargetsWithPairedPartner
+            | Self::LinkedTarget { .. }
+            | Self::Empty
+            | Self::Fixed(_)
+            | Self::Bound(_)
+            | Self::Source
+            | Self::GrantingSource
+            | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
+            | Self::AttachedHost
+            | Self::LastMoved
+            | Self::LastFought
+            | Self::SacrificedCost
+            | Self::TappedCost
+            | Self::DestroyedThisWay
+            | Self::CreatedTokens
+            | Self::Revealed
+            | Self::LinkedExile { .. } => false,
+            Self::RevealedByPlayer(sel) => sel.references_resolving_player(role),
+            Self::TurnDamageSources {
+                source_filter,
+                controller,
+            } => {
+                source_filter.has_resolving_player_role(role)
+                    || controller
+                        .as_deref()
+                        .is_some_and(|p| p.references_resolving_player(role))
+            }
+            Self::BoundFiltered { filter, .. } => filter.has_resolving_player_role(role),
+            Self::Filtered { source, filter } => {
+                source.references_resolving_player(role) || filter.has_resolving_player_role(role)
+            }
+            Self::Take { source, count } => {
+                source.references_resolving_player(role) || count.references_resolving_player(role)
+            }
+            Self::EffectSubject(subject) => match **subject {
+                EffectSubject::Matching(filter)
+                | EffectSubject::TargetAndSameNameMatching(filter)
+                | EffectSubject::MatchingOtherThanTarget(filter)
+                | EffectSubject::TargetAndSharingColorMatching(filter) => {
+                    filter.has_resolving_player_role(role)
+                }
+                _ => false,
+            },
+            Self::ZoneScan {
+                zone,
+                filter,
+                slice,
+            } => {
+                zone.references_resolving_player(role)
+                    || filter.has_resolving_player_role(role)
+                    || slice.references_resolving_player(role)
+            }
+            Self::Tagged { zone, filter, .. } => {
+                zone.as_ref()
+                    .is_some_and(|z| z.references_resolving_player(role))
+                    || filter
+                        .as_deref()
+                        .is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::StateTrackObjects { key, .. } => match key.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
+                crate::toolbox::StateTrackScope::Player(sel) => {
+                    sel.references_resolving_player(role)
+                }
+                crate::toolbox::StateTrackScope::Object(q) => q.references_resolving_player(role),
+            },
+            Self::Union(qs) => qs.iter().any(|q| q.references_resolving_player(role)),
+            Self::Difference(a, b) | Self::Intersect(a, b) => {
+                a.references_resolving_player(role) || b.references_resolving_player(role)
+            }
+            Self::NameExtremum { source, among, .. } => {
+                source.references_resolving_player(role)
+                    || among
+                        .as_deref()
+                        .is_some_and(|q| q.references_resolving_player(role))
+            }
+            Self::PermanentsControlledAtLoss { player, filter } => {
+                player.references_resolving_player(role) || filter.has_resolving_player_role(role)
+            }
+        }
+    }
+
     /// Validate all nested filters and value expressions against `vocabulary`.
     ///
     /// # Errors
@@ -1012,6 +1234,7 @@ impl PlayerSelector {
             | Self::Group(_)
             | Self::Bound(_)
             | Self::EachOtherOpponent
+            | Self::EachDefendingPlayer
             | Self::AttackedByController
             | Self::SubgameWinners
             | Self::SubgameNonWinners

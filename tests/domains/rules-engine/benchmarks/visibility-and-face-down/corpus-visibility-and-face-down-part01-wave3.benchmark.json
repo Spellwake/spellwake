@@ -1,0 +1,3249 @@
+{
+  "schema_version": 1,
+  "id": "visibility-and-face-down/corpus-visibility-and-face-down-part01-wave3",
+  "title": "Wave 3 External Corpus (visibility-and-face-down, Part 01): Clean-Room Paired Rules Verification",
+  "category": "visibility-and-face-down",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.37c",
+        "summary": "To cast a card using its morph ability, turn it face down and announce that you’re using a morph ability. It becomes a 2/2 face-down creature card with..."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Any time you have priority, you may turn a face-down permanent you control with a morph ability face up. This is a special action; it doesn’t use the..."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up is a special action. A player can take this action any time they have priority. See rule 708, “Face-Down Spells..."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down spells and face-down permanents have no characteristics other than those listed by the ability or rules that allowed the spell or permanent..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room paired verification (Forge, XMage, Argentum, Magarena, Forge Puzzles)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios exercising printed card mechanics from novel Wave 3 corpus cards in visibility-and-face-down (part 1)."
+  },
+  "required_capabilities": [
+    "wave3.visibility-and-face-down-corpus-part-01"
+  ],
+  "cards": {
+    "c_akroma_angel_of_fury": {
+      "name": "Akroma, Angel of Fury",
+      "oracle_id": "2b80faaf-92fd-4fa0-a3f6-8bb263e7ff1d",
+      "mana_cost": "{5}{R}{R}{R}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "This spell can't be countered.\nFlying, trample, protection from white and from blue\n{R}: Akroma gets +1/+0 until end of turn.\nMorph {3}{R}{R}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn her face up any time for her morph cost.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "c_birchlore_rangers": {
+      "name": "Birchlore Rangers",
+      "oracle_id": "667c5676-7a18-4fa9-b965-b26797538e23",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid Ranger",
+      "oracle_text": "Tap two untapped Elves you control: Add one mana of any color.\nMorph {G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_krumar_bond_kin": {
+      "name": "Krumar Bond-Kin",
+      "oracle_id": "8e34f487-aa75-4afb-af75-3349de456c79",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Creature — Orc Warrior",
+      "oracle_text": "Morph {4}{B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "5",
+      "toughness": "3"
+    },
+    "c_monastery_flock": {
+      "name": "Monastery Flock",
+      "oracle_id": "fd05f23e-8974-445d-9059-d706a3740d89",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Defender, flying\nMorph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "0",
+      "toughness": "5"
+    },
+    "c_mystic_of_the_hidden_way": {
+      "name": "Mystic of the Hidden Way",
+      "oracle_id": "530853b4-68a0-4814-b0aa-ffeb5585cd43",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Human Monk",
+      "oracle_text": "This creature can't be blocked.\nMorph {2}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "c_sage_eye_harrier": {
+      "name": "Sage-Eye Harrier",
+      "oracle_id": "589d1c6e-5808-424c-a6e4-dadef90d119e",
+      "mana_cost": "{4}{W}",
+      "type_line": "Creature — Bird Warrior",
+      "oracle_text": "Flying\nMorph {3}{W} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "1",
+      "toughness": "5"
+    },
+    "c_sagu_archer": {
+      "name": "Sagu Archer",
+      "oracle_id": "cf8a8482-e243-4155-bc21-a1e474c6f1e7",
+      "mana_cost": "{4}{G}",
+      "type_line": "Creature — Snake Archer",
+      "oracle_text": "Reach (This creature can block creatures with flying.)\nMorph {4}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "2",
+      "toughness": "5"
+    },
+    "c_sagu_mauler": {
+      "name": "Sagu Mauler",
+      "oracle_id": "8d877ee9-1751-48a1-9f2f-02897dae153b",
+      "mana_cost": "{4}{G}{U}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Trample, hexproof\nMorph {3}{G}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "c_skittish_valesk": {
+      "name": "Skittish Valesk",
+      "oracle_id": "d094f78b-acec-4181-9fee-ca523fb8ccc5",
+      "mana_cost": "{6}{R}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "At the beginning of your upkeep, flip a coin. If you lose the flip, turn this creature face down.\nMorph {5}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "c_snowhorn_rider": {
+      "name": "Snowhorn Rider",
+      "oracle_id": "3d5a753b-ed2d-4646-ade3-5daeba2a7270",
+      "mana_cost": "{3}{G}{U}{R}",
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "Trample\nMorph {2}{G}{U}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "c_soul_collector": {
+      "name": "Soul Collector",
+      "oracle_id": "7b7b3a34-13ff-45d4-ad0d-ac4bad9d0581",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Flying\nWhenever a creature dealt damage by this creature this turn dies, return that card to the battlefield under your control.\nMorph {B}{B}{B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "3",
+      "toughness": "4"
+    },
+    "c_wall_of_deceit": {
+      "name": "Wall of Deceit",
+      "oracle_id": "73714a40-5e8d-4aea-87fe-5aa0db53d6ff",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Wall",
+      "oracle_text": "Defender (This creature can't attack.)\n{3}: Turn this creature face down.\nMorph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "0",
+      "toughness": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-morph-akroma-angel-of-fury-cast-face-down-and-flip",
+      "name": "Akroma, Angel of Fury positive control: cast face-down as 2/2 for {3} then turn face up to 6/6 (CR 702.37c/702.37e)",
+      "summary": "A casts Akroma, Angel of Fury face down as a 2/2, then uses the turn-face-up special action to restore 6/6.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6,
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_akroma_angel_of_fury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Akroma, Angel of Fury face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Akroma, Angel of Fury face up for {3}{R}{R}{R}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-akroma-angel-of-fury-cast-face-down-and-flip-inv",
+          "description": "Akroma, Angel of Fury casts face-down 2/2 and turns face-up to 6/6.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-akroma-angel-of-fury-face-down-has-mv-0",
+      "name": "Akroma, Angel of Fury control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Akroma, Angel of Fury is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_akroma_angel_of_fury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Akroma, Angel of Fury face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-akroma-angel-of-fury-face-down-has-mv-0-inv",
+          "description": "Face-down Akroma, Angel of Fury has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-birchlore-rangers-cast-face-down-and-flip",
+      "name": "Birchlore Rangers positive control: cast face-down as 2/2 for {3} then turn face up to 1/1 (CR 702.37c/702.37e)",
+      "summary": "A casts Birchlore Rangers face down as a 2/2, then uses the turn-face-up special action to restore 1/1.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_birchlore_rangers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Birchlore Rangers face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Birchlore Rangers face up for {G}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-birchlore-rangers-cast-face-down-and-flip-inv",
+          "description": "Birchlore Rangers casts face-down 2/2 and turns face-up to 1/1.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-birchlore-rangers-face-down-has-mv-0",
+      "name": "Birchlore Rangers control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Birchlore Rangers is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_birchlore_rangers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Birchlore Rangers face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-birchlore-rangers-face-down-has-mv-0-inv",
+          "description": "Face-down Birchlore Rangers has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-monastery-flock-cast-face-down-and-flip",
+      "name": "Monastery Flock positive control: cast face-down as 2/2 for {3} then turn face up to 0/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Monastery Flock face down as a 2/2, then uses the turn-face-up special action to restore 0/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_monastery_flock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Monastery Flock face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Monastery Flock face up for {U}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 0,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-monastery-flock-cast-face-down-and-flip-inv",
+          "description": "Monastery Flock casts face-down 2/2 and turns face-up to 0/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-monastery-flock-face-down-has-mv-0",
+      "name": "Monastery Flock control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Monastery Flock is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_monastery_flock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Monastery Flock face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-monastery-flock-face-down-has-mv-0-inv",
+          "description": "Face-down Monastery Flock has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-sage-eye-harrier-cast-face-down-and-flip",
+      "name": "Sage-Eye Harrier positive control: cast face-down as 2/2 for {3} then turn face up to 1/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Sage-Eye Harrier face down as a 2/2, then uses the turn-face-up special action to restore 1/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_sage_eye_harrier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Sage-Eye Harrier face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Sage-Eye Harrier face up for {3}{W}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 1,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-sage-eye-harrier-cast-face-down-and-flip-inv",
+          "description": "Sage-Eye Harrier casts face-down 2/2 and turns face-up to 1/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-sage-eye-harrier-face-down-has-mv-0",
+      "name": "Sage-Eye Harrier control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Sage-Eye Harrier is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_sage_eye_harrier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Sage-Eye Harrier face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-sage-eye-harrier-face-down-has-mv-0-inv",
+          "description": "Face-down Sage-Eye Harrier has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-sagu-mauler-cast-face-down-and-flip",
+      "name": "Sagu Mauler positive control: cast face-down as 2/2 for {3} then turn face up to 6/6 (CR 702.37c/702.37e)",
+      "summary": "A casts Sagu Mauler face down as a 2/2, then uses the turn-face-up special action to restore 6/6.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6,
+              "G": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_sagu_mauler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Sagu Mauler face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Sagu Mauler face up for {3}{G}{U}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-sagu-mauler-cast-face-down-and-flip-inv",
+          "description": "Sagu Mauler casts face-down 2/2 and turns face-up to 6/6.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-sagu-mauler-face-down-has-mv-0",
+      "name": "Sagu Mauler control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Sagu Mauler is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_sagu_mauler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Sagu Mauler face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-sagu-mauler-face-down-has-mv-0-inv",
+          "description": "Face-down Sagu Mauler has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-sagu-archer-cast-face-down-and-flip",
+      "name": "Sagu Archer positive control: cast face-down as 2/2 for {3} then turn face up to 2/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Sagu Archer face down as a 2/2, then uses the turn-face-up special action to restore 2/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 7,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_sagu_archer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Sagu Archer face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Sagu Archer face up for {4}{G}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-sagu-archer-cast-face-down-and-flip-inv",
+          "description": "Sagu Archer casts face-down 2/2 and turns face-up to 2/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-sagu-archer-face-down-has-mv-0",
+      "name": "Sagu Archer control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Sagu Archer is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_sagu_archer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Sagu Archer face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-sagu-archer-face-down-has-mv-0-inv",
+          "description": "Face-down Sagu Archer has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-mystic-of-the-hidden-way-cast-face-down-and-flip",
+      "name": "Mystic of the Hidden Way positive control: cast face-down as 2/2 for {3} then turn face up to 3/2 (CR 702.37c/702.37e)",
+      "summary": "A casts Mystic of the Hidden Way face down as a 2/2, then uses the turn-face-up special action to restore 3/2.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_mystic_of_the_hidden_way",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Mystic of the Hidden Way face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Mystic of the Hidden Way face up for {2}{U}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 3,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-mystic-of-the-hidden-way-cast-face-down-and-flip-inv",
+          "description": "Mystic of the Hidden Way casts face-down 2/2 and turns face-up to 3/2.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-mystic-of-the-hidden-way-face-down-has-mv-0",
+      "name": "Mystic of the Hidden Way control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Mystic of the Hidden Way is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_mystic_of_the_hidden_way",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Mystic of the Hidden Way face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-mystic-of-the-hidden-way-face-down-has-mv-0-inv",
+          "description": "Face-down Mystic of the Hidden Way has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-krumar-bond-kin-cast-face-down-and-flip",
+      "name": "Krumar Bond-Kin positive control: cast face-down as 2/2 for {3} then turn face up to 5/3 (CR 702.37c/702.37e)",
+      "summary": "A casts Krumar Bond-Kin face down as a 2/2, then uses the turn-face-up special action to restore 5/3.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 7,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_krumar_bond_kin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Krumar Bond-Kin face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Krumar Bond-Kin face up for {4}{B}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 5,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-krumar-bond-kin-cast-face-down-and-flip-inv",
+          "description": "Krumar Bond-Kin casts face-down 2/2 and turns face-up to 5/3.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-krumar-bond-kin-face-down-has-mv-0",
+      "name": "Krumar Bond-Kin control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Krumar Bond-Kin is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_krumar_bond_kin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Krumar Bond-Kin face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-krumar-bond-kin-face-down-has-mv-0-inv",
+          "description": "Face-down Krumar Bond-Kin has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-snowhorn-rider-cast-face-down-and-flip",
+      "name": "Snowhorn Rider positive control: cast face-down as 2/2 for {3} then turn face up to 5/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Snowhorn Rider face down as a 2/2, then uses the turn-face-up special action to restore 5/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5,
+              "G": 1,
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_snowhorn_rider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Snowhorn Rider face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Snowhorn Rider face up for {2}{G}{U}{R}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-snowhorn-rider-cast-face-down-and-flip-inv",
+          "description": "Snowhorn Rider casts face-down 2/2 and turns face-up to 5/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-snowhorn-rider-face-down-has-mv-0",
+      "name": "Snowhorn Rider control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Snowhorn Rider is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_snowhorn_rider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Snowhorn Rider face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-snowhorn-rider-face-down-has-mv-0-inv",
+          "description": "Face-down Snowhorn Rider has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-skittish-valesk-cast-face-down-and-flip",
+      "name": "Skittish Valesk positive control: cast face-down as 2/2 for {3} then turn face up to 5/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Skittish Valesk face down as a 2/2, then uses the turn-face-up special action to restore 5/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_skittish_valesk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Skittish Valesk face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Skittish Valesk face up for {5}{R}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-skittish-valesk-cast-face-down-and-flip-inv",
+          "description": "Skittish Valesk casts face-down 2/2 and turns face-up to 5/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-skittish-valesk-face-down-has-mv-0",
+      "name": "Skittish Valesk control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Skittish Valesk is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_skittish_valesk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Skittish Valesk face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-skittish-valesk-face-down-has-mv-0-inv",
+          "description": "Face-down Skittish Valesk has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-wall-of-deceit-cast-face-down-and-flip",
+      "name": "Wall of Deceit positive control: cast face-down as 2/2 for {3} then turn face up to 0/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Wall of Deceit face down as a 2/2, then uses the turn-face-up special action to restore 0/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_wall_of_deceit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Wall of Deceit face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Wall of Deceit face up for {U}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 0,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-wall-of-deceit-cast-face-down-and-flip-inv",
+          "description": "Wall of Deceit casts face-down 2/2 and turns face-up to 0/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-wall-of-deceit-face-down-has-mv-0",
+      "name": "Wall of Deceit control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Wall of Deceit is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_wall_of_deceit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Wall of Deceit face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-wall-of-deceit-face-down-has-mv-0-inv",
+          "description": "Face-down Wall of Deceit has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-soul-collector-cast-face-down-and-flip",
+      "name": "Soul Collector positive control: cast face-down as 2/2 for {3} then turn face up to 3/4 (CR 702.37c/702.37e)",
+      "summary": "A casts Soul Collector face down as a 2/2, then uses the turn-face-up special action to restore 3/4.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "B": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_soul_collector",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Soul Collector face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Soul Collector face up for {B}{B}{B}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-soul-collector-cast-face-down-and-flip-inv",
+          "description": "Soul Collector casts face-down 2/2 and turns face-up to 3/4.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-morph-soul-collector-face-down-has-mv-0",
+      "name": "Soul Collector control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Soul Collector is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_soul_collector",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Soul Collector face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-morph-soul-collector-face-down-has-mv-0-inv",
+          "description": "Face-down Soul Collector has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

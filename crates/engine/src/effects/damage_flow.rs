@@ -72,6 +72,7 @@ pub(super) enum DamageFollowup {
         subject: Option<ObjectId>,
         target: Option<TargetRef>,
         prevented: RulesInteger,
+        attempted: Option<RulesInteger>,
     },
     LibraryTop {
         player: SeatId,
@@ -173,39 +174,143 @@ impl EffectWindow {
     ) -> Result<Vec<DamageRecipient>, EffectError> {
         use crate::program::DamageGroup;
         let participants = self.window.participants();
-        if group == DamageGroup::CapturedAttackedPlayerOrPlaneswalker {
+        if matches!(
+            group,
+            DamageGroup::CapturedAttackedPlayerOrPlaneswalker
+                | DamageGroup::CapturedAttackedDefender
+        ) {
+            let include_battles = group == DamageGroup::CapturedAttackedDefender;
             let entry = self
                 .window
                 .resolving()
                 .ok_or(EffectError::WrongResolutionFrame)?;
             let binding = self
                 .execution_bindings(entry.id())
-                .and_then(|binding| binding.trigger.as_ref())
-                .ok_or(EffectError::InconsistentProgram)?;
-            let [cause] = binding.causes.members() else {
-                return Err(EffectError::InconsistentProgram);
-            };
-            let crate::occurrence::TriggerRelated::AttackGroup { attacked, .. } = cause.related
-            else {
-                return Err(EffectError::InconsistentProgram);
+                .and_then(|binding| binding.trigger.as_ref());
+            // First consult live combat for the triggering or source attacker so redirected
+            // attackers (CR 508.5 / 508.7) and non-AttackGroup triggers (e.g. BecomesBlocked,
+            // activated abilities on attacking creatures) hit the current attacked recipient.
+            // CR 506.4 / 608.2h: If the creature is still on the battlefield but was explicitly
+            // removed from combat, it is no longer attacking anything (do NOT use LKI).
+            let mut attacker_removed_from_combat_on_bf = false;
+            let live_attacked: Option<TargetRef> = self.combat.as_ref().and_then(|combat| {
+                let lookup_attacker = |id: ObjectId,
+                                       removed_flag: &mut bool|
+                 -> Option<TargetRef> {
+                    if let Some(live) = combat.attacker(id) {
+                        if !live.has_live_attacked_recipient() {
+                            *removed_flag = true;
+                            return None;
+                        }
+                        return Some(
+                            live.defending_planeswalker()
+                                .map_or(TargetRef::Player(live.defender()), TargetRef::Object),
+                        );
+                    }
+                    if combat.was_removed_from_combat(id) || combat.has_cleared_attacked_target(id)
+                    {
+                        *removed_flag = true;
+                        return None;
+                    }
+                    if combat.last_known_attacked_target(id).is_some() {
+                        if self
+                            .window
+                            .cards()
+                            .get(id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                        {
+                            *removed_flag = true;
+                            return None;
+                        }
+                        return combat.last_known_attacked_target(id);
+                    }
+                    None
+                };
+                let from_binding = binding.and_then(|b| {
+                    let [cause] = b.causes.members() else {
+                        return None;
+                    };
+                    let id =
+                        match &cause.related {
+                            crate::occurrence::TriggerRelated::AttackGroup {
+                                creatures, ..
+                            } if creatures.len() == 1 => creatures[0],
+                            crate::occurrence::TriggerRelated::Combatant(id)
+                            | crate::occurrence::TriggerRelated::AttackedAlone(id) => *id,
+                            _ => return None,
+                        };
+                    lookup_attacker(id, &mut attacker_removed_from_combat_on_bf)
+                });
+                if attacker_removed_from_combat_on_bf {
+                    return None;
+                }
+                from_binding.or_else(|| match entry.kind() {
+                    StackKind::ActivatedAbility { source, .. }
+                    | StackKind::TriggeredAbility { source, .. } => {
+                        let src = source.id();
+                        lookup_attacker(src, &mut attacker_removed_from_combat_on_bf).or_else(
+                            || {
+                                if attacker_removed_from_combat_on_bf {
+                                    return None;
+                                }
+                                let host = self
+                                    .evaluated_characteristics()
+                                    .ok()?
+                                    .get(src)?
+                                    .attached_to
+                                    .and_then(|t| match t {
+                                        TargetRef::Object(host) => Some(host),
+                                        _ => None,
+                                    })?;
+                                lookup_attacker(host, &mut attacker_removed_from_combat_on_bf)
+                            },
+                        )
+                    }
+                    _ => None,
+                })
+            });
+            if attacker_removed_from_combat_on_bf {
+                return Ok(vec![]);
+            }
+            let attacked = if let Some(live) = live_attacked {
+                live
+            } else {
+                let binding = binding.ok_or(EffectError::InconsistentProgram)?;
+                let [cause] = binding.causes.members() else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                let crate::occurrence::TriggerRelated::AttackGroup { attacked, .. } = cause.related
+                else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                attacked
             };
             return Ok(match attacked {
                 TargetRef::Player(player) if participants.contains(&player) => {
                     vec![DamageRecipient::Player(player)]
                 }
-                TargetRef::Object(id)
-                    if self.current_characteristics(id)?.is_some_and(|object| {
-                        object.zone == ObjectZone::Battlefield
-                            && object.has_type(CardType::Planeswalker)
-                    }) =>
-                {
-                    vec![DamageRecipient::Planeswalker(id)]
-                }
+                TargetRef::Object(id) => match self.current_characteristics(id)? {
+                    Some(object)
+                        if object.zone == ObjectZone::Battlefield
+                            && object.has_type(CardType::Planeswalker) =>
+                    {
+                        vec![DamageRecipient::Planeswalker(id)]
+                    }
+                    Some(object)
+                        if include_battles
+                            && object.zone == ObjectZone::Battlefield
+                            && object.has_type(CardType::Battle) =>
+                    {
+                        vec![DamageRecipient::Battle(id)]
+                    }
+                    _ => vec![],
+                },
                 _ => vec![],
             });
         }
         let players = match group {
-            DamageGroup::CapturedAttackedPlayerOrPlaneswalker => Vec::new(),
+            DamageGroup::CapturedAttackedPlayerOrPlaneswalker
+            | DamageGroup::CapturedAttackedDefender => Vec::new(),
             DamageGroup::DestroyedTargetController => self
                 .resolution_cursor()
                 .and_then(|cursor| cursor.results.destroyed_target_controller)
@@ -1106,6 +1211,10 @@ impl EffectWindow {
                     .is_some_and(|keywords| {
                         keywords.contains(&KeywordAbility::DamageCannotBePrevented)
                     })
+                    || self
+                        .damage_state
+                        .unpreventable_sources_this_turn
+                        .contains(&input.source.id())
             })
             .map(|input| input.source.id())
             .collect();
@@ -2175,6 +2284,11 @@ impl EffectWindow {
                         .evaluated
                         .get(id)
                         .ok_or(EffectError::IllegalTarget)?;
+                    if self.characteristics.creature_damage_pairs.is_some()
+                        && let crate::damage::DamageSourceId::Object(source) = fact.source.id()
+                    {
+                        creature_damage_pairs.insert((source, id));
+                    }
                     if target.has_type(CardType::Battle) {
                         let total = defense_losses.entry(id).or_insert_with(|| 0.into());
                         *total = total.plus(&fact.amount);
@@ -2197,11 +2311,6 @@ impl EffectWindow {
                         undeathtouch_exiles.insert(id);
                         converted.insert(fact.attempt);
                         continue;
-                    }
-                    if self.characteristics.creature_damage_pairs.is_some()
-                        && let crate::damage::DamageSourceId::Object(source) = fact.source.id()
-                    {
-                        creature_damage_pairs.insert((source, id));
                     }
                     if keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Deathtouch)) {
                         deathtouch.insert(id);
@@ -2258,7 +2367,17 @@ impl EffectWindow {
                         controller: fact.source.controller(),
                         amount,
                     };
-                    if infect {
+                    let player_infect = infect
+                        || previous.evaluated.controlled_rules(player, |rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: crate::characteristics::StaticModifierRule::DamageToControllerAsInfect,
+                                    ..
+                                }
+                            )
+                        }) > 0;
+                    if player_infect {
                         converted.insert(fact.attempt);
                         poison.entry(player).or_default().push(contribution(
                             crate::occurrence::PoisonOrigin::Infect(fact.attempt),
@@ -2567,18 +2686,14 @@ impl EffectWindow {
                 .filter(|(_, amt)| amt.is_positive())
                 .map(|(&p, amt)| (p, crate::life::LifeAdjustment::Lose(amt.clone())))
                 .collect();
-            let loss_outcome = self.restrict_life_gains(
+            let loss_outcome = self.restrict_life_gains_with_mode(
                 &before.view().evaluated,
                 &mut loss_adjustments,
                 &BTreeSet::new(),
                 spell_or_ability_ctrl,
+                false,
             )?;
             life_to_zero_replacements.extend(loss_outcome.mandatory);
-            // Do not silently drop an optional LifeLoss/LifeToZero replacement for free:
-            // restore the original un-replaced loss when the damage path cannot interactively prompt.
-            if let Some((opt_player, opt_adj, _)) = loss_outcome.optional {
-                loss_adjustments.insert(opt_player, opt_adj);
-            }
             losses.clear();
             for (player, adj) in loss_adjustments {
                 if let crate::life::LifeAdjustment::Lose(mut amt) = adj
@@ -2619,16 +2734,64 @@ impl EffectWindow {
         }
         let mut modified_gains: Vec<AdjustedLifelinkGain> = Vec::with_capacity(gains.len());
         let mut any_gain_modified = false;
+        let mut pending_lifelink_replacement: Option<
+            super::event_replacement::PendingLifeReplacement,
+        > = None;
         for (&(source, player), members) in &gains {
             let raw = members
                 .iter()
                 .fold(RulesInteger::from(0), |sum, m| sum.plus(&m.amount));
-            let adjusted = self.adjust_lifelink_life_gain(
+            let allow_interactive = self.pending_life_replacement.is_none();
+            let (adjusted, gain_outcome) = self.adjust_lifelink_life_gain(
                 &before.view().evaluated,
                 player,
                 raw.clone(),
                 spell_or_ability_ctrl,
+                allow_interactive,
             )?;
+            if !gain_outcome.mandatory.is_empty() {
+                life_to_zero_replacements.extend(gain_outcome.mandatory);
+                any_gain_modified = true;
+            }
+            if let Some((opt_player, opt_adj, order_candidates)) = gain_outcome.order_choice {
+                if let Some(first) = pending_lifelink_replacement.as_mut() {
+                    first.queued_events.push((opt_player, opt_adj));
+                } else {
+                    pending_lifelink_replacement =
+                        Some(super::event_replacement::PendingLifeReplacement {
+                            cause: EventCause::DamageResults { batch: id },
+                            player: opt_player,
+                            adjustment: opt_adj,
+                            event_amount: None,
+                            candidate: None,
+                            order_candidates,
+                            remaining: BTreeMap::new(),
+                            queued_events: Vec::new(),
+                            declined: BTreeSet::new(),
+                            entry_object: None,
+                        });
+                }
+                any_gain_modified = true;
+            } else if let Some((opt_player, opt_adj, candidate)) = gain_outcome.optional {
+                if let Some(first) = pending_lifelink_replacement.as_mut() {
+                    first.queued_events.push((opt_player, opt_adj));
+                } else {
+                    pending_lifelink_replacement =
+                        Some(super::event_replacement::PendingLifeReplacement {
+                            cause: EventCause::DamageResults { batch: id },
+                            player: opt_player,
+                            adjustment: opt_adj,
+                            event_amount: gain_outcome.optional_event_amount,
+                            candidate: Some(candidate),
+                            order_candidates: Vec::new(),
+                            remaining: BTreeMap::new(),
+                            queued_events: Vec::new(),
+                            declined: BTreeSet::new(),
+                            entry_object: None,
+                        });
+                }
+                any_gain_modified = true;
+            }
             if !matches!(&adjusted, Some(crate::life::LifeAdjustment::Gain(a)) if *a == raw) {
                 any_gain_modified = true;
             }
@@ -2982,12 +3145,18 @@ impl EffectWindow {
                 },
             )?;
         }
-        for rep in life_to_zero_replacements {
-            self.execute_inline_replacement_body(
+        for (rep, event_amount) in life_to_zero_replacements {
+            self.execute_inline_replacement_body_with_amount(
                 &rep,
+                event_amount,
                 EventCause::DamageResults { batch: id },
                 append,
             )?;
+        }
+        if let Some(pending) = pending_lifelink_replacement
+            && self.pending_life_replacement.is_none()
+        {
+            self.pending_life_replacement = Some(Box::new(pending));
         }
         if !undeathtouch_exiles.is_empty() {
             let moves: Vec<_> = undeathtouch_exiles
@@ -3632,12 +3801,14 @@ impl EffectWindow {
                     subject,
                     target,
                     prevented,
+                    attempted,
                 } => {
-                    self.execute_inline_replacement_body_with_target(
+                    self.execute_inline_replacement_body_with_target_and_attempted(
                         &replacement,
                         subject,
                         target,
                         Some(prevented),
+                        attempted,
                         cause,
                         append,
                     )?;

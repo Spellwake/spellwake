@@ -1,0 +1,421 @@
+{
+  "schema_version": 1,
+  "id": "mana-and-cost-restrictions/mana-provenance-multipliers-and-omnath-persistence",
+  "title": "CR 106 Mana Provenance (Myr Superion Rejection + Success), Mana Reflection (CR 106.12b), and Omnath Persistence (CR 106.4)",
+  "category": "mana-and-cost-restrictions",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.4",
+        "summary": "Unspent mana empties at step/phase boundaries unless preserved by an effect like Omnath, Locus of Mana."
+      },
+      {
+        "rule": "106.6",
+        "summary": "Myr Superion requires mana produced exclusively by creatures and rejects land-produced mana."
+      },
+      {
+        "rule": "106.12b",
+        "summary": "Mana Reflection is a replacement effect doubling mana produced by tapped permanents."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 106 suite with paired Forest-mana rejection on Myr Superion and verified playable Omnath Oracle ID.",
+    "scope_notes": "Fixes Omnath art_series defect and adds explicit negative control attempting Myr Superion with Forest mana."
+  },
+  "required_capabilities": [
+    "mana.multipliers",
+    "mana.persistence",
+    "mana.spending-restrictions"
+  ],
+  "cards": {
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mana_reflection": {
+      "name": "Mana Reflection",
+      "oracle_id": "a3a8a044-283d-443e-bc40-c2f826d70c22",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you tap a permanent for mana, it produces twice as much of that mana instead."
+    },
+    "myr_superion": {
+      "name": "Myr Superion",
+      "oracle_id": "43dac6fa-4cdf-49ec-9e11-2e5e8f9f928b",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Spend only mana produced by creatures to cast this spell.",
+      "power": "5",
+      "toughness": "6"
+    },
+    "omnath_mana": {
+      "name": "Omnath, Locus of Mana",
+      "oracle_id": "9da896e1-2256-425b-b801-1ae6f0470559",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Elemental",
+      "oracle_text": "You don't lose unspent green mana as steps and phases end.\nOmnath gets +1/+1 for each unspent green mana you have.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "myr-superion-rejects-forest-mana-and-accepts-llanowar-elves-mana",
+      "name": "Myr Superion rejects Forest mana (negative control) and resolves with Llanowar Elves mana (positive control) (CR 106.6)",
+      "summary": "A floats {G}{G} from Forests and attempts to cast Myr Superion (rejected atomically); A then taps two Llanowar Elves and casts Myr Superion cleanly.",
+      "rules": [
+        "106.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "myr",
+            "card": "myr_superion",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "e1",
+            "card": "llanowar_elves",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "e2",
+            "card": "llanowar_elves",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Forest #1 for {G}",
+            "source": "f1"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Forest #2 for {G}",
+            "source": "f2"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "a",
+            "description": "A attempts to cast Myr Superion using only Forest mana",
+            "source": "myr"
+          },
+          "checkpoint": {
+            "id": "myr-forest-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Llanowar Elves #1 for creature {G}",
+            "source": "e1"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Llanowar Elves #2 for creature {G}",
+            "source": "e2"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Myr Superion using creature-produced {G}{G}",
+            "source": "myr"
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Myr Superion"
+          },
+          "checkpoint": {
+            "id": "myr-elves-accepted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "myr",
+                "power": 5,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "myr-enforces-creature-mana",
+          "rules": [
+            "106.6"
+          ],
+          "description": "Myr Superion rejects land mana and accepts creature-produced mana."
+        }
+      ]
+    },
+    {
+      "id": "mana-reflection-doubles-forest-to-two-green",
+      "name": "Mana Reflection doubles Forest activation to {G}{G} (CR 106.12b)",
+      "summary": "A controls Mana Reflection and taps Forest for {G}{G}.",
+      "rules": [
+        "106.12b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "refl_a",
+            "card": "mana_reflection",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Forest under Mana Reflection",
+            "source": "forest_a"
+          },
+          "checkpoint": {
+            "id": "after-mana-reflection",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "a",
+                "mana_pool": {
+                  "G": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mana-reflection-doubles",
+          "rules": [
+            "106.12b"
+          ],
+          "description": "Mana Reflection replaces tapping Forest for {G} with {G}{G}."
+        }
+      ]
+    },
+    {
+      "id": "omnath-preserves-green-mana-into-combat-and-grows-to-3-3",
+      "name": "Omnath, Locus of Mana preserves {G}{G} across phase transition into Beginning of Combat and is 3/3 (CR 106.4)",
+      "summary": "A taps two Forests for {G}{G} with playable Omnath (1/1) on board and advances into Beginning of Combat; {G}{G} does not empty and Omnath is 3/3.",
+      "rules": [
+        "106.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "omnath_a",
+            "card": "omnath_mana",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Forest #1 for {G}",
+            "source": "f1"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Forest #2 for {G}",
+            "source": "f2"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "description": "Advance from Precombat Main to Beginning of Combat",
+            "phase": "BEGINNING_OF_COMBAT"
+          },
+          "checkpoint": {
+            "id": "omnath-retains-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "a",
+                "mana_pool": {
+                  "G": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "omnath_a",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "omnath-keeps-green-mana",
+          "rules": [
+            "106.4"
+          ],
+          "description": "Omnath retains unspent green mana across phase boundaries."
+        }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,6 @@
 //! No candidate is installed or persisted here; the acceptance owner retains all records.
 use super::*;
 use crate::player_wire::PlayerAction;
-use spellwake_engine::{priority::PriorityPhase, stack_window::WindowPhase};
 
 /// A rejected batch leaves the original source and its issued registry unchanged.
 #[derive(Debug)]
@@ -171,7 +170,7 @@ impl NativeScope<'_> {
         for (step, original) in originals.iter().enumerate() {
             if state.pending_decision().is_some()
                 || state.outcome().is_some()
-                || !matches!(state.execution().window().phase(),WindowPhase::Priority(PriorityPhase::Ready{holder}) if holder==self.binding.actor)
+                || !state.execution().window().has_priority(self.binding.actor)
             {
                 return Err(NativeCastBatchError::Boundary { step });
             }

@@ -1,0 +1,1804 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/cr-official-examples-numbers-combat-lifelink-worship-shadow-and-2hg",
+  "title": "Official WotC CR Examples (Wave 2E): CR 107.1b, 113.12, 115.7e, 120.3f, 120.4d, 509.1b, 701.12a, 702.15e, 707.9d & 810.9a",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "SPELLWAKE_QUALIFY_BENCHMARKS=combat-and-sba/cr-official-examples-numbers-combat-lifelink-worship-shadow-and-2hg cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored --nocapture",
+    "engine_target": "spellwake-card-programs::rules_benchmarks_runner",
+    "verified_at": "2026-12-18T12:58:02Z"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.1b",
+        "summary": "If a calculation produces a negative number for mana added or combat damage assigned, 0 is used instead."
+      },
+      {
+        "rule": "113.12",
+        "summary": "Muraganda Petroglyphs buffs creatures with no abilities (Runeclaw Bear) but not creatures with keyword abilities (Suntail Hawk)."
+      },
+      {
+        "rule": "115.3",
+        "summary": "Multiple target phrases allow choosing the same target unless the spell's text (such as Arc Trail's 'any other target') requires distinct targets."
+      },
+      {
+        "rule": "115.7e",
+        "summary": "Arc Trail's official targeting example requires its second target to be distinct from its first target."
+      },
+      {
+        "rule": "120.3f",
+        "summary": "Damage dealt by a source with lifelink causes its controller to gain that much life, which replacement effects like Boon Reflection modify."
+      },
+      {
+        "rule": "120.4c",
+        "summary": "Damage is processed into its results (such as life loss), taking replacement effects like Worship into account."
+      },
+      {
+        "rule": "120.4d",
+        "summary": "Worship replaces damage that would reduce its controller's life below 1 with reducing it to 1 while they control a creature."
+      },
+      {
+        "rule": "509.1b",
+        "summary": "The defending player checks blocking restrictions as blockers are declared and cannot make an illegal block."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If a spell exchanges control of two targets (Switcheroo) and one target is illegal on resolution, the exchange cannot happen."
+      },
+      {
+        "rule": "701.12a",
+        "summary": "An exchange cannot happen unless both objects involved in the exchange are legal and present on resolution."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes its controller to gain that much life in addition to its other results."
+      },
+      {
+        "rule": "702.15e",
+        "summary": "Multiple sources with lifelink dealing combat damage simultaneously create separate life-gain events, triggering Ajani's Pridemate once per source."
+      },
+      {
+        "rule": "702.28b",
+        "summary": "A creature with shadow can block or be blocked by only creatures with shadow."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Some copy effects modify copiable characteristics as part of the copy effect."
+      },
+      {
+        "rule": "707.9d",
+        "summary": "Quicksilver Gargantuan's official copy exception keeps its base power and toughness at 7/7 while copying Suntail Hawk."
+      },
+      {
+        "rule": "810.9",
+        "summary": "Two-Headed Giant teams share a single life total."
+      },
+      {
+        "rule": "810.9a",
+        "summary": "Life gained or lost by either teammate modifies the team's shared life total, which effects like Test of Endurance read for both teammates."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2E — Uncited official WotC Comprehensive Rules Example: blocks (MagicCompRules 2026-09-25).",
+    "scope_notes": "Strict-mode benchmarks faithfully translating official CR examples with paired positive/negative controls."
+  },
+  "required_capabilities": [
+    "combat.shadow",
+    "copies.exceptions",
+    "layers.abilityless-filter",
+    "lifelink.replacements",
+    "multiplayer.two-headed-giant",
+    "numbers.negative-floor",
+    "targeting.distinct"
+  ],
+  "cards": {
+    "ajani_pridemate": {
+      "name": "Ajani's Pridemate",
+      "oracle_id": "95e94dea-5ac0-4d6f-adec-ca147aee861f",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Cat Soldier",
+      "oracle_text": "Whenever you gain life, put a +1/+1 counter on this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "arc_trail": {
+      "name": "Arc Trail",
+      "oracle_id": "f1c26b25-371e-4fbf-a43d-7fd59a364d3a",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Arc Trail deals 2 damage to any target and 1 damage to any other target."
+    },
+    "boon_reflection": {
+      "name": "Boon Reflection",
+      "oracle_id": "b86d3142-568a-4eea-b1ae-5fcfc1453533",
+      "mana_cost": "{4}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you would gain life, you gain twice that much life instead."
+    },
+    "dauthi_slayer": {
+      "name": "Dauthi Slayer",
+      "oracle_id": "c1d0537b-954f-4d3b-b9fe-1dd7ffaa1197",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Dauthi Soldier",
+      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nThis creature attacks each combat if able.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "healers_hawk": {
+      "name": "Healer's Hawk",
+      "oracle_id": "28a52ba1-95da-44e1-8ac5-0dc23c902394",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying\nLifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "lightning_helix": {
+      "name": "Lightning Helix",
+      "mana_cost": "{R}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Helix deals 3 damage to any target and you gain 3 life.",
+      "layout": "normal",
+      "oracle_id": "800c258a-cfc4-4a54-a667-065ea8dea69e"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "muraganda": {
+      "name": "Muraganda Petroglyphs",
+      "oracle_id": "e6eff050-f1f6-49ce-a92e-1d1e13e51084",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures with no abilities get +2/+2."
+    },
+    "murder": {
+      "mana_cost": "{1}{B}{B}",
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "oracle_text": "Destroy target creature.",
+      "type_line": "Instant"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "quicksilver_gargantuan": {
+      "name": "Quicksilver Gargantuan",
+      "oracle_id": "c30ffe3f-ec1b-4af5-b817-7ef9a1c5d2f3",
+      "mana_cost": "{5}{U}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it's 7/7.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "runeclaw_bear": {
+      "name": "Runeclaw Bear",
+      "oracle_id": "ec49dfcf-d16d-4621-af4b-4a6f09043221",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "suntail_hawk": {
+      "name": "Suntail Hawk",
+      "oracle_id": "a8d31e2f-7b2e-4135-8074-9e6ef778bd80",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying",
+      "power": "1",
+      "toughness": "1"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "switcheroo": {
+      "name": "Switcheroo",
+      "oracle_id": "68227969-39cf-42cf-b3b8-cf8a04647d7e",
+      "mana_cost": "{4}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Exchange control of two target creatures."
+    },
+    "test_of_endurance": {
+      "name": "Test of Endurance",
+      "oracle_id": "ffdad8fb-69ee-40d3-b2eb-b0aee0a5becc",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, if you have 50 or more life, you win the game."
+    },
+    "viridian_joiner": {
+      "name": "Viridian Joiner",
+      "oracle_id": "84244aa6-11be-4940-b102-e029f955fc9a",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add an amount of {G} equal to this creature's power.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "weakness": {
+      "name": "Weakness",
+      "oracle_id": "f07a24c0-bf3c-4733-9473-c6be3b16950e",
+      "mana_cost": "{B}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets -2/-1."
+    },
+    "worship": {
+      "name": "Worship",
+      "oracle_id": "99f9a4c8-b59f-4a41-8577-6c1e4684b240",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you control a creature, damage that would reduce your life total to less than 1 reduces it to 1 instead."
+    }
+  },
+  "cases": [
+    {
+      "id": "cr107-1b-viridian-joiner-negative-power-adds-zero-mana",
+      "name": "CR 107.1b official example: -1/1 Viridian Joiner under Weakness adds 0 green mana",
+      "summary": "Official CR 107 example: Viridian Joiner (1/2) enchanted with Weakness (-2/-1) has power -1; activating its mana ability uses 0 instead of -1 and adds 0 green mana.",
+      "rules": [
+        "107.1b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "joiner",
+            "card": "viridian_joiner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "weakness",
+            "card": "weakness",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "attached_to": "joiner"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "joiner",
+            "description": "A taps -1/1 Viridian Joiner for G equal to power."
+          },
+          "checkpoint": {
+            "id": "joiner-adds-zero-mana",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "joiner",
+                "power": -1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-tapped",
+                "object": "joiner",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "G": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "negative-power-adds-0-mana-107-1b",
+          "rules": [
+            "107.1b"
+          ],
+          "description": "Negative power produces 0 mana rather than negative mana."
+        }
+      ]
+    },
+    {
+      "id": "cr107-1b-viridian-joiner-positive-power-adds-one-mana",
+      "name": "CR 107.1b control: Unenchanted 1/2 Viridian Joiner adds 1 green mana",
+      "summary": "Paired positive control confirming Viridian Joiner adds 1 green mana when its power is 1.",
+      "rules": [
+        "107.1b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "joiner",
+            "card": "viridian_joiner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "joiner",
+            "description": "A taps 1/2 Viridian Joiner for G."
+          },
+          "checkpoint": {
+            "id": "joiner-adds-one-green",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "positive-power-adds-1-mana-107-1b",
+          "rules": [
+            "107.1b"
+          ],
+          "description": "1/2 Viridian Joiner adds 1 green mana."
+        }
+      ]
+    },
+    {
+      "id": "cr113-12-muraganda-petroglyphs-buffs-vanilla-bear-not-flying-hawk",
+      "name": "CR 113.12 official example: Muraganda Petroglyphs makes Runeclaw Bear 4/4 while Suntail Hawk stays 1/1",
+      "summary": "Official CR 113.12 example: creatures with no abilities get +2/+2 from Muraganda Petroglyphs, while creatures with Flying do not.",
+      "rules": [
+        "113.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "petroglyphs",
+            "card": "muraganda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bear",
+            "card": "runeclaw_bear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hawk",
+            "card": "suntail_hawk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Evaluate stats under Muraganda Petroglyphs."
+          },
+          "checkpoint": {
+            "id": "bear-4-4-hawk-1-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "hawk",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "muraganda-vanilla-filter-113-12",
+          "rules": [
+            "113.12"
+          ],
+          "description": "Muraganda Petroglyphs buffs abilityless Runeclaw Bear to 4/4 and leaves Flying Suntail Hawk at 1/1."
+        }
+      ]
+    },
+    {
+      "id": "cr115-3-arc-trail-rejects-duplicate-target-and-accepts-distinct-targets",
+      "name": "CR 115.3 official example: Arc Trail rejects targeting B twice, then succeeds targeting B and Bears",
+      "summary": "Official CR 115 example: 'any target and 1 damage to any other target' forbids choosing B for both slots; targeting B (2) and Grizzly Bears (1) succeeds.",
+      "rules": [
+        "115.3",
+        "115.7e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arc_trail",
+            "card": "arc_trail",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "arc_trail",
+            "targets": [
+              "B",
+              "B"
+            ],
+            "description": "Attempt to cast Arc Trail targeting B twice."
+          },
+          "checkpoint": {
+            "id": "duplicate-target-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "arc_trail",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "arc_trail",
+            "targets": [
+              "B",
+              "bears"
+            ],
+            "description": "Cast Arc Trail targeting B (2) and Bears (1)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Arc Trail."
+          },
+          "checkpoint": {
+            "id": "distinct-targets-dealt-2-and-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears",
+                "damage": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "arc-trail-distinct-targets-115-7e",
+          "rules": [
+            "115.3",
+            "115.7e"
+          ],
+          "description": "Arc Trail rejects duplicate target B and succeeds with distinct targets B and Bears."
+        }
+      ]
+    },
+    {
+      "id": "cr120-3f-boon-reflection-doubles-healers-hawk-lifelink-gain",
+      "name": "CR 120.3f official example: Boon Reflection doubles Healer's Hawk lifelink gain from 1 to 2",
+      "summary": "Official CR 120 example: unblocked 1/1 Healer's Hawk deals 1 combat damage with lifelink; Boon Reflection doubles the life gained from 1 to 2.",
+      "rules": [
+        "120.3f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "boon",
+            "card": "boon_reflection",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hawk",
+            "card": "healers_hawk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "hawk",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Healer's Hawk."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "description": "Deal 1 lifelink combat damage."
+          },
+          "checkpoint": {
+            "id": "a-gains-2-life-b-at-19",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "boon-reflection-doubles-lifelink-120-3f",
+          "rules": [
+            "120.3f"
+          ],
+          "description": "Boon Reflection doubles 1 lifelink gain to 2."
+        }
+      ]
+    },
+    {
+      "id": "cr120-4d-worship-caps-damage-at-1-life-while-controlling-creature",
+      "name": "CR 120.4c-d official example: Worship keeps B at 1 life from Lightning Bolt while B controls a creature",
+      "summary": "Official CR 120.4c-d example: B at 2 life controls Worship and Grizzly Bears; A's Lightning Bolt reduces B's life to 1 instead of -1.",
+      "rules": [
+        "120.4c",
+        "120.4d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 2
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "worship",
+            "card": "worship",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain for R."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Cast Lightning Bolt targeting B at 2 life."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Lightning Bolt under Worship."
+          },
+          "checkpoint": {
+            "id": "b-survives-at-1-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "worship-saves-at-1-life-120-4d",
+          "rules": [
+            "120.4c",
+            "120.4d"
+          ],
+          "description": "Worship reduces life to 1 instead of lethal while controller controls a creature."
+        }
+      ]
+    },
+    {
+      "id": "cr509-1b-shadow-attacker-cannot-be-blocked-by-non-shadow-flyer",
+      "name": "CR 509.1b + 702.28b official example: Dauthi Slayer (Shadow) rejects Suntail Hawk block; Hawk then legally blocks Bears",
+      "summary": "Official CR 509/702.28b example: a creature with shadow cannot be blocked by a creature without shadow even with flying; the same Hawk then legally blocks non-shadow Grizzly Bears.",
+      "rules": [
+        "509.1b",
+        "702.28b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "slayer",
+            "card": "dauthi_slayer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hawk",
+            "card": "suntail_hawk",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "slayer",
+                "target": "B"
+              },
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Dauthi Slayer (Shadow) and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "hawk",
+                "attacker": "slayer"
+              }
+            ],
+            "description": "B attempts to block Dauthi Slayer with Suntail Hawk."
+          },
+          "checkpoint": {
+            "id": "illegal-shadow-block-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "hawk",
+                "attacker": "bears"
+              }
+            ],
+            "description": "B then legally blocks Grizzly Bears with Suntail Hawk."
+          },
+          "checkpoint": {
+            "id": "hawk-legally-blocks-bears-not-slayer",
+            "assertions": [
+              {
+                "kind": "combat-blocked-status",
+                "attacker": "bears",
+                "blocked": true
+              },
+              {
+                "kind": "combat-blocked-status",
+                "attacker": "slayer",
+                "blocked": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shadow-evasion-509-1b-702-28b",
+          "rules": [
+            "509.1b",
+            "702.28b"
+          ],
+          "description": "Non-shadow flyer cannot block shadow attacker but legally blocks non-shadow attacker."
+        }
+      ]
+    },
+    {
+      "id": "cr702-15e-two-lifelink-attackers-trigger-ajanis-pridemate-twice",
+      "name": "CR 702.15e official example: Two Healer's Hawks dealing combat damage trigger Ajani's Pridemate twice",
+      "summary": "Official CR 702.15e example: each lifelink creature dealing combat damage is a separate life-gain event, triggering Ajani's Pridemate twice (+2/+2 -> 4/4).",
+      "rules": [
+        "702.15b",
+        "702.15e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "pridemate",
+            "card": "ajani_pridemate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hawk_1",
+            "card": "healers_hawk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hawk_2",
+            "card": "healers_hawk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "hawk_1",
+                "target": "B"
+              },
+              {
+                "attacker": "hawk_2",
+                "target": "B"
+              }
+            ],
+            "description": "Attack with two Healer's Hawks."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "description": "Deal combat damage with both Hawks."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve both Pridemate triggers."
+          },
+          "checkpoint": {
+            "id": "pridemate-has-two-plus-counters",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "object-counters",
+                "object": "pridemate",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "pridemate",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lifelink-separate-events-702-15e",
+          "rules": [
+            "702.15b",
+            "702.15e"
+          ],
+          "description": "Two lifelink sources generate two separate life-gain triggers for Ajani's Pridemate."
+        }
+      ]
+    },
+    {
+      "id": "cr707-9d-quicksilver-gargantuan-copies-hawk-as-7-7-flyer",
+      "name": "CR 707.9d official example: Quicksilver Gargantuan copying Suntail Hawk enters as 7/7 with Flying",
+      "summary": "Official CR 707.9d example: Quicksilver Gargantuan copies Suntail Hawk's name and Flying while retaining its 7/7 copy exception.",
+      "rules": [
+        "707.9b",
+        "707.9d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hawk",
+            "card": "suntail_hawk",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "garg",
+            "card": "quicksilver_gargantuan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i5",
+            "description": "Tap Island 5."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i6",
+            "description": "Tap Island 6."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i7",
+            "description": "Tap Island 7."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "garg",
+            "description": "Cast Quicksilver Gargantuan."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "copy_donor": "hawk"
+            },
+            "description": "Gargantuan enters copying Suntail Hawk as 7/7."
+          },
+          "checkpoint": {
+            "id": "gargantuan-is-7-7-suntail-hawk-with-flying",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "garg",
+                "name": "Suntail Hawk"
+              },
+              {
+                "kind": "object-stats",
+                "object": "garg",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "garg",
+                "abilities": [
+                  "Flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "quicksilver-gargantuan-7-7-exception-707-9d",
+          "rules": [
+            "707.9b",
+            "707.9d"
+          ],
+          "description": "Quicksilver Gargantuan keeps 7/7 P/T while copying Suntail Hawk."
+        }
+      ]
+    },
+    {
+      "id": "cr608-2b-switcheroo-exchange-does-nothing-when-one-target-dies",
+      "name": "CR 608.2b + 701.12a official example: Switcheroo performs no exchange when one target creature is Murdered in response",
+      "summary": "Official CR 701.12a/608.2b example: if one target of an exchange-control spell is destroyed before resolution, the remaining target does not change controllers.",
+      "rules": [
+        "608.2b",
+        "701.12a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_hawk",
+            "card": "suntail_hawk",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "switcheroo",
+            "card": "switcheroo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_s1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_s2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_s3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i5",
+            "description": "Tap Island 5."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "switcheroo",
+            "targets": [
+              "a_bear",
+              "b_hawk"
+            ],
+            "description": "A casts Switcheroo targeting a_bear and b_hawk."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s3",
+            "description": "Tap Swamp 3."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "a_bear",
+            "description": "B Murders a_bear in response."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Murder and Switcheroo."
+          },
+          "checkpoint": {
+            "id": "b-keeps-control-of-hawk",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "b_hawk",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exchange-requires-both-objects-701-12a",
+          "rules": [
+            "608.2b",
+            "701.12a"
+          ],
+          "description": "Destroying one target of Switcheroo prevents any control change."
+        }
+      ]
+    },
+    {
+      "id": "cr810-9a-2hg-teammate-lifegain-raises-shared-life-to-51-for-test-of-endurance",
+      "name": "CR 810.9a official example: A2's Lightning Helix raises team 0 shared life from 48 to 51 so A1's Test of Endurance wins",
+      "summary": "Official CR 810.9a example: team 0 starts at 48 shared life (below 50); teammate A2 casts Lightning Helix gaining 3 life, raising team 0's shared life to 51 so A1's Test of Endurance triggers and wins on team 0's next upkeep.",
+      "rules": [
+        "810.9",
+        "810.9a"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "A1": 0,
+          "A2": 0,
+          "B1": 1,
+          "B2": 1
+        },
+        "players": [
+          {
+            "id": "A1",
+            "life": 48,
+            "starting_life": 30,
+            "team": 0
+          },
+          {
+            "id": "A2",
+            "life": 48,
+            "starting_life": 30,
+            "team": 0,
+            "mana_pool": {
+              "R": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B1",
+            "life": 30,
+            "starting_life": 30,
+            "team": 1
+          },
+          {
+            "id": "B2",
+            "life": 30,
+            "starting_life": 30,
+            "team": 1
+          }
+        ],
+        "active_player": "A1",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "test_end",
+            "card": "test_of_endurance",
+            "owner": "A1",
+            "controller": "A1",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "helix",
+            "card": "lightning_helix",
+            "owner": "A2",
+            "controller": "A2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "plains",
+            "owner": "A1",
+            "controller": "A1",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "plains",
+            "owner": "A2",
+            "controller": "A2",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b1",
+            "card": "plains",
+            "owner": "B1",
+            "controller": "B1",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b2",
+            "card": "plains",
+            "owner": "B2",
+            "controller": "B2",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A1",
+            "description": "A1 passes priority to teammate A2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A2",
+            "source": "helix",
+            "target": "B1",
+            "description": "A2 casts Lightning Helix targeting B1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A2",
+            "description": "Lightning Helix deals 3 to team 1 and A2 gains 3 life, raising shared team 0 life from 48 to 51."
+          },
+          "checkpoint": {
+            "id": "team-0-shared-life-reached-51",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A1",
+                "life": 51
+              },
+              {
+                "kind": "player-life",
+                "player": "A2",
+                "life": 51
+              },
+              {
+                "kind": "player-life",
+                "player": "B1",
+                "life": 27
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A1",
+            "description": "Advance to team 1's turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B1",
+            "description": "Advance to team 0's next upkeep."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A1",
+            "description": "Resolve A1's Test of Endurance upkeep trigger at 51 shared team life."
+          },
+          "checkpoint": {
+            "id": "team-0-wins-via-test-of-endurance",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "A1"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "2hg-shared-life-test-of-endurance-810-9a",
+          "rules": [
+            "810.9",
+            "810.9a"
+          ],
+          "description": "A2's lifegain lifts shared team life from 48 to 51 so A1's Test of Endurance wins."
+        }
+      ]
+    }
+  ]
+}

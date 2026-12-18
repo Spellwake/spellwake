@@ -296,20 +296,12 @@ impl EffectWindow {
                 } = ability
                     && *skipped == step
                 {
-                    let matches_player = match player {
-                        crate::program::AffectedPlayers::One(
-                            crate::program::ResolvingPlayer::Controller,
-                        ) => rule_ctrl == active,
-                        crate::program::AffectedPlayers::EachOpponent => rule_ctrl != active,
-                        crate::program::AffectedPlayers::YourTeam => {
-                            crate::variants::are_teammates(&self.seat_teams, rule_ctrl, active)
-                        }
-                        crate::program::AffectedPlayers::StonedPlayers => {
-                            self.is_player_stoned(active)
-                        }
-                        crate::program::AffectedPlayers::EachPlayer => true,
-                        _ => false,
-                    };
+                    let matches_player = self.affected_players_matches(
+                        player,
+                        rule_ctrl,
+                        Some(object.object),
+                        active,
+                    );
                     if matches_player {
                         step_replacements.push(super::event_replacement::EventBodyReplacement {
                             source: Some(object.object),
@@ -614,12 +606,59 @@ impl EffectWindow {
         skipped_active: SeatId,
     ) -> Result<(), EffectError> {
         if self.resume_turn_order_at.is_none() {
-            let next_ordinary = self
-                .window
-                .original_turn_order_from(skipped_active)?
-                .nth(1)
-                .ok_or(EffectError::WrongPhase)?;
-            self.resume_turn_order_at = Some(next_ordinary);
+            if self.table_variant.uses_shared_team_turns() && !self.seat_teams.is_empty() {
+                let reverse_order = self.has_static_modifier(|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticModifierRule::ReverseTurnOrder
+                    )
+                });
+                let table = self.window.participants();
+                let order_all: Vec<SeatId> = self
+                    .window
+                    .original_turn_order_from(skipped_active)?
+                    .collect();
+                let mut team_order: Vec<crate::variants::TeamId> = Vec::new();
+                for seat in &order_all {
+                    if let Some(&team) = self.seat_teams.get(seat)
+                        && !team_order.contains(&team)
+                    {
+                        team_order.push(team);
+                    }
+                }
+                if team_order.is_empty() {
+                    return Err(EffectError::WrongPhase);
+                }
+                let next_team = if reverse_order {
+                    *team_order.last().ok_or(EffectError::WrongPhase)?
+                } else if team_order.len() > 1 {
+                    team_order[1]
+                } else {
+                    team_order[0]
+                };
+                let next_ordinary = self
+                    .window
+                    .original_participants()
+                    .iter()
+                    .copied()
+                    .find(|s| self.seat_teams.get(s) == Some(&next_team) && table.contains(s))
+                    .or_else(|| {
+                        self.window
+                            .original_participants()
+                            .iter()
+                            .copied()
+                            .find(|s| self.seat_teams.get(s) == Some(&next_team))
+                    })
+                    .ok_or(EffectError::WrongPhase)?;
+                self.resume_turn_order_at = Some(next_ordinary);
+            } else {
+                let next_ordinary = self
+                    .window
+                    .original_turn_order_from(skipped_active)?
+                    .nth(1)
+                    .ok_or(EffectError::WrongPhase)?;
+                self.resume_turn_order_at = Some(next_ordinary);
+            }
         }
         Ok(())
     }
@@ -640,6 +679,125 @@ impl EffectWindow {
                 crate::characteristics::StaticModifierRule::ReverseTurnOrder
             )
         });
+        let shared_teams =
+            self.table_variant.uses_shared_team_turns() && !self.seat_teams.is_empty();
+        if shared_teams {
+            let order_all: Vec<SeatId> = self.window.original_turn_order_from(current)?.collect();
+            let mut team_order: Vec<crate::variants::TeamId> = Vec::new();
+            for seat in &order_all {
+                if let Some(&team) = self.seat_teams.get(seat)
+                    && !team_order.contains(&team)
+                {
+                    team_order.push(team);
+                }
+            }
+            if team_order.is_empty() {
+                return Err(EffectError::WrongPhase);
+            }
+            let lead_of_team = |team: crate::variants::TeamId| -> Option<SeatId> {
+                self.window
+                    .original_participants()
+                    .iter()
+                    .copied()
+                    .find(|s| self.seat_teams.get(s) == Some(&team) && table.contains(s))
+                    .or_else(|| {
+                        self.window
+                            .original_participants()
+                            .iter()
+                            .copied()
+                            .find(|s| self.seat_teams.get(s) == Some(&team))
+                    })
+            };
+            let ordinary = match self.resume_turn_order_at {
+                Some(resume) => resume,
+                None => {
+                    let next_team = if reverse_order {
+                        *team_order.last().ok_or(EffectError::WrongPhase)?
+                    } else if team_order.len() > 1 {
+                        team_order[1]
+                    } else {
+                        team_order[0]
+                    };
+                    lead_of_team(next_team).ok_or(EffectError::WrongPhase)?
+                }
+            };
+            self.skipped_turns.clear();
+            self.schemes_cant_be_set_in_motion_this_turn = false;
+            while let Some(extra) = self.extra_turns.pop() {
+                let extra_team_seats = self.team_seats_for(extra.seat);
+                let living_extra: Vec<SeatId> = extra_team_seats
+                    .iter()
+                    .copied()
+                    .filter(|s| table.contains(s))
+                    .collect();
+                if living_extra.is_empty() {
+                    self.skipped_turns.extend(extra_team_seats);
+                    continue;
+                }
+                // CR 805.8 + CR 614.10a: If any teammate skips a turn, the whole team skips that
+                // turn, without inserting living seats into `skipped_turns` (which is reserved for
+                // departed players' duration/phasing advancement).
+                if living_extra.iter().any(|&s| self.consume_skip_turn(s)) {
+                    continue;
+                }
+                self.resume_turn_order_at = Some(ordinary);
+                self.schemes_cant_be_set_in_motion_this_turn = extra.schemes_cant_be_set_in_motion;
+                for &seat in &living_extra {
+                    let count = self
+                        .characteristics
+                        .extra_turns_begun_this_game
+                        .entry(seat)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                let lead = if table.contains(&extra.seat) {
+                    extra.seat
+                } else {
+                    living_extra[0]
+                };
+                return Ok(lead);
+            }
+            self.resume_turn_order_at = None;
+            let ord_team = *self
+                .seat_teams
+                .get(&ordinary)
+                .ok_or(EffectError::WrongPhase)?;
+            let start_idx = team_order.iter().position(|&t| t == ord_team).unwrap_or(0);
+            let mut team_cycle: Vec<crate::variants::TeamId> = team_order
+                .iter()
+                .cycle()
+                .skip(start_idx)
+                .take(team_order.len())
+                .copied()
+                .collect();
+            if reverse_order && team_cycle.len() > 1 {
+                team_cycle[1..].reverse();
+            }
+            loop {
+                for &team in &team_cycle {
+                    let members: Vec<SeatId> = self
+                        .window
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|s| self.seat_teams.get(s) == Some(&team))
+                        .collect();
+                    let living: Vec<SeatId> = members
+                        .iter()
+                        .copied()
+                        .filter(|s| table.contains(s))
+                        .collect();
+                    if living.is_empty() {
+                        self.skipped_turns.extend(members);
+                        continue;
+                    }
+                    if living.iter().any(|&s| self.consume_skip_turn(s)) {
+                        continue;
+                    }
+                    return Ok(living[0]);
+                }
+            }
+        }
         let ordinary = match self.resume_turn_order_at {
             Some(resume) => resume,
             None => {
@@ -728,26 +886,20 @@ impl EffectWindow {
         });
         let starts_turn = previous.is_none_or(|turn| turn.position().number != position.number);
         let mut next = self.clone();
-        if starts_turn
-            && next.archenemy.is_some()
-            && let Some(team) = next.shared_team_turn.as_mut()
-            && team.team_of(active) != Some(team.active_team())
-        {
-            team.advance_team_turn();
-        }
         let mut append = RulesJournal::default();
         if entered {
+            let ended_active_team = self.team_seats_for(self.window.active_player());
+            let active_team_all = next.team_seats_for(active);
             if let Some(ended) = previous
                 && ended.position().step == Step::End
             {
-                let ended_active = self.window.active_player();
                 let mut updated_permissions = Vec::new();
                 for mut grant in std::mem::take(&mut next.card_play_permissions) {
                     match grant.duration {
                         super::CardPlayDuration::UntilEndOfNextEndStep(owner)
-                            if owner == ended_active => {}
+                            if ended_active_team.contains(&owner) => {}
                         super::CardPlayDuration::UntilEndOfNextEndStepSkipCurrent(owner)
-                            if owner == ended_active =>
+                            if ended_active_team.contains(&owner) =>
                         {
                             grant.duration = super::CardPlayDuration::UntilEndOfNextEndStep(owner);
                             updated_permissions.push(grant);
@@ -760,34 +912,42 @@ impl EffectWindow {
                 next.card_play_permissions = updated_permissions;
             }
             if position.step == Step::End {
-                next.characteristics.expire_at_end_step_start(active);
-                next.temporary_rules
-                    .retain(|rule| !rule.duration.expires_at_end_step_start(active));
+                for &seat in &active_team_all {
+                    next.characteristics.expire_at_end_step_start(seat);
+                    next.temporary_rules
+                        .retain(|rule| !rule.duration.expires_at_end_step_start(seat));
+                }
                 next.sync_stoned_players();
                 next.card_play_permissions.retain(|grant| {
                     !matches!(
                         grant.duration,
-                        super::CardPlayDuration::UntilNextEndStep(owner) if owner == active
+                        super::CardPlayDuration::UntilNextEndStep(owner)
+                            if active_team_all.contains(&owner)
                     )
                 });
             }
             if position.step == Step::Upkeep {
-                next.characteristics.expire_at_upkeep_start(active);
-                next.temporary_rules
-                    .retain(|rule| !rule.duration.expires_at_upkeep_start(active));
+                for &seat in &active_team_all {
+                    next.characteristics.expire_at_upkeep_start(seat);
+                    next.temporary_rules
+                        .retain(|rule| !rule.duration.expires_at_upkeep_start(seat));
+                }
                 next.sync_stoned_players();
                 next.card_play_permissions.retain(|grant| {
                     !matches!(
                         grant.duration,
-                        super::CardPlayDuration::UntilNextUpkeep(owner) if owner == active
+                        super::CardPlayDuration::UntilNextUpkeep(owner)
+                            if active_team_all.contains(&owner)
                     )
                 });
             }
             if position.step == Step::Draw {
                 let turn_no = next.current_turn_number;
-                next.characteristics.expire_at_upkeep_end(active, turn_no);
-                next.temporary_rules
-                    .retain(|rule| !rule.duration.expires_at_upkeep_end(active, turn_no));
+                for &seat in &active_team_all {
+                    next.characteristics.expire_at_upkeep_end(seat, turn_no);
+                    next.temporary_rules
+                        .retain(|rule| !rule.duration.expires_at_upkeep_end(seat, turn_no));
+                }
                 next.sync_stoned_players();
             }
         }
@@ -939,8 +1099,11 @@ impl EffectWindow {
             next.chosen_activated_modal_modes_turn.clear();
             next.source_cast_uses.clear();
             next.source_cast_type_uses.clear();
-            next.characteristics
-                .expire_at_turn_start(active, position.number);
+            let active_team_all = next.team_seats_for(active);
+            for &seat in &active_team_all {
+                next.characteristics
+                    .expire_at_turn_start(seat, position.number);
+            }
             // Commander Bounty (`Wanted!`): escalate reward level if unclaimed last turn,
             // and snapshot turn-start bounty target seats (most life, most hand, left/right).
             if position.number > 1 {
@@ -1003,17 +1166,19 @@ impl EffectWindow {
                     }
                 }
             }
-            next.temporary_rules
-                .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
+            for &seat in &active_team_all {
+                next.temporary_rules
+                    .retain(|rule| !rule.duration.expires_at_turn_start(seat, position.number));
+                next.triggers
+                    .expire_delayed_event_triggers_at_turn_start(seat, position.number);
+                next.timed_skip_steps
+                    .retain(|rule| !rule.duration.expires_at_turn_start(seat, position.number));
+                next.timed_goads
+                    .retain(|tg| !tg.duration.expires_at_turn_start(seat, position.number));
+                next.forced_attack_targets
+                    .retain(|rule| !rule.duration.expires_at_turn_start(seat, position.number));
+            }
             next.sync_stoned_players();
-            next.triggers
-                .expire_delayed_event_triggers_at_turn_start(active, position.number);
-            next.timed_skip_steps
-                .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
-            next.timed_goads
-                .retain(|tg| !tg.duration.expires_at_turn_start(active, position.number));
-            next.forced_attack_targets
-                .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
             next.permanent_goaded.retain(|id, players| {
                 !players.is_empty()
                     && next.window.cards().get(*id).is_some_and(|c| {
@@ -1024,7 +1189,8 @@ impl EffectWindow {
                 let permanent = next.permanent_goaded.get(id);
                 players.retain(|player| {
                     permanent.is_some_and(|perm| perm.contains(player))
-                        || (*player != active && !next.skipped_turns.contains(player))
+                        || (!active_team_all.contains(player)
+                            && !next.skipped_turns.contains(player))
                 });
                 !players.is_empty()
                     && next.window.cards().get(*id).is_some_and(|c| {
@@ -1050,11 +1216,15 @@ impl EffectWindow {
                 )
                 .collect();
             let casts = std::mem::take(&mut next.spells_cast_by_player);
+            let ended_active_team = self.team_seats_for(self.window.active_player());
             next.previous_active_spells = previous.map(|_| {
-                casts
-                    .get(&self.window.active_player())
-                    .copied()
-                    .unwrap_or_default()
+                // CR 730.2 / CR 810.7: Day->Night if no active teammate cast a spell;
+                // Night->Day if any single active teammate cast at least two spells.
+                ended_active_team
+                    .iter()
+                    .map(|s| casts.get(s).copied().unwrap_or(0))
+                    .max()
+                    .unwrap_or(0)
             });
             next.previous_turn_casts = previous.and_then(|_| {
                 use crate::program::PreviousTurnCastCondition::*;
@@ -1067,7 +1237,9 @@ impl EffectWindow {
                 }
             });
             next.turn_start_incarnation = next.window.cards().next_incarnation();
-            next.enter_speed_turn(position.number, active);
+            for &seat in &active_team_all {
+                next.enter_speed_turn(position.number, seat);
+            }
             if let Some(damage) = &mut next.damage_to_players_this_turn {
                 damage.clear();
             }
@@ -1181,7 +1353,7 @@ impl EffectWindow {
                     let current = next.evaluated_characteristics()?;
                     let has_aggressive = current.objects.values().any(|p| {
                         p.zone == ObjectZone::Battlefield
-                            && p.controller.is_some_and(|seat| next.window.is_active(seat))
+                            && p.controller.is_some_and(|c| next.is_active_seat(c))
                             && p.is_creature()
                             && p.has_keyword(KeywordAbility::Aggressive)
                     });
@@ -1196,9 +1368,7 @@ impl EffectWindow {
                 let current = next.evaluated_characteristics()?;
                 for (&id, permanent) in &current.objects {
                     if permanent.zone == ObjectZone::Battlefield
-                        && permanent
-                            .controller
-                            .is_some_and(|seat| next.window.is_active(seat))
+                        && permanent.controller.is_some_and(|c| next.is_active_seat(c))
                         && permanent.final_saga_chapter().is_some()
                         && !permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
@@ -1223,9 +1393,7 @@ impl EffectWindow {
                 let current = next.evaluated_characteristics()?;
                 for (&id, permanent) in &current.objects {
                     if permanent.zone == ObjectZone::Battlefield
-                        && permanent
-                            .controller
-                            .is_some_and(|seat| next.window.is_active(seat))
+                        && permanent.controller.is_some_and(|c| next.is_active_seat(c))
                         && permanent.final_saga_chapter().is_some()
                         && permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
@@ -1348,20 +1516,20 @@ impl EffectWindow {
             // permanent with `StaticModifierRule::GainLifeFromRadiation`, e.g. Strong, the
             // Brutish Thespian) and removes one rad counter from themselves.
             if position.step == Step::PrecombatMain {
-                let rad_before =
-                    next.player_counters_of_kind(active, crate::effects::CounterKind::Rad);
-                if rad_before.is_positive() {
-                    let rad_count = rad_before.to_usize().unwrap_or(usize::MAX);
-                    let mill_before = next.rules_snapshot(Some(next_turn))?;
-                    let (moved_window, movements) = next.window.record_radiation_mill_moves(
-                        next.window.revision(),
-                        active,
-                        rad_count,
-                    )?;
-                    next.window = moved_window;
-                    if !movements.is_empty() {
-                        let nonland_milled =
-                            movements
+                for rad_seat in next.active_team_seats() {
+                    let rad_before =
+                        next.player_counters_of_kind(rad_seat, crate::effects::CounterKind::Rad);
+                    if rad_before.is_positive() {
+                        let rad_count = rad_before.to_usize().unwrap_or(usize::MAX);
+                        let mill_before = next.rules_snapshot(Some(next_turn))?;
+                        let (moved_window, movements) = next.window.record_radiation_mill_moves(
+                            next.window.revision(),
+                            rad_seat,
+                            rad_count,
+                        )?;
+                        next.window = moved_window;
+                        if !movements.is_empty() {
+                            let nonland_milled = movements
                                 .iter()
                                 .filter(|m| {
                                     mill_before.view().evaluated.get(m.before.id()).is_some_and(
@@ -1369,54 +1537,56 @@ impl EffectWindow {
                                     )
                                 })
                                 .count();
-                        next.emit_from(
-                            EventCause::StepBegan { position },
-                            &mill_before,
-                            Some(next_turn),
-                            &mut append,
-                            |prev, now, controllers| {
-                                movements
-                                    .iter()
-                                    .map(|m| {
-                                        occurrence_flow::zone_occurrence_at(
-                                            prev,
-                                            now,
-                                            m,
-                                            crate::occurrence::ZoneReason::Mill { player: active },
-                                            controllers,
-                                        )
-                                    })
-                                    .collect()
-                            },
-                        )?;
-                        if nonland_milled > 0 {
-                            let delta = RulesInteger::from_usize(nonland_milled);
-                            let rad_after = rad_before.minus(&delta).max(0.into());
-                            let rad_snap = next.rules_snapshot(Some(next_turn))?;
-                            next.characteristics
-                                .player_counters
-                                .entry(crate::effects::CounterKind::Rad)
-                                .or_default()
-                                .insert(active, rad_after.clone());
                             next.emit_from(
                                 EventCause::StepBegan { position },
-                                &rad_snap,
+                                &mill_before,
                                 Some(next_turn),
                                 &mut append,
-                                |_, _, _| {
-                                    Ok(vec![RulesOccurrence::PlayerCounterChanged {
-                                        player: active,
-                                        kind: crate::effects::CounterKind::Rad,
-                                        before: rad_before.clone(),
-                                        after: rad_after.clone(),
-                                    }])
+                                |prev, now, controllers| {
+                                    movements
+                                        .iter()
+                                        .map(|m| {
+                                            occurrence_flow::zone_occurrence_at(
+                                                prev,
+                                                now,
+                                                m,
+                                                crate::occurrence::ZoneReason::Mill {
+                                                    player: rad_seat,
+                                                },
+                                                controllers,
+                                            )
+                                        })
+                                        .collect()
                                 },
                             )?;
-                            let life_snap = next.rules_snapshot(Some(next_turn))?;
-                            let gains_life =
+                            if nonland_milled > 0 {
+                                let delta = RulesInteger::from_usize(nonland_milled);
+                                let rad_after = rad_before.minus(&delta).max(0.into());
+                                let rad_snap = next.rules_snapshot(Some(next_turn))?;
+                                next.characteristics
+                                    .player_counters
+                                    .entry(crate::effects::CounterKind::Rad)
+                                    .or_default()
+                                    .insert(rad_seat, rad_after.clone());
+                                next.emit_from(
+                                    EventCause::StepBegan { position },
+                                    &rad_snap,
+                                    Some(next_turn),
+                                    &mut append,
+                                    |_, _, _| {
+                                        Ok(vec![RulesOccurrence::PlayerCounterChanged {
+                                            player: rad_seat,
+                                            kind: crate::effects::CounterKind::Rad,
+                                            before: rad_before.clone(),
+                                            after: rad_after.clone(),
+                                        }])
+                                    },
+                                )?;
+                                let life_snap = next.rules_snapshot(Some(next_turn))?;
+                                let gains_life =
                                 life_snap.view().evaluated.objects.values().any(|p| {
                                     p.zone == ObjectZone::Battlefield
-                                        && p.controller == Some(active)
+                                        && p.controller == Some(rad_seat)
                                         && p.has_battlefield_rule(|rule| {
                                             matches!(
                                                 rule,
@@ -1427,39 +1597,40 @@ impl EffectWindow {
                                             )
                                         })
                                 });
-                            let mut adjustments = BTreeMap::new();
-                            adjustments.insert(
-                                active,
-                                if gains_life {
-                                    crate::life::LifeAdjustment::Gain(delta)
-                                } else {
-                                    crate::life::LifeAdjustment::Lose(delta)
-                                },
-                            );
-                            let _ = next.restrict_life_gains(
-                                &life_snap.view().evaluated,
-                                &mut adjustments,
-                                &BTreeSet::new(),
-                                None,
-                            )?;
-                            if !adjustments.is_empty() {
-                                let changes = next
-                                    .life
-                                    .apply_adjustments(&adjustments)
-                                    .map_err(|_| EffectError::InconsistentProgram)?;
-                                if !changes.is_empty() {
-                                    next.emit_from(
-                                        EventCause::StepBegan { position },
-                                        &life_snap,
-                                        Some(next_turn),
-                                        &mut append,
-                                        |_, _, _| {
-                                            Ok(changes
-                                                .into_iter()
-                                                .map(RulesOccurrence::LifeChanged)
-                                                .collect())
-                                        },
-                                    )?;
+                                let mut adjustments = BTreeMap::new();
+                                adjustments.insert(
+                                    rad_seat,
+                                    if gains_life {
+                                        crate::life::LifeAdjustment::Gain(delta)
+                                    } else {
+                                        crate::life::LifeAdjustment::Lose(delta)
+                                    },
+                                );
+                                let _ = next.restrict_life_gains(
+                                    &life_snap.view().evaluated,
+                                    &mut adjustments,
+                                    &BTreeSet::new(),
+                                    None,
+                                )?;
+                                if !adjustments.is_empty() {
+                                    let changes = next
+                                        .life
+                                        .apply_adjustments(&adjustments)
+                                        .map_err(|_| EffectError::InconsistentProgram)?;
+                                    if !changes.is_empty() {
+                                        next.emit_from(
+                                            EventCause::StepBegan { position },
+                                            &life_snap,
+                                            Some(next_turn),
+                                            &mut append,
+                                            |_, _, _| {
+                                                Ok(changes
+                                                    .into_iter()
+                                                    .map(RulesOccurrence::LifeChanged)
+                                                    .collect())
+                                            },
+                                        )?;
+                                    }
                                 }
                             }
                         }
@@ -1481,62 +1652,67 @@ impl EffectWindow {
                 // Contraption, advance their CRANK! counter 1 -> 2 -> 3 -> 1 and crank each
                 // Contraption they control on that sprocket.
                 let evaluated_upkeep = next.evaluated_characteristics()?;
-                let controlled_contraptions: Vec<ObjectId> = next
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|obj| {
-                        obj.zone() == ObjectZone::Battlefield
-                            && next.window.cards().phased_out_under(obj.id()).is_none()
-                            && evaluated_upkeep.get(obj.id()).is_some_and(|ev| {
-                                ev.controller == Some(active)
-                                    && ev
-                                        .defined
-                                        .artifact_subtypes
-                                        .contains(&crate::program::ArtifactSubtype::Contraption)
+                for crank_seat in next.active_team_seats() {
+                    let controlled_contraptions: Vec<ObjectId> =
+                        next.window
+                            .cards()
+                            .iter()
+                            .filter(|obj| {
+                                obj.zone() == ObjectZone::Battlefield
+                                    && next.window.cards().phased_out_under(obj.id()).is_none()
+                                    && evaluated_upkeep.get(obj.id()).is_some_and(|ev| {
+                                        ev.controller == Some(crank_seat)
+                                            && ev.defined.artifact_subtypes.contains(
+                                                &crate::program::ArtifactSubtype::Contraption,
+                                            )
+                                    })
                             })
-                    })
-                    .map(GameObject::id)
-                    .collect();
-                if !controlled_contraptions.is_empty() {
-                    let next_sprocket =
-                        (next.crank_counters.get(&active).copied().unwrap_or(0) % 3) + 1;
-                    next.crank_counters.insert(active, next_sprocket);
-                    let mut cranked: Vec<ObjectId> = Vec::new();
-                    for obj_id in controlled_contraptions {
-                        let sprocket = *next.contraption_sprockets.entry(obj_id).or_insert(1);
-                        if sprocket == next_sprocket {
-                            cranked.push(obj_id);
+                            .map(GameObject::id)
+                            .collect();
+                    if !controlled_contraptions.is_empty() {
+                        let next_sprocket =
+                            (next.crank_counters.get(&crank_seat).copied().unwrap_or(0) % 3) + 1;
+                        next.crank_counters.insert(crank_seat, next_sprocket);
+                        let mut cranked: Vec<ObjectId> = Vec::new();
+                        for obj_id in controlled_contraptions {
+                            let sprocket = *next.contraption_sprockets.entry(obj_id).or_insert(1);
+                            if sprocket == next_sprocket {
+                                cranked.push(obj_id);
+                            }
                         }
-                    }
-                    if !cranked.is_empty() {
-                        let crank_before = next.rules_snapshot(Some(next_turn))?;
-                        let mut occs = Vec::with_capacity(cranked.len() + 1);
-                        for obj_id in cranked {
-                            occs.push(RulesOccurrence::ContraptionCranked {
-                                player: active,
-                                contraption: obj_id,
-                            });
-                        }
-                        occs.push(RulesOccurrence::KeywordActionPerformed {
-                            player: active,
+                        if !cranked.is_empty() {
+                            let crank_before = next.rules_snapshot(Some(next_turn))?;
+                            let mut occs = Vec::with_capacity(cranked.len() + 1);
+                            for obj_id in cranked {
+                                occs.push(RulesOccurrence::ContraptionCranked {
+                                    player: crank_seat,
+                                    contraption: obj_id,
+                                });
+                            }
+                            occs.push(RulesOccurrence::KeywordActionPerformed {
+                            player: crank_seat,
                             action:
                                 crate::program::PlayerTriggerAction::CrankedOneOrMoreContraptions,
                         });
-                        next.emit_from(
-                            EventCause::StepBegan { position },
-                            &crank_before,
-                            Some(next_turn),
-                            &mut append,
-                            |_, _, _| Ok(occs.clone()),
-                        )?;
+                            next.emit_from(
+                                EventCause::StepBegan { position },
+                                &crank_before,
+                                Some(next_turn),
+                                &mut append,
+                                |_, _, _| Ok(occs.clone()),
+                            )?;
+                        }
                     }
                 }
             }
-            if position.step == Step::Upkeep
-                && let Some(cuts) = &mut next.characteristics.upkeep_cuts
-            {
-                cuts.insert(active, next.window.cards().control_cut());
+            if position.step == Step::Upkeep {
+                let cut = next.window.cards().control_cut();
+                let active_seats = next.active_team_seats();
+                if let Some(cuts) = &mut next.characteristics.upkeep_cuts {
+                    for seat in active_seats {
+                        cuts.insert(seat, cut);
+                    }
+                }
             }
         }
         Ok(RulesTransition::new(next, (), append))
@@ -1625,13 +1801,14 @@ impl EffectWindow {
         frame: &UntapKeepTappedFrame,
         objects: Vec<ObjectId>,
     ) -> Result<(), EffectError> {
-        if frame.revision != self.revision || frame.chooser != self.window.active_player() {
+        if frame.revision != self.revision || !self.is_active_seat(frame.chooser) {
             return Err(EffectError::WrongDecisionKind);
         }
         if !frame.is_valid_keep_tapped(&objects) {
             return Err(EffectError::IllegalTarget);
         }
-        self.untap_keep_tapped = Some(objects.into_iter().collect());
+        self.untap_keep_tapped
+            .insert(frame.chooser, objects.into_iter().collect());
         Ok(())
     }
     fn untap_with_context(
@@ -1650,11 +1827,29 @@ impl EffectWindow {
         next.revision = revision;
         let mut append = RulesJournal::default();
         let active = next.window.active_player();
-        if next.should_skip_step(active, Step::Untap)? {
-            next.consume_skipped_step(active, Step::Untap)?;
-            return Ok(RulesTransition::new(next, None, append));
-        }
+        let active_team = next.active_team_seats();
         if !next.untap_preface_done {
+            // CR 805.8: If an effect causes a player to skip a step, that effect applies to
+            // that player's team instead in a shared-team-turns game.
+            let mut skip_untap = false;
+            for &seat in &active_team {
+                if next.should_skip_step(seat, Step::Untap)? {
+                    skip_untap = true;
+                }
+            }
+            if skip_untap {
+                // CR 805.8 + CR 614.10a: Consume only ONE pending skip effect for the skipped
+                // untap step so independent skip effects on teammates are preserved.
+                for &seat in &active_team {
+                    if next.should_skip_step(seat, Step::Untap)? {
+                        next.consume_skipped_step(seat, Step::Untap)?;
+                        break;
+                    }
+                }
+                next.untap_keep_tapped.clear();
+                return Ok(RulesTransition::new(next, None, append));
+            }
+            let untapping_team = active_team.clone();
             let before_phasing = next.rules_snapshot(turn)?;
             let roots = before_phasing
                 .view()
@@ -1663,7 +1858,9 @@ impl EffectWindow {
                 .values()
                 .filter(|object| {
                     object.zone == ObjectZone::Battlefield
-                        && object.controller == Some(active)
+                        && object
+                            .controller
+                            .is_some_and(|c| untapping_team.contains(&c))
                         && object.has_keyword(KeywordAbility::Phasing)
                         && !object.cant_phase_out
                 })
@@ -1757,12 +1954,12 @@ impl EffectWindow {
         let mut excluded = BTreeSet::new();
         for source in evaluated.objects.values() {
             if source.zone == ObjectZone::Battlefield
-                && source.controller == Some(active)
+                && source.controller.is_some_and(|c| active_team.contains(&c))
                 && (source.cannot_be_untapped || source.doesnt_untap_during_untap_step)
             {
                 excluded.insert(source.object);
             }
-            if source.controller == Some(active)
+            if source.controller.is_some_and(|c| active_team.contains(&c))
                 && source.has_battlefield_rule(|rule| {
                     matches!(
                         rule,
@@ -1803,7 +2000,7 @@ impl EffectWindow {
             };
             if evaluated.get(host).is_some_and(|object| {
                 object.zone == ObjectZone::Battlefield
-                    && object.controller == Some(next.window.active_player())
+                    && object.controller.is_some_and(|c| active_team.contains(&c))
                     && (always_permanent
                         || (object.is_creature()
                             && (always_creature
@@ -1816,14 +2013,13 @@ impl EffectWindow {
             next.untap_locks
                 .iter()
                 .filter_map(|&(target, source, epoch)| {
-                    (evaluated
-                        .get(target)
-                        .is_some_and(|card| card.controller == Some(active))
-                        && next
-                            .window
-                            .cards()
-                            .get(source)
-                            .is_some_and(|card| card.control_epoch() == Some(epoch)))
+                    (evaluated.get(target).is_some_and(|card| {
+                        card.controller.is_some_and(|c| active_team.contains(&c))
+                    }) && next
+                        .window
+                        .cards()
+                        .get(source)
+                        .is_some_and(|card| card.control_epoch() == Some(epoch)))
                     .then_some(target)
                 }),
         );
@@ -1899,164 +2095,25 @@ impl EffectWindow {
                 }
             }))
             .collect();
-        let mut nonzero_caps: Vec<(u8, crate::program::ObjectFilter)> = Vec::new();
-        for (_src_id, src_ctrl, player_rel, max, filter) in cap_rules {
-            let player_ok = match player_rel {
-                crate::program::PlayerRelation::Controller => src_ctrl == active,
-                crate::program::PlayerRelation::Opponent => src_ctrl != active,
-                crate::program::PlayerRelation::AnyParticipant => true,
-            };
-            if !player_ok {
-                continue;
-            }
-            if max == 0 {
-                let empty_excluded = BTreeSet::new();
-                for cand in evaluated.objects.values() {
-                    if cand.zone == ObjectZone::Battlefield
-                        && cand.controller == Some(active)
-                        && !excluded.contains(&cand.object)
-                        && !next.skip_next_controller_untap.contains(&cand.object)
-                        && next
-                            .window
-                            .cards()
-                            .get(cand.object)
-                            .and_then(GameObject::tapped)
-                            == Some(true)
-                        && filter.matches_static_characteristics(cand, &empty_excluded, || {
-                            Some(cand.defined.mana_value.clone())
-                        })
-                    {
-                        excluded.insert(cand.object);
-                    }
-                }
-            } else {
-                nonzero_caps.push((max, filter));
-            }
-        }
-        let mut only_untap_type_rules: Vec<BTreeSet<CardType>> = Vec::new();
-        for perm in evaluated
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield)
-        {
-            let Some(src_ctrl) = perm.controller else {
-                continue;
-            };
-            for ability in perm.active_battlefield_rules() {
-                let crate::characteristics::StaticContinuousAbility::UntapRule {
-                    rule:
-                        crate::characteristics::StaticUntapRule::OnlyUntapChosenType {
-                            player: player_rel,
-                            types,
-                        },
-                    ..
-                } = ability
-                else {
-                    continue;
-                };
+        let mut nonzero_caps_by_seat: BTreeMap<SeatId, Vec<(u8, crate::program::ObjectFilter)>> =
+            BTreeMap::new();
+        for &seat in &active_team {
+            for &(_src_id, src_ctrl, player_rel, max, filter) in &cap_rules {
                 let player_ok = match player_rel {
-                    crate::program::PlayerRelation::Controller => src_ctrl == active,
-                    crate::program::PlayerRelation::Opponent => src_ctrl != active,
+                    crate::program::PlayerRelation::Controller => src_ctrl == seat,
+                    crate::program::PlayerRelation::Opponent => next
+                        .characteristics
+                        .is_opponent_of(next.window.participants(), src_ctrl, seat),
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
                 if !player_ok {
                     continue;
                 }
-                for cand in evaluated.objects.values() {
-                    if cand.zone == ObjectZone::Battlefield
-                        && cand.controller == Some(active)
-                        && !excluded.contains(&cand.object)
-                        && !next.skip_next_controller_untap.contains(&cand.object)
-                        && next
-                            .window
-                            .cards()
-                            .get(cand.object)
-                            .and_then(GameObject::tapped)
-                            == Some(true)
-                        && !types.iter().any(|t| cand.has_type(*t))
-                    {
-                        // Permanents with none of the choosable types cannot untap this step.
-                        excluded.insert(cand.object);
-                    }
-                }
-                only_untap_type_rules.push(types.clone());
-            }
-        }
-        // Check CR 502.3 "you may choose not to untap" and positive UntapCap rules
-        // before consuming skip_next_controller_untap or stun counters.
-        if turn.is_some() && next.untap_keep_tapped.is_none() {
-            let truly_optional: BTreeSet<ObjectId> = evaluated
-                .objects
-                .values()
-                .filter(|source| {
-                    source.zone == ObjectZone::Battlefield
-                        && source.controller == Some(active)
-                        && !excluded.contains(&source.object)
-                        && !next.skip_next_controller_untap.contains(&source.object)
-                        && next
-                            .window
-                            .cards()
-                            .get(source.object)
-                            .and_then(GameObject::tapped)
-                            == Some(true)
-                        && source.has_battlefield_rule(|rule| {
-                            matches!(
-                                rule,
-                                crate::characteristics::StaticContinuousAbility::UntapRule {
-                                    rule: crate::characteristics::StaticUntapRule::MayChooseNotToUntapSource,
-                                    ..
-                                }
-                            )
-                        })
-                })
-                .map(|source| source.object)
-                .collect();
-            let mut optional_keep_tapped = truly_optional.clone();
-            let mut untap_caps: Vec<(Vec<ObjectId>, usize)> = Vec::new();
-            let mut untap_type_choices: Vec<(Vec<ObjectId>, Vec<Vec<ObjectId>>)> = Vec::new();
-            for types in &only_untap_type_rules {
-                let mut governed: Vec<ObjectId> = evaluated
-                    .objects
-                    .values()
-                    .filter(|cand| {
-                        cand.zone == ObjectZone::Battlefield
-                            && cand.controller == Some(active)
-                            && !excluded.contains(&cand.object)
-                            && !next.skip_next_controller_untap.contains(&cand.object)
-                            && next
-                                .window
-                                .cards()
-                                .get(cand.object)
-                                .and_then(GameObject::tapped)
-                                == Some(true)
-                            && types.iter().any(|t| cand.has_type(*t))
-                    })
-                    .map(|cand| cand.object)
-                    .collect();
-                governed.sort();
-                if !governed.is_empty() {
-                    let groups: Vec<Vec<ObjectId>> = types
-                        .iter()
-                        .map(|t| {
-                            governed
-                                .iter()
-                                .copied()
-                                .filter(|id| evaluated.get(*id).is_some_and(|c| c.has_type(*t)))
-                                .collect()
-                        })
-                        .collect();
-                    optional_keep_tapped.extend(governed.iter().copied());
-                    untap_type_choices.push((governed, groups));
-                }
-            }
-            for (max, filter) in nonzero_caps {
-                let empty_excluded = BTreeSet::new();
-                let mut matching: Vec<ObjectId> = evaluated
-                    .objects
-                    .values()
-                    .filter(|cand| {
-                        cand.zone == ObjectZone::Battlefield
-                            && cand.controller == Some(active)
+                if max == 0 {
+                    let empty_excluded = BTreeSet::new();
+                    for cand in evaluated.objects.values() {
+                        if cand.zone == ObjectZone::Battlefield
+                            && cand.controller == Some(seat)
                             && !excluded.contains(&cand.object)
                             && !next.skip_next_controller_untap.contains(&cand.object)
                             && next
@@ -2068,29 +2125,198 @@ impl EffectWindow {
                             && filter.matches_static_characteristics(cand, &empty_excluded, || {
                                 Some(cand.defined.mana_value.clone())
                             })
-                    })
-                    .map(|cand| cand.object)
-                    .collect();
-                matching.sort();
-                let cap = usize::from(max);
-                if matching.len() > cap {
-                    optional_keep_tapped.extend(matching.iter().copied());
-                    untap_caps.push((matching, cap));
+                        {
+                            excluded.insert(cand.object);
+                        }
+                    }
+                } else {
+                    nonzero_caps_by_seat
+                        .entry(seat)
+                        .or_default()
+                        .push((max, filter));
                 }
             }
-            if !optional_keep_tapped.is_empty() {
-                let frame = UntapKeepTappedFrame {
-                    revision: next.revision,
-                    chooser: active,
-                    objects: optional_keep_tapped.into_iter().collect(),
-                    optional_objects: truly_optional,
-                    untap_caps,
-                    untap_type_choices,
+        }
+        let mut only_untap_type_rules_by_seat: BTreeMap<SeatId, Vec<BTreeSet<CardType>>> =
+            BTreeMap::new();
+        for &seat in &active_team {
+            for perm in evaluated
+                .objects
+                .values()
+                .filter(|p| p.zone == ObjectZone::Battlefield)
+            {
+                let Some(src_ctrl) = perm.controller else {
+                    continue;
                 };
-                return Ok(RulesTransition::new(next, Some(frame), append));
+                for ability in perm.active_battlefield_rules() {
+                    let crate::characteristics::StaticContinuousAbility::UntapRule {
+                        rule:
+                            crate::characteristics::StaticUntapRule::OnlyUntapChosenType {
+                                player: player_rel,
+                                types,
+                            },
+                        ..
+                    } = ability
+                    else {
+                        continue;
+                    };
+                    let player_ok = match player_rel {
+                        crate::program::PlayerRelation::Controller => src_ctrl == seat,
+                        crate::program::PlayerRelation::Opponent => next
+                            .characteristics
+                            .is_opponent_of(next.window.participants(), src_ctrl, seat),
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if !player_ok {
+                        continue;
+                    }
+                    for cand in evaluated.objects.values() {
+                        if cand.zone == ObjectZone::Battlefield
+                            && cand.controller == Some(seat)
+                            && !excluded.contains(&cand.object)
+                            && !next.skip_next_controller_untap.contains(&cand.object)
+                            && next
+                                .window
+                                .cards()
+                                .get(cand.object)
+                                .and_then(GameObject::tapped)
+                                == Some(true)
+                            && !types.iter().any(|t| cand.has_type(*t))
+                        {
+                            // Permanents with none of the choosable types cannot untap this step.
+                            excluded.insert(cand.object);
+                        }
+                    }
+                    only_untap_type_rules_by_seat
+                        .entry(seat)
+                        .or_default()
+                        .push(types.clone());
+                }
             }
         }
-        if let Some(chosen_keep) = next.untap_keep_tapped.take() {
+        // Check CR 502.3 "you may choose not to untap" and positive UntapCap rules
+        // per active teammate before consuming skip_next_controller_untap or stun counters.
+        if turn.is_some() {
+            for &seat in &active_team {
+                if next.untap_keep_tapped.contains_key(&seat) {
+                    continue;
+                }
+                let truly_optional: BTreeSet<ObjectId> = evaluated
+                    .objects
+                    .values()
+                    .filter(|source| {
+                        source.zone == ObjectZone::Battlefield
+                            && source.controller == Some(seat)
+                            && !excluded.contains(&source.object)
+                            && !next.skip_next_controller_untap.contains(&source.object)
+                            && next
+                                .window
+                                .cards()
+                                .get(source.object)
+                                .and_then(GameObject::tapped)
+                                == Some(true)
+                            && source.has_battlefield_rule(|rule| {
+                                matches!(
+                                    rule,
+                                    crate::characteristics::StaticContinuousAbility::UntapRule {
+                                        rule: crate::characteristics::StaticUntapRule::MayChooseNotToUntapSource,
+                                        ..
+                                    }
+                                )
+                            })
+                    })
+                    .map(|source| source.object)
+                    .collect();
+                let mut optional_keep_tapped = truly_optional.clone();
+                let mut untap_caps: Vec<(Vec<ObjectId>, usize)> = Vec::new();
+                let mut untap_type_choices: Vec<(Vec<ObjectId>, Vec<Vec<ObjectId>>)> = Vec::new();
+                if let Some(only_untap_type_rules) = only_untap_type_rules_by_seat.get(&seat) {
+                    for types in only_untap_type_rules {
+                        let mut governed: Vec<ObjectId> = evaluated
+                            .objects
+                            .values()
+                            .filter(|cand| {
+                                cand.zone == ObjectZone::Battlefield
+                                    && cand.controller == Some(seat)
+                                    && !excluded.contains(&cand.object)
+                                    && !next.skip_next_controller_untap.contains(&cand.object)
+                                    && next
+                                        .window
+                                        .cards()
+                                        .get(cand.object)
+                                        .and_then(GameObject::tapped)
+                                        == Some(true)
+                                    && types.iter().any(|t| cand.has_type(*t))
+                            })
+                            .map(|cand| cand.object)
+                            .collect();
+                        governed.sort();
+                        if !governed.is_empty() {
+                            let groups: Vec<Vec<ObjectId>> = types
+                                .iter()
+                                .map(|t| {
+                                    governed
+                                        .iter()
+                                        .copied()
+                                        .filter(|id| {
+                                            evaluated.get(*id).is_some_and(|c| c.has_type(*t))
+                                        })
+                                        .collect()
+                                })
+                                .collect();
+                            optional_keep_tapped.extend(governed.iter().copied());
+                            untap_type_choices.push((governed, groups));
+                        }
+                    }
+                }
+                if let Some(nonzero_caps) = nonzero_caps_by_seat.get(&seat) {
+                    for &(max, filter) in nonzero_caps {
+                        let empty_excluded = BTreeSet::new();
+                        let mut matching: Vec<ObjectId> = evaluated
+                            .objects
+                            .values()
+                            .filter(|cand| {
+                                cand.zone == ObjectZone::Battlefield
+                                    && cand.controller == Some(seat)
+                                    && !excluded.contains(&cand.object)
+                                    && !next.skip_next_controller_untap.contains(&cand.object)
+                                    && next
+                                        .window
+                                        .cards()
+                                        .get(cand.object)
+                                        .and_then(GameObject::tapped)
+                                        == Some(true)
+                                    && filter.matches_static_characteristics(
+                                        cand,
+                                        &empty_excluded,
+                                        || Some(cand.defined.mana_value.clone()),
+                                    )
+                            })
+                            .map(|cand| cand.object)
+                            .collect();
+                        matching.sort();
+                        let cap = usize::from(max);
+                        if matching.len() > cap {
+                            optional_keep_tapped.extend(matching.iter().copied());
+                            untap_caps.push((matching, cap));
+                        }
+                    }
+                }
+                if !optional_keep_tapped.is_empty() {
+                    let frame = UntapKeepTappedFrame {
+                        revision: next.revision,
+                        chooser: seat,
+                        objects: optional_keep_tapped.into_iter().collect(),
+                        optional_objects: truly_optional,
+                        untap_caps,
+                        untap_type_choices,
+                    };
+                    return Ok(RulesTransition::new(next, Some(frame), append));
+                }
+                next.untap_keep_tapped.insert(seat, BTreeSet::new());
+            }
+        }
+        for chosen_keep in std::mem::take(&mut next.untap_keep_tapped).into_values() {
             excluded.extend(chosen_keep);
         }
         next.untap_preface_done = false;
@@ -2103,7 +2329,7 @@ impl EffectWindow {
             else {
                 return false;
             };
-            if card.controller() == Some(active) {
+            if card.controller().is_some_and(|c| active_team.contains(&c)) {
                 excluded.insert(*id);
                 false
             } else {
@@ -2111,7 +2337,7 @@ impl EffectWindow {
             }
         });
         let mut additional: BTreeSet<ObjectId> = evaluated.objects.values()
-            .filter(|source| source.controller.is_some_and(|controller| controller != active)
+            .filter(|source| source.controller.is_some_and(|controller| !active_team.contains(&controller))
                 && source.has_battlefield_rule(|ability| {
                     matches!(ability, crate::characteristics::StaticContinuousAbility::UntapRule { rule: crate::characteristics::StaticUntapRule::UntapDuringOtherPlayersUntap, .. })
                 }))
@@ -2156,7 +2382,8 @@ impl EffectWindow {
                                 selector,
                             ),
                         ..
-                    } if on_battlefield && source.controller.is_some_and(|c| c != active) => {
+                    } if on_battlefield
+                        && source.controller.is_some_and(|c| !active_team.contains(&c)) => {
                         for candidate in evaluated.objects.values() {
                             if candidate.zone == ObjectZone::Battlefield
                                 && crate::characteristics::selector_matches_permanent(
@@ -2211,7 +2438,7 @@ impl EffectWindow {
                             selector,
                         ),
                     ..
-                } if temp.controller != active => Some(selector),
+                } if !active_team.contains(&temp.controller) => Some(selector),
                 crate::characteristics::StaticContinuousAbility::UntapRule {
                     rule:
                         crate::characteristics::StaticUntapRule::UntapMatchingDuringEachPlayersUntap(
@@ -2342,7 +2569,7 @@ impl EffectWindow {
                     .iter()
                     .filter_map(|object| {
                         let ctrl = object.controller()?;
-                        if (ctrl == active || additional.contains(&object.id()))
+                        if (active_team.contains(&ctrl) || additional.contains(&object.id()))
                             && object.tapped() == Some(true)
                             && !excluded.contains(&object.id())
                         {
@@ -2358,7 +2585,7 @@ impl EffectWindow {
                     };
                     let mut matched_action: Option<UntapCounterAction> = None;
                     for rule in &active_untap_counter_rules {
-                        if rule.during_ctrl_step && obj_ctrl != active {
+                        if rule.during_ctrl_step && !active_team.contains(&obj_ctrl) {
                             continue;
                         }
                         if let UntapCounterAction::RemoveAll(kind) = rule.action
@@ -2424,7 +2651,10 @@ impl EffectWindow {
             .cards()
             .iter()
             .filter(|object| {
-                (object.controller() == Some(active) || additional.contains(&object.id()))
+                (object
+                    .controller()
+                    .is_some_and(|c| active_team.contains(&c))
+                    || additional.contains(&object.id()))
                     && object.tapped() == Some(true)
                     && !excluded.contains(&object.id())
                     && next

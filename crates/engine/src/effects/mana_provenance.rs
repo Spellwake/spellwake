@@ -7,6 +7,9 @@ use crate::occurrence::{RulesOccurrence, SupportedAppearance};
 struct Lot {
     metadata: FloatingManaLot,
     source: Box<SupportedAppearance>,
+    /// Exact production-time traits captured at lot creation (`None` only for lots produced
+    /// outside `record_mana_source_traits`; `Some(vec![])` is a legitimately traitless lot).
+    source_traits: Option<Vec<crate::program::ManaSourceTrait>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -410,27 +413,167 @@ impl EffectWindow {
                 .entry(source_object)
                 .or_insert_with(|| 0.into());
             *obj_slot = obj_slot.plus(amount);
+            // Attach production-time traits (including MulticolorProducer or an explicit empty
+            // set) to any uninitialized mana lot just created for this source/type.
+            for lot in self.floating_mana.lots.values_mut() {
+                if lot.metadata.player == owner
+                    && lot.metadata.source == source_object
+                    && lot.metadata.mana_type == mana_type
+                    && lot.source_traits.is_none()
+                {
+                    lot.source_traits = Some(traits.to_vec());
+                }
+            }
         }
     }
 
+    fn appearance_has_source_trait(
+        appearance: &SupportedAppearance,
+        mana_type: ManaType,
+        trait_kind: crate::program::ManaSourceTrait,
+    ) -> bool {
+        use crate::program::ManaSourceTrait;
+        match trait_kind {
+            ManaSourceTrait::Snow => appearance
+                .current_supertypes
+                .contains(&crate::program::Supertype::Snow),
+            ManaSourceTrait::Legendary => appearance
+                .current_supertypes
+                .contains(&crate::program::Supertype::Legendary),
+            ManaSourceTrait::Treasure => appearance
+                .artifact_subtypes
+                .contains(&crate::program::ArtifactSubtype::Treasure),
+            ManaSourceTrait::Creature => appearance.types.contains(&CardType::Creature),
+            ManaSourceTrait::Artifact => appearance.types.contains(&CardType::Artifact),
+            ManaSourceTrait::Cave => appearance
+                .land_subtypes
+                .contains(&crate::land::LandType::Cave),
+            ManaSourceTrait::Desert => appearance
+                .land_subtypes
+                .contains(&crate::land::LandType::Desert),
+            ManaSourceTrait::BasicLand => {
+                appearance.types.contains(&CardType::Land)
+                    && appearance
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Basic)
+            }
+            ManaSourceTrait::ManaType(mt) => mana_type == mt,
+            ManaSourceTrait::AbilitySource | ManaSourceTrait::MulticolorProducer => false,
+        }
+    }
+
+    fn lot_has_source_trait(lot: &Lot, trait_kind: crate::program::ManaSourceTrait) -> bool {
+        if let crate::program::ManaSourceTrait::ManaType(mt) = trait_kind {
+            return lot.metadata.mana_type == mt;
+        }
+        match &lot.source_traits {
+            Some(recorded) => recorded.contains(&trait_kind),
+            None => {
+                Self::appearance_has_source_trait(&lot.source, lot.metadata.mana_type, trait_kind)
+            }
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
     pub(super) fn consume_mana_source_traits(
         &mut self,
         player: SeatId,
         spend: &[ManaSpend],
+        spent_lots: &[(
+            ManaType,
+            Box<SupportedAppearance>,
+            Option<Vec<crate::program::ManaSourceTrait>>,
+            RulesInteger,
+        )],
     ) -> (
         BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
         BTreeMap<ObjectId, RulesInteger>,
     ) {
         let mut consumed: BTreeMap<crate::program::ManaSourceTrait, RulesInteger> = BTreeMap::new();
         let mut consumed_objects: BTreeMap<ObjectId, RulesInteger> = BTreeMap::new();
+        let mut lot_spent_by_type: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+
+        // 1. Attribute mana spent from explicit/spilled lots strictly to each spent lot's own traits.
+        for (mana_type, appearance, recorded_traits, lot_amt) in spent_lots {
+            if !lot_amt.is_positive() {
+                continue;
+            }
+            let acc_mt = lot_spent_by_type
+                .entry(*mana_type)
+                .or_insert_with(|| 0.into());
+            *acc_mt = acc_mt.plus(lot_amt);
+            if let Some(entry) = self
+                .floating_mana
+                .source_traits
+                .get_mut(&(player, *mana_type))
+            {
+                for (&trait_kind, available) in entry.counts.iter_mut() {
+                    let has_trait = match recorded_traits {
+                        Some(recorded) => {
+                            if let crate::program::ManaSourceTrait::ManaType(mt) = trait_kind {
+                                *mana_type == mt
+                            } else {
+                                recorded.contains(&trait_kind)
+                            }
+                        }
+                        None => {
+                            Self::appearance_has_source_trait(appearance, *mana_type, trait_kind)
+                        }
+                    };
+                    if has_trait {
+                        let take = available.clone().min(lot_amt.clone());
+                        if take.is_positive() {
+                            *available = available.minus(&take);
+                            let slot = consumed.entry(trait_kind).or_insert_with(|| 0.into());
+                            *slot = slot.plus(&take);
+                        }
+                    }
+                }
+                entry.counts.retain(|_, v| v.is_positive());
+                let src_id = appearance.object.id();
+                if let Some(available) = entry.source_objects.get_mut(&src_id) {
+                    let take = available.clone().min(lot_amt.clone());
+                    if take.is_positive() {
+                        *available = available.minus(&take);
+                        let slot = consumed_objects.entry(src_id).or_insert_with(|| 0.into());
+                        *slot = slot.plus(&take);
+                    }
+                }
+                entry.source_objects.retain(|_, v| v.is_positive());
+            }
+        }
+
+        // 2. For the remaining non-lot spend, only consume from trait/object counts NOT reserved
+        //    by unspent lots still remaining in the player's mana pool.
         for unit in spend.iter().filter(|u| u.amount.is_positive()) {
+            let lot_paid = lot_spent_by_type
+                .get(&unit.mana_type)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+            let non_lot_spend = unit.amount.minus(&lot_paid).max(0.into());
+            if !non_lot_spend.is_positive() {
+                continue;
+            }
+            let remaining_lots: Vec<&Lot> = self
+                .floating_mana
+                .lots
+                .values()
+                .filter(|l| l.metadata.player == player && l.metadata.mana_type == unit.mana_type)
+                .collect();
             if let Some(entry) = self
                 .floating_mana
                 .source_traits
                 .get_mut(&(player, unit.mana_type))
             {
                 for (&trait_kind, available) in entry.counts.iter_mut() {
-                    let take = available.clone().min(unit.amount.clone());
+                    let reserved_by_lots = remaining_lots
+                        .iter()
+                        .filter(|lot| Self::lot_has_source_trait(lot, trait_kind))
+                        .fold(RulesInteger::from(0), |acc, lot| {
+                            acc.plus(&lot.metadata.remaining)
+                        });
+                    let non_lot_avail = available.minus(&reserved_by_lots).max(0.into());
+                    let take = non_lot_avail.min(non_lot_spend.clone());
                     if take.is_positive() {
                         *available = available.minus(&take);
                         let slot = consumed.entry(trait_kind).or_insert_with(|| 0.into());
@@ -439,7 +582,14 @@ impl EffectWindow {
                 }
                 entry.counts.retain(|_, v| v.is_positive());
                 for (&source_id, available) in entry.source_objects.iter_mut() {
-                    let take = available.clone().min(unit.amount.clone());
+                    let reserved_by_lots = remaining_lots
+                        .iter()
+                        .filter(|lot| lot.metadata.source == source_id)
+                        .fold(RulesInteger::from(0), |acc, lot| {
+                            acc.plus(&lot.metadata.remaining)
+                        });
+                    let non_lot_avail = available.minus(&reserved_by_lots).max(0.into());
+                    let take = non_lot_avail.min(non_lot_spend.clone());
                     if take.is_positive() {
                         *available = available.minus(&take);
                         let slot = consumed_objects
@@ -490,8 +640,112 @@ impl EffectWindow {
                         remaining: amount.clone(),
                     },
                     source: Box::new(source.clone()),
+                    source_traits: None,
                 },
             );
+        }
+        Ok(())
+    }
+
+    /// Validate that the exact mana payment (selected lots, auto-spilled lots, and remaining
+    /// non-lot mana) satisfies every required [`ManaSourceTrait`] (CR 106.6, e.g. Myr Superion).
+    pub(super) fn validate_spend_requires_traits(
+        &self,
+        player: SeatId,
+        spend: &[ManaSpend],
+        restricted: &[RestrictedManaSpend],
+        preferences: Option<&BTreeMap<u64, RulesInteger>>,
+        required_traits: &[crate::program::ManaSourceTrait],
+    ) -> Result<(), EffectError> {
+        let lot_has_trait = |lot: &Lot, trait_kind: crate::program::ManaSourceTrait| {
+            Self::lot_has_source_trait(lot, trait_kind)
+        };
+        let empty_prefs = BTreeMap::new();
+        let prefs = preferences.unwrap_or(&empty_prefs);
+        for &trait_kind in required_traits {
+            // 1. Every explicitly selected mana lot must itself carry `trait_kind`.
+            for (&lot_id, count) in prefs {
+                if !count.is_positive() {
+                    continue;
+                }
+                let Some(lot) = self.floating_mana.lots.get(&lot_id) else {
+                    return Err(EffectError::InvalidCastResource);
+                };
+                if lot.metadata.player != player
+                    || lot.metadata.remaining < *count
+                    || !lot_has_trait(lot, trait_kind)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+            }
+            // 2. Simulate the exact lot selection performed by `spend_mana_lots` AFTER
+            //    `debit_restricted_mana` releases `restricted_paid` into unrestricted mana,
+            //    verifying both auto-spilled lots and the remaining non-lot spend carry `trait_kind`.
+            for paid in spend.iter().filter(|u| u.amount.is_positive()) {
+                let mut total_lots = RulesInteger::from(0);
+                let mut trait_lots = RulesInteger::from(0);
+                let mut explicit = RulesInteger::from(0);
+                let mut matching_lots: Vec<(u64, &Lot)> = Vec::new();
+                for (&id, lot) in &self.floating_mana.lots {
+                    if lot.metadata.player == player && lot.metadata.mana_type == paid.mana_type {
+                        total_lots = total_lots.plus(&lot.metadata.remaining);
+                        if lot_has_trait(lot, trait_kind) {
+                            trait_lots = trait_lots.plus(&lot.metadata.remaining);
+                        }
+                        if let Some(c) = prefs.get(&id) {
+                            explicit = explicit.plus(c);
+                        }
+                        matching_lots.push((id, lot));
+                    }
+                }
+                let restricted_paid = restricted
+                    .iter()
+                    .filter(|r| r.mana_type == paid.mana_type)
+                    .fold(RulesInteger::from(0), |sum, r| sum.plus(&r.amount));
+                if explicit.plus(&restricted_paid) > paid.amount {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                // Matches `spend_mana_lots`, which runs after `debit_restricted_mana` releases
+                // `restricted_paid` from `self.restricted_mana`.
+                let ordinary = self
+                    .unrestricted_mana(player, paid.mana_type)
+                    .plus(&restricted_paid)
+                    .minus(&total_lots)
+                    .max(0.into());
+                let mut missing = paid.amount.minus(&explicit).minus(&ordinary).max(0.into());
+                let mut spilled_lots = RulesInteger::from(0);
+                for (id, lot) in matching_lots {
+                    if !missing.is_positive() {
+                        break;
+                    }
+                    let already = prefs.get(&id).cloned().unwrap_or_else(|| 0.into());
+                    let avail = lot.metadata.remaining.minus(&already).max(0.into());
+                    let take = missing.clone().min(avail);
+                    if take.is_positive() {
+                        if !lot_has_trait(lot, trait_kind) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        spilled_lots = spilled_lots.plus(&take);
+                        missing = missing.minus(&take);
+                    }
+                }
+                let non_lot_spend = paid
+                    .amount
+                    .minus(&explicit)
+                    .minus(&spilled_lots)
+                    .max(0.into());
+                let total_trait = self
+                    .floating_mana
+                    .source_traits
+                    .get(&(player, paid.mana_type))
+                    .and_then(|counts| counts.counts.get(&trait_kind))
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                let non_lot_trait = total_trait.minus(&trait_lots).max(0.into());
+                if non_lot_spend > non_lot_trait {
+                    return Err(EffectError::InvalidCastResource);
+                }
+            }
         }
         Ok(())
     }
@@ -505,8 +759,31 @@ impl EffectWindow {
         restricted: &[RestrictedManaSpend],
         preferences: Option<&BTreeMap<u64, RulesInteger>>,
     ) -> Result<Vec<SpentManaLot>, EffectError> {
+        let (spent, _) = self.spend_mana_lots_with_types(player, spend, restricted, preferences)?;
+        Ok(spent)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(super) fn spend_mana_lots_with_types(
+        &mut self,
+        player: SeatId,
+        spend: &[ManaSpend],
+        restricted: &[RestrictedManaSpend],
+        preferences: Option<&BTreeMap<u64, RulesInteger>>,
+    ) -> Result<
+        (
+            Vec<SpentManaLot>,
+            Vec<(
+                ManaType,
+                Box<SupportedAppearance>,
+                Option<Vec<crate::program::ManaSourceTrait>>,
+                RulesInteger,
+            )>,
+        ),
+        EffectError,
+    > {
         if self.floating_mana.lots.is_empty() && preferences.is_none_or(BTreeMap::is_empty) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let invalid = || EffectError::InvalidManaPayment(ManaPaymentError::WrongTotal);
         let mut selected = preferences.cloned().unwrap_or_default();
@@ -556,18 +833,25 @@ impl EffectWindow {
             }
         }
         let mut spent = Vec::new();
+        let mut spent_with_types = Vec::new();
         for (id, count) in selected
             .into_iter()
             .filter(|(_, count)| count.is_positive())
         {
             let lot = self.floating_mana.lots.get_mut(&id).ok_or_else(invalid)?;
             lot.metadata.remaining = lot.metadata.remaining.minus(&count);
-            spent.push((lot.metadata.effect, lot.source.clone(), count));
+            spent.push((lot.metadata.effect, lot.source.clone(), count.clone()));
+            spent_with_types.push((
+                lot.metadata.mana_type,
+                lot.source.clone(),
+                lot.source_traits.clone(),
+                count,
+            ));
             if !lot.metadata.remaining.is_positive() {
                 self.floating_mana.lots.remove(&id);
             }
         }
-        Ok(spent)
+        Ok((spent, spent_with_types))
     }
 
     pub(super) fn mana_spend_effects(

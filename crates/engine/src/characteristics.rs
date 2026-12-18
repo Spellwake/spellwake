@@ -27,6 +27,7 @@ pub(crate) use evaluation::{
     colors_among_permanents, count_permanents, devotion_bonus_for, evaluate,
     selector_matches_activation_source_with_state, selector_matches_permanent,
     selector_matches_permanent_lki, selector_matches_permanent_with_state,
+    selector_matches_prospective_permanent_with_state,
 };
 pub use static_rules::*;
 pub use types::*;
@@ -213,11 +214,16 @@ pub(crate) struct TurnBlockRecord {
 pub(crate) struct TurnDamageRecord {
     pub source: ObjectId,
     pub source_controller: Option<SeatId>,
+    pub source_owner: Option<SeatId>,
+    pub source_protector: Option<SeatId>,
     pub source_types: crate::program::CardTypeMask,
     pub source_colors: crate::program::ColorMask,
     pub source_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
     pub target_player: Option<SeatId>,
     pub target_object: Option<ObjectId>,
+    pub target_object_controller: Option<SeatId>,
+    pub target_object_owner: Option<SeatId>,
+    pub target_object_protector: Option<SeatId>,
     pub combat: bool,
     pub amount: u32,
 }
@@ -349,6 +355,16 @@ pub(crate) struct CharacteristicState {
     /// Team assignments copied from game setup so world-evaluable player selectors
     /// (`PlayerSelector::TeamMembers`) reflect CR 102.3 / CR 805.2 team membership.
     pub(crate) seat_teams: BTreeMap<SeatId, crate::variants::TeamId>,
+    /// Optional range-of-influence limit copied from game setup (CR 801) so world-evaluable
+    /// opponent checks match `Effects::opponents_of`.
+    pub(crate) range_of_influence: Option<u8>,
+    /// CR 801.2c: Active seating order captured at the beginning of the current turn.
+    /// Mid-turn player departures do not alter which remaining players are within range of
+    /// influence until the next turn begins.
+    pub(crate) roi_turn_start_seats: Vec<SeatId>,
+    /// Whether this game uses CR 805 / 810 shared team turns (2HG / 3HG) so world-evaluable
+    /// "your turn" / active-player checks include active teammates.
+    pub(crate) uses_shared_team_turns: bool,
     pub(crate) exhausted: BTreeSet<(
         ObjectId,
         Option<CharacteristicTimestamp>,
@@ -678,7 +694,7 @@ pub(crate) struct CharacteristicState {
     /// Total mana spent by each seat to cast spells this turn (CR 700.13 Expend).
     pub(crate) spell_mana_spent_this_turn: BTreeMap<SeatId, u64>,
     /// Amount of energy counters paid or lost by each seat this turn.
-    pub(crate) energy_paid_or_lost_this_turn: BTreeMap<SeatId, u16>,
+    pub(crate) energy_paid_or_lost_this_turn: BTreeMap<SeatId, RulesInteger>,
     /// Total damage dealt to each player this turn.
     pub(crate) damage_dealt_to_player_this_turn: BTreeMap<SeatId, u32>,
     /// Total noncombat damage dealt to opponents of each seat this turn.
@@ -1090,6 +1106,138 @@ pub(crate) struct CharacteristicState {
     /// Boxed extended choice/positioning/buddy-list/tabletop state.
     pub(crate) ext: Box<ExtendedCharacteristicState>,
 }
+impl CharacteristicState {
+    /// CR 801.2c: Returns whether `target_seat` is within `source_seat`'s range of influence,
+    /// measuring circular distance against the turn-start seating order while requiring both
+    /// seats to still be live participants.
+    #[must_use]
+    pub(crate) fn seats_within_roi(
+        &self,
+        live_participants: &[SeatId],
+        source_seat: SeatId,
+        target_seat: SeatId,
+    ) -> bool {
+        if !live_participants.contains(&source_seat) || !live_participants.contains(&target_seat) {
+            return false;
+        }
+        let seats = if self.roi_turn_start_seats.is_empty() {
+            live_participants
+        } else {
+            &self.roi_turn_start_seats
+        };
+        crate::variants::seats_within_range_of_influence(
+            seats,
+            self.range_of_influence,
+            source_seat,
+            target_seat,
+        )
+    }
+    /// CR 801.2d: An object is within `controller`'s range of influence if its controller
+    /// (or owner if it has no controller) is within range of influence, OR if it is a Battle
+    /// whose protector is within range of influence.
+    #[must_use]
+    pub(crate) fn object_within_roi(
+        &self,
+        live_participants: &[SeatId],
+        controller: SeatId,
+        object_id: ObjectId,
+        object_controller: Option<SeatId>,
+        object_owner: SeatId,
+    ) -> bool {
+        if self.range_of_influence.is_none() {
+            return true;
+        }
+        let primary_seat = object_controller.unwrap_or(object_owner);
+        if self.seats_within_roi(live_participants, controller, primary_seat) {
+            return true;
+        }
+        self.battle_protectors
+            .get(&object_id)
+            .is_some_and(|&protector| {
+                self.seats_within_roi(live_participants, controller, protector)
+            })
+    }
+    /// CR 801.11 / CR 801.2d: Whether a turn-damage record is visible within `viewer`'s range
+    /// of influence, checking both the damage source and the damaged player/permanent using
+    /// event-time recipient attribution so departed permanents never fail open.
+    #[must_use]
+    pub(crate) fn turn_damage_record_within_roi(
+        &self,
+        live_participants: &[SeatId],
+        viewer: SeatId,
+        rec: &TurnDamageRecord,
+        objects: Option<&BTreeMap<ObjectId, ObjectCharacteristics>>,
+    ) -> bool {
+        if self.range_of_influence.is_none() {
+            return true;
+        }
+        let src_ctrl = rec.source_controller.or_else(|| {
+            objects
+                .and_then(|m| m.get(&rec.source))
+                .and_then(|o| o.controller)
+        });
+        let src_owner = rec
+            .source_owner
+            .or(src_ctrl)
+            .or_else(|| objects.and_then(|m| m.get(&rec.source)).map(|o| o.owner));
+        let src_primary_ok = src_ctrl
+            .or(src_owner)
+            .is_some_and(|seat| self.seats_within_roi(live_participants, viewer, seat));
+        let src_protector_ok = rec
+            .source_protector
+            .is_some_and(|prot| self.seats_within_roi(live_participants, viewer, prot));
+        if !src_primary_ok && !src_protector_ok {
+            return false;
+        }
+        if let Some(tp) = rec.target_player {
+            if !self.seats_within_roi(live_participants, viewer, tp) {
+                return false;
+            }
+        } else if let Some(to) = rec.target_object {
+            let live = objects.and_then(|m| m.get(&to));
+            let obj_ctrl = rec
+                .target_object_controller
+                .or_else(|| live.and_then(|o| o.controller));
+            let obj_owner = rec
+                .target_object_owner
+                .or(obj_ctrl)
+                .or_else(|| live.map(|o| o.owner));
+            let primary_ok = obj_ctrl
+                .or(obj_owner)
+                .is_some_and(|seat| self.seats_within_roi(live_participants, viewer, seat));
+            let protector_ok = rec
+                .target_object_protector
+                .is_some_and(|prot| self.seats_within_roi(live_participants, viewer, prot));
+            if !primary_ok && !protector_ok {
+                return false;
+            }
+        }
+        true
+    }
+    /// Returns whether `other` is an opponent of `seat` under the active game's team
+    /// assignments and range-of-influence rules (CR 102.2, CR 102.3, CR 801, CR 805.2).
+    #[must_use]
+    pub(crate) fn is_opponent_of(
+        &self,
+        participants: &[SeatId],
+        seat: SeatId,
+        other: SeatId,
+    ) -> bool {
+        other != seat
+            && !crate::variants::are_teammates(&self.seat_teams, seat, other)
+            && self.seats_within_roi(participants, seat, other)
+    }
+    /// Returns whether `seat` is an active player on the current turn (CR 805.4: in shared-team
+    /// variants, every teammate on the active team is an active player during their shared turn).
+    #[must_use]
+    pub(crate) fn is_active_seat(&self, active_player: SeatId, seat: SeatId) -> bool {
+        seat == active_player
+            || (self.uses_shared_team_turns
+                && !self.seat_teams.is_empty()
+                && crate::variants::are_teammates(&self.seat_teams, active_player, seat))
+    }
+}
+
 impl Default for CharacteristicState {
     fn default() -> Self {
         Self {
@@ -1101,6 +1249,9 @@ impl Default for CharacteristicState {
             mutated_entry_faces: BTreeMap::new(),
             commander_chosen_colors: BTreeMap::new(),
             seat_teams: BTreeMap::new(),
+            range_of_influence: None,
+            roi_turn_start_seats: Vec::new(),
+            uses_shared_team_turns: false,
             exhausted: BTreeSet::new(),
             power_up_activations: BTreeMap::new(),
             attachments: BTreeMap::new(),
@@ -3236,6 +3387,17 @@ impl CharacteristicState {
     pub(crate) fn object_timestamp(&self, object: ObjectId) -> Option<CharacteristicTimestamp> {
         self.object_timestamps.get(&object).copied()
     }
+    /// Assign a strictly newer prospective timestamp to `object` if it does not yet have one
+    /// (used for read-only CR 614.12 prospective battlefield layer evaluation).
+    pub(crate) fn ensure_prospective_battlefield_timestamp(&mut self, object: ObjectId) {
+        if let std::collections::btree_map::Entry::Vacant(slot) =
+            self.object_timestamps.entry(object)
+        {
+            let ts = CharacteristicTimestamp(self.next_timestamp);
+            self.next_timestamp = self.next_timestamp.saturating_add(1);
+            slot.insert(ts);
+        }
+    }
     pub(crate) fn object_timestamps(
         &self,
     ) -> impl Iterator<Item = (ObjectId, CharacteristicTimestamp)> + '_ {
@@ -3287,12 +3449,12 @@ impl CharacteristicState {
         active: crate::priority::SeatId,
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
-        self.expire_at_cleanup_excluding(active, turn, &BTreeSet::new())
+        self.expire_at_cleanup_excluding(&[active], turn, &BTreeSet::new())
     }
 
     pub(crate) fn expire_at_cleanup_excluding(
         &mut self,
-        active: crate::priority::SeatId,
+        active_team: &[crate::priority::SeatId],
         turn: u64,
         suspended: &BTreeSet<ContinuousEffectId>,
     ) -> Vec<ContinuousEffectId> {
@@ -3303,16 +3465,22 @@ impl CharacteristicState {
         self.ext
             .off_battlefield_transforms
             .retain(|t| !t.until_end_of_turn);
-        let active_attackers = self
-            .attacking_creatures_this_turn
-            .get(&active)
-            .cloned()
-            .unwrap_or_default();
-        self.attacked_during_controllers_last_turn
-            .insert(active, active_attackers);
+        for &seat in active_team {
+            let active_attackers = self
+                .attacking_creatures_this_turn
+                .get(&seat)
+                .cloned()
+                .unwrap_or_default();
+            self.attacked_during_controllers_last_turn
+                .insert(seat, active_attackers);
+        }
         let mut expired = Vec::new();
         self.resolved.retain(|&id, effect| {
-            if !suspended.contains(&id) && effect.duration.expires_at_cleanup(active, turn) {
+            if !suspended.contains(&id)
+                && effect
+                    .duration
+                    .expires_at_cleanup_for_team(active_team, turn)
+            {
                 expired.push(id);
                 false
             } else {
@@ -3320,7 +3488,7 @@ impl CharacteristicState {
             }
         });
         self.temporary_statics
-            .retain(|_, temp| !temp.duration.expires_at_cleanup(active, turn));
+            .retain(|_, temp| !temp.duration.expires_at_cleanup_for_team(active_team, turn));
         expired
     }
 
@@ -5114,6 +5282,19 @@ impl CharacteristicState {
             || self.dealt_combat_damage_this_turn.contains(&object)
     }
 
+    pub(crate) fn has_dealt_combat_damage_to_player_this_turn(
+        &self,
+        object: ObjectId,
+        player: SeatId,
+    ) -> bool {
+        self.turn_damage_records.iter().any(|rec| {
+            rec.source == object
+                && rec.combat
+                && rec.amount > 0
+                && rec.target_player == Some(player)
+        })
+    }
+
     #[allow(dead_code)]
     pub(crate) fn record_devoured_count(&mut self, object: ObjectId, count: u32) {
         self.devoured_counts.insert(object, count);
@@ -5167,6 +5348,7 @@ impl CharacteristicState {
     }
 
     pub(crate) fn record_blocked_by_this_turn(&mut self, blocker: ObjectId, attacker: ObjectId) {
+        self.was_blocked_this_turn.insert(attacker);
         self.blocked_by_this_turn
             .entry(blocker)
             .or_default()

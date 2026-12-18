@@ -1,0 +1,1444 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/source1-edhrec-top-staples-engines-and-tax-triggers-wave2",
+  "title": "Wave 2 Source 1 EDHREC Top Staples: Smothering Tithe, Esper Sentinel, Consecrated Sphinx, Dark Confidant, Archivist, Mastermind, Lotho & Mangara",
+  "category": "triggers-and-timing",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "121.2",
+        "summary": "Cards may only be drawn one at a time. If a player is instructed to draw multiple cards, that player performs that many individual card draws."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Some spells, activated abilities, and triggered abilities read, “[Do something]. If [a player] [does, doesn’t, or can’t], [effect].” Or “[A player] may..."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game (such as the number of creatures on the battlefield), the answer is determined only once, when the..."
+      },
+      {
+        "rule": "503.1a",
+        "summary": "Any abilities that triggered during the untap step and any abilities that triggered at the beginning of the upkeep are put onto the stack before the..."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "To search for a card in a zone, look at all cards in that zone (even if it’s a hidden zone) and find a card that matches the given description."
+      },
+      {
+        "rule": "111.10a",
+        "summary": "A Treasure token is a colorless Treasure artifact token with “{T}, Sacrifice this token: Add one mana of any color.”"
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 20 covering top-100 EDHREC untested tax & card-advantage engines (Smothering Tithe, Esper Sentinel power-scaling, Consecrated Sphinx, Dark Confidant, Archivist of Oghma, Faerie Mastermind, Lotho, Mangara).",
+    "scope_notes": "Wave 2 Batch C Pack 20 (11 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "triggers.library-search-and-reveal-payoffs",
+    "triggers.tax-triggers-and-second-spell-engines"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "archivist_oghma": {
+      "name": "Archivist of Oghma",
+      "oracle_id": "08b13e1f-27ca-40a8-b5ed-88ac933d24bf",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Halfling Cleric",
+      "oracle_text": "Flash\nWhenever an opponent searches their library, you gain 1 life and draw a card.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "consecrated_sph": {
+      "name": "Consecrated Sphinx",
+      "oracle_id": "311a449d-dc74-46e6-9a47-6a597931f736",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Creature — Sphinx",
+      "oracle_text": "Flying\nWhenever an opponent draws a card, you may draw two cards.",
+      "power": "4",
+      "toughness": "6"
+    },
+    "dark_confidant": {
+      "name": "Dark Confidant",
+      "oracle_id": "2068185c-1b50-47d0-aa3f-bf505d199428",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "At the beginning of your upkeep, reveal the top card of your library and put that card into your hand. You lose life equal to its mana value.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "esper_sentinel": {
+      "name": "Esper Sentinel",
+      "oracle_id": "5def9f38-0a0b-4e8d-9f9d-29dcb46520b4",
+      "mana_cost": "{W}",
+      "type_line": "Artifact Creature — Human Soldier",
+      "oracle_text": "Whenever an opponent casts their first noncreature spell each turn, draw a card unless that player pays {X}, where X is this creature's power.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "faerie_master": {
+      "name": "Faerie Mastermind",
+      "oracle_id": "a984db23-40ea-428d-829f-e944267280f8",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Faerie Rogue",
+      "oracle_text": "Flash\nFlying\nWhenever an opponent draws their second card each turn, you draw a card.\n{3}{U}: Each player draws a card.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lotho": {
+      "name": "Lotho, Corrupt Shirriff",
+      "oracle_id": "135cc078-1c45-465e-b0b9-7168c89f56f4",
+      "mana_cost": "{W}{B}",
+      "type_line": "Legendary Creature — Halfling Rogue",
+      "oracle_text": "Whenever a player casts their second spell each turn, you lose 1 life and create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+      "power": "2",
+      "toughness": "1"
+    },
+    "mangara": {
+      "name": "Mangara, the Diplomat",
+      "oracle_id": "cbcb6d9a-6ae5-4bcd-8013-2b657553764a",
+      "mana_cost": "{3}{W}",
+      "type_line": "Legendary Creature — Human Cleric",
+      "oracle_text": "Lifelink\nWhenever an opponent attacks with creatures, if two or more of those creatures are attacking you and/or planeswalkers you control, draw a card.\nWhenever an opponent casts their second spell each turn, draw a card.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rampant_growth": {
+      "name": "Rampant Growth",
+      "oracle_id": "8539f295-5d58-4436-a73a-b9277c4c7795",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "smothering_tithe": {
+      "name": "Smothering Tithe",
+      "oracle_id": "153376c9-dffd-458c-8ce3-a4c8269bc4e9",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent draws a card, that player may pay {2}. If the player doesn't, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-smothering-tithe-creates-2-treasures-on-divination",
+      "name": "Source 1 EDHREC #69: B's Smothering Tithe triggers twice on A's Divination, creating 2 Treasure tokens for B when A has 0 mana",
+      "summary": "Each drawn card triggers Smothering Tithe separately.",
+      "rules": [
+        "121.2",
+        "603.2",
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "st",
+            "card": "smothering_tithe",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination spending all mana."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2, cannot pay {2} each -> B creates 2 Treasures!"
+          },
+          "checkpoint": {
+            "id": "tithe-2-treasures",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "count": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-smothering-tithe-creates-2-treasures-on-divination-inv",
+          "description": "Each drawn card triggers Smothering Tithe separately.",
+          "rules": [
+            "121.2",
+            "603.2",
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-smothering-tithe-paid-prevents-treasure",
+      "name": "Source 1 EDHREC #69 control: Paying {2} for Smothering Tithe on Opt prevents B from creating a Treasure",
+      "summary": "A floats {2}{U}, casts Opt, pays {2}; 0 Treasures created.",
+      "rules": [
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "st",
+            "card": "smothering_tithe",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "op",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "op",
+            "description": "A casts Opt with {2} floating."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A pays {2} for Smothering Tithe."
+          },
+          "checkpoint": {
+            "id": "tithe-paid-0",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-smothering-tithe-paid-prevents-treasure-inv",
+          "description": "A floats {2}{U}, casts Opt, pays {2}; 0 Treasures created.",
+          "rules": [
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-esper-sentinel-draws-on-first-noncreature-not-second",
+      "name": "Source 1 EDHREC #79: B's Esper Sentinel draws B 1 card on A's 1st noncreature (Shock), NOT on A's 2nd noncreature (Bolt)",
+      "summary": "Triggers only once per turn on opponent's first noncreature spell.",
+      "rules": [
+        "603.2",
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "es",
+            "card": "esper_sentinel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 1st noncreature Shock leaving 0 mana and 0 untapped lands."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A can't pay {1} -> B draws 1."
+          },
+          "checkpoint": {
+            "id": "esper-drew-1",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "m1",
+            "description": "A plays Mountain from hand."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m1",
+            "description": "A taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts 2nd noncreature Bolt."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sentinel does NOT trigger a 2nd time -> B stays at 1 drawn."
+          },
+          "checkpoint": {
+            "id": "esper-no-2nd-trigger",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-esper-sentinel-draws-on-first-noncreature-not-second-inv",
+          "description": "Triggers only once per turn on opponent's first noncreature spell.",
+          "rules": [
+            "603.2",
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-esper-sentinel-pumped-to-4-power-requires-4-mana-tax",
+      "name": "Source 1 EDHREC #79 Ruling: Pumping Esper Sentinel with +3/+3 (4/4) raises its tax X from {1} to {4}, so A with only {2} left cannot pay!",
+      "summary": "X is Esper Sentinel's power as the trigger resolves.",
+      "rules": [
+        "608.2h",
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "es",
+            "card": "esper_sentinel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gg",
+            "card": "growth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "gg",
+            "target": "es",
+            "description": "B pumps Esper Sentinel to 4/4 with Giant Growth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Esper Sentinel is 4/4."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock leaving only {2} floating (less than 4!)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A cannot pay {4}, so B draws 1 card!"
+          },
+          "checkpoint": {
+            "id": "esper-4-power-drew",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-esper-sentinel-pumped-to-4-power-requires-4-mana-tax-inv",
+          "description": "X is Esper Sentinel's power as the trigger resolves.",
+          "rules": [
+            "608.2h",
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-esper-sentinel-ignores-creature-spell-bears",
+      "name": "Source 1 EDHREC #79 control: Esper Sentinel does NOT trigger on creature spell Grizzly Bears",
+      "summary": "Triggers only on noncreature spells.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "es",
+            "card": "esper_sentinel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B draws 0."
+          },
+          "checkpoint": {
+            "id": "esper-0-on-creature",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-esper-sentinel-ignores-creature-spell-bears-inv",
+          "description": "Triggers only on noncreature spells.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-consecrated-sphinx-draws-4-when-opponent-casts-divination",
+      "name": "Source 1: B's Consecrated Sphinx triggers twice on A's Divination, drawing B 4 cards",
+      "summary": "2 draws by opponent * 2 cards per trigger = 4 cards for B.",
+      "rules": [
+        "121.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cs",
+            "card": "consecrated_sph",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "la1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "la2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination under B's Consecrated Sphinx."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B draws 4 cards."
+          },
+          "checkpoint": {
+            "id": "sphinx-drew-4",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-consecrated-sphinx-draws-4-when-opponent-casts-divination-inv",
+          "description": "2 draws by opponent * 2 cards per trigger = 4 cards for B.",
+          "rules": [
+            "121.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-dark-confidant-upkeep-reveals-serra-angel-loses-5-life",
+      "name": "Source 1: Dark Confidant reveals MV-5 Serra Angel on upkeep, puts it into A's hand, and makes A lose 5 life (A at 15)",
+      "summary": "Putting into hand is NOT drawing (bypasses draw triggers/locks) and loses life equal to MV.",
+      "rules": [
+        "503.1a",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dc",
+            "card": "dark_confidant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dark Confidant puts Serra Angel in hand and loses 5 life."
+          },
+          "checkpoint": {
+            "id": "bob-revealed-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 15
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-dark-confidant-upkeep-reveals-serra-angel-loses-5-life-inv",
+          "description": "Putting into hand is NOT drawing (bypasses draw triggers/locks) and loses life equal to MV.",
+          "rules": [
+            "503.1a",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-archivist-of-oghma-triggers-on-opponent-rampant-growth",
+      "name": "Source 1: B's Archivist of Oghma gains B 1 life and draws B 1 card when A searches library with Rampant Growth",
+      "summary": "Whenever an opponent searches their library -> gain 1 life and draw 1.",
+      "rules": [
+        "603.2",
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ao",
+            "card": "archivist_oghma",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rg",
+            "card": "rampant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rg",
+            "description": "A casts Rampant Growth."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "f1",
+            "description": "A searches Forest -> B's Archivist gains 1 life and draws 1!"
+          },
+          "checkpoint": {
+            "id": "archivist-triggered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 21
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-archivist-of-oghma-triggers-on-opponent-rampant-growth-inv",
+          "description": "Whenever an opponent searches their library -> gain 1 life and draw 1.",
+          "rules": [
+            "603.2",
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-faerie-mastermind-draws-when-opponent-casts-divination",
+      "name": "Source 1: B's Faerie Mastermind draws B 1 card when A draws their second card this turn via Divination",
+      "summary": "Triggers on opponent's second card drawn each turn.",
+      "rules": [
+        "121.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fm",
+            "card": "faerie_master",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "la1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "la2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination (draws 1st and 2nd card this turn)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's Faerie Mastermind draws 1 card."
+          },
+          "checkpoint": {
+            "id": "mastermind-drew-1",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-faerie-mastermind-draws-when-opponent-casts-divination-inv",
+          "description": "Triggers on opponent's second card drawn each turn.",
+          "rules": [
+            "121.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-lotho-creates-treasure-and-loses-1-life-on-second-spell",
+      "name": "Source 1: Lotho, Corrupt Shirriff triggers on A's 2nd spell in a turn, costing A 1 life (19) and creating a Treasure token",
+      "summary": "Triggers whenever ANY player casts their second spell each turn.",
+      "rules": [
+        "603.2",
+        "111.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lt",
+            "card": "lotho",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "s1",
+            "target": "B",
+            "description": "A casts 1st Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "No Lotho trigger on 1st spell."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "s2",
+            "target": "B",
+            "description": "A casts 2nd Shock (triggers Lotho!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A loses 1 life (19) and creates 1 Treasure."
+          },
+          "checkpoint": {
+            "id": "lotho-treasure",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-lotho-creates-treasure-and-loses-1-life-on-second-spell-inv",
+          "description": "Triggers whenever ANY player casts their second spell each turn.",
+          "rules": [
+            "603.2",
+            "111.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mangara-the-diplomat-draws-on-opponent-second-spell",
+      "name": "Source 1: B's Mangara, the Diplomat draws B 1 card when opponent A casts a second spell this turn",
+      "summary": "Triggers on opponent's 2nd spell each turn.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mg",
+            "card": "mangara",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "s1",
+            "target": "B",
+            "description": "A casts 1st Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "0 draws for B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "s2",
+            "target": "B",
+            "description": "A casts 2nd Shock."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mangara draws B 1 card."
+          },
+          "checkpoint": {
+            "id": "mangara-drew-1",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mangara-the-diplomat-draws-on-opponent-second-spell-inv",
+          "description": "Triggers on opponent's 2nd spell each turn.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

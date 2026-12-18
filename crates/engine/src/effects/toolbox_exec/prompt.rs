@@ -408,8 +408,12 @@ impl EffectWindow {
                 feasible.push(idx);
                 continue;
             };
-            let is_possible = match branch.instructions.as_slice() {
-                [crate::program::Instruction::ZoneOp(zop)] => {
+            let first_action = branch
+                .instructions
+                .iter()
+                .find(|op| !matches!(op, crate::program::Instruction::BindEnv { .. }));
+            let is_possible = match first_action {
+                Some(crate::program::Instruction::ZoneOp(zop)) => {
                     if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &zop.selection {
                         let min_n = self
                             .resolve_value_expr_with_source(
@@ -422,12 +426,84 @@ impl EffectWindow {
                             .to_usize()
                             .unwrap_or(0);
                         if min_n > 0 {
-                            let candidates = self.eval_object_query_at(
+                            let mut candidates = self.eval_object_query_at(
                                 controller,
                                 Some(entry),
                                 &zop.source,
                                 cursor,
                             )?;
+                            if !candidates.is_empty() {
+                                match &zop.destination {
+                                    crate::toolbox::ZoneDest::Graveyard {
+                                        semantics:
+                                            crate::toolbox::GraveyardSemantics::Discard
+                                            | crate::toolbox::GraveyardSemantics::DiscardCost,
+                                    } => {
+                                        let pre_eval = self.evaluated_characteristics()?;
+                                        let mut filtered = Vec::with_capacity(candidates.len());
+                                        for id in candidates {
+                                            if let Some(owner) = self
+                                                .window
+                                                .cards()
+                                                .get(id)
+                                                .map(crate::object_identity::GameObject::owner)
+                                                && self.opposing_discard_prohibited(
+                                                    &pre_eval, owner, controller,
+                                                )?
+                                            {
+                                                continue;
+                                            }
+                                            filtered.push(id);
+                                        }
+                                        candidates = filtered;
+                                    }
+                                    crate::toolbox::ZoneDest::Graveyard {
+                                        semantics: crate::toolbox::GraveyardSemantics::Sacrifice,
+                                    } => {
+                                        let pre_eval = self.evaluated_characteristics()?;
+                                        let mut filtered = Vec::with_capacity(candidates.len());
+                                        for id in candidates {
+                                            if pre_eval.sacrifice_prohibited(id)
+                                                || self.triggered_ability_prohibits_zone_action(
+                                                    &pre_eval, id, false,
+                                                )
+                                            {
+                                                continue;
+                                            }
+                                            if let Some(obj_ctrl) =
+                                                pre_eval.get(id).and_then(|o| o.controller)
+                                                && self.opposing_sacrifice_prohibited(
+                                                    &pre_eval, obj_ctrl, controller,
+                                                )?
+                                            {
+                                                continue;
+                                            }
+                                            filtered.push(id);
+                                        }
+                                        candidates = filtered;
+                                    }
+                                    crate::toolbox::ZoneDest::Graveyard {
+                                        semantics:
+                                            crate::toolbox::GraveyardSemantics::Destroy { .. },
+                                    } => {
+                                        let pre_eval = self.evaluated_characteristics()?;
+                                        candidates.retain(|&id| {
+                                            !pre_eval.get(id).is_some_and(|c| {
+                                                c.has_keyword(
+                                                    crate::characteristics::KeywordAbility::Indestructible,
+                                                )
+                                                    || c.cant_die
+                                                    || c.controller_effects_cant_affect
+                                                        .get(&controller)
+                                                        .is_some_and(
+                                                            |&(cant_destroy, _, _, _)| cant_destroy,
+                                                        )
+                                            })
+                                        });
+                                    }
+                                    _ => {}
+                                }
+                            }
                             candidates.len() >= min_n
                         } else {
                             true

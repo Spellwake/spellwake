@@ -173,35 +173,41 @@ impl EffectWindow {
             return Err(CheckError::WrongFrame.into());
         }
         match (action, &process.phase) {
-            (ZoneActionKind::CleanupDiscard, CheckPhase::DiscardSelection { domain, required }) => {
+            (
+                ZoneActionKind::CleanupDiscard,
+                CheckPhase::DiscardSelection {
+                    player,
+                    domain,
+                    required,
+                },
+            ) => {
                 let objects = intents.iter().map(|i| i.before).collect::<Vec<_>>();
-                if self.cleanup_hand(self.cleanup_seat()) != *domain
-                    || *required != self.cleanup_discard_count(self.cleanup_seat(), domain.len())?
+                if self.cleanup_hand_for(*player) != *domain
+                    || *required != self.cleanup_discard_count_for(*player, domain.len())?
                     || objects.len() != *required
                     || !valid_subset(&objects, domain)
                 {
                     return Err(CheckError::WrongFrame.into());
                 }
-                if intents.iter().any(|i| {
-                    i.reason
-                        != ZoneReason::Discard {
-                            player: self.cleanup_seat(),
-                        }
-                }) {
+                if intents
+                    .iter()
+                    .any(|i| i.reason != ZoneReason::Discard { player: *player })
+                {
                     return Err(CheckError::WrongFrame.into());
                 }
             }
             (
                 ZoneActionKind::CleanupDiscard,
                 CheckPhase::CleanupMoves {
+                    player,
                     domain,
                     required,
                     selected,
                     ..
                 },
             ) => {
-                if self.cleanup_hand(self.cleanup_seat()) != *domain
-                    || *required != self.cleanup_discard_count(self.cleanup_seat(), domain.len())?
+                if self.cleanup_hand_for(*player) != *domain
+                    || *required != self.cleanup_discard_count_for(*player, domain.len())?
                     || selected.len() != *required
                     || !valid_subset(selected, domain)
                 {
@@ -211,9 +217,7 @@ impl EffectWindow {
                     .iter()
                     .map(|before| ZoneMoveIntent {
                         before: *before,
-                        reason: ZoneReason::Discard {
-                            player: self.cleanup_seat(),
-                        },
+                        reason: ZoneReason::Discard { player: *player },
                     })
                     .collect::<Vec<_>>();
                 if expected != intents {
@@ -419,21 +423,21 @@ impl EffectWindow {
     }
     pub(super) fn authorize_cleanup_moves(
         &self,
+        player: SeatId,
         domain: &[ObjectId],
         required: usize,
         selected: &[ObjectId],
         moves: &CheckMoves,
         process: &CheckProcess,
     ) -> Result<(), EffectError> {
-        if self.cleanup_hand(self.cleanup_seat()) != domain
-            || self.cleanup_discard_count(self.cleanup_seat(), domain.len())? != required
+        if self.cleanup_hand_for(player) != domain
+            || self.cleanup_discard_count_for(player, domain.len())? != required
             || selected.len() != required
             || !valid_subset(selected, domain)
             || !matches!(process.boundary, CheckBoundary::Cleanup(_))
         {
             return Err(CheckError::WrongFrame.into());
         }
-        let player = self.cleanup_seat();
         self.authorize_moves(
             moves,
             selected
@@ -471,12 +475,13 @@ impl EffectWindow {
         let process = self.check_process()?;
         let moves = match &process.phase {
             CheckPhase::CleanupMoves {
+                player,
                 domain,
                 required,
                 selected,
                 moves,
             } => {
-                self.authorize_cleanup_moves(domain, *required, selected, moves, process)?;
+                self.authorize_cleanup_moves(*player, domain, *required, selected, moves, process)?;
                 moves
             }
             CheckPhase::Actions(actions) => {
@@ -545,6 +550,7 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         let process = self.check_process()?.clone();
         let CheckPhase::CleanupMoves {
+            player,
             domain,
             required,
             selected,
@@ -553,11 +559,11 @@ impl EffectWindow {
         else {
             return Err(CheckError::WrongFrame.into());
         };
-        self.authorize_cleanup_moves(domain, *required, selected, moves, &process)?;
+        let player = *player;
+        self.authorize_cleanup_moves(player, domain, *required, selected, moves, &process)?;
         self.verify_check_moves(moves)?;
         let plan = self.zone_move_plan(&moves.objects(), &moves.orders()?, moves.replacements())?;
         let before = self.rules_snapshot(turn)?;
-        let player = self.cleanup_seat();
         let (window, receipts) =
             self.window
                 .record_cleanup_moves(self.window.revision(), player, &plan.application)?;

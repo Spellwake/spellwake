@@ -1076,3 +1076,87 @@ test("wire parity covers discard-special-action, prompt text/artist/categories, 
   });
   expect(validPlayerSnapshot(publicOpponent, facts)).toBe(true);
 });
+
+test("staged shared-team attackers and blockers admit decline only when allowRestart is true", () => {
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const opponent = "00000000-0000-4000-8000-000000000002";
+  const roster = [viewer, opponent];
+  const basis = {
+    gameId: viewer,
+    contextId: opponent,
+    epoch: "0",
+    revision: "9",
+  };
+  const declineCommand = (decision: string) =>
+    playerCommandSchema.parse({
+      requestId: viewer,
+      basis,
+      action: {
+        kind: "choose",
+        decision,
+        response: { kind: "decline" },
+      },
+    });
+  const attackersNoRestart = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-atk-0",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "declare-attackers",
+    deadlineAt: null,
+    domain: {
+      kind: "attackers",
+      choices: [{ attacker: "obj-1", defenders: [{ kind: "seat", seatId: opponent }] }],
+      required: [],
+    },
+  });
+  const attackersWithRestart = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-atk-1",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "declare-attackers",
+    deadlineAt: null,
+    domain: {
+      kind: "attackers",
+      allowRestart: true,
+      choices: [{ attacker: "obj-1", defenders: [{ kind: "seat", seatId: opponent }] }],
+      required: [],
+    },
+  });
+  const blockersNoRestart = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-blk-0",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "declare-blockers",
+    deadlineAt: null,
+    domain: {
+      kind: "blockers",
+      choices: [{ blocker: "obj-2", attackers: ["obj-1"], minimum: "0", maximum: "1" }],
+      required: [],
+    },
+  });
+  const blockersWithRestart = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-blk-1",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "declare-blockers",
+    deadlineAt: null,
+    domain: {
+      kind: "blockers",
+      allowRestart: true,
+      choices: [{ blocker: "obj-2", attackers: ["obj-1"], minimum: "0", maximum: "1" }],
+      required: [],
+    },
+  });
+  expect(validPlayerDecision(attackersNoRestart, basis, viewer, roster)).toBe(true);
+  expect(validPlayerDecision(attackersWithRestart, basis, viewer, roster)).toBe(true);
+  expect(validPlayerDecision(blockersNoRestart, basis, viewer, roster)).toBe(true);
+  expect(validPlayerDecision(blockersWithRestart, basis, viewer, roster)).toBe(true);
+  expect(validPlayerChoice(attackersNoRestart, declineCommand("dec-atk-0"), viewer, roster)).toBe(false);
+  expect(validPlayerChoice(attackersWithRestart, declineCommand("dec-atk-1"), viewer, roster)).toBe(true);
+  expect(validPlayerChoice(blockersNoRestart, declineCommand("dec-blk-0"), viewer, roster)).toBe(false);
+  expect(validPlayerChoice(blockersWithRestart, declineCommand("dec-blk-1"), viewer, roster)).toBe(true);
+});

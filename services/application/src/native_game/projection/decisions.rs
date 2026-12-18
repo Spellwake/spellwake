@@ -1992,6 +1992,11 @@ impl Projection<'_, '_> {
                             .map(|&id| self.app_seat(id))
                             .collect::<Result<_, _>>()?,
                         single_attacker: frame.single_attacker(),
+                        allow_restart: self
+                            .scope
+                            .source
+                            .execution()
+                            .has_staged_team_combat_declarations(),
                         choices,
                         required: frame
                             .required_attacks()
@@ -2068,6 +2073,11 @@ impl Projection<'_, '_> {
                             .then(|| self.app_seat(frame.defending_player()))
                             .transpose()?,
                         single_blocker: frame.single_blocker(),
+                        allow_restart: self
+                            .scope
+                            .source
+                            .execution()
+                            .has_staged_team_combat_declarations(),
                         choices,
                         minimum_if_blocked,
                         required: frame

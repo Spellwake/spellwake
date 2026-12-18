@@ -238,27 +238,36 @@ impl NativeTerminal {
                 .map(|seat| seat.seat_id)
                 .ok_or(NativeCheckpointError::Invalid)
         };
-        let losing_native: std::collections::BTreeSet<_> = conclusion.losing_players().collect();
+        let losing_set: BTreeSet<SeatId> = conclusion.losing_players().collect();
+        let losing_seat_ids = conclusion
+            .losing_players()
+            .map(map)
+            .collect::<Result<Vec<_>, _>>()?;
+        if losing_seat_ids.len() != losing_set.len() {
+            return Err(NativeCheckpointError::Invalid);
+        }
         let (outcome, winner_seat_ids) = match conclusion.outcome() {
             GameOutcome::Winner(winner) => {
-                let winner_seat_id = map(winner)?;
-                let winners: Vec<Uuid> = binding
-                    .seats
-                    .iter()
-                    .filter(|seat| !losing_native.contains(&seat.native_seat))
-                    .map(|seat| seat.seat_id)
-                    .collect();
-                if !winners.contains(&winner_seat_id) {
+                if losing_set.contains(&winner) {
                     return Err(NativeCheckpointError::Invalid);
                 }
-                (Outcome::Win, winners)
+                let lead_winner_seat_id = map(winner)?;
+                // Derive the complete winning side as the complement of `losing_players`
+                // (singleton in Standard FFA; full winning team in 2HG/3HG/Emperor/Archenemy;
+                // full winning faction in Kingdoms).
+                let winner_seat_ids = binding
+                    .seats
+                    .iter()
+                    .filter(|seat| !losing_set.contains(&seat.native_seat))
+                    .map(|seat| seat.seat_id)
+                    .collect::<Vec<_>>();
+                if !winner_seat_ids.contains(&lead_winner_seat_id) {
+                    return Err(NativeCheckpointError::Invalid);
+                }
+                (Outcome::Win, winner_seat_ids)
             }
             GameOutcome::Draw => (Outcome::Draw, vec![]),
         };
-        let losing_seat_ids = losing_native
-            .into_iter()
-            .map(map)
-            .collect::<Result<Vec<_>, _>>()?;
         if winner_seat_ids.len() + losing_seat_ids.len() != binding.seats.len() {
             return Err(NativeCheckpointError::Invalid);
         }

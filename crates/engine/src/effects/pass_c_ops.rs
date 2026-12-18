@@ -1055,6 +1055,26 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        let vote_cast_order = self
+                            .resolution_cursor()
+                            .map(|cur| cur.results.vote_cast_order.clone())
+                            .unwrap_or_default();
+                        let vote_source = self.entry_source_object(Some(entry));
+                        let mut votes_by_voter: BTreeMap<SeatId, Vec<u8>> = BTreeMap::new();
+                        for (choice_idx, voter) in vote_cast_order {
+                            votes_by_voter.entry(voter).or_default().push(choice_idx);
+                        }
+                        for (voter, option_indices) in votes_by_voter {
+                            let chosen_count = option_indices.len();
+                            self.choice_history.push(crate::toolbox::ChoiceRecord {
+                                turn: self.current_turn_number,
+                                chooser: voter,
+                                source: vote_source,
+                                category: crate::toolbox::ChoiceCategory::Vote,
+                                option_indices,
+                                chosen_count,
+                            });
+                        }
                         let before = self.rules_snapshot(None)?;
                         self.emit_from(
                             EventCause::Instruction {

@@ -1272,9 +1272,9 @@ impl GameState {
         self.execution.kingdoms()
     }
 
-    /// Shared-team turn and priority state for Two-Headed Giant, if enabled (CR 810).
+    /// Shared-team turn and priority state derived live from authoritative `StackWindow` state (CR 805 / 810).
     #[must_use]
-    pub fn shared_team_turn(&self) -> Option<&crate::variants::SharedTeamTurnState> {
+    pub fn shared_team_turn(&self) -> Option<crate::variants::SharedTeamTurnState> {
         self.execution.shared_team_turn()
     }
 
@@ -1294,7 +1294,10 @@ impl GameState {
         seed: GameSeed,
         start: TurnStart,
     ) -> Result<NativeCandidate, GameError> {
-        let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
+        let scheduler = TurnScheduler::new(start, skip_first_draw)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
     }
     /// Initialize a scheduled game and run `setup` on the pre-drive state (to attach initial
@@ -1310,7 +1313,10 @@ impl GameState {
     where
         F: FnOnce(&mut Self) -> Result<(), GameError>,
     {
-        let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
+        let scheduler = TurnScheduler::new(start, skip_first_draw)?;
         Self::initialize_boundary_with_setup(
             game,
             context,
@@ -1333,7 +1339,10 @@ impl GameState {
     where
         F: FnOnce(&mut Self) -> Result<(), GameError>,
     {
-        let mut scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
+        let mut scheduler = TurnScheduler::new(start, skip_first_draw)?;
         scheduler.skip_current_step_work();
         Self::initialize_boundary_with_setup(
             game,
@@ -2718,7 +2727,10 @@ impl GameState {
                             | RuleFrame::LibraryTop(_)
                     ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 let mana_actor = match &pending.frame {
@@ -2750,7 +2762,10 @@ impl GameState {
                         | RuleFrame::LibraryTop(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 let mana_actor = match &pending.frame {
@@ -2780,7 +2795,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_mana_activation_for_player(
@@ -2807,7 +2825,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(
@@ -2838,7 +2859,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_mana_activation_with_payment(
@@ -2864,7 +2888,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_hybrid_mana_activation(
@@ -2890,7 +2917,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_mana_activation_with_bundle(
@@ -3094,7 +3124,7 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule = turn.record_land_play(
+                let schedule = turn.record_land_play_for(
                     input.actor,
                     &self.execution.land_play_allowance(input.actor)?,
                 )?;
@@ -3113,7 +3143,7 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule = turn.record_land_play(
+                let schedule = turn.record_land_play_for(
                     input.actor,
                     &self.execution.land_play_allowance(input.actor)?,
                 )?;
@@ -3132,7 +3162,7 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule = turn.record_land_play(
+                let schedule = turn.record_land_play_for(
                     input.actor,
                     &self.execution.land_play_allowance(input.actor)?,
                 )?;
@@ -3902,7 +3932,7 @@ impl GameState {
         let loop_fp = self.execution.fragmented_loop_fingerprint();
         let loop_key = (request.source, request.ability, request.origin.clone());
         if self.execution.window().entries().is_empty()
-            && actor == self.execution.window().active_player()
+            && self.execution.is_active_seat(actor)
             && let Some(prev_idx) =
                 self.fragmented_loop_history
                     .iter()
@@ -3978,7 +4008,7 @@ impl GameState {
         for seat in state.take_resolution_land_plays_consumed() {
             if let Some(turn) = self.turn.as_ref()
                 && let Ok(allowance) = state.land_play_allowance(seat)
-                && let Ok(updated) = turn.record_land_play(seat, &allowance)
+                && let Ok(updated) = turn.record_land_play_for(seat, &allowance)
             {
                 self.turn = Some(updated);
             }
@@ -4003,6 +4033,10 @@ impl GameState {
             } => {
                 facts.check_journal.append(checks);
                 facts.draw_journal.append(draws);
+                facts
+                    .draw_journal
+                    .events
+                    .extend(state.take_inline_replacement_draw_events());
                 facts.damage_journal.append(journal);
                 facts.combat_declarations.extend(declarations);
                 facts.combat_assignments.extend(assignments);
@@ -4123,6 +4157,10 @@ impl GameState {
             } => {
                 facts.check_journal.append(checks);
                 facts.draw_journal.append(draws);
+                facts
+                    .draw_journal
+                    .events
+                    .extend(state.take_inline_replacement_draw_events());
                 facts.damage_journal.append(journal);
                 facts.combat_declarations.extend(declarations);
                 facts.combat_assignments.extend(assignments);
@@ -4174,6 +4212,10 @@ impl GameState {
     ) -> Result<(), GameError> {
         let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        facts
+            .draw_journal
+            .events
+            .extend(state.take_inline_replacement_draw_events());
         let executed_stops = state.take_executed_life_stops();
         if !executed_stops.is_empty() {
             self.mandatory_event_loop
@@ -4488,8 +4530,15 @@ impl GameState {
                         PriorityCompleted::Ordinary
                     };
                     let active_player = self.execution.window().active_player();
+                    let active_team = self.execution.active_team_seats();
+                    // CR 805.8: If an effect causes a player to skip a step or phase, that effect
+                    // applies to that player's team instead in a shared-team-turns game.
                     let effect_skip_draw = turn.position().step == Step::Upkeep
-                        && self.execution.should_skip_step(active_player, Step::Draw)?;
+                        && active_team.iter().try_fold(false, |any_skip, &seat| {
+                            Ok::<bool, crate::effects::EffectError>(
+                                any_skip || self.execution.should_skip_step(seat, Step::Draw)?,
+                            )
+                        })?;
                     let team_first_draw_skip = turn.position().step == Step::Upkeep
                         && self.execution.is_starting_team_first_turn(active_player);
                     let skip_draw = effect_skip_draw || team_first_draw_skip;
@@ -4508,28 +4557,40 @@ impl GameState {
                         completed,
                         skip_draw,
                         reverse_phases,
-                        |candidate| match self.execution.should_skip_step(active_player, candidate)
-                        {
-                            Ok(skip) => {
-                                if skip {
-                                    consumed_skips.push(candidate);
+                        |candidate| {
+                            let mut skip_any = false;
+                            for &seat in &active_team {
+                                match self.execution.should_skip_step(seat, candidate) {
+                                    Ok(skip) => {
+                                        if skip {
+                                            skip_any = true;
+                                        }
+                                    }
+                                    Err(err) => {
+                                        if skip_err.is_none() {
+                                            skip_err = Some(err);
+                                        }
+                                    }
                                 }
-                                skip
                             }
-                            Err(err) => {
-                                if skip_err.is_none() {
-                                    skip_err = Some(err);
-                                }
-                                false
+                            if skip_any {
+                                consumed_skips.push(candidate);
                             }
+                            skip_any
                         },
                     )?;
                     if let Some(err) = skip_err {
                         return Err(err.into());
                     }
                     for skipped in consumed_skips {
-                        self.execution
-                            .consume_skipped_step(active_player, skipped)?;
+                        // CR 805.8 + CR 614.10a: Consume only ONE pending skip effect for the
+                        // skipped step so independent skip effects on teammates are preserved.
+                        for &seat in &active_team {
+                            if self.execution.should_skip_step(seat, skipped)? {
+                                self.execution.consume_skipped_step(seat, skipped)?;
+                                break;
+                            }
+                        }
                     }
                     if matches!(turn.position().step, Step::EndCombat | Step::PostcombatMain)
                         && self.execution.take_additional_combat(turn.position().step)
@@ -4565,9 +4626,7 @@ impl GameState {
                             }
                             WorkCompleted::Untap
                         }
-                        TurnWork::Draw
-                            if self.execution.window().active_participant().is_none() =>
-                        {
+                        TurnWork::Draw if self.execution.active_team_seats().is_empty() => {
                             WorkCompleted::Draw
                         }
                         TurnWork::Draw => {
@@ -4577,16 +4636,24 @@ impl GameState {
                                 .ok_or(GameError::UnexpectedKernelPhase)?
                                 .position();
                             if self.pending_turn_draw_queue.is_none() {
-                                let active_player = self.execution.window().active_player();
+                                let active_team = self.execution.active_team_seats();
                                 let evaluated = self.execution.evaluated_characteristics()?;
                                 let mut queue = std::collections::VecDeque::new();
-                                queue.push_back((active_player, 1));
+                                // CR 805.4d: In shared-team variants, every active teammate draws
+                                // a card during their team's draw step unless individually skipping it.
+                                for &seat in &active_team {
+                                    if self.execution.should_skip_step(seat, Step::Draw)? {
+                                        self.execution.consume_skipped_step(seat, Step::Draw)?;
+                                    } else {
+                                        queue.push_back((seat, 1));
+                                    }
+                                }
                                 for seat in self
                                     .execution
                                     .window()
                                     .apnap_players()
                                     .map_err(EffectError::from)?
-                                    .filter(|seat| *seat != active_player)
+                                    .filter(|seat| !active_team.contains(seat))
                                 {
                                     if self.execution.window().is_active(seat) {
                                         queue.push_back((seat, 1));

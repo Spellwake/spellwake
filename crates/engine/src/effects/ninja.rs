@@ -93,10 +93,17 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         self.put_attacking(object, defender)?;
         if let TargetRef::Object(permanent) = target
-            && let Some(combat) = &mut self.combat
-            && combat.attacker(object).is_some()
+            && self
+                .combat
+                .as_ref()
+                .is_some_and(|c| c.attacker(object).is_some())
         {
-            combat.reselect_defender(object, defender, Some(permanent))?;
+            let evaluated = self.evaluated_characteristics()?;
+            let (perm_ctrl, is_battle) = self.attacked_permanent_meta(&evaluated, permanent);
+            if let Some(combat) = &mut self.combat {
+                combat.reselect_defender(object, defender, Some(permanent))?;
+                combat.set_attacked_permanent_meta(object, perm_ctrl, is_battle);
+            }
         }
         Ok(())
     }

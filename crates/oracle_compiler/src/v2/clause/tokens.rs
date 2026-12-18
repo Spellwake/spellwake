@@ -1272,7 +1272,7 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
                 && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
             {
                 let cond = if ts.eat_word("if") {
-                    opt(ts, crate::v2::condition::parse_condition)
+                    opt(ts, crate::v2::condition::parse_condition_no_comma)
                 } else {
                     None
                 };
@@ -1303,8 +1303,10 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
                 }
             } else if let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list) {
                 if ts.eat_word("if")
-                    && let Ok(cond) =
-                        crate::v2::parser::try_parse(ts, crate::v2::condition::parse_condition)
+                    && let Ok(cond) = crate::v2::parser::try_parse(
+                        ts,
+                        crate::v2::condition::parse_condition_no_comma,
+                    )
                 {
                     exceptions.push(CopyException::AddKeywordsConditional {
                         keywords: kws,

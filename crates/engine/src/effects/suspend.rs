@@ -501,14 +501,38 @@ impl EffectWindow {
         let prospective = evaluated
             .get(card.id())
             .ok_or(EffectError::InconsistentProgram)?;
-        match self
-            .check_split_second(&evaluated)
-            .and_then(|()| self.validate_legendary_spell_cast(card.id(), caster, &evaluated))
-            .and_then(|()| self.check_chosen_name_cast_restriction(prospective, &evaluated))
-        {
+        let program = self
+            .copiable_program(card.id())
+            .ok_or(EffectError::InconsistentProgram)?;
+        let aura_or_equipment = (matches!(
+            program.permanent().and_then(|p| p.attachment),
+            Some(crate::attachment::AttachmentKind::Aura(_))
+        ) && prospective.has_type(CardType::Enchantment))
+            || (prospective.has_type(CardType::Artifact)
+                && program.permanent().and_then(|p| p.attachment)
+                    == Some(crate::attachment::AttachmentKind::Equipment));
+        let cast_program = if card.face_down().is_some() {
+            None
+        } else {
+            Some(program)
+        };
+        match self.check_spell_cast_prohibitions(
+            card.id(),
+            card,
+            caster,
+            program,
+            cast_program,
+            prospective,
+            aura_or_equipment,
+            &evaluated,
+            None,
+        ) {
             Ok(()) => {}
             Err(
-                EffectError::SplitSecond
+                EffectError::CastingFromZoneProhibited
+                | EffectError::SplitSecond
+                | EffectError::OpponentActionProhibited
+                | EffectError::SpellCastLimitReached
                 | EffectError::LegendarySpellPrerequisite
                 | EffectError::ChosenNameProhibitsCasting,
             ) => {
@@ -516,9 +540,6 @@ impl EffectWindow {
             }
             Err(error) => return Err(error),
         }
-        let program = self
-            .copiable_program(card.id())
-            .ok_or(EffectError::InconsistentProgram)?;
         if ability == ExileCastAbility::MatchingHand
             && self.resolution_cursor().is_none_or(|cursor| {
                 cursor
@@ -537,7 +558,7 @@ impl EffectWindow {
             return Ok(None);
         }
         if program.cast_during_own_combat
-            && (caster != self.window.active_player()
+            && (!self.is_active_seat(caster)
                 || self
                     .current_step
                     .is_none_or(|s| s.phase() != crate::turn::Phase::Combat))
@@ -564,7 +585,8 @@ impl EffectWindow {
                 )
         ) && (!self
             .opponents_of(caster)?
-            .contains(&self.window.active_player())
+            .iter()
+            .any(|s| self.is_active_seat(*s))
             || self
                 .current_step
                 .is_none_or(|step| step.phase() != crate::turn::Phase::Combat))

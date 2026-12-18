@@ -5153,6 +5153,13 @@ fn parse_clause_seq(
     ts: &mut TokenStream<'_>,
     inherited_actor: Option<PlayerRef>,
 ) -> PResult<Vec<Effect>> {
+    parse_clause_seq_with_actor(ts, inherited_actor).map(|(effects, _)| effects)
+}
+
+pub(super) fn parse_clause_seq_with_actor(
+    ts: &mut TokenStream<'_>,
+    inherited_actor: Option<PlayerRef>,
+) -> PResult<(Vec<Effect>, Option<PlayerRef>)> {
     let (first_effs, mut active_actor) = parse_single_clause(ts, inherited_actor)?;
     let mut effects = wrap_optional_trailing_if(ts, first_effs);
 
@@ -5241,7 +5248,7 @@ fn parse_clause_seq(
         }
     }
 
-    Ok(effects)
+    Ok((effects, active_actor))
 }
 
 fn wrap_optional_trailing_if(ts: &mut TokenStream<'_>, effs: Vec<Effect>) -> Vec<Effect> {

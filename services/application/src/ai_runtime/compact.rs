@@ -3106,6 +3106,7 @@ mod tests {
                     capped_defenders: vec![],
                     prices: vec![],
                     single_attacker: false,
+                    allow_restart: false,
                     choices: vec![],
                     required: vec![],
                 },
@@ -3116,6 +3117,7 @@ mod tests {
                 PlayerDomain::Blockers {
                     defending_seat_id: None,
                     single_blocker: false,
+                    allow_restart: false,
                     choices: vec![],
                     required: vec![],
                     minimum_if_blocked: vec![],

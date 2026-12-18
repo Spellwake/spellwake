@@ -1,0 +1,1965 @@
+{
+  "schema_version": 1,
+  "id": "mana-and-cost-restrictions/source1-rulings-mana-and-cost-restrictions-part08-wave4",
+  "title": "Wave 4 Scryfall WotC Rulings & Catalog (mana-and-cost-restrictions, Part 08): Clean-Room Paired Verification",
+  "category": "mana-and-cost-restrictions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability whenever they have priority, whenever they are casting a spell or activating an ability that requires a..."
+      },
+      {
+        "rule": "305.6",
+        "summary": "The basic land types are Plains, Island, Swamp, Mountain, and Forest. If an object uses the words “basic land type,” it’s referring to one of these..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 4 Source 1 Scryfall WotC rulings & official catalog clean-room paired verification",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Source 1 & official catalog cards in mana-and-cost-restrictions (part 8)."
+  },
+  "required_capabilities": [
+    "wave4.mana-and-cost-restrictions-rulings-part-08"
+  ],
+  "cards": {
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "c_soured_springs": {
+      "name": "Soured Springs",
+      "oracle_id": "e579edd7-4f6c-4f22-a72f-0a20d7a698a2",
+      "mana_cost": "",
+      "type_line": "Land — Desert",
+      "oracle_text": "This land enters tapped.\nWhen this land enters, it deals 1 damage to target opponent.\n{T}: Add {U} or {B}."
+    },
+    "c_spaghetti_junction": {
+      "name": "Spaghetti Junction",
+      "oracle_id": "5219c41d-c25e-41be-ba16-9933b4bc29aa",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{4}, {T}: Create a 3/2 colorless Vehicle artifact token with crew 1.\nWhenever a Vehicle you control attacks, put a traffic counter on this land.\nWhen this land has eight traffic counters on it, sacrifice it. If you do, create Atlantakul, a legendary 20/20 colorless Eldrazi creature token with annihilator 2."
+    },
+    "c_spatial_anomaly": {
+      "name": "Spatial Anomaly",
+      "oracle_id": "a4f31512-a91c-42e0-9929-5069386c3c71",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{4}{R}, {T}, Sacrifice this land: It deals 2 damage to target creature. Create a tapped Planet land token named New Planet with \"{T}: Add one mana of any color.\""
+    },
+    "c_spawning_bed": {
+      "name": "Spawning Bed",
+      "oracle_id": "49e43de3-460b-4562-aef6-da43bd56debc",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{6}, {T}, Sacrifice this land: Create three 1/1 colorless Eldrazi Scion creature tokens. They have \"Sacrifice this token: Add {C}.\""
+    },
+    "c_spawning_pool": {
+      "name": "Spawning Pool",
+      "oracle_id": "f3bf22cf-0a6f-4fb6-ba82-63ce290308d6",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B}.\n{1}{B}: This land becomes a 1/1 black Skeleton creature with \"{B}: Regenerate this creature\" until end of turn. It's still a land. (If it regenerates, the next time it would be destroyed this turn, instead tap it, remove it from combat, and heal all damage on it.)"
+    },
+    "c_spectacle_summit": {
+      "name": "Spectacle Summit",
+      "oracle_id": "33a4e73d-d93a-4b6f-88ff-cd53f20d178c",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {R}.\n{2}{U}{R}, {T}: Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)"
+    },
+    "c_spectator_seating": {
+      "name": "Spectator Seating",
+      "oracle_id": "cf6d10ed-85c3-48f2-8ba0-2960e03b408b",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped unless you have two or more opponents.\n{T}: Add {R} or {W}."
+    },
+    "c_spire_garden": {
+      "name": "Spire Garden",
+      "oracle_id": "45fe016e-1a09-410c-bbe3-4663ba06c5b7",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped unless you have two or more opponents.\n{T}: Add {R} or {G}."
+    },
+    "c_springjack_pasture": {
+      "name": "Springjack Pasture",
+      "oracle_id": "9eaadbbc-818b-4c21-9d4b-1bba48504d38",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{4}, {T}: Create a 0/1 white Goat creature token.\n{T}, Sacrifice X Goats: Add X mana of any one color. You gain X life."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w4-land-soured-springs-produces-printed-mana",
+      "name": "Soured Springs positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Soured Springs adds {'U': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_soured_springs",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "U",
+            "description": "A taps Soured Springs for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-soured-springs-produces-printed-mana-inv",
+          "description": "Soured Springs taps for {'U': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-soured-springs-blood-moon-becomes-mountain",
+      "name": "Soured Springs control: Blood Moon turns nonbasic Soured Springs into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Soured Springs loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_soured_springs",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Soured Springs for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-soured-springs-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Soured Springs into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spaghetti-junction-produces-printed-mana",
+      "name": "Spaghetti Junction positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spaghetti Junction adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spaghetti_junction",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Spaghetti Junction for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spaghetti-junction-produces-printed-mana-inv",
+          "description": "Spaghetti Junction taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spaghetti-junction-blood-moon-becomes-mountain",
+      "name": "Spaghetti Junction control: Blood Moon turns nonbasic Spaghetti Junction into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spaghetti Junction loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spaghetti_junction",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spaghetti Junction for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spaghetti-junction-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spaghetti Junction into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spatial-anomaly-produces-printed-mana",
+      "name": "Spatial Anomaly positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spatial Anomaly adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spatial_anomaly",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Spatial Anomaly for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spatial-anomaly-produces-printed-mana-inv",
+          "description": "Spatial Anomaly taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spatial-anomaly-blood-moon-becomes-mountain",
+      "name": "Spatial Anomaly control: Blood Moon turns nonbasic Spatial Anomaly into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spatial Anomaly loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spatial_anomaly",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spatial Anomaly for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spatial-anomaly-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spatial Anomaly into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spawning-bed-produces-printed-mana",
+      "name": "Spawning Bed positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spawning Bed adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spawning_bed",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Spawning Bed for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spawning-bed-produces-printed-mana-inv",
+          "description": "Spawning Bed taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spawning-bed-blood-moon-becomes-mountain",
+      "name": "Spawning Bed control: Blood Moon turns nonbasic Spawning Bed into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spawning Bed loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spawning_bed",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spawning Bed for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spawning-bed-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spawning Bed into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spawning-pool-produces-printed-mana",
+      "name": "Spawning Pool positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spawning Pool adds {'B': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spawning_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "B",
+            "description": "A taps Spawning Pool for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spawning-pool-produces-printed-mana-inv",
+          "description": "Spawning Pool taps for {'B': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spawning-pool-blood-moon-becomes-mountain",
+      "name": "Spawning Pool control: Blood Moon turns nonbasic Spawning Pool into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spawning Pool loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spawning_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spawning Pool for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spawning-pool-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spawning Pool into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spectacle-summit-produces-printed-mana",
+      "name": "Spectacle Summit positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spectacle Summit adds {'U': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spectacle_summit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "U",
+            "description": "A taps Spectacle Summit for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spectacle-summit-produces-printed-mana-inv",
+          "description": "Spectacle Summit taps for {'U': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spectacle-summit-blood-moon-becomes-mountain",
+      "name": "Spectacle Summit control: Blood Moon turns nonbasic Spectacle Summit into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spectacle Summit loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spectacle_summit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spectacle Summit for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spectacle-summit-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spectacle Summit into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spectator-seating-produces-printed-mana",
+      "name": "Spectator Seating positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spectator Seating adds {'W': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spectator_seating",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "W",
+            "description": "A taps Spectator Seating for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spectator-seating-produces-printed-mana-inv",
+          "description": "Spectator Seating taps for {'W': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spectator-seating-blood-moon-becomes-mountain",
+      "name": "Spectator Seating control: Blood Moon turns nonbasic Spectator Seating into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spectator Seating loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spectator_seating",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spectator Seating for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spectator-seating-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spectator Seating into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spire-garden-produces-printed-mana",
+      "name": "Spire Garden positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Spire Garden adds {'G': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spire_garden",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "chosen_color": "G",
+            "description": "A taps Spire Garden for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spire-garden-produces-printed-mana-inv",
+          "description": "Spire Garden taps for {'G': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-spire-garden-blood-moon-becomes-mountain",
+      "name": "Spire Garden control: Blood Moon turns nonbasic Spire Garden into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Spire Garden loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_spire_garden",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Spire Garden for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-spire-garden-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Spire Garden into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-springjack-pasture-produces-printed-mana",
+      "name": "Springjack Pasture positive control: nonbasic land produces its printed mana (CR 605.3a)",
+      "summary": "Tapping Springjack Pasture adds {'C': 1} to A's mana pool.",
+      "rules": [
+        "605.3a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_springjack_pasture",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Springjack Pasture for mana."
+          },
+          "checkpoint": {
+            "id": "land-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-springjack-pasture-produces-printed-mana-inv",
+          "description": "Springjack Pasture taps for {'C': 1}.",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-land-springjack-pasture-blood-moon-becomes-mountain",
+      "name": "Springjack Pasture control: Blood Moon turns nonbasic Springjack Pasture into a Mountain tapping for {R} (CR 305.7)",
+      "summary": "Under Blood Moon, Springjack Pasture loses printed abilities and taps only for {R}.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "c_springjack_pasture",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A taps Blood-Mooned Springjack Pasture for {R}."
+          },
+          "checkpoint": {
+            "id": "blood-moon-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lnd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-land-springjack-pasture-blood-moon-becomes-mountain-inv",
+          "description": "Blood Moon converts Springjack Pasture into a Mountain producing {R}.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

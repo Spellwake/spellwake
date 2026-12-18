@@ -15066,6 +15066,18 @@ fn lower_rule_restriction_into_program(
                     v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(step)) => {
                         CastTimingRestriction::DuringStep(lower_step(*step)?)
                     }
+                    v2::ConditionExpr::FilterCheck {
+                        filter,
+                        kind: v2::FilterConditionKind::ManaSpentFrom,
+                        ..
+                    } => {
+                        let Some(trait_kind) =
+                            super::value::extract_mana_source_trait_from_clean_filter(filter)
+                        else {
+                            return Err(LoweringError::Unsupported("v2:static-rule-cant-be-cast"));
+                        };
+                        CastTimingRestriction::SpendOnlyManaFromTrait(trait_kind)
+                    }
                     other => {
                         let rc = lower_resolution_condition(other, ctx)?;
                         if !rc.is_world_evaluable() {
@@ -23311,7 +23323,7 @@ pub(super) fn try_lower_optional_cost_reduction_pair(
         v2::Cost::RemoveCounters {
             kind,
             count: v2::ValueExpr::Var(v2::VarName::X),
-            subject: Some(v2::SubjectRef::Group(filter)),
+            subject: Some(v2::SubjectRef::Group(filter) | v2::SubjectRef::Counted { filter, .. }),
             all: false,
         } if matches!(
             scale_expr,
@@ -23853,6 +23865,17 @@ fn lower_temp_rule_restriction(
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::DamageCantBePrevented,
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::RuleRestrictionKind::DamageCantBePrevented
+            if matches!(subject, Some(v2::SubjectRef::SelfObject)) =>
+        {
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::SourceDamageCantBePrevented,
                     duration,
                 ),
             )));

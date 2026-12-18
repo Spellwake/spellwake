@@ -81,7 +81,9 @@ VALID_ACTION_KINDS = {
     "attempt-illegal-activation",
     "special-action",
     "declare-attackers",
+    "attempt-illegal-attack",
     "declare-blockers",
+    "attempt-illegal-block",
     "assign-combat-damage",
     "choose-replacement-order",
     "pass-priority",
@@ -128,7 +130,53 @@ VALID_ASSERTION_KINDS = {
     "token-stats",
     "sba-not-sacrificed",
     "sba-sacrificed",
+    "player-poison",
+    "player-monarch",
+    "day-night",
+    "emblem-count",
+    "face-down-revealed",
+    "face-down-exile-viewer",
+    "state-unchanged",
 }
+VALID_TABLE_VARIANTS = {
+    "standard_ffa",
+    "two_headed_giant",
+    "three_headed_giant",
+    "emperor",
+    "kingdoms",
+    "archenemy",
+}
+EXCLUDED_CARD_LAYOUTS = {"art_series", "vanguard"}
+ALLOWED_STRUCTURED_CHOICE_KEYS = {
+    "abundance",
+    "alt_cost",
+    "aura_attach",
+    "cascade_cast",
+    "choose_player",
+    "chosen_color",
+    "copy_donor",
+    "copy_targets",
+    "damage_source",
+    "discard",
+    "exile",
+    "knowledge_pool_cast",
+    "madness_cast",
+    "objects",
+    "pile_choice",
+    "pile_split",
+    "pile_splitter",
+    "proliferate",
+    "rebound_cast",
+    "return_commander",
+    "shock_pay_life",
+    "show_and_tell",
+    "suspend_cast",
+    "team_life_recipient",
+    "sylvan_draw",
+    "target",
+    "trigger_target",
+}
+VALID_DAY_NIGHT_STATES = {"DAY", "NIGHT", "NEITHER"}
 VALID_SUITE_CATEGORIES = {"core-engine", "service-domain", "client-ui"}
 VALID_READINESS_STAGES = {
     "active",
@@ -307,6 +355,80 @@ def validate_benchmark_spec(
     if data.get("schema_version") != 1:
         errors.append(f"{label}: schema_version must be 1")
 
+    strict_mode = False
+    if "strict_mode" in data:
+        if data["strict_mode"] is not True:
+            errors.append(
+                f"{label}: strict_mode must be true when present (omit only for legacy packs)"
+            )
+        else:
+            strict_mode = True
+    strict_only_assertions = {
+        "player-poison",
+        "player-monarch",
+        "day-night",
+        "emblem-count",
+        "face-down-revealed",
+        "face-down-exile-viewer",
+        "state-unchanged",
+    }
+    if not strict_mode and isinstance(data.get("cases"), list):
+        for c in data["cases"]:
+            if not isinstance(c, dict):
+                continue
+            init_c = c.get("initial_state")
+            if isinstance(init_c, dict) and (
+                any(
+                    k in init_c
+                    for k in (
+                        "variant",
+                        "table_variant",
+                        "range_of_influence",
+                        "teams",
+                        "emperor",
+                        "commander_format",
+                    )
+                )
+                or (
+                    isinstance(init_c.get("players"), list)
+                    and any(
+                        isinstance(p, dict) and ("team" in p or "speed" in p)
+                        for p in init_c["players"]
+                    )
+                )
+            ):
+                errors.append(
+                    f"{label}: multiplayer/variant/strict initial_state fields require explicit strict_mode: true"
+                )
+                break
+            steps_c = c.get("steps")
+            if isinstance(steps_c, list):
+                uses_strict_feature = False
+                for st in steps_c:
+                    if not isinstance(st, dict):
+                        continue
+                    act_c = st.get("action")
+                    if (
+                        isinstance(act_c, dict)
+                        and isinstance(act_c.get("choices"), dict)
+                        and (set(act_c["choices"].keys()) & ALLOWED_STRUCTURED_CHOICE_KEYS)
+                    ):
+                        uses_strict_feature = True
+                        break
+                    cp_c = st.get("checkpoint")
+                    if isinstance(cp_c, dict) and isinstance(cp_c.get("assertions"), list):
+                        if any(
+                            isinstance(a, dict) and a.get("kind") in strict_only_assertions
+                            for a in cp_c["assertions"]
+                        ):
+                            uses_strict_feature = True
+                            break
+                if uses_strict_feature:
+                    errors.append(
+                        f"{label}: structured choices or v1.1 strict assertions require explicit strict_mode: true"
+                    )
+                    break
+
     expected_category = path.parent.name
     expected_stem = path.name.removesuffix(".benchmark.json")
     expected_id = f"{expected_category}/{expected_stem}"
@@ -359,6 +481,7 @@ def validate_benchmark_spec(
         )
 
     rules_ed = data.get("rules_edition")
+    cited_rule_set: set[str] = set()
     if not isinstance(rules_ed, dict):
         errors.append(f"{label}: rules_edition must be an object")
     else:
@@ -376,6 +499,8 @@ def validate_benchmark_spec(
                     continue
                 if not isinstance(entry.get("rule"), str) or not RULE_RE.match(entry["rule"]):
                     errors.append(f"{label}: cited_rules[{i}].rule is invalid: {entry.get('rule')!r}")
+                else:
+                    cited_rule_set.add(entry["rule"])
                 if not isinstance(entry.get("summary"), str) or len(entry["summary"].strip()) < 5:
                     errors.append(f"{label}: cited_rules[{i}].summary must be non-empty")
 
@@ -416,12 +541,20 @@ def validate_benchmark_spec(
                 continue
             if not isinstance(card.get("name"), str) or not card["name"].strip():
                 errors.append(f"{label}: cards.{alias}.name must be non-empty")
-            oid = card.get("oracle_id")
-            if oid is not None and (not isinstance(oid, str) or not UUID_RE.match(oid)):
-                errors.append(f"{label}: cards.{alias}.oracle_id must be a valid UUID or null")
+            if "oracle_id" not in card:
+                errors.append(f"{label}: cards.{alias} missing required 'oracle_id' field (UUID string or null)")
+            else:
+                oid = card.get("oracle_id")
+                if oid is not None and (not isinstance(oid, str) or not UUID_RE.match(oid)):
+                    errors.append(f"{label}: cards.{alias}.oracle_id must be a valid UUID or null")
             for req in ("mana_cost", "type_line", "oracle_text"):
                 if not isinstance(card.get(req), str):
                     errors.append(f"{label}: cards.{alias}.{req} must be a string")
+            layout = card.get("layout")
+            if layout is not None and (not isinstance(layout, str) or layout in EXCLUDED_CARD_LAYOUTS):
+                errors.append(f"{label}: cards.{alias}.layout is excluded by catalogue policy: {layout!r}")
+            if isinstance(card.get("type_line"), str) and not card["type_line"].strip():
+                errors.append(f"{label}: cards.{alias}.type_line must be non-empty")
 
     cases = data.get("cases")
     if not isinstance(cases, list) or not cases:
@@ -429,6 +562,7 @@ def validate_benchmark_spec(
         return errors
 
     seen_case_ids: set[str] = set()
+    used_cards: set[str] = set()
     for idx, case in enumerate(cases):
         prefix = f"{label}: cases[{idx}]"
         if not isinstance(case, dict):
@@ -453,9 +587,12 @@ def validate_benchmark_spec(
             for r in case_rules:
                 if not isinstance(r, str) or not RULE_RE.match(r):
                     errors.append(f"{prefix}.rules contains invalid rule citation {r!r}")
+                elif strict_mode and r not in cited_rule_set:
+                    errors.append(f"{prefix}.rules cites rule {r!r} not in rules_edition.cited_rules")
 
         init = case.get("initial_state")
         player_ids: set[str] = set()
+        seen_obj_aliases: set[str] = set()
         if not isinstance(init, dict):
             errors.append(f"{prefix}.initial_state must be an object")
         else:
@@ -471,6 +608,23 @@ def validate_benchmark_spec(
                     if isinstance(p, dict) and (isinstance(p.get("life"), bool) or not isinstance(p.get("life"), int)):
                         errors.append(f"{prefix}.initial_state.players life must be an integer")
 
+            table_variant = init.get("table_variant")
+            if table_variant is not None and (
+                not isinstance(table_variant, str) or table_variant not in VALID_TABLE_VARIANTS
+            ):
+                errors.append(f"{prefix}.initial_state.table_variant is invalid: {table_variant!r}")
+            teams = init.get("teams")
+            if teams is not None:
+                if not isinstance(teams, dict) or set(teams.keys()) != player_ids:
+                    errors.append(f"{prefix}.initial_state.teams must map every declared player")
+                else:
+                    for tp, tid in teams.items():
+                        if isinstance(tid, bool) or not isinstance(tid, int) or not (0 <= tid <= 255):
+                            errors.append(f"{prefix}.initial_state.teams[{tp!r}] must be u8 (0..=255), got {tid!r}")
+            roi = init.get("range_of_influence")
+            if roi is not None and (isinstance(roi, bool) or not isinstance(roi, int) or not (1 <= roi <= 255)):
+                errors.append(f"{prefix}.initial_state.range_of_influence must be 1..=255, got {roi!r}")
+
             if init.get("active_player") not in player_ids:
                 errors.append(f"{prefix}.initial_state.active_player must reference a declared player")
             turn_num = init.get("turn_number")
@@ -483,7 +637,6 @@ def validate_benchmark_spec(
             if not isinstance(objs, list) or not objs:
                 errors.append(f"{prefix}.initial_state.objects must be a non-empty list")
             else:
-                seen_obj_aliases: set[str] = set()
                 for o_idx, obj in enumerate(objs):
                     if not isinstance(obj, dict):
                         errors.append(f"{prefix}.initial_state.objects[{o_idx}] must be an object")
@@ -499,6 +652,8 @@ def validate_benchmark_spec(
                         errors.append(
                             f"{prefix}.initial_state.objects[{o_idx}].card {obj.get('card')!r} not in cards"
                         )
+                    else:
+                        used_cards.add(obj["card"])
                     if obj.get("owner") not in player_ids:
                         errors.append(f"{prefix}.initial_state.objects[{o_idx}].owner not in players")
                     if obj.get("controller") not in player_ids:
@@ -534,6 +689,262 @@ def validate_benchmark_spec(
                         )
                     if not isinstance(action.get("description"), str) or len(action["description"].strip()) < 4:
                         errors.append(f"{prefix}.steps[{s_idx - 1}].action.description must be non-empty")
+                    if strict_mode:
+                        if "x" in action:
+                            errors.append(f"{prefix}.steps[{s_idx - 1}].action uses 'x' instead of 'x_value'")
+                        if action.get("kind") == "attempt-illegal-attack":
+                            has_att_list_key = "attackers" in action
+                            atts = action.get("attackers")
+                            has_source = (
+                                isinstance(action.get("source"), str)
+                                and action["source"] in seen_obj_aliases
+                            )
+                            valid_att_tgts = player_ids | seen_obj_aliases
+                            has_atts = isinstance(atts, list) and len(atts) > 0 and all(
+                                isinstance(a, dict)
+                                and isinstance(a.get("attacker"), str)
+                                and a["attacker"] in seen_obj_aliases
+                                and (
+                                    "target" not in a
+                                    or (isinstance(a["target"], str) and a["target"] in valid_att_tgts)
+                                )
+                                for a in atts
+                            )
+                            if (has_att_list_key and not has_atts) or (not has_att_list_key and not has_source):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action attempt-illegal-attack requires non-empty attackers objects or source referencing declared object aliases"
+                                )
+                        if "replicate" in action:
+                            rep = action["replicate"]
+                            if isinstance(rep, bool) or not isinstance(rep, int) or not (1 <= rep <= (2**63 - 1)):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.replicate must be an integer in [1, 2^63-1], got {rep!r}"
+                                )
+                        if "improvise" in action:
+                            imp = action["improvise"]
+                            if (
+                                not isinstance(imp, list)
+                                or not imp
+                                or not all(isinstance(x, str) and x in seen_obj_aliases for x in imp)
+                            ):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.improvise must be a non-empty list of declared object aliases"
+                                )
+                        for res_key in (
+                            "discard",
+                            "exile",
+                            "harmonize_tap",
+                            "web_slinging_return",
+                            "sneak_return",
+                            "behold_object",
+                            "bounce",
+                        ):
+                            if res_key in action:
+                                rv = action[res_key]
+                                if not isinstance(rv, str) or rv not in seen_obj_aliases:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.{res_key} {rv!r} must reference a declared object alias"
+                                    )
+                        for res_key in ("sacrifice", "teamwork_tap"):
+                            if res_key in action:
+                                rv = action[res_key]
+                                ok_res = (isinstance(rv, str) and rv in seen_obj_aliases) or (
+                                    isinstance(rv, list)
+                                    and len(rv) > 0
+                                    and all(isinstance(x, str) and x in seen_obj_aliases for x in rv)
+                                )
+                                if not ok_res:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.{res_key} {rv!r} must reference declared object alias(es)"
+                                    )
+                        if "delve" in action:
+                            dv = action["delve"]
+                            if not isinstance(dv, list) or not all(
+                                isinstance(x, str) and x in seen_obj_aliases for x in dv
+                            ):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.delve must reference declared object aliases"
+                                )
+                        if action.get("kind") in (
+                            "declare-attackers",
+                            "attempt-illegal-attack",
+                        ) and "target" in action:
+                            att_tgt = action["target"]
+                            valid_att_tgts = player_ids | seen_obj_aliases
+                            if not isinstance(att_tgt, str) or att_tgt not in valid_att_tgts:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.target {att_tgt!r} must reference a declared player or object alias"
+                                )
+                        if action.get("kind") in (
+                            "cast-spell",
+                            "attempt-illegal-cast",
+                            "activate-ability",
+                            "attempt-illegal-activation",
+                        ):
+                            valid_tgts = seen_obj_aliases | player_ids | {"top-of-stack"}
+                            if "target" in action:
+                                tgt_v = action["target"]
+                                if not isinstance(tgt_v, str) or tgt_v not in valid_tgts:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.target {tgt_v!r} must reference a declared player or object alias"
+                                    )
+                            if "targets" in action:
+                                tgts_v = action["targets"]
+                                if not isinstance(tgts_v, list) or not all(
+                                    isinstance(x, str) and x in valid_tgts for x in tgts_v
+                                ):
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.targets must reference declared player or object aliases"
+                                    )
+                        if action.get("kind") == "attempt-illegal-block":
+                            has_block_list_key = "blockers" in action or "blocks" in action
+                            blks = action.get("blockers") if "blockers" in action else action.get("blocks")
+                            has_pair = (
+                                isinstance(action.get("source"), str)
+                                and action["source"] in seen_obj_aliases
+                                and isinstance(action.get("target"), str)
+                                and action["target"] in seen_obj_aliases
+                            )
+                            has_blks = isinstance(blks, list) and len(blks) > 0 and all(
+                                isinstance(b, dict)
+                                and isinstance(b.get("blocker"), str)
+                                and b["blocker"] in seen_obj_aliases
+                                and isinstance(b.get("attacker"), str)
+                                and b["attacker"] in seen_obj_aliases
+                                for b in blks
+                            )
+                            if (has_block_list_key and not has_blks) or (not has_block_list_key and not has_pair):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action attempt-illegal-block requires non-empty blockers or source/target referencing declared object aliases"
+                                )
+                        if "loyalty" in action:
+                            loy = action["loyalty"]
+                            loy_ok = False
+                            if not isinstance(loy, bool):
+                                if isinstance(loy, int):
+                                    loy_ok = -(2**31) <= loy <= (2**31 - 1)
+                                elif isinstance(loy, str) and re.match(r"^[+-]?[0-9]+$", loy.strip()):
+                                    parsed_loy = int(loy.strip())
+                                    loy_ok = -(2**31) <= parsed_loy <= (2**31 - 1)
+                            if not loy_ok:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.loyalty must be a 32-bit integer or signed integer string, got {loy!r}"
+                                )
+                        if "chosen_color" in action:
+                            cc = action["chosen_color"]
+                            if not isinstance(cc, str) or cc.strip().upper() not in {
+                                "W", "U", "B", "R", "G", "WHITE", "BLUE", "BLACK", "RED", "GREEN"
+                            }:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.chosen_color must be a valid color symbol/name, got {cc!r}"
+                                )
+                        if "chosen_type" in action:
+                            ct = action["chosen_type"]
+                            if not isinstance(ct, str) or not ct.strip():
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.chosen_type must be a non-empty string, got {ct!r}"
+                                )
+                        choices = action.get("choices")
+                        if isinstance(choices, dict):
+                            unknown_ch = set(choices.keys()) - ALLOWED_STRUCTURED_CHOICE_KEYS
+                            if unknown_ch:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.choices has unrecognized keys {sorted(unknown_ch)}"
+                                )
+                            if "objects" in choices:
+                                objs = choices["objects"]
+                                if isinstance(objs, str):
+                                    obj_list = [objs]
+                                elif isinstance(objs, list) and objs and all(isinstance(x, str) for x in objs):
+                                    obj_list = objs
+                                else:
+                                    obj_list = None
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.choices.objects must be a non-empty string or list of alias strings"
+                                    )
+                                if obj_list is not None:
+                                    for alias in obj_list:
+                                        if alias not in seen_obj_aliases:
+                                            errors.append(
+                                                f"{prefix}.steps[{s_idx - 1}].action.choices.objects references unknown object alias {alias!r}"
+                                            )
+                            if "pile_split" in choices:
+                                ps = choices["pile_split"]
+                                if (
+                                    not isinstance(ps, list)
+                                    or len(ps) != 2
+                                    or not all(isinstance(pile, list) and all(isinstance(x, str) for x in pile) for pile in ps)
+                                ):
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.choices.pile_split must be a 2-element list of alias lists"
+                                    )
+                                else:
+                                    seen_ps: set[str] = set()
+                                    for p_idx, pile in enumerate(ps):
+                                        for alias in pile:
+                                            if alias not in seen_obj_aliases:
+                                                errors.append(
+                                                    f"{prefix}.steps[{s_idx - 1}].action.choices.pile_split[{p_idx}] references unknown object alias {alias!r}"
+                                                )
+                                            elif alias in seen_ps:
+                                                errors.append(
+                                                    f"{prefix}.steps[{s_idx - 1}].action.choices.pile_split duplicates alias {alias!r}"
+                                                )
+                                            else:
+                                                seen_ps.add(alias)
+                            if "copy_targets" in choices:
+                                ct = choices["copy_targets"]
+                                if not isinstance(ct, dict) or not ct:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.choices.copy_targets must be a non-empty player->target map"
+                                    )
+                                else:
+                                    for k_seat, v_tgt in ct.items():
+                                        if not isinstance(k_seat, str) or k_seat not in player_ids:
+                                            errors.append(
+                                                f"{prefix}.steps[{s_idx - 1}].action.choices.copy_targets key {k_seat!r} must be a declared player"
+                                            )
+                                        if not isinstance(v_tgt, str) or (
+                                            v_tgt not in player_ids and v_tgt not in seen_obj_aliases
+                                        ):
+                                            errors.append(
+                                                f"{prefix}.steps[{s_idx - 1}].action.choices.copy_targets[{k_seat!r}] target {v_tgt!r} must be a declared player or object alias"
+                                            )
+                            if "pile_choice" in choices:
+                                pc = choices["pile_choice"]
+                                if isinstance(pc, bool) or not isinstance(pc, int) or pc not in (1, 2):
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.choices.pile_choice must be 1 or 2"
+                                    )
+                            if "pile_splitter" in choices:
+                                if not isinstance(choices["pile_splitter"], str) or choices["pile_splitter"] not in player_ids:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.choices.pile_splitter must be a declared player"
+                                    )
+                        attackers = action.get("attackers")
+                        if isinstance(attackers, list):
+                            valid_att_tgts = player_ids | seen_obj_aliases
+                            for atk in attackers:
+                                if isinstance(atk, dict):
+                                    if "defender" in atk or "target" not in atk:
+                                        errors.append(
+                                            f"{prefix}.steps[{s_idx - 1}].action.attackers must use 'target', not 'defender'"
+                                        )
+                                    elif not isinstance(atk["target"], str) or atk["target"] not in valid_att_tgts:
+                                        errors.append(
+                                            f"{prefix}.steps[{s_idx - 1}].action.attackers target {atk['target']!r} must reference a declared player or object alias"
+                                        )
+
+                if "bind_new_token" in step:
+                    bt = step["bind_new_token"]
+                    if not isinstance(bt, str) or not bt.strip():
+                        errors.append(f"{prefix}.steps[{s_idx - 1}].bind_new_token must be a non-empty string")
+                    elif bt in seen_obj_aliases or bt in player_ids:
+                        errors.append(
+                            f"{prefix}.steps[{s_idx - 1}].bind_new_token {bt!r} collides with an existing alias"
+                        )
+                    else:
+                        seen_obj_aliases.add(bt)
 
                 checkpoint = step.get("checkpoint")
                 if checkpoint is not None:
@@ -556,6 +967,64 @@ def validate_benchmark_spec(
                                     errors.append(
                                         f"{prefix}.steps[{s_idx - 1}].checkpoint.assertions[{a_idx}].kind is invalid"
                                     )
+                                    continue
+                                a_kind = assertion["kind"]
+                                a_prefix = f"{prefix}.steps[{s_idx - 1}].checkpoint.assertions[{a_idx}]"
+                                if a_kind == "game-result":
+                                    has_w_key = "winner" in assertion
+                                    has_r_key = "result" in assertion
+                                    has_w = isinstance(assertion.get("winner"), str) and assertion["winner"] in player_ids
+                                    res = assertion.get("result")
+                                    has_r = isinstance(res, str) and (
+                                        res in ("draw", "ongoing", "none")
+                                        or (res.endswith("-wins") and res[:-5] in player_ids)
+                                    )
+                                    if "draw" in assertion or (has_w_key and has_r_key) or not (has_w or has_r):
+                                        errors.append(f"{a_prefix}: invalid game-result assertion {assertion!r}")
+                                elif a_kind == "player-monarch":
+                                    if "player" not in assertion or (
+                                        assertion["player"] is not None
+                                        and (not isinstance(assertion["player"], str) or assertion["player"] not in player_ids)
+                                    ):
+                                        errors.append(f"{a_prefix}: player-monarch requires declared player or null 'player'")
+                                elif a_kind == "player-poison":
+                                    pl = assertion.get("player")
+                                    cnt = assertion.get("counters", assertion.get("expected"))
+                                    if not isinstance(pl, str) or pl not in player_ids:
+                                        errors.append(f"{a_prefix}: player-poison requires declared 'player'")
+                                    if isinstance(cnt, bool) or not isinstance(cnt, int) or cnt < 0:
+                                        errors.append(f"{a_prefix}: player-poison requires non-negative integer 'counters'")
+                                elif a_kind == "day-night":
+                                    st_val = assertion.get("state", assertion.get("expected"))
+                                    if not isinstance(st_val, str) or st_val.upper() not in VALID_DAY_NIGHT_STATES:
+                                        errors.append(f"{a_prefix}: day-night requires state in {sorted(VALID_DAY_NIGHT_STATES)}")
+                                elif a_kind == "emblem-count":
+                                    pl = assertion.get("player")
+                                    cnt = assertion.get("count", assertion.get("expected"))
+                                    if not isinstance(pl, str) or pl not in player_ids:
+                                        errors.append(f"{a_prefix}: emblem-count requires declared 'player'")
+                                    if isinstance(cnt, bool) or not isinstance(cnt, int) or cnt < 0:
+                                        errors.append(f"{a_prefix}: emblem-count requires non-negative integer 'count'")
+                                elif a_kind == "face-down-revealed":
+                                    ob = assertion.get("object")
+                                    rev = assertion.get("revealed")
+                                    if not isinstance(ob, str) or ob not in seen_obj_aliases:
+                                        errors.append(f"{a_prefix}: face-down-revealed requires declared 'object'")
+                                    if not isinstance(rev, bool):
+                                        errors.append(f"{a_prefix}: face-down-revealed requires boolean 'revealed'")
+                                elif a_kind == "face-down-exile-viewer":
+                                    ob = assertion.get("object")
+                                    vw = assertion.get("viewer")
+                                    if not isinstance(ob, str) or ob not in seen_obj_aliases:
+                                        errors.append(f"{a_prefix}: face-down-exile-viewer requires declared 'object'")
+                                    if "viewer" not in assertion or (
+                                        vw is not None and (not isinstance(vw, str) or vw not in player_ids)
+                                    ):
+                                        errors.append(f"{a_prefix}: face-down-exile-viewer requires declared player or null 'viewer'")
+                                elif a_kind == "state-unchanged":
+                                    extra_keys = set(assertion.keys()) - {"kind"}
+                                    if extra_keys:
+                                        errors.append(f"{a_prefix}: state-unchanged takes no extra operands: {sorted(extra_keys)}")
             if not checkpoint_ids:
                 errors.append(f"{prefix}: every case must define at least one checkpoint")
 
@@ -580,8 +1049,19 @@ def validate_benchmark_spec(
                     isinstance(r, str) and RULE_RE.match(r) for r in inv_rules
                 ):
                     errors.append(f"{prefix}.invariants[{inv_idx}].rules must list valid CR numbers")
+                elif strict_mode:
+                    for r in inv_rules:
+                        if r not in cited_rule_set:
+                            errors.append(
+                                f"{prefix}.invariants[{inv_idx}].rules cites rule {r!r} not in rules_edition.cited_rules"
+                            )
                 if not isinstance(inv.get("description"), str) or len(inv["description"].strip()) < 8:
                     errors.append(f"{prefix}.invariants[{inv_idx}].description must be non-empty")
+
+    if strict_mode and card_aliases:
+        unused_cards = sorted(card_aliases - used_cards)
+        if unused_cards:
+            errors.append(f"{label}: unused card definitions: {unused_cards}")
 
     return errors
 
@@ -608,6 +1088,8 @@ def evaluate_benchmarks(
     category: str | None = None,
     check_registry: bool = True,
     run_card_cases: bool = False,
+    run_declarative: bool = False,
+    include_case_ids: bool = True,
 ) -> dict[str, Any]:
     """Validate registry + benchmark specs and compute an honest scorecard."""
     validation_errors: list[str] = []
@@ -657,24 +1139,24 @@ def evaluate_benchmarks(
         except ValueError:
             rel_path = path.as_posix()
 
-        entries.append(
-            {
-                "id": bench_id,
-                "title": data.get("title", ""),
-                "category": cat,
-                "path": rel_path,
-                "executionStatus": exec_status,
-                "reviewStatus": data.get("review_status", "draft"),
-                "caseCount": case_count,
-                "cases": [c.get("id", "") for c in case_list if isinstance(c, dict)],
-                "requiredCapabilities": caps,
-                "valid": len(spec_errors) == 0,
-                "errors": spec_errors,
-            }
-        )
+        entry: dict[str, Any] = {
+            "id": bench_id,
+            "title": data.get("title", ""),
+            "category": cat,
+            "path": rel_path,
+            "executionStatus": exec_status,
+            "reviewStatus": data.get("review_status", "draft"),
+            "caseCount": case_count,
+            "requiredCapabilities": caps,
+            "valid": len(spec_errors) == 0,
+            "errors": spec_errors,
+        }
+        if include_case_ids:
+            entry["cases"] = [c.get("id", "") for c in case_list if isinstance(c, dict)]
+        entries.append(entry)
 
     if (
-        run_card_cases
+        run_declarative
         and (repo_root / "Cargo.toml").is_file()
         and any(e["executionStatus"] == "passing" for e in entries)
     ):
@@ -734,17 +1216,20 @@ def evaluate_benchmarks(
             status_counts[status] += 1
             case_status_counts[status] += 1
             category_counts[native.CATEGORY] += 1
-            entries.append({
+            native_entry: dict[str, Any] = {
                 "id": bench_id,
                 "title": f"{case['card']} - {case['scenario']}",
                 "category": native.CATEGORY,
                 "path": (folder / "gameplay.rs").relative_to(repo_root).as_posix()
                         if folder.is_relative_to(repo_root) else str(folder / "gameplay.rs"),
-                "caseCount": 1, "cases": [test], "reviewStatus": "draft",
+                "caseCount": 1, "reviewStatus": "draft",
                 "requiredCapabilities": [], "valid": True, "errors": [],
                 "card": case["card"], "scenario": case["scenario"], "source": case["source"],
                 "oracleId": case["oracle_id"], **result,
-            })
+            }
+            if include_case_ids:
+                native_entry["cases"] = [test]
+            entries.append(native_entry)
 
     total_benchmarks = len(entries)
     total_cases = sum(e["caseCount"] for e in entries)
@@ -809,6 +1294,30 @@ def evaluate_benchmarks(
     }
 
 
+def compact_report_for_stdout(report: dict[str, Any]) -> dict[str, Any]:
+    """Return a compact benchmark summary suitable for stdout logs at 10k-35k+ scale.
+
+    Omits per-pack entry/case-ID dumps while preserving full summary counts, badges,
+    validation errors, and any failing or invalid benchmark entries.
+    """
+    benchmarks = report.get("benchmarks")
+    failing_or_invalid = (
+        [
+            {k: v for k, v in entry.items() if k != "cases"}
+            for entry in benchmarks
+            if isinstance(entry, dict)
+            and (not entry.get("valid", True) or entry.get("executionStatus") == "failing")
+        ]
+        if isinstance(benchmarks, list)
+        else []
+    )
+    compact = {k: v for k, v in report.items() if k != "benchmarks"}
+    compact["benchmarkEntryCount"] = len(benchmarks) if isinstance(benchmarks, list) else 0
+    if failing_or_invalid:
+        compact["failingOrInvalidBenchmarks"] = failing_or_invalid
+    return compact
+
+
 def write_benchmark_badge(report: dict[str, Any], badges_dir: Path) -> dict[str, Any]:
     """Write rules-engine-benchmarks.svg and rules-engine-benchmarks.json."""
     b = report["badge"]
@@ -871,9 +1380,20 @@ def main() -> int:
         help="Optional directory to write rules-engine-benchmarks.svg and .json.",
     )
     parser.add_argument("--run-card-cases", action="store_true", help="Execute reported-card regressions against the Rust engine.")
+    parser.add_argument("--run-declarative", action="store_true", help="Execute passing declarative benchmarks against the Rust engine.")
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Omit per-case ID lists and full passing entry arrays from stdout JSON.",
+    )
     args = parser.parse_args()
 
-    report = evaluate_benchmarks(category=args.category, run_card_cases=args.run_card_cases)
+    report = evaluate_benchmarks(
+        category=args.category,
+        run_card_cases=args.run_card_cases,
+        run_declarative=args.run_declarative,
+        include_case_ids=not args.compact,
+    )
     if args.output is not None:
         badge_svg.write_atomic_json(args.output, report)
     if args.badges_dir is not None:
@@ -882,7 +1402,8 @@ def main() -> int:
     if args.list:
         _print_table(report)
     else:
-        print(json.dumps(report, indent=2))
+        stdout_payload = compact_report_for_stdout(report) if args.compact else report
+        print(json.dumps(stdout_payload, indent=2))
 
     return 0 if report["status"] != "failing" else 1
 

@@ -36,14 +36,14 @@ pub(crate) fn validate_land_timing(
     flash: bool,
 ) -> Result<(), TimingError> {
     match window.phase() {
-        WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == actor => {}
+        WindowPhase::Priority(PriorityPhase::Ready { .. }) if window.has_priority(actor) => {}
         WindowPhase::Priority(PriorityPhase::Ready { .. }) => {
             return Err(TimingError::NotPriorityHolder);
         }
         _ => return Err(TimingError::PriorityRequired),
     }
     let turn = turn.ok_or(TimingError::TurnRequired)?;
-    if !window.is_active(actor) {
+    if !window.is_active_seat(actor) {
         return Err(TimingError::NotActivePlayer);
     }
     if flash && turn.stage() == TurnStage::Priority {

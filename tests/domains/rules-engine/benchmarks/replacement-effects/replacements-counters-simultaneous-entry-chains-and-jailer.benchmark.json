@@ -1,0 +1,1555 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/replacements-counters-simultaneous-entry-chains-and-jailer",
+  "title": "CR 614/616 Replacements: Shield (Destroy vs Sacrifice Control), Finality, Stun, Simultaneous Dark Depths + Blood Moon/Solemnity, Essence of the Wild, Yixlid Jailer, Orb of Dreams, Ashiok, Chains, Sylvan+Abundance, Wheel",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "122.1c",
+        "summary": "Shield counter replaces destruction/damage but does NOT prevent sacrifice."
+      },
+      {
+        "rule": "122.1d",
+        "summary": "Stun counter replaces untapping during untap step."
+      },
+      {
+        "rule": "122.1h",
+        "summary": "Finality counter exiles dying permanent instead of putting it into graveyard."
+      },
+      {
+        "rule": "614.5",
+        "summary": "Chains of Mephistopheles modifies each non-first draw once: discard then draw, or mill 1 if hand is empty."
+      },
+      {
+        "rule": "614.6",
+        "summary": "Replacement effects replace events completely (Ashiok shockland exile, Abundance negating Sylvan Library draw count, Wheel bottom-of-library)."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Simultaneous entry & graveyard-to-battlefield replacements inspect battlefield state prior to entry (Dark Depths, Yixlid Jailer, Orb of Dreams)."
+      },
+      {
+        "rule": "616.1",
+        "summary": "Essence of the Wild copy replacement runs before 'enters tapped', leaving Rusted Sentinel untapped."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 614/616 suite adding paired Shield-vs-Sacrifice control, Scarwood Treefolk Reanimate 4-life check, Wheel library-order bottom check, and explicit Show and Tell / Abundance choices.",
+    "scope_notes": "Every interactive replacement specifies explicit choices; includes Shield sacrifice negative control."
+  },
+  "required_capabilities": [
+    "replacement.abundance-sylvan",
+    "replacement.chains-of-mephistopheles",
+    "replacement.copy-strips-enters-tapped",
+    "replacement.finality-counter",
+    "replacement.life-pay-to-exile",
+    "replacement.shield-counter",
+    "replacement.simultaneous-entry",
+    "replacement.stun-counter",
+    "replacement.wheel-sun-moon"
+  ],
+  "cards": {
+    "abundance": {
+      "name": "Abundance",
+      "oracle_id": "eccc9a54-2b56-4a02-9926-258d5b2e25fb",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind. Put that card into your hand and put all other cards revealed this way on the bottom of your library in any order."
+    },
+    "ashiok": {
+      "name": "Ashiok, Wicked Manipulator",
+      "oracle_id": "67d66678-a8e6-4f80-bade-1f1daf4b0610",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Planeswalker — Ashiok",
+      "oracle_text": "If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead.\n+1: Look at the top two cards of your library. Exile one of them and put the other into your hand.\n−2: Create two 1/1 black Nightmare creature tokens with \"At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on this token.\"\n−7: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile.",
+      "loyalty": "5"
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "breeding_pool": {
+      "name": "Breeding Pool",
+      "oracle_id": "20283c4a-f1f0-42f0-bc08-6da87474426b",
+      "mana_cost": "",
+      "type_line": "Land — Forest Island",
+      "oracle_text": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "chains": {
+      "name": "Chains of Mephistopheles",
+      "oracle_id": "eae87919-6322-4bd2-ae9c-b1ce25d686da",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a player would draw a card except the first one they draw in each of their draw steps, that player discards a card instead. If the player discards a card this way, they draw a card. If the player doesn't discard a card this way, they mill a card."
+    },
+    "dark_depths": {
+      "name": "Dark Depths",
+      "oracle_id": "c9b82110-7dfd-4617-9399-9510be449043",
+      "mana_cost": "",
+      "type_line": "Legendary Snow Land",
+      "oracle_text": "Dark Depths enters with ten ice counters on it.\n{3}: Remove an ice counter from Dark Depths.\nWhen Dark Depths has no ice counters on it, sacrifice it. If you do, create Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible."
+    },
+    "diabolic_edict": {
+      "name": "Diabolic Edict",
+      "oracle_id": "058917c1-21ab-488a-9f9c-591c55f3c596",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target player sacrifices a creature of their choice."
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "essence_of_the_wild": {
+      "name": "Essence of the Wild",
+      "oracle_id": "9d105f83-583d-438b-8f26-b39e818ed295",
+      "mana_cost": "{3}{G}{G}{G}",
+      "type_line": "Creature — Avatar",
+      "oracle_text": "Creatures you control enter as a copy of this creature.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "orb_of_dreams": {
+      "name": "Orb of Dreams",
+      "oracle_id": "2c24b7c3-7c90-4109-a4aa-d9cae6febf34",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Permanents enter tapped."
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "rusted_sentinel": {
+      "name": "Rusted Sentinel",
+      "oracle_id": "bab28608-b388-4c48-92a4-689943bbbf4a",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "This creature enters tapped.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "scarwood_treefolk": {
+      "name": "Scarwood Treefolk",
+      "oracle_id": "874b944a-8d08-4143-b477-685087396a88",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Treefolk",
+      "oracle_text": "This creature enters tapped.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "show_and_tell": {
+      "name": "Show and Tell",
+      "oracle_id": "b83a3ba0-249e-4c39-bbf0-cb005413f7d2",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield."
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "sylvan_library": {
+      "name": "Sylvan Library",
+      "oracle_id": "92eed395-62ca-4293-882b-8565c40daab5",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your draw step, you may draw two additional cards. If you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library."
+    },
+    "wheel_sun_moon": {
+      "name": "Wheel of Sun and Moon",
+      "oracle_id": "6b6e4ee2-52e6-452b-af15-c90eab5fc746",
+      "mana_cost": "{G/W}{G/W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library."
+    },
+    "yixlid_jailer": {
+      "name": "Yixlid Jailer",
+      "oracle_id": "1f55303e-1369-4e42-9ed4-36609887c7c1",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie Wizard",
+      "oracle_text": "Cards in graveyards lose all abilities.",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "shield-counter-blocks-murder-destroy",
+      "name": "Shield counter replaces Murder destruction by removing the shield counter (CR 122.1c)",
+      "summary": "B's shielded Grizzly Bears survives Murder with 0 shield counters left.",
+      "rules": [
+        "122.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "shield": 1
+            }
+          },
+          {
+            "alias": "murder_a",
+            "card": "murder",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Murder targeting shielded Bears",
+            "source": "murder_a",
+            "target": "bear_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder"
+          },
+          "checkpoint": {
+            "id": "after-shield-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bear_b",
+                "counter_type": "shield",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shield-blocks-destroy",
+          "rules": [
+            "122.1c"
+          ],
+          "description": "Murder removes the shield counter instead of destroying Bears."
+        }
+      ]
+    },
+    {
+      "id": "paired-control-diabolic-edict-sacrifice-bypasses-shield-counter",
+      "name": "Paired control: Diabolic Edict sacrifice bypasses Shield counter and sends Grizzly Bears to graveyard (CR 122.1c)",
+      "summary": "B's shielded Grizzly Bears is sacrificed to Diabolic Edict because sacrifice is not destruction.",
+      "rules": [
+        "122.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "shield": 1
+            }
+          },
+          {
+            "alias": "edict_a",
+            "card": "diabolic_edict",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Diabolic Edict targeting B",
+            "source": "edict_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Diabolic Edict"
+          },
+          "checkpoint": {
+            "id": "after-shield-edict",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sacrifice-ignores-shield",
+          "rules": [
+            "122.1c"
+          ],
+          "description": "Shield counters never stop sacrifice effects."
+        }
+      ]
+    },
+    {
+      "id": "finality-counter-exiles-dying-creature",
+      "name": "Finality counter exiles dying Grizzly Bears instead of graveyard (CR 122.1h)",
+      "summary": "A kills B's finality-countered Grizzly Bears with Lightning Bolt; it goes to Exile.",
+      "rules": [
+        "122.1h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "finality": 1
+            }
+          },
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A bolts B's finality Bears",
+            "source": "bolt_a",
+            "target": "bear_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt"
+          },
+          "checkpoint": {
+            "id": "after-finality",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "finality-exiles",
+          "rules": [
+            "122.1h"
+          ],
+          "description": "Finality counter redirects graveyard movement to exile."
+        }
+      ]
+    },
+    {
+      "id": "stun-counter-replaces-untap-step-untapping",
+      "name": "Tapped Bears with stun counter stays tapped and loses 1 stun counter on untap (CR 122.1d)",
+      "summary": "Advancing into A's turn removes 1 stun counter while leaving Bears tapped.",
+      "rules": [
+        "122.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 2,
+        "phase": "END",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "counters": {
+              "stun": 1
+            }
+          },
+          {
+            "alias": "lib_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance into A's turn through Untap step"
+          },
+          "checkpoint": {
+            "id": "after-stun-untap",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bear_a",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "bear_a",
+                "counter_type": "stun",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stun-replaces-untap",
+          "rules": [
+            "122.1d"
+          ],
+          "description": "Stun counter prevents untapping and removes itself."
+        }
+      ]
+    },
+    {
+      "id": "dark-depths-entering-simultaneously-with-blood-moon-keeps-10-ice-counters",
+      "name": "Dark Depths entering with Blood Moon via Show and Tell keeps 10 ice counters (CR 614.12)",
+      "summary": "Show and Tell puts Dark Depths (A) and Blood Moon (B) into play simultaneously; Dark Depths enters with 10 ice counters.",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "snt",
+            "card": "show_and_tell",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "depths",
+            "card": "dark_depths",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "decoy_a",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "decoy_b",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Show and Tell",
+            "source": "snt",
+            "choices": {
+              "show_and_tell": {
+                "a": "depths",
+                "b": "moon"
+              }
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Show and Tell"
+          },
+          "checkpoint": {
+            "id": "after-snt-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "depths",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "moon",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "depths",
+                "counter_type": "ice",
+                "count": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-moon-no-strip",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Blood Moon entering simultaneously does not strip Dark Depths' 10 ice counters."
+        }
+      ]
+    },
+    {
+      "id": "dark-depths-entering-simultaneously-with-solemnity-keeps-10-ice-counters",
+      "name": "Dark Depths entering with Solemnity via Show and Tell keeps 10 ice counters (CR 614.12)",
+      "summary": "Show and Tell puts Dark Depths (A) and Solemnity (B) into play simultaneously; Dark Depths enters with 10 ice counters.",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "snt",
+            "card": "show_and_tell",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "depths",
+            "card": "dark_depths",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "decoy_a",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "solemn",
+            "card": "solemnity",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "decoy_b",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Show and Tell",
+            "source": "snt",
+            "choices": {
+              "show_and_tell": {
+                "a": "depths",
+                "b": "solemn"
+              }
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Show and Tell"
+          },
+          "checkpoint": {
+            "id": "after-snt-solemnity",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "depths",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "solemn",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "depths",
+                "counter_type": "ice",
+                "count": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-solemnity-no-strip",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Solemnity entering simultaneously does not prevent Dark Depths' 10 ice counters."
+        }
+      ]
+    },
+    {
+      "id": "essence-of-the-wild-makes-rusted-sentinel-enter-untapped",
+      "name": "Rusted Sentinel under Essence of the Wild enters untapped as a 6/6 (CR 616.1)",
+      "summary": "A controls Essence of the Wild and casts Rusted Sentinel; copy replacement strips 'enters tapped'.",
+      "rules": [
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "essence_a",
+            "card": "essence_of_the_wild",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sentinel_a",
+            "card": "rusted_sentinel",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Rusted Sentinel",
+            "source": "sentinel_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Rusted Sentinel"
+          },
+          "checkpoint": {
+            "id": "after-essence-sentinel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sentinel_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sentinel_a",
+                "tapped": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "sentinel_a",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "essence-removes-enters-tapped",
+          "rules": [
+            "616.1"
+          ],
+          "description": "Essence copy replacement runs before 'enters tapped'."
+        }
+      ]
+    },
+    {
+      "id": "yixlid-jailer-does-not-prevent-scarwood-treefolk-entering-tapped-and-reanimate-costs-4-life",
+      "name": "Reanimating Scarwood Treefolk (MV 4) under Yixlid Jailer costs 4 life (A -> 16) and enters tapped (CR 614.12)",
+      "summary": "B controls Yixlid Jailer; A casts Reanimate targeting Scarwood Treefolk (MV 4); A drops to 16 life and Treefolk enters tapped.",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jailer_b",
+            "card": "yixlid_jailer",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reanim_a",
+            "card": "reanimate",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tree_gy",
+            "card": "scarwood_treefolk",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Reanimate targeting Scarwood Treefolk",
+            "source": "reanim_a",
+            "target": "tree_gy"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Reanimate"
+          },
+          "checkpoint": {
+            "id": "after-jailer-reanimate",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tree_gy",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "tree_gy",
+                "tapped": true
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "jailer-etb-tapped-and-life-loss",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Scarwood Treefolk enters tapped despite Yixlid Jailer and Reanimate causes 4 life loss."
+        }
+      ]
+    },
+    {
+      "id": "orb-of-dreams-enters-untapped-then-taps-subsequent-bear",
+      "name": "Orb of Dreams enters untapped itself, then taps subsequent Grizzly Bears (CR 614.12)",
+      "summary": "A casts Orb of Dreams (untapped) then Grizzly Bears (tapped).",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "orb_a",
+            "card": "orb_of_dreams",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Orb of Dreams",
+            "source": "orb_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Orb of Dreams"
+          },
+          "checkpoint": {
+            "id": "orb-untapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "orb_a",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Grizzly Bears",
+            "source": "bear_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Grizzly Bears"
+          },
+          "checkpoint": {
+            "id": "bear-tapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bear_a",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "orb-self-untapped",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Orb of Dreams does not tap itself on entry."
+        }
+      ]
+    },
+    {
+      "id": "ashiok-replaces-breeding-pool-2-life-with-exiling-top-2-library-cards",
+      "name": "Ashiok, Wicked Manipulator replaces Breeding Pool's 2-life shock with exiling top 2 library cards (CR 614.6)",
+      "summary": "A plays Breeding Pool choosing pay_life=true under Ashiok; A stays at 20 life, l1 & l2 are exiled, and Breeding Pool enters untapped.",
+      "rules": [
+        "614.6",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ashiok_a",
+            "card": "ashiok",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pool_a",
+            "card": "breeding_pool",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "a",
+            "description": "A plays Breeding Pool choosing to pay 2 life",
+            "source": "pool_a",
+            "choices": {
+              "shock_pay_life": true
+            }
+          },
+          "checkpoint": {
+            "id": "after-ashiok-pool",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pool_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "pool_a",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l2",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ashiok-exiles-instead-of-shock",
+          "rules": [
+            "614.6"
+          ],
+          "description": "Ashiok replaces shockland life payment with exiling top 2 library cards."
+        }
+      ]
+    },
+    {
+      "id": "chains-of-mephistopheles-empty-hand-mills-both-divination-draws",
+      "name": "Under Chains of Mephistopheles with an empty hand, Divination mills 2 cards with 0 draws (CR 614.5)",
+      "summary": "A casts Divination (last card in hand) under B's Chains; both draws are replaced by milling l1 and l2.",
+      "rules": [
+        "614.5",
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "chains_b",
+            "card": "chains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "div_a",
+            "card": "divination",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Divination",
+            "source": "div_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination under Chains"
+          },
+          "checkpoint": {
+            "id": "after-chains-empty",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "a",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chains-empty-mills",
+          "rules": [
+            "614.5"
+          ],
+          "description": "Empty hand turns each Chains-modified draw into mill 1."
+        }
+      ]
+    },
+    {
+      "id": "sylvan-library-plus-abundance-keeps-3-cards-with-zero-draws-and-zero-life",
+      "name": "Abundance replacing all 3 draws (draw step + Sylvan Library) yields 3 cards in hand, 0 cards drawn, and 20 life (CR 614.6)",
+      "summary": "A controls Sylvan Library + Abundance; all 3 draws are explicitly replaced by Abundance choosing 'land'; A keeps all 3 lands with 0 draw events and 0 life lost.",
+      "rules": [
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "sylvan_a",
+            "card": "sylvan_library",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "abund_a",
+            "card": "abundance",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "description": "Advance to Draw step replacing normal draw with Abundance(land)",
+            "phase": "DRAW",
+            "choices": {
+              "abundance": "land"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sylvan Library choosing optional 2 draws both replaced by Abundance(land)",
+            "choices": {
+              "sylvan_draw": true,
+              "abundance": [
+                "land",
+                "land"
+              ]
+            }
+          },
+          "checkpoint": {
+            "id": "after-sylvan-abundance",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "a",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l3",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "abundance-zero-draws",
+          "rules": [
+            "614.6"
+          ],
+          "description": "With 0 actual draws, Sylvan Library demands 0 life and 0 put-backs."
+        }
+      ]
+    },
+    {
+      "id": "wheel-of-sun-and-moon-places-resolved-bolt-on-bottom-of-library",
+      "name": "Wheel of Sun and Moon places resolved Lightning Bolt on the BOTTOM of A's library (CR 614.6)",
+      "summary": "A is enchanted by Wheel of Sun and Moon with Island on top of library; A casts Bolt at B; Bolt lands on bottom of library beneath Island (library-order verified).",
+      "rules": [
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wheel_a",
+            "card": "wheel_sun_moon",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "attached_to": "a"
+          },
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_top",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt under Wheel of Sun and Moon"
+          },
+          "checkpoint": {
+            "id": "after-wheel-bottom",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt_a",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "a",
+                "order": [
+                  "lib_top",
+                  "bolt_a"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "wheel-bottom-order",
+          "rules": [
+            "614.6"
+          ],
+          "description": "library-order verifies Bolt went strictly to the bottom of library beneath lib_top."
+        }
+      ]
+    }
+  ]
+}

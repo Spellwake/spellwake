@@ -86,6 +86,7 @@ pub(super) struct CopyRun {
 struct OtherCopyPlayers {
     remaining: std::collections::VecDeque<SeatId>,
     accepted: bool,
+    mandatory: bool,
     requests: Vec<(SeatId, Vec<TargetChoice>)>,
 }
 impl EffectWindow {
@@ -1104,6 +1105,31 @@ impl EffectWindow {
         });
         Ok(())
     }
+
+    /// Start a mandatory multi-player interactive copy run (e.g. Hive Mind, CR 707.10c)
+    /// where each seat in `players` (in APNAP order) copies the spell and may choose new targets.
+    pub(in crate::effects) fn start_mandatory_multi_player_copy_run(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        players: std::collections::VecDeque<SeatId>,
+    ) -> Result<(), EffectError> {
+        let total = players.len();
+        *self.run_slot(entry)? = Some(CopyRun {
+            source,
+            total,
+            choices: Vec::new(),
+            creature_targets: None,
+            other_players: Some(OtherCopyPlayers {
+                remaining: players,
+                accepted: true,
+                mandatory: true,
+                requests: Vec::new(),
+            }),
+            controller_override: None,
+        });
+        Ok(())
+    }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
         let run = self.copy_run(entry)?;
         if let Some(players) = run.other_players.as_ref() {
@@ -1162,7 +1188,7 @@ impl EffectWindow {
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 players.requests.push((actor, changes));
                 players.remaining.pop_front();
-                players.accepted = false;
+                players.accepted = players.mandatory;
             }
             return Ok(());
         }
@@ -1284,6 +1310,7 @@ impl EffectWindow {
                         .filter(|player| *player != cast.controller())
                         .collect(),
                     accepted: false,
+                    mandatory: false,
                     requests: Vec::new(),
                 })
             } else {
@@ -1353,6 +1380,24 @@ impl EffectWindow {
         let run = self
             .copy_run(entry.id())
             .ok_or(EffectError::InconsistentProgram)?;
+        if let Some(players) = run.other_players.as_ref() {
+            if !run.source.entry.targets().targets().is_empty() && !players.remaining.is_empty() {
+                return Ok(true);
+            }
+            let run = self
+                .run_slot(entry.id())?
+                .take()
+                .ok_or(EffectError::InconsistentProgram)?;
+            let mut requests = run
+                .other_players
+                .ok_or(EffectError::InconsistentProgram)?
+                .requests;
+            if requests.is_empty() && run.source.entry.targets().targets().is_empty() {
+                requests = Vec::new();
+            }
+            self.finish_copies(entry, index, &run.source, requests, append)?;
+            return Ok(false);
+        }
         if !run.source.entry.targets().targets().is_empty() && run.choices.len() < run.total {
             return Ok(true);
         }

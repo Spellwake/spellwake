@@ -1,0 +1,2119 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/cr-diffs-2020-2026-combat-damage-attack-alone-sagas-and-mana-abilities",
+  "title": "2020-2026 CR Diffs: Combat Damage Split, Attacks Alone, Saga Survival & CR 605.1a",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "510.1c",
+        "summary": "Blocked creature assigns combat damage freely among blocking creatures without pre-declared damage assignment order."
+      },
+      {
+        "rule": "510.1d",
+        "summary": "Blocking creature blocking multiple attackers assigns combat damage freely among them without damage assignment order."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Trample still requires assigning at least lethal damage to every blocking creature before excess damage can be assigned to the defending player."
+      },
+      {
+        "rule": "506.5",
+        "summary": "A creature attacks alone only if it is the sole creature declared as an attacker during the declare attackers step."
+      },
+      {
+        "rule": "506.6",
+        "summary": "A creature attacks a player alone if it is the only creature declared as an attacker attacking that specific player."
+      },
+      {
+        "rule": "714.3c",
+        "summary": "A Saga without chapter abilities does not receive a precombat main phase lore counter."
+      },
+      {
+        "rule": "714.4",
+        "summary": "Saga sacrifice state-based action applies only if the Saga has one or more chapter abilities and lore counters greater than or equal to the final chapter number."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "State-based action sacrifices a Saga only when CR 714.4 conditions are met."
+      },
+      {
+        "rule": "305.7",
+        "summary": "Setting a land's subtype to Mountain removes its printed rules text abilities while preserving abilities granted by resolved effects."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability that instructs a player to draw a card is not a mana ability, whereas external replacement effects turning non-draw mana abilities into draws are disregarded."
+      },
+      {
+        "rule": "733.1",
+        "summary": "Illegal actions are reversed except for non-reversible events like mana abilities that caused card draws."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects apply to the same event, the affected player chooses which applies first and remaining effects are re-evaluated against the modified event."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2A Source #6 — 2020-2026 breaking CR diffs (510.1c/d, 702.19b, 506.5/506.6, 714.4, 605.1a).",
+    "scope_notes": "Strict-mode regression suite verifying post-2024/2025/2026 CR behavioral reversals with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "combat.attack-triggers",
+    "combat.damage-assignment",
+    "combat.trample",
+    "mana.mana-abilities",
+    "sagas.sba"
+  ],
+  "cards": {
+    "blood_moon": {
+      "mana_cost": "{2}{R}",
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "oracle_text": "Nonbasic lands are Mountains.",
+      "type_line": "Enchantment"
+    },
+    "boon_reflection": {
+      "mana_cost": "{4}{W}",
+      "name": "Boon Reflection",
+      "oracle_text": "If you would gain life, you gain twice that much life instead.",
+      "type_line": "Enchantment",
+      "oracle_id": "b86d3142-568a-4eea-b1ae-5fcfc1453533"
+    },
+    "colossal_dreadmaw": {
+      "mana_cost": "{4}{G}{G}",
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6",
+      "type_line": "Creature — Dinosaur"
+    },
+    "dress_down": {
+      "mana_cost": "{1}{U}",
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+      "type_line": "Enchantment"
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "nefarious_lich": {
+      "name": "Nefarious Lich",
+      "oracle_id": "d79e8ec4-b44b-4598-991c-7781dab55868",
+      "mana_cost": "{B}{B}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "If damage would be dealt to you, exile that many cards from your graveyard instead. If you can't, you lose the game.\nIf you would gain life, draw that many cards instead.\nWhen this enchantment leaves the battlefield, you lose the game."
+    },
+    "palace_guard": {
+      "mana_cost": "{2}{W}",
+      "name": "Palace Guard",
+      "oracle_id": "5c92f375-ae6a-4be5-a499-ab87d6bdc49b",
+      "oracle_text": "This creature can block any number of creatures.",
+      "power": "1",
+      "toughness": "4",
+      "type_line": "Creature — Human Soldier"
+    },
+    "pristine_talisman": {
+      "name": "Pristine Talisman",
+      "oracle_id": "1b3d7fce-e9fe-4176-9d9a-472415826cdd",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}. You gain 1 life."
+    },
+    "runeclaw_bear": {
+      "name": "Runeclaw Bear",
+      "oracle_id": "ec49dfcf-d16d-4621-af4b-4a6f09043221",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "selvala": {
+      "mana_cost": "{1}{G}{W}",
+      "name": "Selvala, Explorer Returned",
+      "oracle_id": "b628a39b-c923-473d-900a-1617f47ecb76",
+      "oracle_text": "Parley — {T}: Each player reveals the top card of their library. For each nonland card revealed this way, add {G} and you gain 1 life. Then each player draws a card. (Activate only as an instant.)",
+      "power": "2",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Elf Scout"
+    },
+    "stifle": {
+      "mana_cost": "{U}",
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)",
+      "type_line": "Instant"
+    },
+    "sublime_archangel": {
+      "mana_cost": "{2}{W}{W}",
+      "name": "Sublime Archangel",
+      "oracle_id": "b5479c97-df19-49c7-b305-7a0336fd1cb3",
+      "oracle_text": "Flying\nExalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\nOther creatures you control have exalted. (If a creature has multiple instances of exalted, each triggers separately.)",
+      "power": "4",
+      "toughness": "3",
+      "type_line": "Creature — Angel"
+    },
+    "summon_shiva": {
+      "name": "Summon: Shiva",
+      "oracle_id": "5846718c-7d31-4d2c-80a2-b1534e2aebc1",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Enchantment Creature — Saga Elemental",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II — Heavenly Strike — Tap target creature an opponent controls. Put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)\nIII — Diamond Dust — Draw a card for each tapped creature your opponents control.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "urzas_saga": {
+      "layout": "saga",
+      "mana_cost": "",
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
+      "type_line": "Enchantment Land — Urza's Saga"
+    }
+  },
+  "cases": [
+    {
+      "id": "cr510-1c-attacker-freely-splits-1-and-1-across-two-blockers",
+      "name": "CR 510.1c: 2/2 attacker freely divides 1 and 1 damage across two 2/2 blockers",
+      "summary": "Under the Nov 2024 combat damage rule change, damage assignment order is gone: a 2/2 blocked by two 2/2s may assign 1 damage to each blocker, leaving both alive.",
+      "rules": [
+        "510.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "attacker_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blocker_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blocker_2",
+            "card": "runeclaw_bear",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "attacker_bear",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "blocker_1",
+                "attacker": "attacker_bear"
+              },
+              {
+                "blocker": "blocker_2",
+                "attacker": "attacker_bear"
+              }
+            ],
+            "description": "B double-blocks with two 2/2 bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "attacker_bear",
+                "target": "blocker_1",
+                "amount": 1
+              },
+              {
+                "source": "attacker_bear",
+                "target": "blocker_2",
+                "amount": 1
+              }
+            ],
+            "description": "A splits 1 damage to blocker_1 and 1 damage to blocker_2."
+          },
+          "checkpoint": {
+            "id": "both-blockers-survive-with-1-damage-each",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "attacker_bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blocker_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blocker_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "blocker_1",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "blocker_2",
+                "damage": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "no-damage-order-510-1c",
+          "rules": [
+            "510.1c"
+          ],
+          "description": "Attacker may freely assign non-lethal 1+1 damage across two undamaged 2/2 blockers."
+        }
+      ]
+    },
+    {
+      "id": "cr510-1c-attacker-assigns-2-and-0-to-kill-second-blocker",
+      "name": "CR 510.1c control: 2/2 attacker assigns 2 to second blocker and 0 to first",
+      "summary": "Paired control confirming the attacker can freely concentrate all 2 damage onto the second blocker to kill it.",
+      "rules": [
+        "510.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "attacker_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blocker_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blocker_2",
+            "card": "runeclaw_bear",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "attacker_bear",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "blocker_1",
+                "attacker": "attacker_bear"
+              },
+              {
+                "blocker": "blocker_2",
+                "attacker": "attacker_bear"
+              }
+            ],
+            "description": "B double-blocks with two 2/2 bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "attacker_bear",
+                "target": "blocker_1",
+                "amount": 0
+              },
+              {
+                "source": "attacker_bear",
+                "target": "blocker_2",
+                "amount": 2
+              }
+            ],
+            "description": "A assigns 0 to blocker_1 and 2 to blocker_2."
+          },
+          "checkpoint": {
+            "id": "second-blocker-dies-first-unharmed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "attacker_bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blocker_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "blocker_1",
+                "damage": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "blocker_2",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "concentrated-kill-510-1c",
+          "rules": [
+            "510.1c"
+          ],
+          "description": "Attacker may assign 2 to the second blocker and 0 to the first."
+        }
+      ]
+    },
+    {
+      "id": "cr510-1d-multi-blocker-freely-splits-damage-across-two-attackers",
+      "name": "CR 510.1d: Multi-blocking creature freely divides 2+2 non-lethal damage across two 6/6 attackers",
+      "summary": "Under Nov 2024 CR 510.1d, a Giant-Growth-pumped 4/7 Palace Guard blocking two 6/6 Colossal Dreadmaws may freely assign 2 damage to each attacker without lethal assignment order.",
+      "rules": [
+        "510.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dreadmaw_1",
+            "card": "colossal_dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dreadmaw_2",
+            "card": "colossal_dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "guard",
+            "card": "palace_guard",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "growth",
+            "card": "giant_growth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "dreadmaw_1",
+                "target": "B"
+              },
+              {
+                "attacker": "dreadmaw_2",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with two 6/6 Dreadmaws."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "guard",
+                "attacker": "dreadmaw_1"
+              },
+              {
+                "blocker": "guard",
+                "attacker": "dreadmaw_2"
+              }
+            ],
+            "description": "B blocks both Dreadmaws with Palace Guard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_forest",
+            "description": "B taps Forest for G."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "growth",
+            "target": "guard",
+            "description": "B casts Giant Growth on Palace Guard making it 4/7."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Giant Growth."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "assignments": [
+              {
+                "source": "guard",
+                "target": "dreadmaw_1",
+                "amount": 2
+              },
+              {
+                "source": "guard",
+                "target": "dreadmaw_2",
+                "amount": 2
+              }
+            ],
+            "description": "B divides Palace Guard's 4 damage as 2 to each 6/6 Dreadmaw."
+          },
+          "checkpoint": {
+            "id": "guard-splits-2-and-2-across-two-attackers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw_1",
+                "damage": 2
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw_2",
+                "damage": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multi-blocker-free-split-510-1d",
+          "rules": [
+            "510.1d"
+          ],
+          "description": "Multi-blocker freely divides 2+2 non-lethal damage across two 6/6 attackers."
+        }
+      ]
+    },
+    {
+      "id": "cr702-19b-trample-assigns-lethal-to-all-blockers-before-excess",
+      "name": "CR 702.19b: 6/6 Trample blocked by two 2/2s assigns 2+2 to blockers and 2 to defending player",
+      "summary": "Even without damage assignment order, Trample still requires at least lethal damage to every blocker before excess can go to the defending player.",
+      "rules": [
+        "510.1c",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "colossal_dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blocker_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blocker_2",
+            "card": "runeclaw_bear",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "dreadmaw",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with 6/6 Trample Dreadmaw."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "blocker_1",
+                "attacker": "dreadmaw"
+              },
+              {
+                "blocker": "blocker_2",
+                "attacker": "dreadmaw"
+              }
+            ],
+            "description": "B double-blocks with two 2/2 bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "dreadmaw",
+                "target": "blocker_1",
+                "amount": 2
+              },
+              {
+                "source": "dreadmaw",
+                "target": "blocker_2",
+                "amount": 2
+              },
+              {
+                "source": "dreadmaw",
+                "target": "B",
+                "amount": 2
+              }
+            ],
+            "description": "A assigns 2 to blocker_1, 2 to blocker_2, and 2 trample to B."
+          },
+          "checkpoint": {
+            "id": "trample-deals-2-excess-after-lethal-to-both",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "blocker_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blocker_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trample-lethal-all-blockers-702-19b",
+          "rules": [
+            "702.19b"
+          ],
+          "description": "6/6 Trample assigns 2+2 lethal to blockers and 2 excess to B."
+        }
+      ]
+    },
+    {
+      "id": "cr506-5-splitting-attackers-across-two-opponents-does-not-trigger-attacks-alone",
+      "name": "CR 506.5: Attacking B with bear_1 and C with bear_2 in 3-player FFA does not trigger Exalted",
+      "summary": "In 3-player FFA, each creature attacks its defending player alone (CR 506.6) but neither attacks alone overall (CR 506.5), so Sublime Archangel's Exalted does not trigger.",
+      "rules": [
+        "506.5",
+        "506.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "table_variant": "standard_ffa",
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "archangel",
+            "card": "sublime_archangel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bear_2",
+            "card": "runeclaw_bear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bear_1",
+                "target": "B"
+              },
+              {
+                "attacker": "bear_2",
+                "target": "C"
+              }
+            ],
+            "description": "A attacks B with bear_1 and C with bear_2."
+          },
+          "checkpoint": {
+            "id": "no-exalted-triggers-when-splitting-attackers",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_1",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_2",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "attacks-alone-requires-single-total-attacker-506-5",
+          "rules": [
+            "506.5",
+            "506.6"
+          ],
+          "description": "Splitting two attackers across two opponents fails CR 506.5 attacks alone."
+        }
+      ]
+    },
+    {
+      "id": "cr506-5-single-attacker-in-3p-ffa-triggers-exalted",
+      "name": "CR 506.5 control: Single attacker in 3-player FFA triggers Sublime Archangel Exalted",
+      "summary": "Paired positive control: when only bear_1 attacks B in 3-player FFA, Exalted triggers from Archangel + bear_1 + bear_2 (+3/+3 total -> 5/5).",
+      "rules": [
+        "506.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "table_variant": "standard_ffa",
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "archangel",
+            "card": "sublime_archangel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bear_2",
+            "card": "runeclaw_bear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bear_1",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with bear_1 alone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve all Exalted triggers."
+          },
+          "checkpoint": {
+            "id": "sole-attacker-gets-exalted-pump",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear_1",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "single-attacker-triggers-exalted-506-5",
+          "rules": [
+            "506.5"
+          ],
+          "description": "Single attacker triggers Exalted from all 3 creatures (2/2 -> 5/5)."
+        }
+      ]
+    },
+    {
+      "id": "cr714-4-urzas-saga-survives-blood-moon-and-gains-no-lore",
+      "name": "CR 714.4 (2025): Urza's Saga survives Blood Moon and does not get a routine lore counter",
+      "summary": "Under the June 2025 CR 714.4 update, a Saga with 0 chapter abilities is NOT sacrificed by SBA and receives no precombat-main lore counter (CR 714.3c).",
+      "rules": [
+        "305.7",
+        "704.5s",
+        "714.3c",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "lore": 1
+            }
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Check SBAs with Urza's Saga under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "saga-survives-sba-under-blood-moon",
+            "assertions": [
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "saga"
+              },
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "saga",
+                "subtypes": [
+                  "Mountain",
+                  "Saga"
+                ]
+              },
+              {
+                "kind": "object-chapter-abilities",
+                "object": "saga",
+                "chapters": []
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Pass to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance back to A's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter A's precombat main phase."
+          },
+          "checkpoint": {
+            "id": "saga-still-has-1-lore-and-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "saga",
+                "counter": "lore",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "saga-0-chapters-survives-714-4",
+          "rules": [
+            "714.3c",
+            "714.4",
+            "704.5s"
+          ],
+          "description": "Urza's Saga stripped of chapters by Blood Moon survives SBA and adds no lore counter."
+        }
+      ]
+    },
+    {
+      "id": "cr714-4-saga-creature-survives-dress-down",
+      "name": "CR 714.4 (2025): Saga Creature Summon: Shiva survives Dress Down with 0 chapter abilities",
+      "summary": "Dress Down removes all chapter abilities from Saga Creature Summon: Shiva; under CR 714.4 it is not sacrificed by SBA despite having lore counters.",
+      "rules": [
+        "704.5s",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "shiva",
+            "card": "summon_shiva",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "lore": 2
+            }
+          },
+          {
+            "alias": "dress",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dress",
+            "description": "B flashes in Dress Down."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Dress Down and its ETB draw."
+          },
+          "checkpoint": {
+            "id": "saga-creature-survives-dress-down",
+            "assertions": [
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "shiva"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shiva",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-chapter-abilities",
+                "object": "shiva",
+                "chapters": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "saga-creature-survives-714-4",
+          "rules": [
+            "714.4",
+            "704.5s"
+          ],
+          "description": "Saga Creature stripped of chapter abilities by Dress Down survives SBA."
+        }
+      ]
+    },
+    {
+      "id": "cr714-4-countering-final-chapter-triggers-sba-sacrifice",
+      "name": "CR 714.4 control: Stifling Urza's Saga chapter III causes immediate SBA sacrifice",
+      "summary": "Paired control: when a normal Saga retains its chapter abilities and reaches its final lore counter, countering the chapter III trigger removes it from the stack so CR 714.4 sacrifices the Saga immediately.",
+      "rules": [
+        "704.5s",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DRAW",
+        "objects": [
+          {
+            "alias": "saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "lore": 2
+            }
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to precombat main adding lore counter 3."
+          },
+          "checkpoint": {
+            "id": "chapter-3-on-stack-before-stifle",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "saga",
+                "counter": "lore",
+                "count": 3
+              },
+              {
+                "kind": "stack-contains",
+                "object": "saga"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority with chapter III on stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island for U."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle",
+            "target": "saga",
+            "description": "B Stifles Urza's Saga chapter III trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Stifle and check SBAs."
+          },
+          "checkpoint": {
+            "id": "saga-sacrificed-after-final-chapter-countered",
+            "assertions": [
+              {
+                "kind": "sba-sacrificed",
+                "object": "saga"
+              },
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "normal-saga-sacrificed-714-4",
+          "rules": [
+            "714.4",
+            "704.5s"
+          ],
+          "description": "Normal Saga with chapter abilities is sacrificed when final chapter leaves stack."
+        }
+      ]
+    },
+    {
+      "id": "cr605-1a-selvala-parley-uses-stack-not-mana-ability",
+      "name": "CR 605.1a (2026): Selvala's draw ability is not a mana ability and uses the stack",
+      "summary": "Under the 2026 CR 605.1a update, an activated ability that instructs a player to draw a card is not a mana ability: Selvala's Parley goes on the stack and can be Stifled.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "selvala",
+            "card": "selvala",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "selvala",
+            "description": "A activates Selvala's Parley ability."
+          },
+          "checkpoint": {
+            "id": "selvala-uses-stack-before-resolving",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "object": "selvala"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island for U."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle",
+            "target": "selvala",
+            "description": "B Stifles Selvala's activated ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Stifle."
+          },
+          "checkpoint": {
+            "id": "selvala-stifled-0-drawn",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "selvala-not-mana-ability-605-1a",
+          "rules": [
+            "605.1a"
+          ],
+          "description": "Selvala's draw-producing activated ability uses the stack and can be countered."
+        }
+      ]
+    },
+    {
+      "id": "cr605-1a-pristine-talisman-with-nefarious-lich-remains-mana-ability",
+      "name": "CR 605.1a control: Pristine Talisman under Nefarious Lich remains a mana ability despite replaced draw",
+      "summary": "CR 605.1a disregards external replacement effects: Pristine Talisman's ability resolves immediately without using the stack even though Nefarious Lich replaces its 1 life gain with drawing 1 card.",
+      "rules": [
+        "605.1a",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "talisman",
+            "card": "pristine_talisman",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lich",
+            "card": "nefarious_lich",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "talisman",
+            "description": "A activates Pristine Talisman for C + 1 life replaced by draw."
+          },
+          "checkpoint": {
+            "id": "talisman-resolves-without-stack-and-draws",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "C": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "external-replacement-still-mana-ability-605-1a",
+          "rules": [
+            "605.1a"
+          ],
+          "description": "Pristine Talisman + Nefarious Lich resolves immediately without using the stack."
+        }
+      ]
+    },
+    {
+      "id": "cr616-boon-reflection-plus-nefarious-lich-draws-two",
+      "name": "CR 616.1 + 605.1a: Boon Reflection doubles Pristine Talisman life gain before Nefarious Lich replaces it with 2 draws",
+      "summary": "With Boon Reflection and Nefarious Lich on the battlefield, activating Pristine Talisman doubles the 1 life gain to 2 and Nefarious Lich replaces that with drawing 2 cards.",
+      "rules": [
+        "605.1a",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "talisman",
+            "card": "pristine_talisman",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "boon",
+            "card": "boon_reflection",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lich",
+            "card": "nefarious_lich",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "boon",
+              "lich"
+            ],
+            "description": "A chooses Boon Reflection first, then Nefarious Lich under CR 616.1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "talisman",
+            "description": "A activates Pristine Talisman; Boon Reflection doubles 1->2 and Nefarious Lich draws 2."
+          },
+          "checkpoint": {
+            "id": "boon-lich-drew-two",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "player": "A"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_3",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "boon-lich-2-draws-616-1",
+          "rules": [
+            "605.1a",
+            "616.1"
+          ],
+          "description": "Boon Reflection doubles the life gain before Nefarious Lich replaces it with 2 draws."
+        }
+      ]
+    },
+    {
+      "id": "cr616-nefarious-lich-before-boon-reflection-draws-one",
+      "name": "CR 616.1 reverse order: Choosing Nefarious Lich before Boon Reflection replaces 1 life with 1 draw so Boon Reflection never applies",
+      "summary": "Paired CR 616.1 order control: choosing Nefarious Lich first replaces the 1-life gain with drawing 1 card; the event is no longer a life-gain event so Boon Reflection no longer applies.",
+      "rules": [
+        "605.1a",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "talisman",
+            "card": "pristine_talisman",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "boon",
+            "card": "boon_reflection",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lich",
+            "card": "nefarious_lich",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "lich",
+              "boon"
+            ],
+            "description": "A chooses Nefarious Lich first under CR 616.1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "talisman",
+            "description": "A activates Pristine Talisman; Nefarious Lich draws 1 and Boon Reflection no longer applies."
+          },
+          "checkpoint": {
+            "id": "lich-first-drew-one",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "player": "A"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_2",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lich-before-boon-draws-one-616-1",
+          "rules": [
+            "605.1a",
+            "616.1"
+          ],
+          "description": "Choosing Nefarious Lich first replaces the event with 1 draw so Boon Reflection does not apply."
+        }
+      ]
+    },
+    {
+      "id": "cr616-two-nefarious-liches-replace-life-gain-only-once",
+      "name": "CR 616.1 negative control: Two Nefarious Liches replace one life-gain event only once (1 card drawn, not 2)",
+      "summary": "Once one Nefarious Lich replaces gaining 1 life with drawing 1 card, the event is no longer a life-gain event, so a second Nefarious Lich cannot also replace it.",
+      "rules": [
+        "605.1a",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "talisman",
+            "card": "pristine_talisman",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lich_1",
+            "card": "nefarious_lich",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lich_2",
+            "card": "nefarious_lich",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "talisman",
+            "description": "A activates Pristine Talisman with two Nefarious Liches on the battlefield."
+          },
+          "checkpoint": {
+            "id": "two-liches-drew-only-one",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_2",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "two-liches-draw-once-616-1",
+          "rules": [
+            "605.1a",
+            "616.1"
+          ],
+          "description": "At most one Nefarious Lich replaces a single life-gain event."
+        }
+      ]
+    }
+  ]
+}

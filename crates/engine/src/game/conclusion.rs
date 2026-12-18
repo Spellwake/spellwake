@@ -159,8 +159,7 @@ impl GameState {
             .iter()
             .copied()
             .filter(|&player| {
-                if (self.execution.table_variant().uses_shared_team_turns()
-                    || self.execution.table_variant().is_open_team_game())
+                if self.execution.table_variant().is_team_based()
                     && !self.execution.seat_teams().is_empty()
                 {
                     !crate::variants::are_teammates(self.execution.seat_teams(), player, winner)
@@ -520,7 +519,8 @@ impl GameState {
             | crate::variants::TableVariant::Archenemy
                 if !self.execution.seat_teams().is_empty() =>
             {
-                // A concession ends the game when only one team remains.
+                // CR 904.4b / open-team concession: Individual concessions leave teammates in play;
+                // the game ends once only one team remains.
                 let teams = self.execution.seat_teams();
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .execution

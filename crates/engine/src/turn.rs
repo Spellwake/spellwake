@@ -2,7 +2,9 @@
 //!
 //! Outcomes are trusted kernel notifications, never player commands or proof that
 //! drawing/combat/trigger processing happened. Active seat and order stay in StackWindow.
+use crate::priority::SeatId;
 use spellwake_contracts::RulesInteger;
+use std::collections::BTreeMap;
 
 /// A main phase has no steps; these positions include those two phase boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -167,7 +169,7 @@ pub enum TurnError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnScheduler {
     lands_played: RulesInteger,
-    land_plays_by_seat: std::collections::BTreeMap<crate::priority::SeatId, RulesInteger>,
+    lands_played_by_seat: BTreeMap<SeatId, RulesInteger>,
     position: TurnPosition,
     stage: TurnStage,
     skip_first_draw: bool,
@@ -194,7 +196,7 @@ impl TurnScheduler {
         }
         let mut state = Self {
             lands_played: 0.into(),
-            land_plays_by_seat: std::collections::BTreeMap::new(),
+            lands_played_by_seat: BTreeMap::new(),
             position: TurnPosition {
                 number: start.number,
                 step: start.step,
@@ -264,23 +266,37 @@ impl TurnScheduler {
     pub fn lands_played(&self) -> &RulesInteger {
         &self.lands_played
     }
+    /// Actual special-action land plays by `seat` in this turn (CR 805.4c: each teammate gets
+    /// their own land-play allowance during a shared team turn).
+    pub fn lands_played_for(&self, seat: SeatId) -> RulesInteger {
+        self.lands_played_by_seat
+            .get(&seat)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    }
     /// The root separately establishes ordinary timing and the physical land play.
+    #[allow(dead_code)]
     pub(crate) fn record_land_play(
         &self,
-        actor: crate::priority::SeatId,
+        actor: SeatId,
         allowance: &RulesInteger,
     ) -> Result<Self, TurnError> {
-        let used = self
-            .land_plays_by_seat
-            .get(&actor)
-            .cloned()
-            .unwrap_or_else(|| 0.into());
-        if &used >= allowance {
+        self.record_land_play_for(actor, allowance)
+    }
+    /// Per-seat land-play recording for CR 305.2 and CR 805.4c shared team turns.
+    pub(crate) fn record_land_play_for(
+        &self,
+        seat: SeatId,
+        allowance: &RulesInteger,
+    ) -> Result<Self, TurnError> {
+        let played = self.lands_played_for(seat);
+        if &played >= allowance {
             return Err(TurnError::LandLimitReached);
         }
         let mut next = self.clone();
-        next.land_plays_by_seat.insert(actor, used.plus(&1.into()));
         next.lands_played = self.lands_played.plus(&1.into());
+        next.lands_played_by_seat
+            .insert(seat, played.plus(&1.into()));
         Ok(next)
     }
     /// Advance directly to priority for the current step without executing its initial
@@ -372,7 +388,7 @@ impl TurnScheduler {
                     next.position.additional_damage = false;
                     next.position.last_strike_damage = false;
                     next.lands_played = 0.into();
-                    next.land_plays_by_seat.clear();
+                    next.lands_played_by_seat.clear();
                     next.enter(Step::Untap);
                 }
             }
@@ -462,7 +478,7 @@ impl TurnScheduler {
                 s.position.additional_damage = false;
                 s.position.last_strike_damage = false;
                 s.lands_played = 0.into();
-                s.land_plays_by_seat.clear();
+                s.lands_played_by_seat.clear();
                 s.enter(Step::End);
                 Ok(())
             };

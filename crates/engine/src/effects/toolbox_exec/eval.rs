@@ -556,10 +556,12 @@ impl EffectWindow {
                     }
                 }
             }
-            let seat_matches = |cf: ControllerFilter, seat: SeatId| -> bool {
+            let participants = self.window.participants();
+            let seat_matches = |cf: ControllerFilter, seat: SeatId, owner_seat: SeatId| -> bool {
                 match cf {
                     ControllerFilter::Any => true,
-                    ControllerFilter::You | ControllerFilter::OwnerYou => seat == controller,
+                    ControllerFilter::You => seat == controller,
+                    ControllerFilter::OwnerYou => owner_seat == controller,
                     ControllerFilter::YourTeam => {
                         crate::variants::are_teammates(&self.seat_teams, controller, seat)
                     }
@@ -568,11 +570,44 @@ impl EffectWindow {
                         .is_ok_and(|target_seat| {
                             crate::variants::are_teammates(&self.seat_teams, target_seat, seat)
                         }),
-                    ControllerFilter::Opponent
-                    | ControllerFilter::NotYou
-                    | ControllerFilter::OwnerOpponent => seat != controller,
+                    ControllerFilter::NotYou => seat != controller,
+                    ControllerFilter::Opponent => {
+                        self.characteristics
+                            .is_opponent_of(participants, controller, seat)
+                    }
+                    ControllerFilter::OwnerOpponent => {
+                        self.characteristics
+                            .is_opponent_of(participants, controller, owner_seat)
+                    }
+                    ControllerFilter::OpponentOf(Some(anchor)) => self
+                        .characteristics
+                        .is_opponent_of(participants, anchor, seat),
                     ControllerFilter::Player(req) => seat == req,
-                    ControllerFilter::ActivePlayer => seat == self.window.active_player(),
+                    ControllerFilter::ActivePlayer => seat == self.effective_active_player(None),
+                    ControllerFilter::DefendingPlayer => self
+                        .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
+                        .is_ok_and(|dp| seat == dp),
+                    ControllerFilter::TargetPlayer => self
+                        .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                        .is_ok_and(|tp| seat == tp),
+                    ControllerFilter::TargetOpponent => self
+                        .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                        .is_ok_and(|tp| {
+                            seat == tp
+                                && self
+                                    .characteristics
+                                    .is_opponent_of(participants, controller, tp)
+                        }),
+                    ControllerFilter::EnchantedPlayer => self
+                        .enchanted_player_of(source)
+                        .is_some_and(|ep| seat == ep),
+                    ControllerFilter::ChallengeDeck => {
+                        self.characteristics.challenge_deck_seat == Some(seat)
+                    }
+                    ControllerFilter::ChallengeHeroes => self
+                        .characteristics
+                        .challenge_deck_seat
+                        .is_some_and(|cd| seat != cd),
                     ControllerFilter::PlayerToLeft => {
                         self.window.seating_neighbor(controller, true) == Some(seat)
                     }
@@ -588,10 +623,15 @@ impl EffectWindow {
                     ControllerFilter::NextPlayerInDirection(slot) => {
                         self.resolve_next_player_in_direction(controller, slot) == Some(seat)
                     }
-                    _ => true,
+                    ControllerFilter::RelatedPlayer
+                    | ControllerFilter::FirstTargetController
+                    | ControllerFilter::OpponentOf(None)
+                    | ControllerFilter::OtherOpponent => false,
                 }
             };
-            if !seat_matches(c.controller, snap.controller) || !seat_matches(c.owner, snap.owner) {
+            if !seat_matches(c.controller, snap.controller, snap.owner)
+                || !seat_matches(c.owner, snap.owner, snap.owner)
+            {
                 return false;
             }
             match c.source_relation {
@@ -921,6 +961,20 @@ impl EffectWindow {
         selector: &PlayerSelector,
         cursor: Option<&ResolutionCursor>,
     ) -> Result<Vec<SeatId>, EffectError> {
+        let mut out = self.eval_player_selector_at_inner(controller, entry, selector, cursor)?;
+        if self.range_of_influence.is_some() {
+            out.retain(|&seat| self.seats_within_range_of_influence(controller, seat));
+        }
+        Ok(out)
+    }
+
+    fn eval_player_selector_at_inner(
+        &self,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        selector: &PlayerSelector,
+        cursor: Option<&ResolutionCursor>,
+    ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
             PlayerSelector::Union(sels) => {
@@ -1123,10 +1177,16 @@ impl EffectWindow {
                             env: ExecEnv::new(),
                             pending_prompt_frame: None,
                             pending_prompt_reply: None,
+                            chosen_team_life_recipients: BTreeMap::new(),
                             pending_zone_op_selected: None,
                             pending_zone_op_batch: None,
                             pending_zone_op_entry_frame: None,
+                            compound_cost_end: None,
                             chosen_opponent: None,
+                            chosen_defending_player: None,
+                            pending_defending_player_choice: None,
+                            chosen_active_player: None,
+                            pending_active_player_choice: None,
                             chosen_damage_recipient: None,
                             chosen_damage_source: None,
                             damage_offer_opponents: None,
@@ -1325,6 +1385,28 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerSelector::EachDefendingPlayer => {
+                let in_combat = self.combat.is_some()
+                    || self
+                        .current_step
+                        .is_some_and(|step| step.phase() == crate::turn::Phase::Combat);
+                if in_combat {
+                    // CR 802.2: Under the attack-multiple-players option, all opponents of the
+                    // attacking (active) player are defending players throughout the combat phase.
+                    let active = self.window.active_player();
+                    let opps = self.opponents_of(active)?;
+                    out.extend(self.window.apnap_players()?.filter(|seat| {
+                        opps.contains(seat)
+                            && !crate::variants::are_teammates(&self.seat_teams, active, *seat)
+                    }));
+                } else if let Some(entry) = entry {
+                    out.extend(
+                        self.eligible_defending_players_for_entry(entry)
+                            .into_iter()
+                            .filter(|seat| self.window.participants().contains(seat)),
+                    );
+                }
+            }
             PlayerSelector::EachOtherOpponent => {
                 // Exclude the targeted player first when one exists (e.g. "target opponent
                 // chooses self or others ... each of your other opponents"); otherwise exclude
@@ -1382,6 +1464,7 @@ impl EffectWindow {
                 if let Some(seat) =
                     crate::characteristics::world_eval::last_matching_turn_damage_source_controller(
                         &self.characteristics,
+                        self.window.participants(),
                         &evaluated.objects,
                         controller,
                         source_obj,
@@ -1601,6 +1684,11 @@ impl EffectWindow {
         let Some(chars) = evaluated.get(id) else {
             return false;
         };
+        if self.range_of_influence.is_some()
+            && !self.target_within_range_of_influence(controller, TargetRef::Object(id), evaluated)
+        {
+            return false;
+        }
         let excluded = BTreeSet::new();
         if !self.matches_object_filter(filter, chars, controller, source_id, &excluded, evaluated) {
             return false;
@@ -1621,6 +1709,12 @@ impl EffectWindow {
                     o.zone == ObjectZone::Battlefield
                         && o.is_creature()
                         && (!per_controller || o.controller == chars.controller)
+                        && (self.range_of_influence.is_none()
+                            || self.target_within_range_of_influence(
+                                controller,
+                                TargetRef::Object(o.object),
+                                evaluated,
+                            ))
                 })
                 .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
                 .min();
@@ -2178,17 +2272,19 @@ impl EffectWindow {
                     None
                 };
                 let evaluated = self.evaluated_characteristics().ok();
-                let opponents: Vec<SeatId> = self
-                    .window
-                    .participants()
-                    .iter()
-                    .copied()
-                    .filter(|&s| s != controller)
-                    .collect();
+                let opponents = self.opponents_of(controller)?;
                 let ability_source = self.entry_source_object(entry);
                 let mut ids = Vec::new();
                 for rec in &self.characteristics.turn_damage_records {
                     if rec.amount == 0 {
+                        continue;
+                    }
+                    if !self.characteristics.turn_damage_record_within_roi(
+                        self.window.participants(),
+                        controller,
+                        rec,
+                        evaluated.as_ref().map(|ev| &ev.objects),
+                    ) {
                         continue;
                     }
                     if let Some(seats) = &allowed_seats
@@ -2196,7 +2292,6 @@ impl EffectWindow {
                     {
                         continue;
                     }
-                    let ref_seat = rec.source_controller.unwrap_or(controller);
                     let names = evaluated
                         .as_ref()
                         .and_then(|ev| ev.get(rec.source))
@@ -2204,9 +2299,10 @@ impl EffectWindow {
                     if crate::characteristics::world_eval::matches_turn_damage_record(
                         rec,
                         Some(source_filter),
-                        ref_seat,
+                        controller,
                         ability_source,
                         &opponents,
+                        &self.seat_teams,
                         names,
                     ) && !ids.contains(&rec.source)
                     {
@@ -2267,6 +2363,16 @@ impl EffectWindow {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        Some(crate::program::LinkedExileGroup::Primary) => {
+                            if let Some(list) = self.characteristics.linked_exiles.get(&src) {
+                                out.extend(list.iter().copied().filter(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                }));
                             }
                         }
                         Some(g) => {
@@ -2758,6 +2864,13 @@ impl EffectWindow {
                 collected
             }
         };
+        if self.range_of_influence.is_some()
+            && !matches!(query, ObjectQuery::LinkedExile { .. } | ObjectQuery::Source)
+        {
+            out.retain(|&id| {
+                self.target_within_range_of_influence(controller, TargetRef::Object(id), &evaluated)
+            });
+        }
         let mut seen = BTreeSet::new();
         out.retain(|id| seen.insert(*id));
         Ok(out)
@@ -3187,8 +3300,16 @@ impl EffectWindow {
                     ),
                     None => None,
                 };
+                let active_player = self
+                    .resolving_player_at(crate::program::ResolvingPlayer::ActivePlayer, cursor)
+                    .ok()
+                    .or_else(|| Some(self.window.active_player()));
+                let defending_player = self
+                    .resolving_player_at(crate::program::ResolvingPlayer::DefendingPlayer, cursor)
+                    .ok();
                 let count = crate::characteristics::world_eval::count_matching_turn_damage_sources(
                     &self.characteristics,
+                    self.window.participants(),
                     &evaluated.objects,
                     controller,
                     source_id.unwrap_or(ObjectId::SENTINEL),
@@ -3197,6 +3318,8 @@ impl EffectWindow {
                     allowed_objects.as_ref(),
                     *combat_only,
                     *min_damage,
+                    active_player,
+                    defending_player,
                 );
                 Ok(count >= usize::from(*min_count))
             }
@@ -3284,7 +3407,7 @@ impl EffectWindow {
             | ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {
                 let evaluated = self.evaluated_characteristics()?;
                 let ctx = crate::characteristics::WorldEvalCtx {
-                    active_player: self.window.active_player(),
+                    active_player: self.effective_active_player(None),
                     step: step_override.or(self.current_step),
                     participants: self.window.participants(),
                     life: Some(&self.life),

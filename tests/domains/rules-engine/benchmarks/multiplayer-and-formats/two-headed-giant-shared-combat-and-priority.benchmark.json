@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/two-headed-giant-shared-combat-and-priority",
+  "title": "Two-Headed Giant Shared Team Priority (CR 805.5), Shared Land Drops (CR 805.4c), and Cross-Partner Blocking (CR 805.10d)",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "805.4c",
+        "summary": "During a team's shared main phase, either teammate may play lands and cast sorcery-speed spells."
+      },
+      {
+        "rule": "805.5",
+        "summary": "Teams receive priority together; teammates may respond to each other's spells on the stack."
+      },
+      {
+        "rule": "805.10a",
+        "summary": "The entire defending team defends together; un-attacked teammates are still defending players."
+      },
+      {
+        "rule": "805.10b",
+        "summary": "The active team declares attackers together in one combined declaration."
+      },
+      {
+        "rule": "805.10d",
+        "summary": "Any defending teammate's creature may block any creature attacking the defending team."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 805 shared-team-turn suite inspired by Argentum TwoHeadedGiantCombatTest / TwoHeadedGiantTeamPriorityTest.",
+    "scope_notes": "Uses explicit target keys and verifies no spurious turn advancement occurs when non-primary teammate acts on shared turn."
+  },
+  "required_capabilities": [
+    "multiplayer.shared-team-combat",
+    "multiplayer.shared-team-priority",
+    "multiplayer.two-headed-giant"
+  ],
+  "cards": {
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "savannah_lions": {
+      "name": "Savannah Lions",
+      "oracle_id": "60ba93eb-39e6-4af2-9c66-cd38f72daff2",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "teammate-plays-land-and-buffs-partner-on-same-shared-turn",
+      "name": "Teammate B plays a Forest and buffs A's Grizzly Bears during Team 0's shared main phase (CR 805.4c / 805.5)",
+      "summary": "On Team 0's shared Turn 2 main phase (active team {a,b}), B plays Forest and casts Giant Growth targeting A's Grizzly Bears.",
+      "rules": [
+        "805.4c",
+        "805.5"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b",
+            "card": "forest",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "growth_b",
+            "card": "giant_growth",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "b",
+            "description": "Teammate B plays Forest on shared Turn 2 main phase",
+            "source": "forest_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "Teammate B casts Giant Growth on A's Grizzly Bears",
+            "source": "growth_b",
+            "target": "bear_a"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth"
+          },
+          "checkpoint": {
+            "id": "after-team-growth",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_a",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shared-turn-actions",
+          "rules": [
+            "805.4c",
+            "805.5"
+          ],
+          "description": "Teammate B plays a land and casts Giant Growth without advancing the turn."
+        }
+      ]
+    },
+    {
+      "id": "defending-teammate-blocks-attacker-aimed-at-partner",
+      "name": "Defending teammate D blocks A's attacker aimed at head C with Savannah Lions (CR 805.10d)",
+      "summary": "A attacks opposing head C with Grizzly Bears; defending teammate D blocks with Savannah Lions so both creatures trade and Team 1 stays at 30 life.",
+      "rules": [
+        "805.10a",
+        "805.10b",
+        "805.10d"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 2,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lions_d",
+            "card": "savannah_lions",
+            "owner": "d",
+            "controller": "d",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks opposing head C with Grizzly Bears",
+            "attackers": [
+              {
+                "attacker": "bear_a",
+                "target": "c"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "d",
+            "description": "Defending teammate D blocks A's Grizzly Bears with Savannah Lions",
+            "blockers": [
+              {
+                "blocker": "lions_d",
+                "attacker": "bear_a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "game",
+            "description": "Resolve combat damage"
+          },
+          "checkpoint": {
+            "id": "after-cross-block",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 30
+              },
+              {
+                "kind": "player-life",
+                "player": "d",
+                "life": 30
+              },
+              {
+                "kind": "object-zone",
+                "object": "lions_d",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_a",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cross-partner-block",
+          "rules": [
+            "805.10d"
+          ],
+          "description": "Defending teammate D's creature blocks an attacker directed at head C."
+        }
+      ]
+    }
+  ]
+}

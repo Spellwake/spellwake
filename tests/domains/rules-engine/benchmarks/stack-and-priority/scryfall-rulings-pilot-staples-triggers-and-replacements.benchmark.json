@@ -1,0 +1,1793 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/scryfall-rulings-pilot-staples-triggers-and-replacements",
+  "title": "Scryfall Official WotC Rulings Pilot: Staples, Triggers, Delayed Costs & Replacements",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "SPELLWAKE_QUALIFY_BENCHMARKS=stack-and-priority/scryfall-rulings-pilot-staples-triggers-and-replacements cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored --nocapture",
+    "engine_target": "spellwake-card-programs::rules_benchmarks_runner",
+    "verified_at": "2026-12-18T12:58:02Z"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.3b",
+        "summary": "If a player's life total is 0 or less, that player loses the game the next time a player would receive priority unless a replacement or cant-lose effect applies."
+      },
+      {
+        "rule": "104.3e",
+        "summary": "An effect may state that a player loses the game (such as failing to pay Pact of Negation's delayed upkeep trigger)."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Some spells, activated abilities, and triggered abilities read '[Do something]. If [a player] [doesn't or can't], [effect]' or '[effect] unless [a player] pays [cost].'"
+      },
+      {
+        "rule": "118.12a",
+        "summary": "If an effect gives a player the option to pay a cost unless another event happens (Mystic Remora), declining or failing to pay executes the fallback effect."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of its previous existence."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Triggered abilities trigger when their specified event occurs and go on the stack the next time a player would receive priority."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities trigger when a permanent enters; effects that say creatures entering don't cause abilities to trigger suppress them."
+      },
+      {
+        "rule": "603.6c",
+        "summary": "Leaves-the-battlefield abilities trigger when a permanent leaves the battlefield."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield / dies triggers look back in time to the game state immediately before the event to see if they trigger."
+      },
+      {
+        "rule": "603.7",
+        "summary": "A delayed triggered ability created by a resolving spell (Pact of Negation) triggers once at the specified later time."
+      },
+      {
+        "rule": "610.3",
+        "summary": "Some one-shot effects cause an object to change zones 'until' a specified event occurs."
+      },
+      {
+        "rule": "610.3b",
+        "summary": "If a one-shot effect exiles an object until a permanent leaves the battlefield and that permanent has already left before resolution, the object is never exiled."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use 'instead' replace an event (such as losing the game) with a modified event."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that say an object 'enters with' counters are replacement effects, not triggered abilities, and are unaffected by Torpor Orb."
+      },
+      {
+        "rule": "702.24a",
+        "summary": "Cumulative upkeep adds an age counter at upkeep and sacrifices the permanent unless its controller pays the upkeep cost for each age counter."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action unless replaced or prevented."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down permanents have only the characteristics specified by the effect that put them onto the battlefield face down (Yedora makes them Forest lands)."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2F Source #1 — Scryfall/WotC Official Rulings Pilot (Torpor Orb, Verazol, Pact of Negation, Mystic Remora, Yedora, Constricting Sliver, Hostage Taker, Stunning Reversal).",
+    "scope_notes": "Strict-mode verification of high-signal WotC rulings with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "replacements.loss-prevention",
+    "replacements.torpor-orb",
+    "triggers.cumulative-upkeep",
+    "triggers.delayed-upkeep",
+    "zones.face-down-forest",
+    "zones.temporary-exile-610-3"
+  ],
+  "cards": {
+    "constricting_sliver": {
+      "mana_cost": "{5}{W}",
+      "name": "Constricting Sliver",
+      "oracle_text": "Sliver creatures you control have \"When this creature enters, you may exile target creature an opponent controls until this creature leaves the battlefield.\"",
+      "type_line": "Creature — Sliver",
+      "oracle_id": "fd26f893-6f45-44df-aa4e-c919fc118aff",
+      "power": "3",
+      "toughness": "3"
+    },
+    "elvish_visionary": {
+      "mana_cost": "{1}{G}",
+      "name": "Elvish Visionary",
+      "oracle_text": "When this creature enters, draw a card.",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "power": "1",
+      "toughness": "1"
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_text": "",
+      "type_line": "Creature — Bear",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hostage_taker": {
+      "mana_cost": "{2}{U}{B}",
+      "name": "Hostage Taker",
+      "oracle_text": "When this creature enters, exile another target creature or artifact until this creature leaves the battlefield. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+      "type_line": "Creature — Human Pirate",
+      "oracle_id": "c5c2d209-e3ef-4b0d-85f5-e7402dcf09eb",
+      "power": "2",
+      "toughness": "3"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    "murder": {
+      "mana_cost": "{1}{B}{B}",
+      "name": "Murder",
+      "oracle_text": "Destroy target creature.",
+      "type_line": "Instant",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78"
+    },
+    "mystic_remora": {
+      "mana_cost": "{U}",
+      "name": "Mystic Remora",
+      "oracle_text": "Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhenever an opponent casts a noncreature spell, you may draw a card unless that player pays {4}.",
+      "type_line": "Enchantment",
+      "oracle_id": "8a52f3c0-2552-4425-b2e3-5496eb2232a7"
+    },
+    "pact_of_negation": {
+      "mana_cost": "{0}",
+      "name": "Pact of Negation",
+      "oracle_text": "Counter target spell.\nAt the beginning of your next upkeep, pay {3}{U}{U}. If you don't, you lose the game.",
+      "type_line": "Instant",
+      "oracle_id": "f3e213a4-ba5a-468a-93b3-c0a34e1bd725"
+    },
+    "reanimate": {
+      "mana_cost": "{B}",
+      "name": "Reanimate",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value.",
+      "type_line": "Sorcery",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0"
+    },
+    "shock": {
+      "mana_cost": "{R}",
+      "name": "Shock",
+      "oracle_text": "Shock deals 2 damage to any target.",
+      "type_line": "Instant",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d"
+    },
+    "stunning_reversal": {
+      "mana_cost": "{3}{B}",
+      "name": "Stunning Reversal",
+      "oracle_text": "The next time you would lose the game this turn, instead draw seven cards and your life total becomes 1.\nExile Stunning Reversal.",
+      "type_line": "Instant",
+      "oracle_id": "3db00947-d568-45d7-82cd-b54b4fcb1312"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
+    },
+    "torpor_orb": {
+      "mana_cost": "{2}",
+      "name": "Torpor Orb",
+      "oracle_text": "Creatures entering don't cause abilities to trigger.",
+      "type_line": "Artifact",
+      "oracle_id": "97326cad-b13c-4e52-82ce-850a39e5ff08"
+    },
+    "verazol": {
+      "mana_cost": "{X}{G}{U}",
+      "name": "Verazol, the Split Current",
+      "oracle_text": "Verazol enters with a +1/+1 counter on it for each mana spent to cast it.\nWhenever you cast a kicked spell, you may remove two +1/+1 counters from Verazol. If you do, copy that spell. You may choose new targets for the copy. (A copy of a permanent spell becomes a token.)",
+      "type_line": "Legendary Creature — Serpent",
+      "oracle_id": "d85e5398-fa97-4bcd-8b93-008f3f435e22",
+      "power": "0",
+      "toughness": "0"
+    },
+    "yedora": {
+      "mana_cost": "{4}{G}",
+      "name": "Yedora, Grave Gardener",
+      "oracle_text": "Whenever another nontoken creature you control dies, you may return it to the battlefield face down under its owner's control. It's a Forest land. (It has no other types or abilities.)",
+      "type_line": "Legendary Creature — Treefolk Druid",
+      "oracle_id": "1fa20b05-cc06-4fb7-ae76-677a29e2185a",
+      "power": "5",
+      "toughness": "5"
+    }
+  },
+  "cases": [
+    {
+      "id": "sr-torpor-orb-suppresses-etb-draw-trigger",
+      "name": "CR 603.6a: Torpor Orb stops Elvish Visionary's enters-the-battlefield draw trigger",
+      "summary": "With Torpor Orb on the battlefield, casting Elvish Visionary does not trigger its ETB card draw.",
+      "rules": [
+        "603.6a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "visionary",
+            "card": "elvish_visionary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "visionary",
+            "description": "A casts Elvish Visionary under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Visionary with ETB suppressed."
+          },
+          "checkpoint": {
+            "id": "visionary-no-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "visionary",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "torpor-orb-603-6a",
+          "rules": [
+            "603.6a"
+          ],
+          "description": "Torpor Orb prevents creature ETB triggered abilities from firing."
+        }
+      ]
+    },
+    {
+      "id": "sr-torpor-orb-does-not-stop-verazol-as-enters-counters",
+      "name": "CR 614.1c control: Torpor Orb does not stop Verazol's enters-with +1/+1 counter replacement effect",
+      "summary": "Paired control: Verazol's enters-with counters ability is a replacement effect, not a triggered ability, so it enters as a 4/4 under Torpor Orb when cast with X=2.",
+      "rules": [
+        "603.6a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "verazol",
+            "card": "verazol",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "verazol",
+            "x_value": 2,
+            "description": "A casts Verazol with X=2 ({2}{G}{U}) under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Verazol."
+          },
+          "checkpoint": {
+            "id": "verazol-4-4-under-orb",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "verazol",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "verazol",
+                "counter": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "verazol",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "verazol-replacement-614-1c",
+          "rules": [
+            "603.6a",
+            "614.1c"
+          ],
+          "description": "Replacement effects are unaffected by Torpor Orb."
+        }
+      ]
+    },
+    {
+      "id": "sr-verazol-reanimated-without-being-cast-gets-zero-counters",
+      "name": "CR 614.1c + 704.5f: Verazol entering via Reanimate has 0 mana spent to cast it and dies as a 0/0",
+      "summary": "Official Verazol ruling: if Verazol enters without being cast, 0 mana was spent to cast it, so it enters with zero +1/+1 counters and dies to SBA 704.5f.",
+      "rules": [
+        "614.1c",
+        "704.5f"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "verazol",
+            "card": "verazol",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reanimate",
+            "target": "verazol",
+            "description": "A Reanimates Verazol."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Verazol enters with 0 counters and dies immediately to 704.5f."
+          },
+          "checkpoint": {
+            "id": "verazol-died-0-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "verazol",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "verazol-uncast-0-counters",
+          "rules": [
+            "614.1c",
+            "704.5f"
+          ],
+          "description": "Uncast Verazol receives 0 counters and dies to SBA 704.5f."
+        }
+      ]
+    },
+    {
+      "id": "sr-pact-of-negation-unpaid-upkeep-loses-game",
+      "name": "CR 603.7 + 104.3e: Failing to pay Pact of Negation's delayed upkeep trigger causes its controller to lose",
+      "summary": "A counters B's Lightning Bolt with Pact of Negation; on A's next upkeep with no mana, A cannot pay {3}{U}{U} and loses the game.",
+      "rules": [
+        "603.7",
+        "104.3e"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pact",
+            "card": "pact_of_negation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt at A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Pass priority to A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pact",
+            "target": "bolt",
+            "description": "A counters Bolt with Pact of Negation."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Pact counters Bolt and registers delayed upkeep trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to A's upkeep putting Pact trigger on stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "A cannot pay {3}{U}{U} and loses."
+          },
+          "checkpoint": {
+            "id": "a-lost-to-pact",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "game-result",
+                "winner": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pact-unpaid-loss-603-7",
+          "rules": [
+            "603.7",
+            "104.3e"
+          ],
+          "description": "Unpaid Pact of Negation delayed trigger causes game loss."
+        }
+      ]
+    },
+    {
+      "id": "sr-pact-of-negation-paid-upkeep-survives",
+      "name": "CR 603.7 + 104.3e positive control: Paying {3}{U}{U} for Pact of Negation's upkeep trigger keeps A alive",
+      "summary": "Paired positive control: tapping five Islands to pay {3}{U}{U} satisfies Pact of Negation's delayed upkeep trigger and keeps the game ongoing.",
+      "rules": [
+        "603.7",
+        "104.3e"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pact",
+            "card": "pact_of_negation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt at A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Pass priority to A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pact",
+            "target": "bolt",
+            "description": "A casts Pact of Negation."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Pact."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "A pays {3}{U}{U} for Pact trigger and survives."
+          },
+          "checkpoint": {
+            "id": "pact-paid-ongoing",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "i1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "i5",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pact-paid-survives-603-7",
+          "rules": [
+            "603.7",
+            "104.3e"
+          ],
+          "description": "Paying {3}{U}{U} satisfies Pact of Negation."
+        }
+      ]
+    },
+    {
+      "id": "sr-mystic-remora-noncreature-vs-creature",
+      "name": "CR 603.2 + 118.12a: Mystic Remora draws on opponent's unpaid noncreature spell and ignores creature spells",
+      "summary": "B casts Shock without paying {4} (A draws 1 card) and then casts Grizzly Bears (Mystic Remora does not trigger; A draws 0 additional cards).",
+      "rules": [
+        "603.2",
+        "118.12",
+        "118.12a"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "remora",
+            "card": "mystic_remora",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B casts Shock (noncreature spell)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "B doesn't pay {4}, A draws 1 card, Shock deals 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bears",
+            "description": "B casts Grizzly Bears (creature spell)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Bears with no Remora trigger."
+          },
+          "checkpoint": {
+            "id": "remora-drew-exactly-one",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a2",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "remora-noncreature-only-603-2",
+          "rules": [
+            "603.2",
+            "118.12",
+            "118.12a"
+          ],
+          "description": "Mystic Remora triggers only on opponent's noncreature spells."
+        }
+      ]
+    },
+    {
+      "id": "sr-mystic-remora-cumulative-upkeep-sacrifices-unpaid",
+      "name": "CR 702.24a: Mystic Remora adds an age counter at upkeep and is sacrificed when cumulative upkeep is not paid",
+      "summary": "Starting with 1 age counter, Mystic Remora's cumulative upkeep adds a 2nd age counter at A's upkeep; with 0 mana, A cannot pay {2} and sacrifices Mystic Remora.",
+      "rules": [
+        "702.24a"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "END",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "remora",
+            "card": "mystic_remora",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "age": 1
+            }
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to A's upkeep triggering cumulative upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "A cannot pay {2} and sacrifices Mystic Remora."
+          },
+          "checkpoint": {
+            "id": "remora-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "remora",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "remora-cumulative-upkeep-702-24a",
+          "rules": [
+            "702.24a"
+          ],
+          "description": "Unpaid cumulative upkeep sacrifices Mystic Remora."
+        }
+      ]
+    },
+    {
+      "id": "sr-yedora-returns-dying-creature-face-down-as-forest",
+      "name": "CR 603.10a + 708.2: Yedora returns a dying nontoken creature face down as a Forest land",
+      "summary": "When B Murders A's Grizzly Bears, Yedora looks back in time under CR 603.10a and returns it face down as a Land — Forest with no other types or abilities.",
+      "rules": [
+        "603.6c",
+        "603.10a",
+        "708.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yedora",
+            "card": "yedora",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "bears",
+            "description": "B Murders Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Yedora returns Bears face down as a Forest land."
+          },
+          "checkpoint": {
+            "id": "bears-is-face-down-forest",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "bears",
+                "face_down": true
+              },
+              {
+                "kind": "object-types",
+                "object": "bears",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bears",
+                "subtypes": [
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "yedora-face-down-forest-708-2",
+          "rules": [
+            "603.6c",
+            "603.10a",
+            "708.2"
+          ],
+          "description": "Yedora returns dying nontoken creature face down as a Forest land."
+        }
+      ]
+    },
+    {
+      "id": "sr-constricting-sliver-leaves-before-etb-no-exile",
+      "name": "CR 610.3b: If Constricting Sliver leaves before its ETB resolves, the target creature is never exiled and keeps its counter",
+      "summary": "Official Constricting Sliver ruling: when B Murders Constricting Sliver in response to its ETB, CR 610.3b prevents the target from ever being exiled, so Grizzly Bears retains its seeded +1/+1 counter.",
+      "rules": [
+        "610.3",
+        "610.3b",
+        "603.6a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sliver",
+            "card": "constricting_sliver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sliver",
+            "description": "A casts Constricting Sliver."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "bears"
+            },
+            "description": "Sliver enters and ETB targets Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "sliver",
+            "description": "B Murders Constricting Sliver in response."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Sliver dies before its ETB resolves; Bears is never exiled and preserves its +1/+1 counter."
+          },
+          "checkpoint": {
+            "id": "bears-never-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sliver",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "constricting-sliver-610-3b-no-exile",
+          "rules": [
+            "610.3",
+            "610.3b",
+            "603.6a"
+          ],
+          "description": "Expired until-LTB duration prevents exile altogether, preserving counters on the target."
+        }
+      ]
+    },
+    {
+      "id": "sr-constricting-sliver-exiles-then-returns-on-ltb",
+      "name": "CR 610.3 positive control: Constricting Sliver exiles target creature and returns it when Sliver dies",
+      "summary": "Paired positive control: when Constricting Sliver stays on battlefield, it exiles Grizzly Bears and returns it immediately upon dying to Murder.",
+      "rules": [
+        "610.3",
+        "603.6a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sliver",
+            "card": "constricting_sliver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sliver",
+            "description": "A casts Constricting Sliver."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "bears"
+            },
+            "description": "Sliver exiles Bears."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-by-sliver",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "sliver",
+            "description": "B Murders Constricting Sliver."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Sliver dies and Bears immediately returns under B's control."
+          },
+          "checkpoint": {
+            "id": "bears-returned-under-b",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sliver",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "constricting-sliver-returns-610-3",
+          "rules": [
+            "610.3",
+            "603.6a"
+          ],
+          "description": "Temporary exile returns object when source leaves."
+        }
+      ]
+    },
+    {
+      "id": "sr-hostage-taker-cast-exiled-card-survives-ltb",
+      "name": "CR 400.7 + 610.3: Casting a creature exiled by Hostage Taker creates a new object unaffected when Hostage Taker dies",
+      "summary": "Official Hostage Taker ruling: A exiles B's Grizzly Bears, casts it from exile using red mana, and keeps control of it even after B Murders Hostage Taker.",
+      "rules": [
+        "400.7",
+        "610.3"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "B": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hostage",
+            "card": "hostage_taker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hostage",
+            "description": "A casts Hostage Taker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "bears"
+            },
+            "description": "Hostage Taker exiles B's Bears."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-by-hostage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "from_zone": "EXILE",
+            "description": "A casts exiled Grizzly Bears using {R}{R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Bears enters under A's control."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "hostage",
+            "description": "B Murders Hostage Taker."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Hostage Taker dies; cast Bears remains under A's control."
+          },
+          "checkpoint": {
+            "id": "bears-stays-under-a",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hostage",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hostage-taker-new-object-400-7",
+          "rules": [
+            "400.7",
+            "610.3"
+          ],
+          "description": "Casting the exiled card makes it a new object independent of Hostage Taker."
+        }
+      ]
+    },
+    {
+      "id": "sr-stunning-reversal-replaces-loss-life-1-draws-7",
+      "name": "CR 614.1a + 704.5a: Stunning Reversal replaces losing from 0 life with setting life to 1 and drawing 7 cards",
+      "summary": "Official Stunning Reversal ruling: Stunning Reversal exiles itself on resolution and replaces A's next game loss this turn with setting life to 1 and drawing 7 cards.",
+      "rules": [
+        "614.1a",
+        "104.3b",
+        "704.5a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 3,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "reversal",
+            "card": "stunning_reversal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reversal",
+            "description": "A casts Stunning Reversal."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Stunning Reversal resolves and exiles itself."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt at A for lethal damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Stunning Reversal replaces A's SBA loss with life 1 and drawing 7."
+          },
+          "checkpoint": {
+            "id": "stunning-reversal-saved-a",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 7
+              },
+              {
+                "kind": "object-zone",
+                "object": "reversal",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stunning-reversal-614-1a",
+          "rules": [
+            "614.1a",
+            "104.3b",
+            "704.5a"
+          ],
+          "description": "Stunning Reversal replaces loss with life 1 and 7 draws."
+        }
+      ]
+    }
+  ]
+}
