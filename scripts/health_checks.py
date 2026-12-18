@@ -223,10 +223,18 @@ def run_command_spec(spec: CommandSpec) -> dict[str, Any]:
     env = os.environ.copy()
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "services" / "application" / "target"))
     env.update(spec.env_extra)
+    args = list(spec.args)
+    if (
+        env.get("SPELLWAKE_DOMAIN_HEALTH_SHARDED_BENCHMARKS") == "1"
+        and spec.kind == "cargo"
+        and "rules_benchmarks_runner" in args
+        and "--skip" not in args
+    ):
+        args.extend(["--", "--skip", "passing_declarative_benchmarks_pass_live_engine"])
     print(f"Running {spec.label}", file=sys.stderr, flush=True)
     started = time.monotonic()
     proc = subprocess.run(
-        list(spec.args),
+        args,
         cwd=spec.cwd,
         env=env,
         capture_output=True,
@@ -491,7 +499,9 @@ def main() -> int:
         for spec in selected
     ]
     benchmark_report = (
-        None if args.skip_benchmarks else rules_benchmarks.evaluate_benchmarks(run_card_cases=True)
+        None
+        if args.skip_benchmarks
+        else rules_benchmarks.evaluate_benchmarks(run_card_cases=True, include_case_ids=False)
     )
 
     report: dict[str, Any] = {
@@ -510,7 +520,12 @@ def main() -> int:
     if args.badges_dir is not None:
         write_domain_badges(report, args.badges_dir)
 
-    print(json.dumps(report, indent=2))
+    stdout_report = dict(report)
+    if benchmark_report is not None:
+        stdout_report["rulesBenchmarks"] = rules_benchmarks.compact_report_for_stdout(
+            benchmark_report
+        )
+    print(json.dumps(stdout_report, indent=2))
     any_failed = any(d["localStatus"] == "failing" for d in domain_reports)
     benchmarks_failed = (
         benchmark_report is not None and benchmark_report["status"] == "failing"

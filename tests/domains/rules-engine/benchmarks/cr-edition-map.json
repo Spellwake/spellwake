@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "current_edition": "2026-09-25",
+  "current_source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+  "description": "Pinned Magic: The Gathering Comprehensive Rules edition migration map. Maps pure CR section renumberings for automated pack migration and flags substantive rules reversals for mandatory manual/engine audit.",
+  "migrations": [
+    {
+      "from_edition": "2024-11-08",
+      "to_edition": "2026-09-25",
+      "to_source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+      "renumbered": {},
+      "substantive_changes": [
+        {
+          "rule": "510.1c",
+          "summary": "Foundations removed combat damage assignment order; attackers/blockers now distribute combat damage freely across blocking/blocked creatures.",
+          "requires_manual_audit": true
+        },
+        {
+          "rule": "714.4",
+          "summary": "Final Fantasy / 2025-2026 CR update: Sagas that lose all chapter abilities (e.g. Blood Moon on Urza's Saga) are no longer sacrificed via SBA.",
+          "requires_manual_audit": true
+        }
+      ]
+    }
+  ]
+}

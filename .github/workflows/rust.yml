@@ -19,6 +19,8 @@ jobs:
       rust_workspace: ${{ steps.scope.outputs.rust_workspace }}
       rust_reference: ${{ steps.scope.outputs.rust_reference }}
       rust_release_build: ${{ steps.scope.outputs.rust_release_build }}
+      benchmark_mode: ${{ steps.scope.outputs.benchmark_mode }}
+      targeted_benchmark_ids: ${{ steps.scope.outputs.targeted_benchmark_ids }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -54,6 +56,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned toolchain
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
         run: rustup show
       - name: Check the tested tree and runner against protected staging
         id: staging
@@ -83,9 +86,15 @@ jobs:
         env:
           # Match the stack allocation used by the native Linux qualification.
           RUST_MIN_STACK: "134217728"
-        run: >
-          cargo test --locked ${{ matrix.packages }} -- --skip
-          ordinary_game::record::staged::tests::complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes
+        run: |
+          if [ "${{ matrix.shard }}" = "cards" ]; then
+            cargo test --locked ${{ matrix.packages }} -- \
+              --skip passing_declarative_benchmarks_pass_live_engine \
+              --skip ordinary_game::record::staged::tests::complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes
+          else
+            cargo test --locked ${{ matrix.packages }} -- \
+              --skip ordinary_game::record::staged::tests::complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes
+          fi
       - name: Run v2 parser integrity, compositional, and custom-card suites
         if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         env:
@@ -137,6 +146,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned toolchain
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -160,9 +170,261 @@ jobs:
             ordinary_game::record::staged::tests::complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes -- --exact --nocapture | tee "$RUNNER_TEMP/reference-report.log"
           grep -Fq "test result: ok. 1 passed; 0 failed" "$RUNNER_TEMP/reference-report.log"
 
+  rules-benchmarks-build:
+    name: Build rules benchmark runner binary
+    needs: scope
+    if: needs.scope.outputs.benchmark_mode == 'full'
+    outputs:
+      reuse: ${{ steps.staging.outputs.reuse }}
+      staging_source: ${{ steps.staging.outputs.source }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        run: rustup show
+      - name: Coordinate staging reuse across build and all 8 benchmark shards
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROTECTED: ${{ github.ref_protected }}
+        run: >-
+          python3 scripts/ci_staging.py "rules-benchmarks-build"
+          --require-shards "bench-1,bench-2,bench-3,bench-4,bench-5,bench-6,bench-7,bench-8"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.staging.outputs.reuse != 'true'
+        with:
+          shared-key: rust-workspace-v2-cards
+          cache-on-failure: true
+      - name: Build and compress rules_benchmarks_runner once
+        if: steps.staging.outputs.reuse != 'true'
+        run: |
+          command -v zstd >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y zstd)
+          bin_path="$(cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner --no-run --message-format=json | python3 -c '
+          import json, sys
+          exe = ""
+          for line in sys.stdin:
+              line = line.strip()
+              if not line.startswith("{"):
+                  continue
+              msg = json.loads(line)
+              if msg.get("reason") == "compiler-artifact" and msg.get("target", {}).get("name") == "rules_benchmarks_runner" and msg.get("executable"):
+                  exe = msg["executable"]
+          assert exe, "rules_benchmarks_runner executable not found"
+          print(exe)
+          ')"
+          zstd -9 -f -o "$RUNNER_TEMP/rules_benchmarks_runner.zst" "$bin_path"
+          ls -lh "$RUNNER_TEMP/rules_benchmarks_runner.zst"
+      - name: Upload compressed benchmark runner binary
+        if: steps.staging.outputs.reuse != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rules-benchmarks-runner-bin
+          path: ${{ runner.temp }}/rules_benchmarks_runner.zst
+          if-no-files-found: error
+          retention-days: 1
+      - name: Record protected staging qualification
+        if: steps.staging.outputs.record != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.staging.outputs.record }}
+          path: ${{ runner.temp }}/qualification.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  rules-benchmarks:
+    name: Rules benchmarks (shard ${{ matrix.shard }}/8)
+    needs: [scope, rules-benchmarks-build]
+    if: needs.scope.outputs.benchmark_mode == 'full'
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        run: rustup show
+      - name: Record protected staging shard fingerprint (staging producer only)
+        id: staging_record
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROTECTED: ${{ github.ref_protected }}
+        run: python3 scripts/ci_staging.py "bench-${{ matrix.shard }}"
+      - name: Emit coordinated staging-reuse receipt
+        if: needs.rules-benchmarks-build.outputs.reuse == 'true'
+        env:
+          SHARD_IDX: ${{ matrix.shard }}
+          STAGING_SOURCE: ${{ needs.rules-benchmarks-build.outputs.staging_source }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bench-receipts"
+          python3 - <<'PY'
+          import json, os, pathlib
+          receipt = {
+              "shard": int(os.environ["SHARD_IDX"]),
+              "total_shards": 8,
+              "reused_from_staging": True,
+              "staging_source_run_id": os.environ["STAGING_SOURCE"],
+          }
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "bench-receipts" / f"shard-{receipt['shard']}.json"
+          out.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+          PY
+      - name: Download compiled benchmark runner binary
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rules-benchmarks-runner-bin
+          path: ${{ runner.temp }}/bench-bin
+      - name: Prepare the pinned CI vocabulary
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true'
+        run: |
+          vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
+          python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
+          echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
+      - name: Execute Pack-LPT benchmark shard ${{ matrix.shard }}/8
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true'
+        env:
+          RUST_MIN_STACK: "134217728"
+          SPELLWAKE_BENCHMARK_SHARD: "${{ matrix.shard }}/8"
+          SPELLWAKE_BENCHMARK_SHARD_RECEIPT: ${{ runner.temp }}/bench-receipts/shard-${{ matrix.shard }}.json
+        run: |
+          command -v zstd >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y zstd)
+          mkdir -p "$RUNNER_TEMP/bench-receipts"
+          zstd -d -f -o "$RUNNER_TEMP/bench-bin/rules_benchmarks_runner" "$RUNNER_TEMP/bench-bin/rules_benchmarks_runner.zst"
+          chmod +x "$RUNNER_TEMP/bench-bin/rules_benchmarks_runner"
+          "$RUNNER_TEMP/bench-bin/rules_benchmarks_runner" passing_declarative_benchmarks_pass_live_engine --exact --nocapture
+      - name: Upload shard verification receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rules-benchmarks-receipt-${{ matrix.shard }}
+          path: ${{ runner.temp }}/bench-receipts/shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Record protected staging qualification
+        if: steps.staging_record.outputs.record != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.staging_record.outputs.record }}
+          path: ${{ runner.temp }}/qualification.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  rules-benchmarks-targeted:
+    name: Rules benchmarks (targeted PR fast path)
+    needs: scope
+    if: needs.scope.outputs.benchmark_mode == 'targeted'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-workspace-v2-cards
+          cache-on-failure: true
+      - name: Validate rules benchmark specifications
+        run: python3 scripts/rules_benchmarks.py --list
+      - name: Prepare the pinned CI vocabulary
+        run: |
+          vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
+          python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
+          echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
+      - name: Qualify added/changed benchmark packs (exact IDs, honoring pack strict_mode)
+        env:
+          RUST_MIN_STACK: "134217728"
+          SPELLWAKE_QUALIFY_BENCHMARKS: ${{ needs.scope.outputs.targeted_benchmark_ids }}
+          SPELLWAKE_QUALIFY_EXACT: "1"
+          SPELLWAKE_QUALIFY_HONOR_PACK_MODE: "1"
+        run: >-
+          cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner
+          qualify_selected_benchmarks_strict -- --ignored --nocapture
+      - name: Run Shard 1/8 smoke check
+        env:
+          RUST_MIN_STACK: "134217728"
+          SPELLWAKE_BENCHMARK_SHARD: "1/8"
+        run: >-
+          cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner
+          passing_declarative_benchmarks_pass_live_engine -- --exact --nocapture
+
+  rules-benchmarks-verify:
+    name: Verify rules benchmark shard completeness
+    needs: [scope, rules-benchmarks-build, rules-benchmarks, rules-benchmarks-targeted]
+    if: always() && needs.scope.outputs.benchmark_mode != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download all benchmark shard receipts
+        if: needs.scope.outputs.benchmark_mode == 'full'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: rules-benchmarks-receipt-*
+          path: ${{ runner.temp }}/bench-receipts
+          merge-multiple: true
+      - name: Verify shard completeness and corpus fingerprint
+        env:
+          BENCHMARK_MODE: ${{ needs.scope.outputs.benchmark_mode }}
+          BUILD_RESULT: ${{ needs.rules-benchmarks-build.result }}
+          BUILD_REUSE: ${{ needs.rules-benchmarks-build.outputs.reuse }}
+          BUILD_STAGING_SOURCE: ${{ needs.rules-benchmarks-build.outputs.staging_source }}
+          SHARDS_RESULT: ${{ needs.rules-benchmarks.result }}
+          TARGETED_RESULT: ${{ needs.rules-benchmarks-targeted.result }}
+        run: |
+          set -euo pipefail
+          if [ "$BENCHMARK_MODE" = "full" ]; then
+            test "$BUILD_RESULT" = success
+            test "$SHARDS_RESULT" = success
+            if [ "$BUILD_REUSE" = "true" ]; then
+              test -n "$BUILD_STAGING_SOURCE"
+              python3 scripts/verify_benchmark_shards.py \
+                --dir "$RUNNER_TEMP/bench-receipts" \
+                --expected-shards 8 \
+                --expected-staging-run-id "$BUILD_STAGING_SOURCE"
+            else
+              python3 scripts/verify_benchmark_shards.py \
+                --dir "$RUNNER_TEMP/bench-receipts" \
+                --expected-shards 8 \
+                --forbid-staging-reuse
+            fi
+          elif [ "$BENCHMARK_MODE" = "targeted" ]; then
+            test "$TARGETED_RESULT" = success
+          else
+            echo "Unexpected benchmark_mode: $BENCHMARK_MODE" >&2
+            exit 1
+          fi
+
   check:
     name: Rust foundation checks
-    needs: [scope, workspace, reference-report]
+    needs: [scope, workspace, rules-benchmarks-verify, reference-report]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -172,18 +434,25 @@ jobs:
           FULL: ${{ needs.scope.outputs.full }}
           RUN_WORKSPACE: ${{ needs.scope.outputs.rust_workspace }}
           RUN_REFERENCE: ${{ needs.scope.outputs.rust_reference }}
+          BENCHMARK_MODE: ${{ needs.scope.outputs.benchmark_mode }}
           WORKSPACE_RESULT: ${{ needs.workspace.result }}
+          BENCH_VERIFY_RESULT: ${{ needs.rules-benchmarks-verify.result }}
           REPORT_RESULT: ${{ needs.reference-report.result }}
         run: |
           set -euo pipefail
           test "$SCOPE_RESULT" = success
           if [ "$FULL" = "true" ]; then
-            test "$WORKSPACE_RESULT" = success && test "$REPORT_RESULT" = success
+            test "$WORKSPACE_RESULT" = success && test "$BENCH_VERIFY_RESULT" = success && test "$REPORT_RESULT" = success
           else
             if [ "$RUN_WORKSPACE" = "true" ]; then
               test "$WORKSPACE_RESULT" = success
             else
               test "$WORKSPACE_RESULT" = skipped
+            fi
+            if [ "$BENCHMARK_MODE" != "none" ]; then
+              test "$BENCH_VERIFY_RESULT" = success
+            else
+              test "$BENCH_VERIFY_RESULT" = skipped
             fi
             if [ "$RUN_REFERENCE" = "true" ]; then
               test "$REPORT_RESULT" = success

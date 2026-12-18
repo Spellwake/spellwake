@@ -30,6 +30,9 @@ def fingerprint(tree, shard, env, run=output):
 
 
 def evidence(repo, tree, key, get=api):
+    keys = [key] if isinstance(key, str) else list(key)
+    if not keys:
+        return None
     stage = get("branches/staging")
     if stage["protected"] is not True or stage["commit"]["commit"]["tree"]["sha"] != tree:
         return None
@@ -46,12 +49,17 @@ def evidence(repo, tree, key, get=api):
             and run["status"] == "completed" and run["conclusion"] == "success"
             and run["run_attempt"] == 1 and timedelta(0) <= age <= timedelta(hours=24)):
         return None
+    needed = set(keys)
+    found = set()
     page = 1
     seen = 0
     while True:
         resp = get(f"actions/runs/{run['id']}/artifacts?per_page=100&page={page}")
         artifacts = resp.get("artifacts", [])
-        if any(a["name"] == key and a["expired"] is False for a in artifacts):
+        for a in artifacts:
+            if a.get("expired") is False and a.get("name") in needed:
+                found.add(a["name"])
+        if found == needed:
             return run["id"]
         seen += len(artifacts)
         total = resp.get("total_count")
@@ -61,7 +69,7 @@ def evidence(repo, tree, key, get=api):
     return None
 
 
-def decide(env, shard):
+def decide(env, shard, require_shards=()):
     event, ref = env["GITHUB_EVENT_NAME"], env["GITHUB_REF"]
     repo = env["GITHUB_REPOSITORY"]
     if repo.lower() != "spellwake/spellwake" or env.get("GITHUB_RUN_ATTEMPT") != "1":
@@ -78,12 +86,20 @@ def decide(env, shard):
     if producer:
         Path(env["RUNNER_TEMP"], "qualification.txt").write_text(key + "\n")
         return key, None
+    extra = [s for s in require_shards if s and s != shard]
+    if extra:
+        all_keys = [key] + [fingerprint(tree, s, env) for s in extra]
+        return "", evidence(repo, tree, all_keys)
     return "", evidence(repo, tree, key)
 
 
 def main():
+    shard = sys.argv[1]
+    require_shards = []
+    if len(sys.argv) >= 4 and sys.argv[2] == "--require-shards":
+        require_shards = [s.strip() for s in sys.argv[3].split(",") if s.strip()]
     try:
-        key, source = decide(os.environ, sys.argv[1])
+        key, source = decide(os.environ, shard, require_shards=require_shards)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"No usable staging evidence ({type(error).__name__}). Running locally.")
         key, source = "", None
@@ -95,6 +111,7 @@ def main():
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(f"record={key}", file=out)
         print(f"reuse={'true' if source else 'false'}", file=out)
+        print(f"source={source if source is not None else ''}", file=out)
 
 
 if __name__ == "__main__":

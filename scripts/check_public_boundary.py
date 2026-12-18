@@ -117,12 +117,22 @@ def run_git(args: list[str]) -> str:
     )
 
 
+def run_git_bytes(args: list[str]) -> bytes:
+    return subprocess.check_output(["git", *args], cwd=REPO_ROOT)
+
+
+def _decode_nul_paths(raw: bytes) -> list[str]:
+    return [os.fsdecode(entry) for entry in raw.split(b"\0") if entry]
+
+
 def list_target_files(staged: bool) -> list[str]:
     if staged:
-        out = run_git(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+        raw = run_git_bytes(
+            ["diff", "--cached", "-z", "--no-renames", "--name-only", "--diff-filter=ACMR"]
+        )
     else:
-        out = run_git(["ls-files"])
-    return [line.strip().replace("\\", "/") for line in out.splitlines() if line.strip()]
+        raw = run_git_bytes(["ls-files", "-z"])
+    return _decode_nul_paths(raw)
 
 
 def read_file_text(rel_path: str, staged: bool) -> str | None:
@@ -167,13 +177,33 @@ def check_paths(files: list[str]) -> list[str]:
     return errors
 
 
-def check_contents(files: list[str], staged: bool) -> list[str]:
+def list_changed_files_from_base(diff_base: str) -> set[str] | None:
+    """Return NUL-delimited paths changed since `diff_base` (or None on error to fail closed)."""
+    try:
+        raw = run_git_bytes(["diff", "-z", "--no-renames", "--name-only", diff_base])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return set(_decode_nul_paths(raw))
+
+
+def check_contents(
+    files: list[str],
+    staged: bool,
+    *,
+    changed_benchmarks_only: set[str] | None = None,
+) -> list[str]:
     errors: list[str] = []
     for rel in files:
         if rel in SKIP_CONTENT_PATHS:
             continue
         low = rel.lower()
         if low.endswith(SKIP_CONTENT_EXTENSIONS) or low.startswith("bun.lock"):
+            continue
+        if (
+            changed_benchmarks_only is not None
+            and low.endswith(".benchmark.json")
+            and rel not in changed_benchmarks_only
+        ):
             continue
         text = read_file_text(rel, staged)
         if text is None:
@@ -229,12 +259,16 @@ def migration_version_errors(paths: list[str]) -> list[str]:
 
 def check_supabase_migrations(staged: bool) -> list[str]:
     pattern = "services/application/supabase/migrations/*.sql"
-    mig_paths = sorted(filter(None, run_git(["ls-files", "-z", "--", pattern]).split("\0")))
+    mig_paths = sorted(_decode_nul_paths(run_git_bytes(["ls-files", "-z", "--", pattern])))
     if not mig_paths:
         return []
 
     # Only paths differing from the index require a separate blob read.
-    unstaged = set(run_git(["diff", "--name-only", "-z", "--", pattern]).split("\0")) if staged else set()
+    unstaged = (
+        set(_decode_nul_paths(run_git_bytes(["diff", "--name-only", "-z", "--", pattern])))
+        if staged
+        else set()
+    )
 
     re_create_table = re.compile(
         r"\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([a-zA-Z0-9_]+\.[a-zA-Z0-9_]+)",
@@ -370,12 +404,26 @@ def main() -> int:
         action="store_true",
         help="Scan staged git index entries (for pre-commit hooks).",
     )
+    parser.add_argument(
+        "--diff-base",
+        default=None,
+        help="Optional git ref (e.g. HEAD^1 on PR merge commits). Unchanged *.benchmark.json files are skipped during content scanning while all other tracked files, paths, and migrations remain fully scanned; fails closed if git diff fails.",
+    )
     args = parser.parse_args()
 
     files = list_target_files(staged=args.staged)
+    changed_benchmarks_only: set[str] | None = None
+    if args.diff_base and not args.staged:
+        changed_benchmarks_only = list_changed_files_from_base(args.diff_base)
     errors: list[str] = []
     errors.extend(check_paths(files))
-    errors.extend(check_contents(files, staged=args.staged))
+    errors.extend(
+        check_contents(
+            files,
+            staged=args.staged,
+            changed_benchmarks_only=changed_benchmarks_only,
+        )
+    )
     errors.extend(check_supabase_migrations(staged=args.staged))
 
     if errors:
@@ -384,7 +432,12 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    scope = f"{len(files)} staged files" if args.staged else f"{len(files)} tracked files"
+    if args.staged:
+        scope = f"{len(files)} staged files"
+    elif changed_benchmarks_only is not None:
+        scope = f"{len(files)} tracked files (diff-scoped benchmark content scan vs {args.diff_base})"
+    else:
+        scope = f"{len(files)} tracked files"
     print(f"Public boundary & Supabase RLS guard passed ({scope}).")
     return 0
 

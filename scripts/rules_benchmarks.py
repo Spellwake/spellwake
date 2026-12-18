@@ -967,6 +967,7 @@ def evaluate_benchmarks(
     check_registry: bool = True,
     run_card_cases: bool = False,
     run_declarative: bool = False,
+    include_case_ids: bool = True,
 ) -> dict[str, Any]:
     """Validate registry + benchmark specs and compute an honest scorecard."""
     validation_errors: list[str] = []
@@ -1016,21 +1017,21 @@ def evaluate_benchmarks(
         except ValueError:
             rel_path = path.as_posix()
 
-        entries.append(
-            {
-                "id": bench_id,
-                "title": data.get("title", ""),
-                "category": cat,
-                "path": rel_path,
-                "executionStatus": exec_status,
-                "reviewStatus": data.get("review_status", "draft"),
-                "caseCount": case_count,
-                "cases": [c.get("id", "") for c in case_list if isinstance(c, dict)],
-                "requiredCapabilities": caps,
-                "valid": len(spec_errors) == 0,
-                "errors": spec_errors,
-            }
-        )
+        entry: dict[str, Any] = {
+            "id": bench_id,
+            "title": data.get("title", ""),
+            "category": cat,
+            "path": rel_path,
+            "executionStatus": exec_status,
+            "reviewStatus": data.get("review_status", "draft"),
+            "caseCount": case_count,
+            "requiredCapabilities": caps,
+            "valid": len(spec_errors) == 0,
+            "errors": spec_errors,
+        }
+        if include_case_ids:
+            entry["cases"] = [c.get("id", "") for c in case_list if isinstance(c, dict)]
+        entries.append(entry)
 
     if (
         run_declarative
@@ -1093,17 +1094,20 @@ def evaluate_benchmarks(
             status_counts[status] += 1
             case_status_counts[status] += 1
             category_counts[native.CATEGORY] += 1
-            entries.append({
+            native_entry: dict[str, Any] = {
                 "id": bench_id,
                 "title": f"{case['card']} - {case['scenario']}",
                 "category": native.CATEGORY,
                 "path": (folder / "gameplay.rs").relative_to(repo_root).as_posix()
                         if folder.is_relative_to(repo_root) else str(folder / "gameplay.rs"),
-                "caseCount": 1, "cases": [test], "reviewStatus": "draft",
+                "caseCount": 1, "reviewStatus": "draft",
                 "requiredCapabilities": [], "valid": True, "errors": [],
                 "card": case["card"], "scenario": case["scenario"], "source": case["source"],
                 "oracleId": case["oracle_id"], **result,
-            })
+            }
+            if include_case_ids:
+                native_entry["cases"] = [test]
+            entries.append(native_entry)
 
     total_benchmarks = len(entries)
     total_cases = sum(e["caseCount"] for e in entries)
@@ -1166,6 +1170,30 @@ def evaluate_benchmarks(
         },
         "benchmarks": entries,
     }
+
+
+def compact_report_for_stdout(report: dict[str, Any]) -> dict[str, Any]:
+    """Return a compact benchmark summary suitable for stdout logs at 10k-35k+ scale.
+
+    Omits per-pack entry/case-ID dumps while preserving full summary counts, badges,
+    validation errors, and any failing or invalid benchmark entries.
+    """
+    benchmarks = report.get("benchmarks")
+    failing_or_invalid = (
+        [
+            {k: v for k, v in entry.items() if k != "cases"}
+            for entry in benchmarks
+            if isinstance(entry, dict)
+            and (not entry.get("valid", True) or entry.get("executionStatus") == "failing")
+        ]
+        if isinstance(benchmarks, list)
+        else []
+    )
+    compact = {k: v for k, v in report.items() if k != "benchmarks"}
+    compact["benchmarkEntryCount"] = len(benchmarks) if isinstance(benchmarks, list) else 0
+    if failing_or_invalid:
+        compact["failingOrInvalidBenchmarks"] = failing_or_invalid
+    return compact
 
 
 def write_benchmark_badge(report: dict[str, Any], badges_dir: Path) -> dict[str, Any]:
@@ -1231,12 +1259,18 @@ def main() -> int:
     )
     parser.add_argument("--run-card-cases", action="store_true", help="Execute reported-card regressions against the Rust engine.")
     parser.add_argument("--run-declarative", action="store_true", help="Execute passing declarative benchmarks against the Rust engine.")
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Omit per-case ID lists and full passing entry arrays from stdout JSON.",
+    )
     args = parser.parse_args()
 
     report = evaluate_benchmarks(
         category=args.category,
         run_card_cases=args.run_card_cases,
         run_declarative=args.run_declarative,
+        include_case_ids=not args.compact,
     )
     if args.output is not None:
         badge_svg.write_atomic_json(args.output, report)
@@ -1246,7 +1280,8 @@ def main() -> int:
     if args.list:
         _print_table(report)
     else:
-        print(json.dumps(report, indent=2))
+        stdout_payload = compact_report_for_stdout(report) if args.compact else report
+        print(json.dumps(stdout_payload, indent=2))
 
     return 0 if report["status"] != "failing" else 1
 
