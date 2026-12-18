@@ -2,8 +2,9 @@ import { visiblePrint, type matchPrint, type MatchPrints } from "../../match/mat
 import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
 import { permanentRotation } from "../../match/table-model";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { RefreshCw, RotateCw } from "@spellwake/ui/icons";
+import { RefreshCw } from "@spellwake/ui/icons";
 import {
+  inspectionLayout,
   zoomRotationStep,
   resolveBackFaceUrl,
 } from "../../cosmetics/card-foils";
@@ -12,6 +13,7 @@ import {
   ZoomCardFace,
   computeZoomOrigin,
   resolveZoomCardRotation,
+  rotationControl,
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { useAllowsControlMotion } from "@spellwake/ui";
@@ -106,6 +108,10 @@ export function CardInspectOverlay({
       ? object.identity.characteristics.typeLine
       : undefined;
   const print = object ? visiblePrint(prints, object) : historyCard?.print;
+  const layout = inspectionLayout(
+    print?.layout,
+    object?.identity.kind === "known" ? object.identity.characteristics.rulesText : undefined,
+  );
   const sourceRotation = object && onBattlefield && !fromPile
     ? permanentRotation(object)
     : print?.layout === "planar" ? 90 : 0;
@@ -152,18 +158,19 @@ export function CardInspectOverlay({
   const hasBackFace = Boolean(backArtUrl && backArtUrl !== frontArtUrl);
   const effectiveFlipped = hasBackFace && peekFlipped;
   const rotationStep = handle
-    ? zoomRotationStep(print?.layout, fullTypeLine, effectiveFlipped)
+    ? zoomRotationStep(layout, fullTypeLine, effectiveFlipped)
     : null;
   const autoRotation = handle
     ? resolveZoomCardRotation({
         rotation: manualRotation,
-        layout: print?.layout,
+        layout,
         typeLine: fullTypeLine,
         flipped: effectiveFlipped,
       })
     : 0;
   const isSideways = autoRotation === 90 || autoRotation === 270;
   const hasInspectTools = hasBackFace || rotationStep !== null;
+  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, autoRotation);
   const hasBottomBar = hasActions || hasInspectTools;
 
   const togglePeekFlip = (): void => {
@@ -388,12 +395,8 @@ export function CardInspectOverlay({
               aria-pressed={autoRotation === rotationStep}
               onClick={toggleInspectRotate}
             >
-              <RotateCw size={16} aria-hidden="true" />
-              <span>
-                {autoRotation === rotationStep
-                  ? "Upright"
-                  : `Rotate ${rotationStep}°`}
-              </span>
+              <RotateIcon size={16} aria-hidden="true" />
+              <span>{rotationLabel}</span>
             </button>
           )}
         </div>
@@ -489,7 +492,7 @@ export function CardInspectOverlay({
               name: title,
               finish: print?.finish,
               setCode: print?.setCode,
-              layout: print?.layout,
+              layout,
               typeLine: fullTypeLine,
               flipped: effectiveFlipped,
               rotation: autoRotation,

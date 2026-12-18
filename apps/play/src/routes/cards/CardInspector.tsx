@@ -1,5 +1,6 @@
+import { rotationControl } from "./CardZoomOverlay";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
-import { Check, RefreshCw, RotateCw } from "@spellwake/ui/icons";
+import { Check, RefreshCw } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
 import { TreatmentTagList } from "../../components/TreatmentTagList";
@@ -11,6 +12,7 @@ import {
   type OwnedPrinting,
 } from "../../collection/card-sources";
 import {
+  inspectionLayout,
   layoutRotationStep,
   parseTreatmentTags,
 } from "../../cosmetics/card-foils";
@@ -163,12 +165,14 @@ export function CardInspector({
   const isBack = viewState.printingId === printing.id ? viewState.isBack : false;
   const rotated =
     viewState.printingId === printing.id ? viewState.rotated : false;
-  const rotationStep = layoutRotationStep(printing.layout, card.type, isBack);
+  const layout = inspectionLayout(printing.layout, card.rules);
+  const rotationStep = layoutRotationStep(layout, card.type, isBack);
   const activeRotation = rotated && rotationStep ? rotationStep : 0;
+  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, activeRotation);
   const display = resolveCardDisplayName(card.name, printing.flavorName);
   const handleToggleFlip = (nextBack: boolean): void => {
     const keepRotated =
-      rotated && Boolean(layoutRotationStep(printing.layout, card.type, nextBack));
+      rotated && Boolean(layoutRotationStep(layout, card.type, nextBack));
     setViewState({
       printingId: printing.id,
       isBack: nextBack,
@@ -196,7 +200,7 @@ export function CardInspector({
           finish={printing.finish}
           setCode={printing.setCode}
           collectorNumber={printing.number}
-          layout={printing.layout}
+          layout={layout}
           typeLine={card.type}
           promoTypes={printing.promoTypes}
           serialNumber={printing.serialNumber}
@@ -225,10 +229,10 @@ export function CardInspector({
           {rotationStep && (
             <ActionButton
               treatment="compact-form"
-              icon={<RotateCw />}
+              icon={<RotateIcon />}
               onClick={() => handleSetRotated(!rotated)}
             >
-              {rotated ? "Reset orientation" : `Rotate ${rotationStep}°`}
+              {rotated ? "Reset orientation" : rotationLabel}
             </ActionButton>
           )}
         </span>

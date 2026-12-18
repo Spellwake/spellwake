@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
-import { RefreshCw, RotateCw } from "@spellwake/ui/icons";
+import { RefreshCw, RotateCcw, RotateCw } from "@spellwake/ui/icons";
 import {
   zoomRotationStep,
   resolveBackFaceUrl,
@@ -15,6 +15,16 @@ import {
 import { motionLanguage as m } from "../../lib/motion";
 import { CardFace } from "./CardFace";
 import * as s from "./card-zoom-overlay.css";
+
+/** The CSS angle 270° is a counterclockwise quarter turn. Reverse the arrow on reset. */
+export function rotationControl(step: 90 | 180 | 270 | null, current: number) {
+  const reset = current === step;
+  const counterclockwise = reset ? step === 90 : step === 270;
+  return {
+    RotateIcon: counterclockwise ? RotateCcw : RotateCw,
+    rotationLabel: reset ? "Upright" : `Rotate ${step === 270 ? 90 : step}°`,
+  };
+}
 
 export type CardZoomOrigin = {
   /** Horizontal offset from viewport center to source element center (px). */
@@ -452,6 +462,7 @@ export function CardZoomOverlay({
       })
     : 0;
   const hasControls = hasBackFace || rotationStep !== null;
+  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, effectiveRotation);
 
   const toggleFlip = (): void => {
     if (!card || !hasBackFace) return;
@@ -557,12 +568,8 @@ export function CardZoomOverlay({
             aria-pressed={effectiveRotation === rotationStep}
             onClick={toggleRotate}
           >
-            <RotateCw className={s.controlIcon} aria-hidden="true" />
-            <span>
-              {effectiveRotation === rotationStep
-                ? "Upright"
-                : `Rotate ${rotationStep}°`}
-            </span>
+            <RotateIcon className={s.controlIcon} aria-hidden="true" />
+            <span>{rotationLabel}</span>
             <kbd className={s.keyHint} aria-hidden="true">
               R
             </kbd>

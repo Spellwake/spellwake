@@ -509,12 +509,19 @@ export function splitFaceNames(name: string): {
   return { front, back };
 }
 
+/** Scryfall groups Aftermath with split cards. Its second half reads in the opposite direction. */
+export function inspectionLayout(layout: string | null | undefined, rules?: string | null) {
+  return layout?.trim().toLowerCase() === "split" && /(?:^|\n|\/\/)\s*Aftermath\b/i.test(rules ?? "")
+    ? "aftermath"
+    : layout;
+}
+
 /** Planes, phenomena and Battles have one reading orientation per face. */
 export function zoomRotationStep(
   layout: string | null | undefined,
   typeLine?: string | null,
   flipped = false,
-): 90 | 180 | null {
+): 90 | 180 | 270 | null {
   const kind = layout?.trim().toLowerCase();
   const face = typeLine?.split("//")[flipped ? 1 : 0]?.trim() ?? "";
   if (kind === "planar" || kind === "battle" || /\b(?:battle|plane|phenomenon)\b/i.test(face)) {
@@ -528,13 +535,13 @@ export function layoutRotationStep(
   layout: string | null | undefined,
   typeLine?: string | null,
   flipped = false,
-): 90 | 180 | null {
+): 90 | 180 | 270 | null {
   const norm = layout?.trim().toLowerCase() ?? "";
   if (norm === "flip") return 180;
+  if (norm === "aftermath") return 270;
   if (
     norm === "planar" ||
     norm === "split" ||
-    norm === "aftermath" ||
     norm === "room"
   ) {
     return 90;

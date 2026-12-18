@@ -5,7 +5,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
-import { RefreshCw, RotateCw } from "@spellwake/ui/icons";
+import { RefreshCw } from "@spellwake/ui/icons";
 import {
   layoutRotationStep,
   resolveBackFaceUrl,
@@ -19,6 +19,7 @@ import {
   CardZoomOverlay,
   computeCardZoomOrigin,
   resolveZoomCardRotation,
+  rotationControl,
   type CardZoomOrigin,
 } from "./CardZoomOverlay";
 import * as s from "./card-preview-stage.css";
@@ -127,6 +128,7 @@ export function CardPreviewStage({
     ? (rotation ?? 0)
     : localRotation;
 
+  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, effectiveRotation);
   const faceNames = splitFaceNames(name);
   // If the caller manages flip and already swapped `url` (no distinct backUrl),
   // keep `url` as-is; otherwise switch between front (`url`) and `resolvedBackUrl`.
@@ -366,12 +368,8 @@ export function CardPreviewStage({
                 )
               }
             >
-              <RotateCw className={s.controlIcon} aria-hidden="true" />
-              <span>
-                {effectiveRotation === rotationStep
-                  ? "Upright"
-                  : `Rotate ${rotationStep}°`}
-              </span>
+              <RotateIcon className={s.controlIcon} aria-hidden="true" />
+              <span>{rotationLabel}</span>
             </button>
           )}
         </div>

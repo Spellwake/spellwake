@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   FOIL_FINISH_SPECS,
   FOIL_ONLY_FINISHES,
+  inspectionLayout,
   layoutRotationStep,
   originalFoilFrame,
   parseCardTreatment,
@@ -230,7 +231,11 @@ describe("18-shader card foil treatment mapper", () => {
 
   test("mixed reading directions retain manual rotation in zoom", () => {
     expect(zoomAutoRotation({ layout: "aftermath", typeLine: "Sorcery // Sorcery" })).toBe(0);
-    expect(zoomRotationStep("aftermath", "Sorcery // Sorcery")).toBe(90);
+    const layout = inspectionLayout("split", "First half.\n//\nAftermath (Cast from your graveyard.)");
+    expect(layout).toBe("aftermath");
+    expect(zoomAutoRotation({ layout })).toBe(0);
+    expect(zoomRotationStep(layout, "Sorcery // Sorcery")).toBe(270);
+    expect(inspectionLayout("split", "First half.\n//\nSecond half.")).toBe("split");
     expect(zoomRotationStep("split")).toBe(90);
     expect(zoomRotationStep("flip")).toBe(180);
   });
