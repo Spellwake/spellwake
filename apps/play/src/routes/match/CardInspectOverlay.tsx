@@ -1,9 +1,10 @@
-import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { visiblePrint, type matchPrint, type MatchPrints } from "../../match/match-prints";
 import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
+import { permanentRotation } from "../../match/table-model";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { RefreshCw, RotateCw } from "@spellwake/ui/icons";
 import {
-  layoutRotationStep,
+  zoomRotationStep,
   resolveBackFaceUrl,
 } from "../../cosmetics/card-foils";
 import {
@@ -29,9 +30,13 @@ function cardLabel(object: PlayerObject): string {
     : faceDownLabel(object.faceDown);
 }
 
+/** History exposes a public printing without a live, actionable game object. */
+export type HistoryCard = { id: string; name: string; print: ReturnType<typeof matchPrint> };
+
 /** Keep the entire printed face readable above the available actions. */
 export function CardInspectOverlay({
   object,
+  historyCard,
   fromPile = false,
   onBattlefield,
   artUrl,
@@ -49,6 +54,7 @@ export function CardInspectOverlay({
   onClose,
 }: {
   object: PlayerObject | null;
+  historyCard?: HistoryCard;
   fromPile?: boolean;
   onBattlefield: boolean;
   artUrl: string | undefined;
@@ -75,7 +81,7 @@ export function CardInspectOverlay({
   const [origin, setOrigin] = useState<CardZoomOrigin | null>(null);
   const [arrived, setArrived] = useState(false);
   const allowsMotion = useAllowsControlMotion();
-  const handle = object?.handle;
+  const handle = object?.handle ?? historyCard?.id;
   const details = object && cardDetails(object, onBattlefield);
   const showAbilities = hasPriority && abilities.length > 0;
   const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
@@ -99,7 +105,11 @@ export function CardInspectOverlay({
     object?.identity.kind === "known"
       ? object.identity.characteristics.typeLine
       : undefined;
-  const print = object ? visiblePrint(prints, object) : undefined;
+  const print = object ? visiblePrint(prints, object) : historyCard?.print;
+  const sourceRotation = object && onBattlefield && !fromPile
+    ? permanentRotation(object)
+    : print?.layout === "planar" ? 90 : 0;
+  const sourceRotated = sourceRotation % 180 !== 0;
   // Prefer the full combined card definition typeLine (e.g. "Battle — Siege // Creature")
   // so flipping preview back to the front face of a transformed Battle still knows it is a Battle.
   const fullTypeLine = print?.typeLine ?? knownTypeLine;
@@ -141,10 +151,10 @@ export function CardInspectOverlay({
       : null;
   const hasBackFace = Boolean(backArtUrl && backArtUrl !== frontArtUrl);
   const effectiveFlipped = hasBackFace && peekFlipped;
-  const rotationStep = object
-    ? layoutRotationStep(print?.layout, fullTypeLine, effectiveFlipped)
+  const rotationStep = handle
+    ? zoomRotationStep(print?.layout, fullTypeLine, effectiveFlipped)
     : null;
-  const autoRotation = object
+  const autoRotation = handle
     ? resolveZoomCardRotation({
         rotation: manualRotation,
         layout: print?.layout,
@@ -206,16 +216,16 @@ export function CardInspectOverlay({
           : isSideways
             ? 480
             : 440,
-        verticalClearance: stack ? Math.min(panelHeight + 36, window.innerHeight * 0.6) : clearance,
+        verticalClearance: stack ? Math.min(panelHeight * 2 + 36, window.innerHeight * 0.6) : clearance,
         rotated: isSideways,
+        sourceRotated,
       });
-      if (stack) next.dy += panelHeight / 2;
       setOrigin(next);
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [handle, sourceRect, hasBottomBar, hasDetails, panelHeight, isSideways]);
+  }, [handle, sourceRect, hasBottomBar, hasDetails, panelHeight, isSideways, sourceRotated]);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -271,7 +281,8 @@ export function CardInspectOverlay({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   });
 
-  if (!object) return null;
+  const title = object ? cardLabel(object) : historyCard?.name;
+  if (title === undefined) return null;
   const dismiss = () => {
     if (!origin) {
       onClose();
@@ -279,7 +290,6 @@ export function CardInspectOverlay({
     }
     setClosing(true);
   };
-  const title = cardLabel(object);
   // The printing extends 0.697 widths below center (0.5 widths when rotated 90°).
   // Leave extra room for the lower corners to swing forward during perspective tilt.
   const controlsTop = origin
@@ -299,7 +309,7 @@ export function CardInspectOverlay({
           style={{ "--card-width": `${visualCardWidth}px` } as CSSProperties}
         >
           {details}
-          {showAbilities && (
+          {object && showAbilities && (
             <div className={s.inspectAbilities} role="group" aria-label={`Abilities of ${title}`}>
               {abilities.map(ability => (
                 <div key={ability.handle} className={choice.option}>
@@ -331,7 +341,7 @@ export function CardInspectOverlay({
           role="group"
           aria-label={`Actions for ${title}`}
         >
-          {showCastOrPlay && onCastOrPlay && (
+          {object && showCastOrPlay && onCastOrPlay && (
             <button
               type="button"
               className={sheet.inspectPrimaryActionButton}
@@ -344,7 +354,7 @@ export function CardInspectOverlay({
               {castOrPlayLabel}
             </button>
           )}
-          {showSpecialActions &&
+          {object && showSpecialActions &&
             onSpecialAction &&
             specialActions.map((item) => (
               <button
@@ -453,7 +463,10 @@ export function CardInspectOverlay({
             <div
               className={s.inspectBelow}
               ref={below}
-              style={{ visibility: !closing && (arrived || !allowsMotion) ? "visible" : "hidden" }}
+              style={{
+                top: `calc(50% + ${controlsTop}px)`,
+                visibility: !closing && (arrived || !allowsMotion) ? "visible" : "hidden",
+              }}
               onClick={event => event.stopPropagation()}
             >
               {controls}
@@ -462,7 +475,8 @@ export function CardInspectOverlay({
           ariaLabel={title}
           isOpen={!closing}
           origin={origin}
-          initialRotateOffset={-(autoRotation === 270 ? -90 : autoRotation)}
+          sideways={isSideways}
+          initialRotateOffset={sourceRotation - (autoRotation === 270 ? -90 : autoRotation)}
           onClose={dismiss}
           onExitComplete={onClose}
           onArrive={() => setArrived(true)}
@@ -488,12 +502,12 @@ export function CardInspectOverlay({
             <div className={s.inspectFallbackFace} data-zoom-card="">
               <div className={s.inspectFallbackHeader}>
                 <span>{title}</span>
-                {object.identity.kind === "known" &&
+                {object?.identity.kind === "known" &&
                   object.identity.characteristics.manaCost && (
                     <span>{object.identity.characteristics.manaCost}</span>
                   )}
               </div>
-              {object.identity.kind === "known" && (
+              {object?.identity.kind === "known" && (
                 <>
                   <span className={s.inspectFallbackType}>
                     {object.identity.characteristics.typeLine}

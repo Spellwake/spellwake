@@ -218,7 +218,7 @@ type BoardGroup = {
   attached: boolean;
 };
 
-function permanentRotation(object: PlayerObject): number {
+export function permanentRotation(object: PlayerObject): number {
   // Landscape faces turn once for display. Tapping is a separate quarter turn.
   return (types(object).includes("battle") ? 90 : 0) + (object.tapped ? 90 : 0);
 }

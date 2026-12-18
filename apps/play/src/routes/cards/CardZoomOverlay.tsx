@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { RefreshCw, RotateCw } from "@spellwake/ui/icons";
 import {
-  layoutRotationStep,
+  zoomRotationStep,
   resolveBackFaceUrl,
   splitFaceNames,
   zoomAutoRotation,
@@ -182,7 +182,7 @@ export function StageZoomOverlay({
   portalTarget,
   belowCard,
   initialRotateOffset = 0,
-  stageMarginBlock = 0,
+  sideways = false,
   children,
 }: {
   isOpen: boolean;
@@ -200,8 +200,8 @@ export function StageZoomOverlay({
   belowCard?: ReactNode;
   /** Starting/ending rotation delta (deg) so FLIP smoothly turns sideways cards on zoom. */
   initialRotateOffset?: number;
-  /** Optional vertical margin compensation (px) when the inner card is rotated 90°/270°. */
-  stageMarginBlock?: number;
+  /** Account for the visual height of a rotated face in the scrollable stage. */
+  sideways?: boolean;
   children: ReactNode;
 }): ReactElement | null {
   const reduce = !useAllowsControlMotion();
@@ -278,6 +278,11 @@ export function StageZoomOverlay({
     onExitComplete?.();
   };
 
+  const stageWidth = origin?.width ?? 420;
+  // Rotation changes the visible height, but leaves the portrait layout box in place.
+  const stageMarginBlock = sideways
+    ? -Math.round((stageWidth / 0.717 - stageWidth) / 2)
+    : 0;
   const content = (
     <AnimatePresence onExitComplete={handleExitComplete}>
       {isOpen && (
@@ -301,7 +306,7 @@ export function StageZoomOverlay({
             className={s.cardStage}
             onAnimationComplete={() => onArrive?.()}
             style={{
-              width: origin?.width ?? 420,
+              width: stageWidth,
               marginBlock: stageMarginBlock ? `${stageMarginBlock}px` : undefined,
             }}
             initial={
@@ -436,7 +441,7 @@ export function CardZoomOverlay({
   const hasBackFace = Boolean(resolvedBackUrl && resolvedBackUrl !== card?.url);
   const effectiveFlipped = hasBackFace && zoomFlipped;
   const rotationStep = card
-    ? layoutRotationStep(card.layout, card.typeLine, effectiveFlipped)
+    ? zoomRotationStep(card.layout, card.typeLine, effectiveFlipped)
     : null;
   const effectiveRotation: 0 | 90 | 180 | 270 = card
     ? resolveZoomCardRotation({
@@ -566,21 +571,13 @@ export function CardZoomOverlay({
       </div>
     ) : undefined;
 
-  const stageWidth = effectiveOrigin?.width ?? 420;
-  // Collapse the empty vertical layout overhang left by CSS `rotate(90deg)` so
-  // the controls bar sits snugly below the visual bottom edge of a Battle/Split
-  // card and never triggers vertical overflow on shorter viewports.
-  const stageMarginBlock = isSideways
-    ? -Math.round((stageWidth / 0.717 - stageWidth) / 2)
-    : 0;
-
   return (
     <StageZoomOverlay
       isOpen={card !== null}
       ariaLabel={card?.name ?? ""}
       origin={effectiveOrigin}
       initialRotateOffset={initialRotateOffset}
-      stageMarginBlock={stageMarginBlock}
+      sideways={isSideways}
       onClose={onClose}
       {...(onExitComplete ? { onExitComplete } : {})}
       {...(onStep ? { onStep } : {})}

@@ -1,4 +1,5 @@
 import { schemePrint, planarPrint, visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { CardInspectOverlay, type HistoryCard } from "./CardInspectOverlay";
 import { MatchCardFace } from "./MatchCardFace";
 import { useAccountSummary } from "../../data/account";
 import {
@@ -73,7 +74,7 @@ function OpenPile({
   faceOf,
   onSelectCard,
   onClose,
-  inspecting,
+  inspecting: inspectingObject,
   prints,
   appearance,
   appearances,
@@ -106,8 +107,8 @@ function OpenPile({
   const landscape = !!cards[0]?.planarName;
   const cursor = Math.min(position.cursor, count - 1);
   const current = cards[cursor];
-  const preview = current?.planarName ? planarPrint(current.planarName)?.url
-    : current?.schemeName ? schemePrint(current.schemeName)?.url : undefined;
+  const [historyCard, setHistoryCard] = useState<(HistoryCard & { rect?: DOMRect | undefined }) | null>(null);
+  const inspecting = inspectingObject || !!historyCard;
   const abilityTitle =
     ability && current?.id === ability && current.faceUp
       ? current.fallbackTitle
@@ -189,11 +190,16 @@ function OpenPile({
 
   function inspect() {
     if (!current?.faceUp) return;
+    const rect = stage.current?.querySelector(`[data-pile-index="${cursor}"]`)?.getBoundingClientRect();
     if (current.object?.identity.kind === "known") {
-      const leaf = stage.current?.querySelector(`[data-pile-index="${cursor}"]`);
-      onSelectCard(current.object, leaf?.getBoundingClientRect());
+      onSelectCard(current.object, rect);
+      return;
     }
-    else if (current.fallbackTitle) setAbility(current.id);
+    const print = current.planarName ? planarPrint(current.planarName)
+      : current.schemeName ? schemePrint(current.schemeName) : undefined;
+    if (print && current.fallbackTitle) {
+      setHistoryCard({ id: current.id, name: current.fallbackTitle, print, rect });
+    } else if (current.fallbackTitle) setAbility(current.id);
   }
 
   function back() {
@@ -229,6 +235,24 @@ function OpenPile({
       event.preventDefault();
       if (!event.repeat) inspect();
     }
+  }
+
+  if (historyCard) {
+    return (
+      <CardInspectOverlay
+        object={null}
+        historyCard={historyCard}
+        sourceRect={historyCard.rect}
+        fromPile
+        onBattlefield={false}
+        artUrl={historyCard.print.url ?? undefined}
+        prints={prints}
+        hasPriority={false}
+        commandPending={false}
+        onActivateAbility={() => undefined}
+        onClose={() => setHistoryCard(null)}
+      />
+    );
   }
 
   return (
@@ -298,11 +322,7 @@ function OpenPile({
         </button>
       </div>
       {abilityTitle ? (
-        preview ? (
-          <button type="button" className={s.fanPlaneInspect} data-portrait={!landscape || undefined} onClick={back}>
-            <img className={landscape ? s.fanPlane : s.inspectCardImg} alt={abilityTitle} src={preview} />
-          </button>
-        ) : <button type="button" className={s.fanAbility} onClick={back}>
+        <button type="button" className={s.fanAbility} onClick={back}>
           <strong>{abilityTitle}</strong>
           {current?.fallbackSubtitle}
         </button>

@@ -31,15 +31,17 @@ export const inspectBackdrop = style({
   },
 });
 
-// On a phone the face and controls share one scroll surface.
+// Keep the face centered even when its controls share the scroll surface.
 export const stackDetails = "(max-width: 699px), (max-width: 960px) and (max-height: 520px)";
 export const inspectBelow = style({
+  position: "absolute",
+  left: "50%",
+  transform: "translateX(-50%)",
   display: "grid",
   gap: t.space.sm,
-  flexShrink: 0,
-  width: "min(100%, 560PX)",
-  paddingTop: "14PX",
-  "@media": { "(max-height: 520px)": { paddingTop: "8PX", gap: t.space.xs } },
+  width: "min(100% - 24PX, 560PX)",
+  paddingBottom: "max(12PX, env(safe-area-inset-bottom))",
+  "@media": { "(max-height: 520px)": { gap: t.space.xs } },
 });
 globalStyle(`${inspectBelow} > div`, {
   position: "static",
@@ -401,27 +403,6 @@ export const fanPlane = style({
   height: "calc(100% * 88 / 63)",
   transform: "translate(-50%, -50%) rotate(90deg)",
   pointerEvents: "none",
-});
-
-export const fanPlaneInspect = style({
-  position: "absolute",
-  left: "50%",
-  top: "51%",
-  transform: "translate(-50%, -50%)",
-  width: "min(92vw, 98dvh, 960px)",
-  selectors: {
-    "&[data-portrait]": {
-      width: "min(88vw, 58dvh, 600px)",
-      aspectRatio: "63 / 88",
-      borderRadius: "4.2% / 3%",
-    },
-  },
-  aspectRatio: "88 / 63",
-  background: "transparent",
-  border: 0,
-  overflow: "hidden",
-  borderRadius: "3% / 4.2%",
-  cursor: "zoom-out",
 });
 
 export const fanAbility = style({

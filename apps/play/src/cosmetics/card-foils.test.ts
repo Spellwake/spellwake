@@ -9,6 +9,7 @@ import {
   splitFaceNames,
   visibleFinishLabel,
   zoomAutoRotation,
+  zoomRotationStep,
 } from "./card-foils";
 
 describe("original portrait foils", () => {
@@ -206,6 +207,32 @@ describe("18-shader card foil treatment mapper", () => {
       front: "Rhystic Study",
       back: null,
     });
+  });
+
+  test("planes and phenomena zoom in landscape without a manual rotation control", () => {
+    for (const typeLine of ["Plane — Innistrad", "Phenomenon"]) {
+      for (const layout of ["planar", undefined]) {
+        expect(zoomAutoRotation({ layout, typeLine })).toBe(90);
+        expect(zoomRotationStep(layout, typeLine)).toBeNull();
+      }
+    }
+  });
+
+  test("Battle previews follow the visible face without offering manual rotation", () => {
+    const typeLine = "Battle — Siege // Creature — Elemental";
+    for (const layout of ["battle", "transform"]) {
+      expect(zoomAutoRotation({ layout, typeLine })).toBe(90);
+      expect(zoomAutoRotation({ layout, typeLine, flipped: true })).toBe(0);
+      expect(zoomRotationStep(layout, typeLine)).toBeNull();
+      expect(zoomRotationStep(layout, typeLine, true)).toBeNull();
+    }
+  });
+
+  test("mixed reading directions retain manual rotation in zoom", () => {
+    expect(zoomAutoRotation({ layout: "aftermath", typeLine: "Sorcery // Sorcery" })).toBe(0);
+    expect(zoomRotationStep("aftermath", "Sorcery // Sorcery")).toBe(90);
+    expect(zoomRotationStep("split")).toBe(90);
+    expect(zoomRotationStep("flip")).toBe(180);
   });
 
   test("zoomAutoRotation rotates sideways layouts 90 degrees and keeps upright faces at 0", () => {

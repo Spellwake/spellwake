@@ -1256,6 +1256,11 @@ export function MatchTable({
       if (!bounds || !card) return button.getBoundingClientRect();
       return new DOMRect(bounds.left + card.left, bounds.top + card.top, card.width, card.height);
     };
+    const inspectCard = (button: HTMLButtonElement) => {
+      if (!object || targetingActive) return;
+      setHoveredKey(null);
+      onCardInspect?.(object, sourceRect(button));
+    };
     const slot = handSlots.get(placement.key);
     const rect = slot && hoveredKey !== placement.key
       ? undefined
@@ -1478,15 +1483,14 @@ export function MatchTable({
               onCancelTargeting();
               return;
             }
-            if (placement.planar || placement.scheme || placement.roleCard) {
+            if (placement.roleCard) {
               event.preventDefault();
               setHoveredKey(placement.key);
-              setReadingKey(placement.key);
               return;
             }
-            if (object && !pile) {
+            if (placement.planar || placement.scheme || (object && !pile)) {
               event.preventDefault();
-              if (!targetingActive) onCardInspect?.(object, sourceRect(event.currentTarget));
+              inspectCard(event.currentTarget);
             }
           }}
           onClick={(event) => {
@@ -1495,9 +1499,12 @@ export function MatchTable({
               onPile(placement.scheme ? "scheme" : "planar", placement.seatId);
               return;
             }
-            if (placement.roleCard || placement.planar || placement.scheme) {
+            if (placement.planar || placement.scheme) {
+              inspectCard(event.currentTarget);
+              return;
+            }
+            if (placement.roleCard) {
               setHoveredKey(placement.key);
-              if (placement.planar || placement.scheme) setReadingKey(placement.key);
               return;
             }
             if (inFan && skipHandClick.current && event.detail !== 0) {
@@ -1555,7 +1562,7 @@ export function MatchTable({
             if (object && placement.opponentFan) {
               if (targetingActive && marks?.has(object.handle))
                 onCard(object, "battlefield", sourceRect(event.currentTarget));
-              else onCardInspect?.(object, sourceRect(event.currentTarget));
+              else inspectCard(event.currentTarget);
               return;
             }
             if (object) onCard(object, zone === "pile" ? "battlefield" : zone, sourceRect(event.currentTarget));
@@ -1630,10 +1637,8 @@ export function MatchTable({
             width: previewWidth, height: previewHeight,
             ...(hoverSource?.planar ? {
               transform: "translate(-50%, -50%) rotate(90deg)",
-              left: Math.max(previewHeight / 2 + 8, Math.min(stage.width - previewHeight / 2 - 8,
-                hoverRect.centerX + (hoverRect.centerX < stage.width / 2 ? 1 : -1) *
-                  ((hoverRect.width + previewHeight) / 2 + 12))),
-              top: Math.max(previewWidth / 2 + (clearTop ?? 88), Math.min(stage.height - previewWidth / 2 - 8, hoverRect.centerY)),
+              left: "50%",
+              top: "50%",
             } : {
               left: hoverRect.left + hoverRect.width + previewWidth + 22 < stage.width
                 ? hoverRect.left + hoverRect.width + 12

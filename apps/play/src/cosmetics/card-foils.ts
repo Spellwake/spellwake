@@ -509,6 +509,20 @@ export function splitFaceNames(name: string): {
   return { front, back };
 }
 
+/** Planes, phenomena and Battles have one reading orientation per face. */
+export function zoomRotationStep(
+  layout: string | null | undefined,
+  typeLine?: string | null,
+  flipped = false,
+): 90 | 180 | null {
+  const kind = layout?.trim().toLowerCase();
+  const face = typeLine?.split("//")[flipped ? 1 : 0]?.trim() ?? "";
+  if (kind === "planar" || kind === "battle" || /\b(?:battle|plane|phenomenon)\b/i.test(face)) {
+    return null;
+  }
+  return layoutRotationStep(layout, typeLine, flipped);
+}
+
 /** Return the natural inspection rotation angle supported for an MTG card layout. */
 export function layoutRotationStep(
   layout: string | null | undefined,
