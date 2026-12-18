@@ -48,6 +48,7 @@ struct RawCardHeader {
 struct DedupRecord {
     bucket: CardBucket,
     subcategory: &'static str,
+    printing: (Option<String>, Option<String>),
     is_base: bool,
     is_reversible: bool,
     line: String,
@@ -180,6 +181,7 @@ fn canonical_card_key(raw: &RawCardHeader, seq: usize) -> String {
 pub struct Corpus {
     pub inventory: Inventory,
     pub subcategories: Vec<&'static str>,
+    pub printings: Vec<(Option<String>, Option<String>)>,
     pub source_rows: usize,
     pub excluded_identities: usize,
 }
@@ -219,6 +221,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
                     *existing = DedupRecord {
                         bucket,
                         subcategory,
+                        printing: (header.set, header.set_type),
                         is_base,
                         is_reversible,
                         line,
@@ -231,6 +234,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
                     DedupRecord {
                         bucket,
                         subcategory,
+                        printing: (header.set, header.set_type),
                         is_base,
                         is_reversible,
                         line,
@@ -247,6 +251,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
         .is_some_and(|e| e.eq_ignore_ascii_case("gz"));
     let bytes = std::fs::read(snapshot).map_err(|e| format!("{}: {e}", snapshot.display()))?;
     let digest = format!("{:x}", Sha256::digest(&bytes));
+    let compressed_size = bytes.len() as u64;
     let file = Cursor::new(bytes);
     if is_gz {
         let reader = BufReader::new(MultiGzDecoder::new(file));
@@ -264,6 +269,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
 
     let unique = deduped.len();
     let mut jsonl_buf = String::new();
+    let mut printings = Vec::new();
     let mut subcats: Vec<&'static str> = Vec::new();
     for rec in deduped.into_values() {
         if !rec.bucket.is_engine_supported() {
@@ -271,6 +277,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
         }
         jsonl_buf.push_str(&rec.line);
         jsonl_buf.push('\n');
+        printings.push(rec.printing);
         subcats.push(rec.subcategory);
     }
 
@@ -280,7 +287,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
         kind: "oracle_cards".to_owned(),
         updated_at: "derived-audit-input".to_owned(),
         jsonl_download_uri: "https://data.scryfall.io/oracle-cards/live-audit.jsonl.gz".to_owned(),
-        compressed_size: jsonl_buf.len().max(1) as u64,
+        compressed_size,
     };
     let inventory = build_inventory(Cursor::new(jsonl_buf.as_bytes()), metadata, digest)
         .map_err(|e| format!("build_inventory failed: {e}"))?;
@@ -295,6 +302,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
         excluded_identities: unique - subcats.len(),
         inventory,
         subcategories: subcats,
+        printings,
         source_rows: seq,
     })
 }

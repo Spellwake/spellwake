@@ -119,12 +119,12 @@ class CatalogRefreshTests(unittest.TestCase):
                 self.assertEqual(len(downloads[url]), expected_size)
                 destination.write_bytes(downloads[url])
 
-            def refresh():
+            def refresh(*, badges=True):
                 return catalog_refresh.run_catalog_refresh(
                     metadata_path=None, snapshot_path=None, fetch_scryfall=True,
                     vocab_path=catalog_refresh.DEFAULT_VOCAB_PATH, state_dir=root / "state",
                     qualifications_path=root / "absent.json", game_log_path=None,
-                    output_path=root / "report.json", badges_dir=root / "badges",
+                    output_path=root / "report.json", badges_dir=root / "badges" if badges else None,
                     binary_override=binary, skip_parser_audit=True,
                 )
 
@@ -148,7 +148,10 @@ class CatalogRefreshTests(unittest.TestCase):
                     for badge in ("ast", "engine"):
                         svg = (root / "badges" / f"card-support-{badge}.svg").read_text(encoding="utf-8")
                         self.assertIn(f"{count} / {count} (100.0%)", svg)
-                self.assertFalse(refresh()["fullCatalogSupport"]["downloadedNewSnapshot"])
+                without_badges = refresh(badges=False)["fullCatalogSupport"]
+                self.assertFalse(without_badges["downloadedNewSnapshot"])
+                self.assertEqual(without_badges["totalCards"], report["fullCatalogSupport"]["totalCards"])
+                self.assertEqual(without_badges["stage2EngineBlocked"], 0)
                 self.assertEqual(fetch.call_count, 3)  # One Oracle file and two versions of default-cards.
 
                 # Lowering can fail even when the parser accepted every card.
