@@ -1,0 +1,2790 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/source1-rulings-stack-and-priority-part01-wave4",
+  "title": "Wave 4 Scryfall WotC Rulings & Catalog (stack-and-priority, Part 01): Clean-Room Paired Verification",
+  "category": "stack-and-priority",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "121.6",
+        "summary": "Some effects replace card draws."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass in succession, the top (last-added) spell or ability on the stack resolves. If the stack is empty when all players pass, the..."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "115.1a",
+        "summary": "An instant or sorcery spell is targeted if its spell ability identifies something it will affect by using the phrase “target [something],” where the..."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      },
+      {
+        "rule": "602.5a",
+        "summary": "A creature’s activated ability with the tap symbol ({T}) or the untap symbol ({Q}) in its activation cost can’t be activated unless the creature has..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 4 Source 1 Scryfall WotC rulings & official catalog clean-room paired verification",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Source 1 & official catalog cards in stack-and-priority (part 1)."
+  },
+  "required_capabilities": [
+    "wave4.stack-and-priority-rulings-part-01"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_concentrate": {
+      "name": "Concentrate",
+      "oracle_id": "a3d287ec-1a39-4f91-acf1-7c1d2c00ed89",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw three cards."
+    },
+    "c_convolute": {
+      "name": "Convolute",
+      "oracle_id": "cd201ded-cfaf-4a51-9fcc-6a61b3c910b0",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell unless its controller pays {4}."
+    },
+    "c_it_ll_quench_ya": {
+      "name": "It'll Quench Ya!",
+      "oracle_id": "cb184995-700f-4900-994a-4ce7fd12f942",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant — Lesson",
+      "oracle_text": "Counter target spell unless its controller pays {2}."
+    },
+    "c_mana_tithe": {
+      "name": "Mana Tithe",
+      "oracle_id": "948217ac-289e-455f-8c7c-519aa75fa345",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell unless its controller pays {1}."
+    },
+    "c_mindstatic": {
+      "name": "Mindstatic",
+      "oracle_id": "880e0177-f1d2-4bdc-83b4-cae6a0706ef9",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell unless its controller pays {6}."
+    },
+    "c_miscast": {
+      "name": "Miscast",
+      "oracle_id": "e08c71aa-d35c-4c20-b4db-ae9d36ee3169",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target instant or sorcery spell unless its controller pays {3}."
+    },
+    "c_preemptive_strike": {
+      "name": "Preemptive Strike",
+      "oracle_id": "250f8642-9754-48fd-8f09-70ed13d7a42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target creature spell."
+    },
+    "c_quench": {
+      "name": "Quench",
+      "oracle_id": "fa1b722a-109e-4a43-bd7b-818292728cb3",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell unless its controller pays {2}."
+    },
+    "c_quick_study": {
+      "name": "Quick Study",
+      "oracle_id": "7bff8d4a-1c7d-48b8-b3e3-737dd6f01823",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw two cards."
+    },
+    "c_razorfin_hunter": {
+      "name": "Razorfin Hunter",
+      "oracle_id": "45baa5d1-79aa-4583-b938-0d5feaa5aa0c",
+      "mana_cost": "{U}{R}",
+      "type_line": "Creature — Merfolk Goblin",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "carnage_tyrant": {
+      "name": "Carnage Tyrant",
+      "oracle_id": "8c411f4e-a091-447c-9450-d895b10b4985",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "This spell can't be countered.\nTrample, hexproof",
+      "power": "7",
+      "toughness": "6"
+    },
+    "narset": {
+      "name": "Narset, Parter of Veils",
+      "oracle_id": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Narset",
+      "oracle_text": "Each opponent can't draw more than one card each turn.\n−2: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "loyalty": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "w4-draw-concentrate-draws-3",
+      "name": "Concentrate draws 3 cards",
+      "summary": "Casting Concentrate draws 3 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_concentrate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Concentrate."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 3 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-draw-concentrate-draws-3-inv",
+          "description": "Concentrate draws 3 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-draw-concentrate-capped-by-narset",
+      "name": "Concentrate control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Concentrate can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_concentrate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Concentrate under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-draw-concentrate-capped-by-narset-inv",
+          "description": "Narset caps Concentrate to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-convolute-counters-spell",
+      "name": "Convolute positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_convolute",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Convolute targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-convolute-counters-spell-inv",
+          "description": "Convolute counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-convolute-fails-on-uncounterable",
+      "name": "Convolute negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Convolute resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_convolute",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Convolute targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-convolute-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Convolute.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-it-ll-quench-ya-counters-spell",
+      "name": "It'll Quench Ya! positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_it_ll_quench_ya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts It'll Quench Ya! targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-it-ll-quench-ya-counters-spell-inv",
+          "description": "It'll Quench Ya! counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-it-ll-quench-ya-fails-on-uncounterable",
+      "name": "It'll Quench Ya! negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "It'll Quench Ya! resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_it_ll_quench_ya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts It'll Quench Ya! targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-it-ll-quench-ya-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by It'll Quench Ya!.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-mana-tithe-counters-spell",
+      "name": "Mana Tithe positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_mana_tithe",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Mana Tithe targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-mana-tithe-counters-spell-inv",
+          "description": "Mana Tithe counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-mana-tithe-fails-on-uncounterable",
+      "name": "Mana Tithe negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Mana Tithe resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_mana_tithe",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Mana Tithe targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-mana-tithe-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Mana Tithe.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-mindstatic-counters-spell",
+      "name": "Mindstatic positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_mindstatic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Mindstatic targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-mindstatic-counters-spell-inv",
+          "description": "Mindstatic counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-mindstatic-fails-on-uncounterable",
+      "name": "Mindstatic negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Mindstatic resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_mindstatic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Mindstatic targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-mindstatic-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Mindstatic.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-miscast-counters-spell",
+      "name": "Miscast positive control: counters target instant or sorcery spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Shock, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_miscast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "target": "A",
+            "description": "B casts Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Miscast targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-miscast-counters-spell-inv",
+          "description": "Miscast counters target instant or sorcery spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-miscast-rejects-creature-spell",
+      "name": "Miscast negative control: rejects targeting creature spell Grizzly Bears (CR 601.2c)",
+      "summary": "Miscast only targets instant or sorcery spell, rejecting Grizzly Bears on stack.",
+      "rules": [
+        "601.2c",
+        "115.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_miscast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "cnt",
+            "target": "b",
+            "description": "A illegally tries to target Bears with Miscast."
+          },
+          "checkpoint": {
+            "id": "illegal-counter-target",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-miscast-rejects-creature-spell-inv",
+          "description": "Miscast rejects creature spell target.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-preemptive-strike-counters-spell",
+      "name": "Preemptive Strike positive control: counters target creature spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_preemptive_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Preemptive Strike targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-preemptive-strike-counters-spell-inv",
+          "description": "Preemptive Strike counters target creature spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-preemptive-strike-fails-on-uncounterable",
+      "name": "Preemptive Strike negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Preemptive Strike resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_preemptive_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Preemptive Strike targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-preemptive-strike-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Preemptive Strike.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-quench-counters-spell",
+      "name": "Quench positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_quench",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Quench targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-quench-counters-spell-inv",
+          "description": "Quench counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-counter-quench-fails-on-uncounterable",
+      "name": "Quench negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Quench resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_quench",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Quench targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-counter-quench-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Quench.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-draw-quick-study-draws-2",
+      "name": "Quick Study draws 2 cards",
+      "summary": "Casting Quick Study draws 2 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_quick_study",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Quick Study."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-draw-quick-study-draws-2-inv",
+          "description": "Quick Study draws 2 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-draw-quick-study-capped-by-narset",
+      "name": "Quick Study control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Quick Study can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_quick_study",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Quick Study under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-draw-quick-study-capped-by-narset-inv",
+          "description": "Narset caps Quick Study to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-ping-razorfin-hunter-deals-1-damage",
+      "name": "Razorfin Hunter positive control: tap ability deals 1 damage to opponent B (CR 602.2)",
+      "summary": "Turn-1 Razorfin Hunter activates its tap ability dealing 1 damage to B.",
+      "rules": [
+        "602.2",
+        "120.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p",
+            "card": "c_razorfin_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "p",
+            "target": "B",
+            "description": "A taps Razorfin Hunter targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B takes 1 damage."
+          },
+          "checkpoint": {
+            "id": "ping-resolved",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-tapped",
+                "object": "p",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-ping-razorfin-hunter-deals-1-damage-inv",
+          "description": "Razorfin Hunter tap ability deals 1 damage.",
+          "rules": [
+            "602.2",
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-ping-razorfin-hunter-summoning-sick-blocked",
+      "name": "Razorfin Hunter negative control: summoning sickness blocks tap ability on turn entered (CR 302.6)",
+      "summary": "Cast on turn 3, Razorfin Hunter cannot activate its {T} ability on turn 3.",
+      "rules": [
+        "302.6",
+        "602.5a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p",
+            "card": "c_razorfin_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "p",
+            "description": "A casts Razorfin Hunter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Razorfin Hunter enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "p",
+            "target": "B",
+            "description": "A illegally tries to tap summoning-sick Razorfin Hunter."
+          },
+          "checkpoint": {
+            "id": "ping-sick-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-ping-razorfin-hunter-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Razorfin Hunter tap ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

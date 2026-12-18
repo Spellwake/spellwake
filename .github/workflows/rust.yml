@@ -192,14 +192,14 @@ jobs:
       - name: Install pinned toolchain
         if: needs.rules-benchmarks-build.outputs.reuse != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
         run: rustup show
-      - name: Coordinate staging reuse across build and all 8 benchmark shards
+      - name: Coordinate staging reuse across build and all 16 benchmark shards
         id: staging
         env:
           GH_TOKEN: ${{ github.token }}
           PROTECTED: ${{ github.ref_protected }}
         run: >-
           python3 scripts/ci_staging.py "rules-benchmarks-build"
-          --require-shards "bench-1,bench-2,bench-3,bench-4,bench-5,bench-6,bench-7,bench-8"
+          --require-shards "bench-1,bench-2,bench-3,bench-4,bench-5,bench-6,bench-7,bench-8,bench-9,bench-10,bench-11,bench-12,bench-13,bench-14,bench-15,bench-16"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.staging.outputs.reuse != 'true'
         with:
@@ -242,7 +242,7 @@ jobs:
           retention-days: 1
 
   rules-benchmarks:
-    name: Rules benchmarks (shard ${{ matrix.shard }}/8)
+    name: Rules benchmarks (shard ${{ matrix.shard }}/16)
     needs: [scope, rules-benchmarks-build]
     if: needs.scope.outputs.benchmark_mode == 'full'
     permissions:
@@ -251,7 +251,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -282,7 +282,7 @@ jobs:
           import json, os, pathlib
           receipt = {
               "shard": int(os.environ["SHARD_IDX"]),
-              "total_shards": 8,
+              "total_shards": 16,
               "reused_from_staging": True,
               "staging_source_run_id": os.environ["STAGING_SOURCE"],
           }
@@ -301,11 +301,11 @@ jobs:
           vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
           python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
           echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
-      - name: Execute Pack-LPT benchmark shard ${{ matrix.shard }}/8
+      - name: Execute Pack-LPT benchmark shard ${{ matrix.shard }}/16
         if: needs.rules-benchmarks-build.outputs.reuse != 'true'
         env:
           RUST_MIN_STACK: "134217728"
-          SPELLWAKE_BENCHMARK_SHARD: "${{ matrix.shard }}/8"
+          SPELLWAKE_BENCHMARK_SHARD: "${{ matrix.shard }}/16"
           SPELLWAKE_BENCHMARK_SHARD_RECEIPT: ${{ runner.temp }}/bench-receipts/shard-${{ matrix.shard }}.json
         run: |
           command -v zstd >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y zstd)
@@ -365,10 +365,10 @@ jobs:
         run: >-
           cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner
           qualify_selected_benchmarks_strict -- --ignored --nocapture
-      - name: Run Shard 1/8 smoke check
+      - name: Run Shard 1/16 smoke check
         env:
           RUST_MIN_STACK: "134217728"
-          SPELLWAKE_BENCHMARK_SHARD: "1/8"
+          SPELLWAKE_BENCHMARK_SHARD: "1/16"
         run: >-
           cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner
           passing_declarative_benchmarks_pass_live_engine -- --exact --nocapture
@@ -407,12 +407,12 @@ jobs:
               test -n "$BUILD_STAGING_SOURCE"
               python3 scripts/verify_benchmark_shards.py \
                 --dir "$RUNNER_TEMP/bench-receipts" \
-                --expected-shards 8 \
+                --expected-shards 16 \
                 --expected-staging-run-id "$BUILD_STAGING_SOURCE"
             else
               python3 scripts/verify_benchmark_shards.py \
                 --dir "$RUNNER_TEMP/bench-receipts" \
-                --expected-shards 8 \
+                --expected-shards 16 \
                 --forbid-staging-reuse
             fi
           elif [ "$BENCHMARK_MODE" = "targeted" ]; then
