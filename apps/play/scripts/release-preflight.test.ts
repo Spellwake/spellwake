@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { matchesWebRelease } from "./verify-web-release";
 import { releaseErrors } from "./release-preflight";
 import { assetPublicationErrors } from "./release-asset-source";
 
@@ -54,7 +55,7 @@ describe("release publication boundary", () => {
     expect(result.code).not.toBe(0);
     expect(result.log).toContain("Publishing requires signed packages");
     expect(result.log).toContain("RELEASE_ASSETS_APPROVED");
-    expect(result.log).toContain("RENDER_WEB_DEPLOY_HOOK");
+    expect(result.log).toContain("WEB_RELEASE_URL");
   });
   test("signed builds require main and report missing credentials by name", () => {
     const result = preflight({
@@ -94,17 +95,36 @@ describe("release publication boundary", () => {
   });
 });
 
-test("publication rejects invalid web destinations without echoing hook credentials", () => {
+test("publication requires an HTTPS web destination", () => {
   const result = preflight({
     PUBLISH: "true",
     SIGNED_RELEASE: "true",
     GITHUB_REF: "refs/heads/main",
-    RENDER_WEB_DEPLOY_HOOK: "https://wrong.example/private-hook-token",
     WEB_RELEASE_URL: "http://spellwake.example",
   });
-  expect(result.log).toContain("HTTPS Render hook");
   expect(result.log).toContain("must use HTTPS");
-  expect(result.log).not.toContain("private-hook-token");
+});
+
+test("distribution only reads the live manifest and requires a matching build", async () => {
+  const status = new URL("https://spellwake.example/release.json");
+  const expected = { commit: "abc", assetRevision: "def", version: "1.0.0" };
+  async function verify(response: Response) {
+    return matchesWebRelease(status, expected, async (url, options) => {
+      expect(url.href).toBe(status.href);
+      expect(options.method).toBe("GET");
+      expect(options.cache).toBe("no-store");
+      expect(options.redirect).toBe("error");
+      return response;
+    });
+  }
+  expect(await verify(Response.json(expected))).toBe(true);
+  for (const field of Object.keys(expected)) {
+    expect(await verify(Response.json({ ...expected, [field]: "stale" }))).toBe(
+      false,
+    );
+  }
+  expect(await verify(Response.json(expected, { status: 503 }))).toBe(false);
+  expect(await verify(Response.json(null))).toBe(false);
 });
 
 test("desktop signing and web settings suffice without mobile store credentials", () => {
@@ -134,7 +154,6 @@ test("desktop signing and web settings suffice without mobile store credentials"
       PUBLISH: "true",
       GITHUB_REF: "refs/heads/main",
       RELEASE_ASSETS_APPROVED: "true",
-      RENDER_WEB_DEPLOY_HOOK: "https://api.render.com/deploy/srv-test?key=test",
       WEB_RELEASE_URL: "https://spellwake.example",
     },
     "publication-cleared",

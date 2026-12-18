@@ -1,7 +1,8 @@
-"""Reuse only pure Rust checks from the current protected staging push."""
+"""Reuse isolated Rust and database checks from the current protected staging push."""
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -23,13 +24,18 @@ def fingerprint(tree, shard, env, run=output):
         raise ValueError("missing runner identity")
     tools = [run("rustc", "-vV"), run("cargo", "-V"), run("cargo", "clippy", "-V"),
              run("rustfmt", "-V"), sys.version]
+    if shard == "application":
+        database = run("docker", "image", "inspect", "postgres:17", "--format", "{{.Id}}")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", database):
+            raise ValueError("missing PostgreSQL image identity")
+        tools += [database, run("docker", "version", "--format", "{{.Server.Version}}")]
     flags = {k: v for k, v in env.items() if k.startswith("CARGO_PROFILE_") or k in
              ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUST_MIN_STACK", "RUSTDOCFLAGS")}
     payload = json.dumps([tree, shard, image, tools, flags], sort_keys=True)
     return "rust-" + shard + "-" + hashlib.sha256(payload.encode()).hexdigest()
 
 
-def evidence(repo, tree, key, get=api):
+def evidence(repo, tree, key, get=api, workflow="rust.yml"):
     keys = [key] if isinstance(key, str) else list(key)
     if not keys:
         return None
@@ -37,7 +43,7 @@ def evidence(repo, tree, key, get=api):
     if stage["protected"] is not True or stage["commit"]["commit"]["tree"]["sha"] != tree:
         return None
     sha = stage["commit"]["sha"]
-    runs = get("actions/workflows/rust.yml/runs?event=push&branch=staging&head_sha="
+    runs = get(f"actions/workflows/{workflow}/runs?event=push&branch=staging&head_sha="
                + sha + "&per_page=1")["workflow_runs"]
     if not runs:
         return None
@@ -45,7 +51,7 @@ def evidence(repo, tree, key, get=api):
     age = datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
     if not (run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo
             and run["head_branch"] == "staging" and run["head_sha"] == sha
-            and run["path"] == ".github/workflows/rust.yml" and run["event"] == "push"
+            and run["path"] == f".github/workflows/{workflow}" and run["event"] == "push"
             and run["status"] == "completed" and run["conclusion"] == "success"
             and run["run_attempt"] == 1 and timedelta(0) <= age <= timedelta(hours=24)):
         return None
@@ -86,11 +92,12 @@ def decide(env, shard, require_shards=()):
     if producer:
         Path(env["RUNNER_TEMP"], "qualification.txt").write_text(key + "\n")
         return key, None
+    workflow = "application-api.yml" if shard == "application" else "rust.yml"
     extra = [s for s in require_shards if s and s != shard]
     if extra:
         all_keys = [key] + [fingerprint(tree, s, env) for s in extra]
-        return "", evidence(repo, tree, all_keys)
-    return "", evidence(repo, tree, key)
+        return "", evidence(repo, tree, all_keys, workflow=workflow)
+    return "", evidence(repo, tree, key, workflow=workflow)
 
 
 def main():

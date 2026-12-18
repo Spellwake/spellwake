@@ -13,6 +13,8 @@ import {
 const accountId = makeUuid(2);
 const eventId = makeUuid(8);
 const participantId = makeUuid(9);
+type HubDetail = ReturnType<typeof eventFrame>["detail"];
+type ObservedWindow = Window & { observedHub?: HubDetail };
 const hub = `/events/${eventId}/hub`;
 const appearance = {
   backId: makeUuid(4),
@@ -168,11 +170,18 @@ export async function verifyTournamentUpdate(
         await context.route("**/*.glb*", (route) => route.continue());
         // Playwright's fulfilled response ends immediately. Keep just the
         // simulated table stream open on the same clock as the real watchdog.
-        await context.addInitScript(() => {
+        await context.addInitScript((eventUrl) => {
           const fetch = window.fetch.bind(window);
           Object.assign(window, {
             async fetch(input: RequestInfo | URL, init?: RequestInit) {
               const response = await fetch(input, init);
+              // Observe the actual browser response before the app consumes it.
+              // A later DevTools body lookup can lose a completed response
+              // during navigation or under heavy rendering.
+              if (response.url === eventUrl && response.status === 200) {
+                const body = await response.clone().json();
+                (window as ObservedWindow).observedHub = body.data;
+              }
               if (
                 !response.headers
                   .get("content-type")
@@ -209,7 +218,7 @@ export async function verifyTournamentUpdate(
               return new Response(stream, { headers: response.headers });
             },
           });
-        });
+        }, `${runtime.apiOrigin}/v1/events/${eventId}`);
         await context.route(
           `${runtime.apiOrigin}/v1/games/*/stream`,
           async (route) => {
@@ -355,7 +364,10 @@ export async function verifyTournamentUpdate(
     async ({ page, context, sent }) => {
       // Keep the real table responsive under SwiftShader while the test clock
       // advances through five minutes of updater polls.
-      if (process.platform === "linux" && process.env["GITHUB_ACTIONS"] === "true") {
+      if (
+        process.platform === "linux" &&
+        process.env["GITHUB_ACTIONS"] === "true"
+      ) {
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.addInitScript(() => {
           localStorage.setItem(
@@ -413,47 +425,27 @@ export async function verifyTournamentUpdate(
           !value,
         );
       };
-      // Under page.clock.install(), TanStack Query's 3s hub refetchInterval does
-      // not tick on its own and skips ticks while an older fetch is still in
-      // flight. Poll the fake clock until a fresh /v1/events/:id response with
-      // the expected state actually lands in the browser.
       const waitForEventHubRefresh = async (
-        predicate: (data: ReturnType<typeof eventFrame>["detail"]) => boolean,
+        predicate: (data: HubDetail) => boolean,
       ) => {
-        let matched = false;
-        const onResponse = async (
-          response: import("@playwright/test").Response,
-        ) => {
-          if (
-            response.request().method() !== "GET" ||
-            new URL(response.url()).pathname !== `/v1/events/${eventId}` ||
-            response.status() !== 200
-          ) {
-            return;
-          }
-          try {
-            const json = (await response.json()) as {
-              data?: ReturnType<typeof eventFrame>["detail"];
-            };
-            if (json.data && predicate(json.data)) matched = true;
-          } catch {
-            // Ignore aborted or navigated responses.
-          }
-        };
-        page.on("response", onResponse);
-        try {
-          await expect
-            .poll(
-              async () => {
-                if (!matched) await page.clock.fastForward(3_500);
-                return matched;
-              },
-              { timeout: 20_000, intervals: [200, 300, 500] },
-            )
-            .toBe(true);
-        } finally {
-          page.off("response", onResponse);
-        }
+        const observed = () =>
+          page.evaluate(() => (window as ObservedWindow).observedHub);
+        await expect
+          .poll(
+            async () => {
+              const detail = await observed();
+              if (detail && predicate(detail)) return true;
+              await page.clock.fastForward(3_500);
+              const next = await observed();
+              return next !== undefined && predicate(next);
+            },
+            {
+              message: `Expected hub refresh for round ${round} (won=${won}, complete=${complete})`,
+              timeout: 20_000,
+              intervals: [200, 300, 500],
+            },
+          )
+          .toBe(true);
       };
       const reopen = async (button: "Rejoin match" | "Rejoin Event") => {
         // Destroy the entire app, including its in-memory updater and queries.
@@ -623,6 +615,8 @@ export async function verifyTournamentUpdate(
           .toBe(true);
         await leaveTable.click({ timeout: 30_000 });
         await page.waitForURL(runtime.origin + hub);
+        // Let the hub mount before advancing any polling or recovery timers.
+        await current.waitFor();
         await waitForEventHubRefresh((detail) =>
           detail.pairings.some(
             (p) =>
@@ -657,15 +651,35 @@ export async function verifyTournamentUpdate(
           `Round ${round}: joined, finished and waited for the other tables with no restart`,
         );
       }
+      // Freeze wall time before the final result enables the updater. A slow
+      // render or screenshot must not consume the ten-second restart window.
+      await page.clock.pauseAt(
+        new Date(await page.evaluate(() => Date.now() + 5_000)),
+      );
       complete = true;
       await waitForEventHubRefresh(
         (detail) => detail.event.state === "completed",
       );
-      await expect(current).toContainText("Event complete");
+      // Deliver queued query notifications and paint frames without advancing
+      // the idle timer by another full polling interval.
+      await expect
+        .poll(async () => {
+          await page.clock.runFor(32);
+          return current.textContent();
+        })
+        .toContain("Event complete");
       await expect(current.getByRole("heading")).toHaveText("First place");
       await shot("standings");
       await page.clock.fastForward(6_000);
-      await restart.waitFor({ timeout: 8000 });
+      await expect
+        .poll(
+          async () => {
+            await page.clock.runFor(16);
+            return restart.isVisible();
+          },
+          { timeout: 8000 },
+        )
+        .toBe(true);
       await shot("restart");
       await expect(restart.getByRole("timer")).toContainText("10 seconds");
       assert.equal(count("plugin:updater|install"), 0);
