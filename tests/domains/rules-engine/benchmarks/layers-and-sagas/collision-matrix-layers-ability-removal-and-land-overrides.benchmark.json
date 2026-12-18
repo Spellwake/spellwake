@@ -2354,6 +2354,13 @@
             "zone": "HAND"
           },
           {
+            "alias": "b_lib",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
             "alias": "f1",
             "card": "forest",
             "owner": "A",
@@ -2442,7 +2449,7 @@
                 "kind": "object-abilities-present",
                 "object": "swash",
                 "abilities": [
-                  "DoubleStrike"
+                  "double strike"
                 ]
               }
             ]
@@ -2471,7 +2478,7 @@
                 "kind": "object-abilities-absent",
                 "object": "swash",
                 "abilities": [
-                  "DoubleStrike"
+                  "double strike"
                 ]
               }
             ]
@@ -2524,7 +2531,7 @@
                 "kind": "object-abilities-absent",
                 "object": "swash",
                 "abilities": [
-                  "DoubleStrike"
+                  "double strike"
                 ]
               },
               {
