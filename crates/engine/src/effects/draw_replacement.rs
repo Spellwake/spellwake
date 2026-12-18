@@ -2181,8 +2181,10 @@ impl EffectWindow {
                 break;
             }
         }
-        let mut env = event_replacement::InlineReplacementEnv::default();
-        env.target = resolved_target;
+        let env = event_replacement::InlineReplacementEnv {
+            target: resolved_target,
+            ..Default::default()
+        };
         let mut inherited_bodies = chunk.applied_bodies.clone();
         inherited_bodies.insert((rep.source, rep.ability));
         let inherited_collectors = chunk.applied_collectors.clone();
@@ -2219,13 +2221,14 @@ impl EffectWindow {
             .active_draw_replacement_history
             .clone()
             .unwrap_or_default();
-        let mut queue: VecDeque<(
+        type InlineDrawEntry = (
             SeatId,
             RulesInteger,
             BTreeSet<ObjectId>,
             BTreeSet<(ObjectId, crate::characteristics::StaticAbilityId)>,
             BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
-        )> = VecDeque::new();
+        );
+        let mut queue: VecDeque<InlineDrawEntry> = VecDeque::new();
         if count.is_positive() {
             queue.push_back((
                 player,

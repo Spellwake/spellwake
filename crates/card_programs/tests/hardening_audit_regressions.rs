@@ -11,7 +11,7 @@
 //!    preserves sacrificed toughness LKI even through `Rest in Peace` exile replacement.
 //! 4. `Erebos, Bleak-Hearted`: `"If you do"` guards card draw on actually paying 2 life; enforces
 //!    CR 119.4 / Ashiok release notes (cannot pay 2 life at 1 life even with Ashiok, CAN pay at
-//!    >= 2 life through Ashiok), respects `Platinum Emperion` without error, and is NOT blocked
+//!    `>= 2` life through Ashiok), respects `Platinum Emperion` without error, and is NOT blocked
 //!    by cast/activation-only prohibitions (`Yasharn, Implacable Earth`).
 //! 5. Legacy Evoke & Living Weapon tokens: use `effect_defined_colors` rather than a printed
 //!    `color_indicator` (CR 111.3 / 204.2).
@@ -121,6 +121,7 @@ fn seed(card: u64, owner: SeatId, destination: ObjectDestination, program: Progr
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup_multiplayer_game_with_life(
     vocab: Arc<CreatureTypeVocabulary>,
     seats: Vec<SeatId>,
@@ -194,6 +195,7 @@ fn setup_multiplayer_game_with_life(
     .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![1; 32]))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup_multiplayer_game(
     vocab: Arc<CreatureTypeVocabulary>,
     seats: Vec<SeatId>,
@@ -3632,34 +3634,30 @@ fn s2_defending_player_targeted_spell_and_intervening_if_attack_group() {
         // Pass priority around so Split Group Drain begins resolving and prompts Alice for defending player.
         let mut prompted_defending_player = false;
         for _ in 0..8 {
-            if let Some(dec) = game_d.pending_decision() {
-                if let spellwake_engine::game::RuleFrame::PromptChoice(pframe) = dec.frame() {
-                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Players {
-                        candidates,
-                        min: 1,
-                        max: 1,
-                    } = &pframe.domain
-                    {
-                        assert!(
-                            candidates.contains(&BOB) && candidates.contains(&CAROL),
-                            "CR 508.5a defending-player prompt must offer both Bob and Carol, got {candidates:?}"
-                        );
-                        prompted_defending_player = true;
-                        game_d = advance(
-                            &game_d,
-                            ALICE,
-                            GameCommand::Reply {
-                                decision: dec.id(),
-                                choice: DecisionReply::PromptChoice(
-                                    spellwake_engine::toolbox::PromptChoiceReply::Players(vec![
-                                        CAROL,
-                                    ]),
-                                ),
-                            },
-                        );
-                        break;
-                    }
-                }
+            if let Some(dec) = game_d.pending_decision()
+                && let spellwake_engine::game::RuleFrame::PromptChoice(pframe) = dec.frame()
+                && let spellwake_engine::toolbox::ResolvedPromptDomain::Players {
+                    candidates,
+                    min: 1,
+                    max: 1,
+                } = &pframe.domain
+            {
+                assert!(
+                    candidates.contains(&BOB) && candidates.contains(&CAROL),
+                    "CR 508.5a defending-player prompt must offer both Bob and Carol, got {candidates:?}"
+                );
+                prompted_defending_player = true;
+                game_d = advance(
+                    &game_d,
+                    ALICE,
+                    GameCommand::Reply {
+                        decision: dec.id(),
+                        choice: DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Players(vec![CAROL]),
+                        ),
+                    },
+                );
+                break;
             }
             let actor = priority_holder(&game_d).expect("priority holder");
             game_d = advance(&game_d, actor, GameCommand::Pass);
@@ -3781,23 +3779,21 @@ fn s2_defending_player_targeted_spell_and_intervening_if_attack_group() {
         // Pass priority around (ALICE, BOB, CAROL, DAVE) until the nested-DefendingPlayer prompt opens.
         let mut saw_initial_3def = false;
         for _ in 0..8 {
-            if let Some(dec) = game_e.pending_decision() {
-                if let spellwake_engine::game::RuleFrame::PromptChoice(pframe) = dec.frame() {
-                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Players {
-                        candidates,
-                        min: 1,
-                        max: 1,
-                    } = &pframe.domain
-                    {
-                        assert_eq!(
-                            candidates.len(),
-                            3,
-                            "Nested DefendingPlayer ValueExpr must prompt across all 3 defenders, got {candidates:?}"
-                        );
-                        saw_initial_3def = true;
-                        break;
-                    }
-                }
+            if let Some(dec) = game_e.pending_decision()
+                && let spellwake_engine::game::RuleFrame::PromptChoice(pframe) = dec.frame()
+                && let spellwake_engine::toolbox::ResolvedPromptDomain::Players {
+                    candidates,
+                    min: 1,
+                    max: 1,
+                } = &pframe.domain
+            {
+                assert_eq!(
+                    candidates.len(),
+                    3,
+                    "Nested DefendingPlayer ValueExpr must prompt across all 3 defenders, got {candidates:?}"
+                );
+                saw_initial_3def = true;
+                break;
             }
             let actor = priority_holder(&game_e).expect("priority holder");
             game_e = advance(&game_e, actor, GameCommand::Pass);

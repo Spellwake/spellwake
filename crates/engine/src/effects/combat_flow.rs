@@ -2451,13 +2451,13 @@ impl EffectWindow {
                     .collect();
                 team_actors.dedup();
                 let before_all = Arc::new(next.clone());
-                return next.advance_attacker_actors(
+                next.advance_attacker_actors(
                     team_actors,
                     vec![],
                     Some(before_all),
                     turn,
                     RulesJournal::default(),
-                );
+                )
             }
             (CombatDecision::Blockers(bound), DecisionReply::RedeclareAttackers)
                 if self.table_variant.uses_shared_team_turns()
@@ -2486,13 +2486,13 @@ impl EffectWindow {
                 let mut next = self.clone();
                 next.pending_work = None;
                 next.revision = revision;
-                return next.advance_blocker_actors(
+                next.advance_blocker_actors(
                     remaining,
                     other_staged,
                     vec![],
                     turn,
                     RulesJournal::default(),
-                );
+                )
             }
             (CombatDecision::Attackers(bound), DecisionReply::DeclareAttackers(mut selected)) => {
                 bound.validate_bands(&selected, &bands)?;

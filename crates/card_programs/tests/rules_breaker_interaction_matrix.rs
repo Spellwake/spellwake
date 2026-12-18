@@ -18,21 +18,21 @@
 //!
 //! - **Cluster 2 — Copy / Mutate / Face-Down / Animate Dead / Legend Rule (CR 707, 708, 727, 704.5j)**:
 //!   5. `cluster2_clone_of_face_down_morph_and_turn_face_up`: Face-down Morph creature copied by
-//!      Clone enters face-up as 2/2 colorless nameless creature with no abilities; turning original
-//!      face-up leaves Clone a 2/2; Clone ignores counters and temporary pumps.
+//!   Clone enters face-up as 2/2 colorless nameless creature with no abilities; turning original
+//!   face-up leaves Clone a 2/2; Clone ignores counters and temporary pumps.
 //!   6. `cluster2_clone_of_mutated_stack_and_nonlegendary_copy_legend_rule`: Mutate stack copied
-//!      by Clone inherits merged copiable values (top stats + bottom abilities); Spark Double
-//!      (nonlegendary copy) avoids Legend Rule while ordinary Clone triggers `CheckDecision::LegendRule`.
+//!   by Clone inherits merged copiable values (top stats + bottom abilities); Spark Double
+//!   (nonlegendary copy) avoids Legend Rule while ordinary Clone triggers `CheckDecision::LegendRule`.
 //!   7. `cluster2_animate_dead_with_rest_in_peace_and_humility_opalescence`: Rest in Peace exiles
-//!      dying creatures so Animate Dead has no graveyard target; Humility + Opalescence leaves
-//!      Animate Dead (an Aura!) as a non-creature whose LTB trigger still sacrifices the reanimated creature.
+//!   dying creatures so Animate Dead has no graveyard target; Humility + Opalescence leaves
+//!   Animate Dead (an Aura!) as a non-creature whose LTB trigger still sacrifices the reanimated creature.
 //!   8. `cluster2_clone_under_humility_and_token_copy_sba`: Clone copying a creature while Humility
-//!      is out copies Layer 1 values (becomes 2/2 when Humility leaves); token copy ceases to exist
-//!      on bounce while card Clone returns to hand.
+//!   is out copies Layer 1 values (becomes 2/2 when Humility leaves); token copy ceases to exist
+//!   on bounce while card Clone returns to hand.
 //!
 //! - **Cluster 3 — Multi-Replacement & Prohibition Chains (CR 614, 616, 119.8, 121)**:
 //!   9. `cluster3_rest_in_peace_suppresses_undying_and_dies_triggers`: Rest in Peace + Undying +
-//!      Blood Artist suppresses BOTH dies triggers and Undying return; removing RIP restores both.
+//!   Blood Artist suppresses BOTH dies triggers and Undying return; removing RIP restores both.
 //!  10. `cluster3_platinum_emperion_prohibits_life_cost_damage_and_lifelink`: Platinum Emperion
 //!      blocks >0 life payment costs (CR 119.8), stops damage & lifelink from changing life, while
 //!      resolution life-loss effects still resolve with 0 net life change.
@@ -183,6 +183,7 @@ fn compile_face(
         .unwrap_or_else(|| panic!("card '{name}' compiled without Program"))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compile_siege(
     vocab: &CreatureTypeVocabulary,
     front_name: &str,
@@ -249,6 +250,7 @@ fn spend(items: &[(ManaType, i64)]) -> ManaPayment {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_game(
     id: u64,
     seats: Vec<SeatId>,

@@ -571,6 +571,9 @@ fn build_canonical_object_map(
     map
 }
 
+type CanonicalBattlefieldCards =
+    BTreeMap<(usize, usize), (Option<usize>, Option<(RulesInteger, RulesInteger)>, bool)>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CanonicalSnapshot {
     turn_number: u64,
@@ -581,8 +584,7 @@ struct CanonicalSnapshot {
     life_by_logical: BTreeMap<usize, RulesInteger>,
     poison_by_logical: BTreeMap<usize, RulesInteger>,
     card_zones: BTreeMap<(usize, usize), CanonicalZone>,
-    battlefield_cards:
-        BTreeMap<(usize, usize), (Option<usize>, Option<(RulesInteger, RulesInteger)>, bool)>,
+    battlefield_cards: CanonicalBattlefieldCards,
     battlefield_tokens: BTreeMap<(usize, Option<(RulesInteger, RulesInteger)>), usize>,
     outcome: Option<(Option<usize>, BTreeSet<usize>)>,
 }
@@ -2479,8 +2481,8 @@ fn oracle_1c_cr801_roi_cyclic_rotation_symmetry() {
                 }
             }
             let mut bears = [CardId(0); 4];
-            for logical in 0..4usize {
-                bears[logical] = push_card(
+            for (logical, bear_slot) in bears.iter_mut().enumerate() {
+                *bear_slot = push_card(
                     logical,
                     10,
                     ObjectDestination::Battlefield {
@@ -3044,13 +3046,14 @@ fn oracle_2_noop_constant_zero_anomaly_and_card_conservation() {
         let expected_cats: BTreeSet<&'static str> =
             named_effects.iter().map(|(cat, _)| *cat).collect();
 
-        let configs: [(
-            &str,
+        type TableConfig<'a> = (
+            &'a str,
             Vec<SeatId>,
             TableVariant,
             BTreeMap<SeatId, TeamId>,
             u64,
-        ); 4] = [
+        );
+        let configs: [TableConfig<'_>; 4] = [
             (
                 "2p",
                 vec![P0, P1],

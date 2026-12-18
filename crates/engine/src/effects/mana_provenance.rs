@@ -474,6 +474,7 @@ impl EffectWindow {
         }
     }
 
+    #[allow(clippy::type_complexity)]
     pub(super) fn consume_mana_source_traits(
         &mut self,
         player: SeatId,
@@ -762,6 +763,7 @@ impl EffectWindow {
         Ok(spent)
     }
 
+    #[allow(clippy::type_complexity)]
     pub(super) fn spend_mana_lots_with_types(
         &mut self,
         player: SeatId,

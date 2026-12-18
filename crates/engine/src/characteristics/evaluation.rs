@@ -3290,6 +3290,7 @@ fn object_within_roi(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn select_affected(
     selector: &PermanentSelector,
     source: ObjectId,
@@ -4886,7 +4887,6 @@ fn defending_player_for_source(
     })
 }
 // Private wrapper forwarding the same borrowed layer-evaluation context to select_affected.
-#[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn count_matching(
     selector: &PermanentSelector,

@@ -728,6 +728,7 @@ fn solve_compound_steps(state: &CompoundCostState, steps: &[CompoundCostStep], i
                 &eligible,
                 *obj_count,
                 |base, chosen| {
+                    #[allow(clippy::too_many_arguments)]
                     fn apply_each(
                         pos: usize,
                         chosen: &[ObjectId],
@@ -832,6 +833,7 @@ fn solve_compound_steps(state: &CompoundCostState, steps: &[CompoundCostStep], i
             for i in (0..shared.len()).rev() {
                 suffix[i] = suffix[i + 1].saturating_add(shared[i].2);
             }
+            #[allow(clippy::too_many_arguments)]
             fn dfs_pool(
                 pos: usize,
                 rem: usize,
@@ -941,7 +943,7 @@ fn solve_compound_steps(state: &CompoundCostState, steps: &[CompoundCostStep], i
                 .map(|((_, mv), ids)| (i128::from(mv), ids))
                 .collect();
             // Higher-MV classes first to cross `rem_mv` with minimal branching.
-            classes.sort_by(|a, b| b.0.cmp(&a.0));
+            classes.sort_by_key(|a| std::cmp::Reverse(a.0));
             let mut suffix_mv = vec![0i128; classes.len() + 1];
             for i in (0..classes.len()).rev() {
                 suffix_mv[i] = suffix_mv[i + 1] + classes[i].0 * (classes[i].1.len() as i128);
@@ -949,6 +951,7 @@ fn solve_compound_steps(state: &CompoundCostState, steps: &[CompoundCostStep], i
             if suffix_mv[0] < rem_mv {
                 return false;
             }
+            #[allow(clippy::too_many_arguments)]
             fn dfs_evidence(
                 c_idx: usize,
                 cur_mv: i128,
@@ -3602,6 +3605,7 @@ impl EffectWindow {
         let state = self.build_compound_cost_state(&all_steps, &BTreeSet::new(), &[])?;
         let future = analyze_future_steps(&all_steps, rem_start);
         let evaluated = self.evaluated_characteristics().ok()?;
+        #[allow(clippy::too_many_arguments)]
         fn dfs_singular(
             pos: usize,
             objects_and_needs: &[(ObjectId, usize)],
@@ -3764,6 +3768,7 @@ impl EffectWindow {
         if suffix[0] < rem_need {
             return None;
         }
+        #[allow(clippy::too_many_arguments)]
         fn dfs_plan(
             pos: usize,
             rem: usize,

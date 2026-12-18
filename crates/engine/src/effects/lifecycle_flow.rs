@@ -1206,12 +1206,11 @@ impl EffectWindow {
             next.previous_active_spells = previous.map(|_| {
                 // CR 730.2 / CR 810.7: Day->Night if no active teammate cast a spell;
                 // Night->Day if any single active teammate cast at least two spells.
-                let max_by_active = ended_active_team
+                ended_active_team
                     .iter()
                     .map(|s| casts.get(s).copied().unwrap_or(0))
                     .max()
-                    .unwrap_or(0);
-                max_by_active
+                    .unwrap_or(0)
             });
             next.previous_turn_casts = previous.and_then(|_| {
                 use crate::program::PreviousTurnCastCondition::*;

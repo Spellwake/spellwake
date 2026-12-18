@@ -264,6 +264,7 @@ fn pass_to_step(mut game: GameState, target_turn: u64, target_step: Step) -> Gam
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_ffa_game(
     v: &Arc<CreatureTypeVocabulary>,
     seats: Vec<SeatId>,
@@ -560,7 +561,7 @@ fn cr_608_2b_partial_fizzle_vs_total_fizzle_and_target_legality() {
 }
 
 /// 2. CR 603.4: Intervening-if triggered abilities are checked BOTH at trigger time AND at
-/// resolution time.
+///    resolution time.
 #[test]
 fn cr_603_4_intervening_if_checked_at_trigger_and_resolution() {
     with_large_stack(|| {
@@ -1664,7 +1665,7 @@ fn cr_702_16_protection_debt_vs_non_targeted_wrath_and_cr_615_12_unpreventable()
 }
 
 /// 6. CR 510.1c / 702.19b / 702.19d (Trample + Deathtouch vs Indestructible; Double Strike
-/// with blocker killed in First Strike step):
+///    with blocker killed in First Strike step):
 /// - 5/5 Trample + Deathtouch blocked by 4/4 Indestructible assigns 1 to blocker + 4 trample
 ///   to defending player (blocker survives).
 /// - 3/3 Double Strike (NO Trample) kills 2/2 blocker in First Strike -> 0 damage in regular step.
@@ -2249,7 +2250,7 @@ fn cr_707_2_707_10_clone_copiable_values_and_fork_x_spell_no_cast_trigger() {
 }
 
 /// 8. CR 616.1: Affected player chooses ordering of competing damage replacement effects
-/// (Furnace of Rath x2 vs Torbran +2 -> `(1*2)+2 = 4` vs `(1+2)*2 = 6`).
+///    (Furnace of Rath x2 vs Torbran +2 -> `(1*2)+2 = 4` vs `(1+2)*2 = 6`).
 #[test]
 fn cr_616_1_competing_damage_replacement_ordering_by_affected_player() {
     with_large_stack(|| {
@@ -2363,7 +2364,7 @@ fn cr_616_1_competing_damage_replacement_ordering_by_affected_player() {
             let app = match dec.frame() {
                 RuleFrame::Damage(DamageDecision::Order(frame)) => {
                     assert_eq!(frame.applications().len(), 2);
-                    frame.applications()[pick_idx].clone()
+                    frame.applications()[pick_idx]
                 }
                 other => panic!("expected DamageDecision::Order, got {other:?}"),
             };

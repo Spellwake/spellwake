@@ -6289,23 +6289,21 @@ fn review_v7_additional_trigger_and_nested_conditions() {
                 .unwrap()
                 .into_state();
             for _ in 0..16 {
-                if let Some(d) = after.pending_decision() {
-                    if let RuleFrame::Triggers(order) = d.frame() {
-                        after = after
-                            .advance(GameInput {
-                                basis: after.basis().clone(),
-                                actor: d.chooser(),
-                                command: GameCommand::Reply {
-                                    decision: d.id(),
-                                    choice: DecisionReply::OrderTriggers(
-                                        order.instances().to_vec(),
-                                    ),
-                                },
-                            })
-                            .unwrap()
-                            .into_state();
-                        continue;
-                    }
+                if let Some(d) = after.pending_decision()
+                    && let RuleFrame::Triggers(order) = d.frame()
+                {
+                    after = after
+                        .advance(GameInput {
+                            basis: after.basis().clone(),
+                            actor: d.chooser(),
+                            command: GameCommand::Reply {
+                                decision: d.id(),
+                                choice: DecisionReply::OrderTriggers(order.instances().to_vec()),
+                            },
+                        })
+                        .unwrap()
+                        .into_state();
+                    continue;
                 }
                 if after.execution().window().entries().is_empty() {
                     break;
