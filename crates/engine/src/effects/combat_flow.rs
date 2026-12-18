@@ -485,7 +485,7 @@ impl EffectWindow {
                 card.zone() == ObjectZone::Battlefield
                     && card.tapped() == Some(false)
                     && evaluated.get(card.id()).is_some_and(|current| {
-                        current.controller.is_some_and(|seat| seat == actor || (self.window.is_active(actor) && self.window.is_active(seat)))
+                        current.controller == Some(actor)
                             && current.is_creature()
                             && !current.has_type(CardType::Battle)
                             && (!self.characteristics.current_combat_aggressive_only
