@@ -4879,21 +4879,38 @@ impl EffectWindow {
                 append,
             ));
         }
+        let mut madness = selected.source_cost.discards_source()
+            && next
+                .copiable_program(source)
+                .is_some_and(|p| p.madness.is_some());
         let mut sacrifice_destination = None;
-        if (selected.source_cost.sacrifices_source() || selected.source_cost.exiles_source())
+        if (selected.source_cost.sacrifices_source()
+            || selected.source_cost.exiles_source()
+            || selected.source_cost.discards_source())
             && !next.zone_replacement_sources()?.sources.is_empty()
         {
             let cause = crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability };
             let exiling = selected.source_cost.exiles_source();
+            let discarding = selected.source_cost.discards_source();
             let action = if exiling {
                 crate::program::ZoneActionKind::ExileCost
+            } else if discarding {
+                crate::program::ZoneActionKind::DiscardCost
             } else {
                 crate::program::ZoneActionKind::SacrificeCost
             };
-            let reason = if exiling {
-                crate::occurrence::ZoneReason::ExileCost
-            } else {
-                crate::occurrence::ZoneReason::SacrificeCost
+            let reason = match selected.source_cost {
+                SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling) => {
+                    crate::occurrence::ZoneReason::CycleDiscard { player: actor }
+                }
+                SourceCost::HandDiscardSelf(HandDiscardKeyword::Transmute) => {
+                    crate::occurrence::ZoneReason::TransmuteDiscard { player: actor }
+                }
+                SourceCost::HandDiscardSelf(_) => {
+                    crate::occurrence::ZoneReason::Discard { player: actor }
+                }
+                _ if exiling => crate::occurrence::ZoneReason::ExileCost,
+                _ => crate::occurrence::ZoneReason::SacrificeCost,
             };
             let mut batch =
                 next.begin_zone_replacements(zone_replacement::AuthorizedZoneBatch {
@@ -4941,12 +4958,11 @@ impl EffectWindow {
                     append,
                 ));
             }
+            if discarding {
+                madness = batch.used_madness(source);
+            }
             sacrifice_destination = Some(batch.destination(source)?);
         }
-        let madness = selected.source_cost.discards_source()
-            && next
-                .copiable_program(source)
-                .is_some_and(|p| p.madness.is_some());
         let (window, source_after) = if selected.source_cost.power_cost().is_some()
             || selected.source_cost == SourceCost::None
             || matches!(

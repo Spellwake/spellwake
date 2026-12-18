@@ -1,0 +1,1314 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/corpus-zones-and-special-actions-part04-wave3",
+  "title": "Wave 3 External Corpus (zones-and-special-actions, Part 04): Clean-Room Paired Rules Verification",
+  "category": "zones-and-special-actions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.29a",
+        "summary": "Cycling is an activated ability that functions only while the card with cycling is in a player’s hand. “Cycling [cost]” means “[Cost], Discard this..."
+      },
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "306.5b",
+        "summary": "A planeswalker has the intrinsic ability “This permanent enters with a number of loyalty counters on it equal to its printed loyalty number.” This..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "306.8",
+        "summary": "Damage dealt to a planeswalker results in that many loyalty counters being removed from it."
+      },
+      {
+        "rule": "704.5i",
+        "summary": "If a planeswalker has loyalty 0, it’s put into its owner’s graveyard."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room paired verification (Forge, XMage, Argentum, Magarena, Forge Puzzles)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios exercising printed card mechanics from novel Wave 3 corpus cards in zones-and-special-actions (part 4)."
+  },
+  "required_capabilities": [
+    "wave3.zones-and-special-actions-corpus-part-04"
+  ],
+  "cards": {
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "c_angelsong": {
+      "name": "Angelsong",
+      "oracle_id": "fe7bad80-f853-4af9-82e2-5ccf8038d93b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Prevent all combat damage that would be dealt this turn.\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "c_backslide": {
+      "name": "Backslide",
+      "oracle_id": "6d9746bc-0b72-4ac4-b48a-742b63b1c41b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Turn target creature with a morph ability face down.\nCycling {U} ({U}, Discard this card: Draw a card.)"
+    },
+    "c_bloated_toad": {
+      "name": "Bloated Toad",
+      "oracle_id": "5ddcc7a5-c869-49fd-baa1-ab5f5f456f90",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Frog",
+      "oracle_text": "Protection from blue\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_join_the_ranks": {
+      "name": "Join the Ranks",
+      "oracle_id": "aa16307a-9c1f-4538-872c-95206e2b7a6e",
+      "mana_cost": "{3}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Create two 1/1 white Soldier Ally creature tokens."
+    },
+    "c_tevesh_szat_doom_of_fools": {
+      "name": "Tevesh Szat, Doom of Fools",
+      "oracle_id": "79a1783f-ea7e-4cdf-95f5-53b383d38c66",
+      "mana_cost": "{4}{B}",
+      "type_line": "Legendary Planeswalker — Szat",
+      "oracle_text": "+2: Create two 0/1 black Thrull creature tokens.\n+1: You may sacrifice another creature or planeswalker. If you do, draw two cards, then draw another card if the sacrificed permanent was a commander.\n−10: Gain control of all commanders. Put all commanders from the command zone onto the battlefield under your control.\nTevesh Szat, Doom of Fools can be your commander.\nPartner",
+      "loyalty": "4"
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-cyc-bloated-toad-discards-and-draws",
+      "name": "Bloated Toad positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Bloated Toad's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_bloated_toad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Bloated Toad."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bloated Toad is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-cyc-bloated-toad-discards-and-draws-inv",
+          "description": "Cycling Bloated Toad discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-cyc-bloated-toad-exiled-under-rest-in-peace",
+      "name": "Bloated Toad control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Bloated Toad to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_bloated_toad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Bloated Toad under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bloated Toad goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-cyc-bloated-toad-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Bloated Toad under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-pw-tevesh-szat-doom-of-fools-enters-with-4-loyalty",
+      "name": "Tevesh Szat, Doom of Fools positive control: Planeswalker enters with 4 loyalty counters (CR 306.5b)",
+      "summary": "Casting Tevesh Szat, Doom of Fools puts it on battlefield with 4 loyalty counters.",
+      "rules": [
+        "306.5b",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_tevesh_szat_doom_of_fools",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pw",
+            "description": "A casts Tevesh Szat, Doom of Fools."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tevesh Szat, Doom of Fools enters with 4 loyalty."
+          },
+          "checkpoint": {
+            "id": "pw-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "pw",
+                "counter_type": "LOYALTY",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-pw-tevesh-szat-doom-of-fools-enters-with-4-loyalty-inv",
+          "description": "Tevesh Szat, Doom of Fools enters with 4 loyalty counters.",
+          "rules": [
+            "306.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-pw-tevesh-szat-doom-of-fools-dies-at-zero-loyalty-sba",
+      "name": "Tevesh Szat, Doom of Fools control: damage reducing loyalty to 0 sends Planeswalker to graveyard (CR 306.8 / 704.5i)",
+      "summary": "Lightning Bolt damage removes all 4 loyalty from Tevesh Szat, Doom of Fools, triggering CR 704.5i SBA.",
+      "rules": [
+        "306.8",
+        "704.5i"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pw",
+            "card": "c_tevesh_szat_doom_of_fools",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 4
+            }
+          },
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b1",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #1 at Tevesh Szat, Doom of Fools."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #1 removes 3 loyalty from Tevesh Szat, Doom of Fools."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b2",
+            "target": "pw",
+            "description": "B casts Lightning Bolt #2 at Tevesh Szat, Doom of Fools."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt #2 removes 3 loyalty from Tevesh Szat, Doom of Fools."
+          },
+          "checkpoint": {
+            "id": "pw-zero-loyalty-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-pw-tevesh-szat-doom-of-fools-dies-at-zero-loyalty-sba-inv",
+          "description": "Tevesh Szat, Doom of Fools dies via CR 704.5i when loyalty reaches 0.",
+          "rules": [
+            "306.8",
+            "704.5i"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-cyc-angelsong-discards-and-draws",
+      "name": "Angelsong positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Angelsong's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_angelsong",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Angelsong."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Angelsong is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-cyc-angelsong-discards-and-draws-inv",
+          "description": "Cycling Angelsong discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-cyc-angelsong-exiled-under-rest-in-peace",
+      "name": "Angelsong control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Angelsong to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_angelsong",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Angelsong under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Angelsong goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-cyc-angelsong-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Angelsong under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-cyc-backslide-discards-and-draws",
+      "name": "Backslide positive control: Cycling discards card to graveyard and draws 1 card (CR 702.29a)",
+      "summary": "Activating Backslide's Cycling discards it as a cost and resolves drawing 1 card.",
+      "rules": [
+        "702.29a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_backslide",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Backslide."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Backslide is in graveyard and A drew 1 card."
+          },
+          "checkpoint": {
+            "id": "cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-cyc-backslide-discards-and-draws-inv",
+          "description": "Cycling Backslide discards to graveyard and draws 1.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-cyc-backslide-exiled-under-rest-in-peace",
+      "name": "Backslide control: Cycling under Rest in Peace exiles the discarded card and still draws (CR 702.29a / 614.1a)",
+      "summary": "Rest in Peace replaces discarding Backslide to graveyard with exile; Cycling still draws 1.",
+      "rules": [
+        "702.29a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cy",
+            "card": "c_backslide",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cy",
+            "ability": "cycling",
+            "description": "A cycles Backslide under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Backslide goes to exile and A still draws 1."
+          },
+          "checkpoint": {
+            "id": "cycled-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-cyc-backslide-exiled-under-rest-in-peace-inv",
+          "description": "Cycling Backslide under Rest in Peace exiles it and still draws.",
+          "rules": [
+            "702.29a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-tok-join-the-ranks-creates-2-tokens",
+      "name": "Join the Ranks positive control: creates 2 creature token(s) on battlefield (CR 111.1)",
+      "summary": "Casting Join the Ranks puts 2 creature token(s) onto the battlefield under A's control.",
+      "rules": [
+        "111.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_join_the_ranks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Join the Ranks."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A creates 2 token(s)."
+          },
+          "checkpoint": {
+            "id": "tokens-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-tok-join-the-ranks-creates-2-tokens-inv",
+          "description": "Join the Ranks creates 2 token(s).",
+          "rules": [
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-tok-join-the-ranks-doubled-by-doubling-season",
+      "name": "Join the Ranks control: Doubling Season doubles created tokens from 2 to 4 (CR 614.1a)",
+      "summary": "With Doubling Season on battlefield, Join the Ranks creates 4 tokens (total 5 permanents).",
+      "rules": [
+        "111.1",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_join_the_ranks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ds",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Join the Ranks with Doubling Season."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Doubling Season doubles tokens to 4."
+          },
+          "checkpoint": {
+            "id": "tokens-doubled",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-tok-join-the-ranks-doubled-by-doubling-season-inv",
+          "description": "Doubling Season doubles Join the Ranks tokens to 4.",
+          "rules": [
+            "111.1",
+            "614.1a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

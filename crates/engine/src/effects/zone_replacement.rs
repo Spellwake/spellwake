@@ -2402,6 +2402,8 @@ impl EffectWindow {
                             | ZoneActionKind::DiscardCost
                             | ZoneActionKind::CleanupDiscard,
                         ZoneReason::Discard { .. }
+                            | ZoneReason::CycleDiscard { .. }
+                            | ZoneReason::TransmuteDiscard { .. }
                     ) | (ZoneActionKind::EffectExile, ZoneReason::ExiledByEffect)
                         | (ZoneActionKind::EffectDestroy, ZoneReason::Destroyed)
                         | (

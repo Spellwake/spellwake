@@ -31,15 +31,30 @@ impl EffectWindow {
             ability: work.activation.ability,
         };
         let exiling = work.activation.source_cost.exiles_source();
+        let discarding = work.activation.source_cost.discards_source();
         let action = if exiling {
             crate::program::ZoneActionKind::ExileCost
+        } else if discarding {
+            crate::program::ZoneActionKind::DiscardCost
         } else {
             crate::program::ZoneActionKind::SacrificeCost
         };
-        let reason = if exiling {
-            ZoneReason::ExileCost
-        } else {
-            ZoneReason::SacrificeCost
+        let reason = match work.activation.source_cost {
+            crate::activated::SourceCost::HandDiscardSelf(
+                crate::activated::HandDiscardKeyword::Cycling,
+            ) => ZoneReason::CycleDiscard {
+                player: work.activation.controller,
+            },
+            crate::activated::SourceCost::HandDiscardSelf(
+                crate::activated::HandDiscardKeyword::Transmute,
+            ) => ZoneReason::TransmuteDiscard {
+                player: work.activation.controller,
+            },
+            crate::activated::SourceCost::HandDiscardSelf(_) => ZoneReason::Discard {
+                player: work.activation.controller,
+            },
+            _ if exiling => ZoneReason::ExileCost,
+            _ => ZoneReason::SacrificeCost,
         };
         let fresh = self.begin_zone_replacements(zone_replacement::AuthorizedZoneBatch {
             cause: cause.clone(),
@@ -77,6 +92,19 @@ impl EffectWindow {
         {
             payload.exiled_cost_objects.push(after.id());
         }
+        let is_cycling = matches!(
+            work.activation.source_cost,
+            crate::activated::SourceCost::HandDiscardSelf(
+                crate::activated::HandDiscardKeyword::Cycling,
+            )
+        );
+        let used_madness = discarding && work.batch.used_madness(source);
+        let activation_chosen_x = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| e.id() == work.activation.entry)
+            .and_then(|e| e.chosen_x().cloned());
         let movement = crate::object_identity::ObjectMovement {
             before: work.movement_before,
             after,
@@ -88,13 +116,17 @@ impl EffectWindow {
             None,
             &mut append,
             |previous, current, controllers| {
-                Ok(vec![zone_occurrence_at(
-                    previous,
-                    current,
-                    &movement,
-                    reason,
-                    controllers,
-                )?])
+                let mut occ = occurrence_flow::madness_replaced(
+                    zone_occurrence_at(previous, current, &movement, reason, controllers)?,
+                    used_madness,
+                );
+                if is_cycling
+                    && let Some(ref x) = activation_chosen_x
+                    && let RulesOccurrence::ZoneChange(ref mut zc) = occ
+                {
+                    zc.before.spell_x = Some(x.clone());
+                }
+                Ok(vec![occ])
             },
         )?;
         if self.linked_return_work.is_some() {

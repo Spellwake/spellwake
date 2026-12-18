@@ -6802,7 +6802,7 @@ impl BenchmarkSession {
                         self.last_choice_accepted = Some(actor);
                     }
                     Err(e) => {
-                        if desc_low.contains("attempt") {
+                        if self.current_step_expects_rejection || desc_low.contains("attempt") {
                             self.last_action_rejected = Some(e);
                         } else {
                             return Err(e);
