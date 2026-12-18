@@ -2910,6 +2910,7 @@ impl StackWindow {
     pub(crate) fn mark_cast_with_madness(&mut self, id: StackEntryId) {
         if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
             entry.cast_summary.cast_with_madness = true;
+            entry.cast_summary.paid_alternative = true;
         }
     }
     pub(crate) fn mark_cast_with_escape(&mut self, id: StackEntryId) {

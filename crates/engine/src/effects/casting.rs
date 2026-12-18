@@ -2038,16 +2038,6 @@ impl EffectWindow {
         {
             return Err(EffectError::NotOwnHand);
         }
-        if matches!(
-            source.zone(),
-            ObjectZone::Graveyard(_) | ObjectZone::Library(_)
-        ) && Self::graveyard_and_library_restricted(&current)
-        {
-            return Err(EffectError::CastingFromZoneProhibited);
-        }
-        self.validate_legendary_spell_cast(spell, actor, &current)?;
-        self.check_split_second(&current)?;
-        self.check_global_cast_restrictions(actor, &current, turn)?;
         let eval_spell = prepared_preview_spell.unwrap_or(spell);
         let current_spell = current
             .get(eval_spell)
@@ -2061,322 +2051,22 @@ impl EffectWindow {
             || (current_spell.has_type(CardType::Artifact)
                 && program.permanent().and_then(|p| p.attachment)
                     == Some(crate::attachment::AttachmentKind::Equipment));
-        self.check_chosen_name_cast_restriction(current_spell, &current)?;
-        if self
-            .window
-            .cards()
-            .get(spell)
-            .is_some_and(|card| self.source_forbids_cast_by(spell, actor, card, program))
-        {
-            return Err(EffectError::OpponentActionProhibited);
-        }
-        if self.temporary_rules.iter().any(|active| {
-            if let crate::program::TemporaryRuleKind::CastMaxMoreSpellsThisTurn { max_more, .. } =
-                &active.rule
-                && active.resolved_players.contains(&actor)
-            {
-                let baseline = active
-                    .spell_cast_baselines
-                    .get(&actor)
-                    .copied()
-                    .unwrap_or(0);
-                let cast_now = self
-                    .characteristics
-                    .spells_cast_this_turn
-                    .get(&actor)
-                    .copied()
-                    .unwrap_or(0);
-                if cast_now >= baseline.saturating_add(u16::from(*max_more)) {
-                    return true;
-                }
-            }
-            if matches!(
-                active.rule,
-                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
-                    kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
-                    ..
-                }
-            ) && active.resolved_players.contains(&actor)
-                && matches!(
-                    self.window.cards().get(spell).map(GameObject::zone),
-                    Some(ObjectZone::Hand(_))
-                )
-            {
-                return true;
-            }
-            if matches!(
-                active.rule,
-                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
-                    kind: crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
-                    ..
-                }
-            ) && active.resolved_players.contains(&actor)
-                && active.resolved_objects.contains(&spell)
-            {
-                return true;
-            }
-            if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
-                &active.rule
-            {
-                if !self.temporary_rule_applies_to_player(active, actor) {
-                    return false;
-                }
-                if let Some(zone) = zone {
-                    let src_zone = self.window.cards().get(spell).map(GameObject::zone);
-                    let zone_matches = match (zone, src_zone) {
-                        (
-                            crate::program::SourceZoneFilter::Hand
-                            | crate::program::SourceZoneFilter::TargetPlayerHand
-                            | crate::program::SourceZoneFilter::OpponentHand,
-                            Some(ObjectZone::Hand(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::CommandZone,
-                            Some(ObjectZone::Command),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::Graveyard,
-                            Some(ObjectZone::Graveyard(s)),
-                        ) => s == actor,
-                        (
-                            crate::program::SourceZoneFilter::OpponentGraveyard
-                            | crate::program::SourceZoneFilter::TargetPlayerGraveyard,
-                            Some(ObjectZone::Graveyard(s)),
-                        ) => s != actor,
-                        (
-                            crate::program::SourceZoneFilter::AnyGraveyard,
-                            Some(ObjectZone::Graveyard(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::HandOrGraveyard,
-                            Some(ObjectZone::Hand(_) | ObjectZone::Graveyard(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::Exile
-                            | crate::program::SourceZoneFilter::OpponentExile
-                            | crate::program::SourceZoneFilter::LinkedExile,
-                            Some(ObjectZone::Exile),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::YourLibrary,
-                            Some(ObjectZone::Library(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::Battlefield,
-                            Some(ObjectZone::Battlefield),
-                        ) => true,
-                        _ => false,
-                    };
-                    if !zone_matches {
-                        return false;
-                    }
-                }
-                return match filter {
-                    None => true,
-                    Some(f) => self.matches_temp_rule_filter(active, *f, current_spell, &current),
-                };
-            }
-            let Some(crate::characteristics::StaticContinuousAbility::Restriction {
-                rule:
-                    crate::characteristics::StaticRestriction::ProhibitCasting {
-                        player,
-                        filter,
-                        player_condition,
-                    },
-                ..
-            }) = self.active_temporary_static(active, &current)
-            else {
-                return false;
-            };
-            let player_matches = match player {
-                crate::program::PlayerRelation::Controller => actor == active.controller,
-                crate::program::PlayerRelation::Opponent => actor != active.controller,
-                crate::program::PlayerRelation::AnyParticipant => true,
-            };
-            let entry_type = active
-                .source_object
-                .and_then(|src| self.entry_creature_type_choices.get(&src).copied());
-            let cond_matches = player_condition.as_deref().is_none_or(|cond| {
-                let ctx = crate::characteristics::WorldEvalCtx {
-                    active_player: self.window.active_player(),
-                    step: self.current_step,
-                    participants: self.window.participants(),
-                    life: Some(&self.life),
-                    combat: self.combat.as_ref(),
-                    cards: self.window.cards(),
-                    programs: &self.programs,
-                    state: &self.characteristics,
-                    objects: &current.objects,
-                    source: active.source_object.unwrap_or(source.id()),
-                    controller: active.controller,
-                    name_rules: &self.name_rules,
-                    trigger_subject: None,
-                    related_player: Some(actor),
-                    defending_player: None,
-                    mana: Some(&self.mana),
-                };
-                crate::characteristics::eval_world_condition(&ctx, cond)
-            });
-            player_matches
-                && cond_matches
-                && self.prohibit_casting_matches(
-                    **filter,
-                    current_spell,
-                    source,
-                    actor,
-                    aura_or_equipment,
-                    active.source_object,
-                    entry_type,
-                    &current,
-                    active.controller,
-                )
-        }) {
-            return Err(EffectError::SpellCastLimitReached);
-        }
-        let active_plane_ids: Vec<ObjectId> = self
-            .planechase
-            .as_ref()
-            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
-            .unwrap_or_default();
-        if current.objects.values().any(|perm| {
-            let is_active_plane =
-                perm.zone == ObjectZone::Command && active_plane_ids.contains(&perm.object);
-            if perm.zone != ObjectZone::Battlefield && !is_active_plane {
-                return false;
-            }
-            let ctrl = if is_active_plane {
-                perm.controller
-                    .unwrap_or_else(|| self.window.active_player())
-            } else {
-                let Some(ctrl) = perm.controller else {
-                    return false;
-                };
-                ctrl
-            };
-            let has_restriction = |pred: &dyn Fn(&crate::characteristics::StaticRestriction) -> bool| {
-                if is_active_plane {
-                    perm.has_active_plane_rule(|ab| {
-                        matches!(
-                            ab,
-                            crate::characteristics::StaticContinuousAbility::Restriction { rule, .. }
-                                if pred(rule)
-                        )
-                    })
-                } else {
-                    Self::permanent_has_restriction(perm, pred)
-                }
-            };
-            if source.zone() == ObjectZone::Hand(actor)
-                && has_restriction(&|rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticRestriction::CantPlayFromHand(rel)
-                            if match rel {
-                                crate::program::PlayerRelation::Controller => actor == ctrl,
-                                crate::program::PlayerRelation::Opponent => actor != ctrl,
-                                crate::program::PlayerRelation::AnyParticipant => true,
-                            }
-                    )
-                })
-            {
-                return true;
-            }
-            if has_restriction(&|rule| {
-                matches!(
-                    rule,
-                    crate::characteristics::StaticRestriction::DefendingPlayerCantCastSpells
-                )
-            }) && self
-                .combat
-                .as_ref()
-                .and_then(|c| c.attacker(perm.object))
-                .is_some_and(|a| a.defender() == actor)
-            {
-                return true;
-            }
-            has_restriction(&|rule| {
-                let crate::characteristics::StaticRestriction::ProhibitCasting {
-                    player,
-                    filter,
-                    player_condition,
-                } = rule
-                else {
-                    return false;
-                };
-                let player_matches = match player {
-                    crate::program::PlayerRelation::Controller => actor == ctrl,
-                    crate::program::PlayerRelation::Opponent => actor != ctrl,
-                    crate::program::PlayerRelation::AnyParticipant => true,
-                };
-                let cond_matches = player_condition.as_deref().is_none_or(|cond| {
-                    let ctx = crate::characteristics::WorldEvalCtx {
-                        active_player: self.window.active_player(),
-                        step: self.current_step,
-                        participants: self.window.participants(),
-                        life: Some(&self.life),
-                        combat: self.combat.as_ref(),
-                        cards: self.window.cards(),
-                        programs: &self.programs,
-                        state: &self.characteristics,
-                        objects: &current.objects,
-                        source: perm.object,
-                        controller: ctrl,
-                        name_rules: &self.name_rules,
-                        trigger_subject: None,
-                        related_player: Some(actor),
-                        defending_player: None,
-                        mana: Some(&self.mana),
-                    };
-                    crate::characteristics::eval_world_condition(&ctx, cond)
-                });
-                player_matches
-                    && cond_matches
-                    && self.prohibit_casting_matches(
-                        **filter,
-                        current_spell,
-                        source,
-                        actor,
-                        aura_or_equipment,
-                        Some(perm.object),
-                        perm.entry_creature_type,
-                        &current,
-                        ctrl,
-                    )
-            })
-        }) || current.emblem_rules.iter().any(|(ctrl, ability)| {
-            let crate::characteristics::StaticContinuousAbility::Restriction {
-                rule:
-                    crate::characteristics::StaticRestriction::ProhibitCasting {
-                        player,
-                        filter,
-                        player_condition,
-                    },
-                ..
-            } = ability
-            else {
-                return false;
-            };
-            let player_matches = match player {
-                crate::program::PlayerRelation::Controller => actor == *ctrl,
-                crate::program::PlayerRelation::Opponent => actor != *ctrl,
-                crate::program::PlayerRelation::AnyParticipant => true,
-            };
-            player_matches
-                && player_condition.is_none()
-                && self.prohibit_casting_matches(
-                    **filter,
-                    current_spell,
-                    source,
-                    actor,
-                    aura_or_equipment,
-                    None,
-                    None,
-                    &current,
-                    *ctrl,
-                )
-        }) {
-            return Err(EffectError::SpellCastLimitReached);
-        }
+        let cast_program = if source.face_down().is_some() {
+            None
+        } else {
+            Some(program)
+        };
+        self.check_spell_cast_prohibitions(
+            spell,
+            source,
+            actor,
+            program,
+            cast_program,
+            current_spell,
+            aura_or_equipment,
+            &current,
+            turn,
+        )?;
         let mut alternative_life = false;
         let mut external_alt_flash = false;
         let mut via_granted_blitz = false;
@@ -9002,6 +8692,7 @@ impl EffectWindow {
         &self,
         filter: crate::program::SpellFilter,
         spell: &crate::characteristics::ObjectCharacteristics,
+        cast_program: Option<&Program>,
         physical: &GameObject,
         actor: SeatId,
         aura_or_equipment: bool,
@@ -9092,35 +8783,28 @@ impl EffectWindow {
             }
             let mv_ok = match c.mana_value {
                 crate::program::ManaValueFilter::Any => true,
-                crate::program::ManaValueFilter::AtMost(max) => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.mana_value() <= i64::from(max).into()),
-                crate::program::ManaValueFilter::AtLeast(min) => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.mana_value() >= i64::from(min).into()),
-                crate::program::ManaValueFilter::Equal(exact) => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.mana_value() == i64::from(exact).into()),
+                crate::program::ManaValueFilter::AtMost(max) => {
+                    spell.defined.mana_value <= i64::from(max).into()
+                }
+                crate::program::ManaValueFilter::AtLeast(min) => {
+                    spell.defined.mana_value >= i64::from(min).into()
+                }
+                crate::program::ManaValueFilter::Equal(exact) => {
+                    spell.defined.mana_value == i64::from(exact).into()
+                }
                 crate::program::ManaValueFilter::Even => {
-                    self.copiable_program(spell.object).is_some_and(|p| {
-                        let v = p.mana_value();
-                        v.nonnegative_half_rounded_up() == v.nonnegative_half_rounded_down()
-                    })
+                    let v = &spell.defined.mana_value;
+                    v.nonnegative_half_rounded_up() == v.nonnegative_half_rounded_down()
                 }
                 crate::program::ManaValueFilter::Odd => {
-                    self.copiable_program(spell.object).is_some_and(|p| {
-                        let v = p.mana_value();
-                        v.nonnegative_half_rounded_up() != v.nonnegative_half_rounded_down()
-                    })
+                    let v = &spell.defined.mana_value;
+                    v.nonnegative_half_rounded_up() != v.nonnegative_half_rounded_down()
                 }
-                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)),
+                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                    cast_program.is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max))
+                }
                 crate::program::ManaValueFilter::CompareAnchor { op, anchor } => {
-                    let Some(mv) = self.copiable_program(spell.object).map(|p| p.mana_value())
-                    else {
-                        return false;
-                    };
+                    let mv = &spell.defined.mana_value;
                     let ctx = crate::characteristics::WorldEvalCtx {
                         active_player: self.window.active_player(),
                         step: self.current_step,
@@ -9139,8 +8823,16 @@ impl EffectWindow {
                         defending_player: None,
                         mana: Some(&self.mana),
                     };
-                    crate::characteristics::eval_dynamic_stat_anchor(&ctx, spell, anchor)
-                        .is_some_and(|bound| op.evaluate(&mv, &bound))
+                    let mut prospective_spell = spell.clone();
+                    if prospective_spell.controller.is_none() {
+                        prospective_spell.controller = Some(actor);
+                    }
+                    crate::characteristics::eval_dynamic_stat_anchor(
+                        &ctx,
+                        &prospective_spell,
+                        anchor,
+                    )
+                    .is_some_and(|bound| op.evaluate(mv, &bound))
                 }
                 _ => true,
             };
@@ -9803,8 +9495,16 @@ impl EffectWindow {
                         defending_player: None,
                         mana: Some(&self.mana),
                     };
-                    crate::characteristics::eval_dynamic_stat_anchor(&ctx, spell, anchor)
-                        .is_some_and(|bound| op.evaluate(&mv, &bound))
+                    let mut prospective_spell = spell.clone();
+                    if prospective_spell.controller.is_none() {
+                        prospective_spell.controller = Some(actor);
+                    }
+                    crate::characteristics::eval_dynamic_stat_anchor(
+                        &ctx,
+                        &prospective_spell,
+                        anchor,
+                    )
+                    .is_some_and(|bound| op.evaluate(&mv, &bound))
                 }
                 _ => true,
             };
@@ -10687,6 +10387,354 @@ impl EffectWindow {
                     }),
                 TargetRef::Player(_) => false,
             })
+    }
+
+    /// CR 601.3 / 101.2: Enforce static, temporary, zone, chosen-name, and global
+    /// spell-casting prohibitions against the proposed spell face. Shared between
+    /// `cast_in_context`, `immediate_cast_playable_face`, and `cast_offer_for_face`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn check_spell_cast_prohibitions(
+        &self,
+        spell: ObjectId,
+        source: &GameObject,
+        actor: SeatId,
+        program: &Program,
+        cast_program: Option<&Program>,
+        current_spell: &crate::characteristics::ObjectCharacteristics,
+        aura_or_equipment: bool,
+        current: &EvaluatedCharacteristics,
+        turn: Option<&crate::turn::TurnScheduler>,
+    ) -> Result<(), EffectError> {
+        if matches!(
+            source.zone(),
+            ObjectZone::Graveyard(_) | ObjectZone::Library(_)
+        ) && Self::graveyard_and_library_restricted(current)
+        {
+            return Err(EffectError::CastingFromZoneProhibited);
+        }
+        self.validate_legendary_spell_characteristics(current_spell, actor, current)?;
+        self.check_split_second(current)?;
+        self.check_global_cast_restrictions(actor, current, turn)?;
+        self.check_chosen_name_cast_restriction(current_spell, current)?;
+        if self
+            .window
+            .cards()
+            .get(spell)
+            .is_some_and(|card| self.source_forbids_cast_by(spell, actor, card, program))
+        {
+            return Err(EffectError::OpponentActionProhibited);
+        }
+        if self.temporary_rules.iter().any(|active| {
+            if let crate::program::TemporaryRuleKind::CastMaxMoreSpellsThisTurn { max_more, .. } =
+                &active.rule
+                && active.resolved_players.contains(&actor)
+            {
+                let baseline = active
+                    .spell_cast_baselines
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                let cast_now = self
+                    .characteristics
+                    .spells_cast_this_turn
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                if cast_now >= baseline.saturating_add(u16::from(*max_more)) {
+                    return true;
+                }
+            }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+                && matches!(
+                    self.window.cards().get(spell).map(GameObject::zone),
+                    Some(ObjectZone::Hand(_))
+                )
+            {
+                return true;
+            }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+                && active.resolved_objects.contains(&spell)
+            {
+                return true;
+            }
+            if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
+                &active.rule
+            {
+                if !self.temporary_rule_applies_to_player(active, actor) {
+                    return false;
+                }
+                if let Some(zone) = zone {
+                    let src_zone = self.window.cards().get(spell).map(GameObject::zone);
+                    let zone_matches = match (zone, src_zone) {
+                        (
+                            crate::program::SourceZoneFilter::Hand
+                            | crate::program::SourceZoneFilter::TargetPlayerHand
+                            | crate::program::SourceZoneFilter::OpponentHand,
+                            Some(ObjectZone::Hand(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::CommandZone,
+                            Some(ObjectZone::Command),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Graveyard,
+                            Some(ObjectZone::Graveyard(s)),
+                        ) => s == actor,
+                        (
+                            crate::program::SourceZoneFilter::OpponentGraveyard
+                            | crate::program::SourceZoneFilter::TargetPlayerGraveyard,
+                            Some(ObjectZone::Graveyard(s)),
+                        ) => s != actor,
+                        (
+                            crate::program::SourceZoneFilter::AnyGraveyard,
+                            Some(ObjectZone::Graveyard(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::HandOrGraveyard,
+                            Some(ObjectZone::Hand(_) | ObjectZone::Graveyard(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Exile
+                            | crate::program::SourceZoneFilter::OpponentExile
+                            | crate::program::SourceZoneFilter::LinkedExile,
+                            Some(ObjectZone::Exile),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::YourLibrary,
+                            Some(ObjectZone::Library(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Battlefield,
+                            Some(ObjectZone::Battlefield),
+                        ) => true,
+                        _ => false,
+                    };
+                    if !zone_matches {
+                        return false;
+                    }
+                }
+                return match filter {
+                    None => true,
+                    Some(f) => self.matches_temp_rule_filter(active, *f, current_spell, current),
+                };
+            }
+            let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ProhibitCasting {
+                        player,
+                        filter,
+                        player_condition,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+            else {
+                return false;
+            };
+            let player_matches = match player {
+                crate::program::PlayerRelation::Controller => actor == active.controller,
+                crate::program::PlayerRelation::Opponent => actor != active.controller,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            let entry_type = active
+                .source_object
+                .and_then(|src| self.entry_creature_type_choices.get(&src).copied());
+            let cond_matches = player_condition.as_deref().is_none_or(|cond| {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &current.objects,
+                    source: active.source_object.unwrap_or(source.id()),
+                    controller: active.controller,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: Some(actor),
+                    defending_player: None,
+                    mana: Some(&self.mana),
+                };
+                crate::characteristics::eval_world_condition(&ctx, cond)
+            });
+            player_matches
+                && cond_matches
+                && self.prohibit_casting_matches(
+                    **filter,
+                    current_spell,
+                    cast_program,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    active.source_object,
+                    entry_type,
+                    current,
+                    active.controller,
+                )
+        }) {
+            return Err(EffectError::SpellCastLimitReached);
+        }
+        let active_plane_ids: Vec<ObjectId> = self
+            .planechase
+            .as_ref()
+            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+            .unwrap_or_default();
+        if current.objects.values().any(|perm| {
+            let is_active_plane =
+                perm.zone == ObjectZone::Command && active_plane_ids.contains(&perm.object);
+            if perm.zone != ObjectZone::Battlefield && !is_active_plane {
+                return false;
+            }
+            let ctrl = if is_active_plane {
+                perm.controller
+                    .unwrap_or_else(|| self.window.active_player())
+            } else {
+                let Some(ctrl) = perm.controller else {
+                    return false;
+                };
+                ctrl
+            };
+            let has_restriction = |pred: &dyn Fn(&crate::characteristics::StaticRestriction) -> bool| {
+                if is_active_plane {
+                    perm.has_active_plane_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Restriction { rule, .. }
+                                if pred(rule)
+                        )
+                    })
+                } else {
+                    Self::permanent_has_restriction(perm, pred)
+                }
+            };
+            if source.zone() == ObjectZone::Hand(actor)
+                && has_restriction(&|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticRestriction::CantPlayFromHand(rel)
+                            if match rel {
+                                crate::program::PlayerRelation::Controller => actor == ctrl,
+                                crate::program::PlayerRelation::Opponent => actor != ctrl,
+                                crate::program::PlayerRelation::AnyParticipant => true,
+                            }
+                    )
+                })
+            {
+                return true;
+            }
+            if has_restriction(&|rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::DefendingPlayerCantCastSpells
+                )
+            }) && self
+                .combat
+                .as_ref()
+                .and_then(|c| c.attacker(perm.object))
+                .is_some_and(|a| a.defender() == actor)
+            {
+                return true;
+            }
+            has_restriction(&|rule| {
+                let crate::characteristics::StaticRestriction::ProhibitCasting {
+                    player,
+                    filter,
+                    player_condition,
+                } = rule
+                else {
+                    return false;
+                };
+                let player_matches = match player {
+                    crate::program::PlayerRelation::Controller => actor == ctrl,
+                    crate::program::PlayerRelation::Opponent => actor != ctrl,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                let cond_matches = player_condition.as_deref().is_none_or(|cond| {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: perm.object,
+                        controller: ctrl,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: Some(actor),
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::eval_world_condition(&ctx, cond)
+                });
+                player_matches
+                    && cond_matches
+                    && self.prohibit_casting_matches(
+                        **filter,
+                        current_spell,
+                        cast_program,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        Some(perm.object),
+                        perm.entry_creature_type,
+                        current,
+                        ctrl,
+                    )
+            })
+        }) || current.emblem_rules.iter().any(|(ctrl, ability)| {
+            let crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ProhibitCasting {
+                        player,
+                        filter,
+                        player_condition,
+                    },
+                ..
+            } = ability
+            else {
+                return false;
+            };
+            let player_matches = match player {
+                crate::program::PlayerRelation::Controller => actor == *ctrl,
+                crate::program::PlayerRelation::Opponent => actor != *ctrl,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            player_matches
+                && player_condition.is_none()
+                && self.prohibit_casting_matches(
+                    **filter,
+                    current_spell,
+                    cast_program,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                    None,
+                    current,
+                    *ctrl,
+                )
+        }) {
+            return Err(EffectError::SpellCastLimitReached);
+        }
+        Ok(())
     }
 
     /// Enforce global/opponent spell-casting restrictions (Grand Abolisher, Rule of Law,

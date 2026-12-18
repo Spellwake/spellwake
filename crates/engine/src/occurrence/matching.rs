@@ -8448,6 +8448,7 @@ fn match_single_trigger_event(
                 PlayerTriggerAction::SpellCountered => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && matches!(change.reason, ZoneReason::Countered)
+                        && change.before.object.zone() == ObjectZone::Stack
                         && let Some(actor) = change.before.object.controller()
                         && player_matches(*relation, controller, actor, after)
                     {
@@ -8465,11 +8466,7 @@ fn match_single_trigger_event(
                     if let RulesOccurrence::ZoneChange(change) = value
                         && matches!(change.reason, ZoneReason::Countered)
                         && change.before.object.zone() == ObjectZone::Stack
-                        && let Some(caster) = change
-                            .before
-                            .cast_origin
-                            .map(|(caster, _)| caster)
-                            .or_else(|| change.before.object.controller())
+                        && let Some((caster, _)) = change.before.cast_origin
                         && player_matches(*relation, controller, caster, after)
                     {
                         members.push(TriggerCauseMember {

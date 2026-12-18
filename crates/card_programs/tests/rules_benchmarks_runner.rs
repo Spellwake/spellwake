@@ -2724,6 +2724,11 @@ impl BenchmarkSession {
         prefer_stack: bool,
         prefer_spell: bool,
     ) -> Result<TargetRef, String> {
+        if name == "top-of-stack"
+            && let Some(entry) = self.game.execution().window().entries().last()
+        {
+            return Ok(TargetRef::Stack(entry.id()));
+        }
         if let Some(&seat) = self.players.get(name) {
             return Ok(TargetRef::Player(seat));
         }
@@ -3383,19 +3388,31 @@ impl BenchmarkSession {
                 EntryChoice::Chapter(ch.max(1))
             }
             EntryTap::AlwaysChooseColor | EntryTap::ChooseColor => {
-                let color = if desc_low.contains("white") {
-                    ManaType::White
-                } else if desc_low.contains("blue") {
-                    ManaType::Blue
-                } else if desc_low.contains("black") {
-                    ManaType::Black
-                } else if desc_low.contains("red") {
-                    ManaType::Red
-                } else if desc_low.contains("green") {
-                    ManaType::Green
-                } else {
-                    ManaType::Blue
-                };
+                let structured_color = hint.and_then(|h| h.chosen_color.as_deref()).and_then(|c| {
+                    match c.trim().to_ascii_lowercase().as_str() {
+                        "w" | "white" => Some(ManaType::White),
+                        "u" | "blue" => Some(ManaType::Blue),
+                        "b" | "black" => Some(ManaType::Black),
+                        "r" | "red" => Some(ManaType::Red),
+                        "g" | "green" => Some(ManaType::Green),
+                        _ => None,
+                    }
+                });
+                let color = structured_color.unwrap_or_else(|| {
+                    if desc_low.contains("white") {
+                        ManaType::White
+                    } else if desc_low.contains("blue") {
+                        ManaType::Blue
+                    } else if desc_low.contains("black") {
+                        ManaType::Black
+                    } else if desc_low.contains("red") {
+                        ManaType::Red
+                    } else if desc_low.contains("green") {
+                        ManaType::Green
+                    } else {
+                        ManaType::Blue
+                    }
+                });
                 EntryChoice::Color(color)
             }
             EntryTap::AlwaysChooseColorExcept(excl) | EntryTap::ChooseColorExcept(excl) => {
@@ -3478,9 +3495,24 @@ impl BenchmarkSession {
                 if !eligible_reveals.is_empty() {
                     EntryChoice::Reveal(eligible_reveals.first().copied())
                 } else if let Some(labels) = other.option_labels() {
-                    let idx = labels
-                        .iter()
-                        .position(|l| desc_low.contains(&l.to_ascii_lowercase()))
+                    let explicit_opt = hint
+                        .and_then(|h| h.chosen_type.as_deref().or(h.choice.as_deref()))
+                        .or_else(|| {
+                            self.last_step_hint
+                                .as_ref()
+                                .and_then(|h| h.chosen_type.as_deref().or(h.choice.as_deref()))
+                        });
+                    let idx = explicit_opt
+                        .and_then(|raw| {
+                            labels
+                                .iter()
+                                .position(|l| l.eq_ignore_ascii_case(raw.trim()))
+                        })
+                        .or_else(|| {
+                            labels
+                                .iter()
+                                .position(|l| desc_low.contains(&l.to_ascii_lowercase()))
+                        })
                         .unwrap_or(0);
                     EntryChoice::OptionIndex(idx as u8)
                 } else if let Some(pay) = self
@@ -4919,7 +4951,8 @@ impl BenchmarkSession {
                                 .or_else(|| ts.first().copied())
                         });
                         let mut cp = CastingPayment::default();
-                        if let Some(price) = &offer.normal_price
+                        if let Some(price) =
+                            offer.madness_price.as_ref().or(offer.normal_price.as_ref())
                             && (price.generic.is_positive()
                                 || price.required.values().any(|v| v.is_positive()))
                         {
@@ -6351,6 +6384,63 @@ impl BenchmarkSession {
                                 }
                             }
                         }
+                        if sel.len() < cap
+                            && let Some(val) = self.structured_choice(hint, "objects")
+                        {
+                            let mut aliases: Vec<String> = Vec::new();
+                            if let Some(s) = val.as_str() {
+                                aliases.push(s.to_owned());
+                            } else if let Some(arr) = val.as_array() {
+                                for v in arr {
+                                    if let Some(s) = v.as_str() {
+                                        aliases.push(s.to_owned());
+                                    } else if self.strict_mode {
+                                        return Err(format!(
+                                            "choices.objects contains non-string entry {v:?}"
+                                        ));
+                                    }
+                                }
+                            } else if self.strict_mode {
+                                return Err(format!(
+                                    "choices.objects must be a string or array of strings, got {val:?}"
+                                ));
+                            }
+                            if self.strict_mode && aliases.len() > cap.saturating_sub(sel.len()) {
+                                return Err(format!(
+                                    "choices.objects supplied {} alias(es) for prompt with remaining capacity {}",
+                                    aliases.len(),
+                                    cap.saturating_sub(sel.len())
+                                ));
+                            }
+                            let mut all_valid = !aliases.is_empty();
+                            for alias in &aliases {
+                                let oid = match self.object_of(alias).map(GameObject::id) {
+                                    Ok(id) => id,
+                                    Err(e) => {
+                                        if self.strict_mode {
+                                            return Err(format!("choices.objects: {e}"));
+                                        }
+                                        all_valid = false;
+                                        continue;
+                                    }
+                                };
+                                if !candidates.contains(&oid) {
+                                    if self.strict_mode {
+                                        return Err(format!(
+                                            "choices.objects alias '{alias}' ({oid:?}) is not in prompt candidates"
+                                        ));
+                                    }
+                                    all_valid = false;
+                                    continue;
+                                }
+                                if sel.len() < cap && !sel.contains(&oid) {
+                                    sel.push(oid);
+                                }
+                            }
+                            if all_valid && !sel.is_empty() {
+                                prompt_keys_used.push("objects");
+                            }
+                        }
                         // Pass 1: Explicit structured aliases across both `hint` and
                         // `self.last_step_hint` before prose description scanning (for discard
                         // prompts, skip `last_step_hint` targets and future-referenced hand cards).
@@ -7192,43 +7282,63 @@ impl BenchmarkSession {
                         PromptChoiceReply::CreatureType(cid)
                     }
                     ResolvedPromptDomain::BasicLandType { allowed } => {
-                        let combined = format!(
-                            "{} {}",
-                            desc_low,
-                            self.last_step_hint
-                                .as_ref()
-                                .map(|h| h.description.to_ascii_lowercase())
-                                .unwrap_or_default()
-                        );
-                        let mut matches: Vec<(usize, LandType)> = Vec::new();
-                        for (word, lt) in [
-                            ("plains", LandType::Plains),
-                            ("island", LandType::Island),
-                            ("swamp", LandType::Swamp),
-                            ("mountain", LandType::Mountain),
-                            ("forest", LandType::Forest),
-                        ] {
-                            if allowed.contains(&lt) {
-                                for (pos, _) in combined.match_indices(word) {
-                                    matches.push((pos, lt));
+                        let explicit_lt = hint
+                            .and_then(|h| h.chosen_type.as_deref())
+                            .or_else(|| {
+                                self.last_step_hint
+                                    .as_ref()
+                                    .and_then(|h| h.chosen_type.as_deref())
+                            })
+                            .and_then(|raw| match raw.trim().to_ascii_lowercase().as_str() {
+                                "plains" => Some(LandType::Plains),
+                                "island" => Some(LandType::Island),
+                                "swamp" => Some(LandType::Swamp),
+                                "mountain" => Some(LandType::Mountain),
+                                "forest" => Some(LandType::Forest),
+                                _ => None,
+                            })
+                            .filter(|lt| allowed.contains(lt));
+                        if let Some(lt) = explicit_lt {
+                            PromptChoiceReply::BasicLandType(lt)
+                        } else {
+                            let combined = format!(
+                                "{} {}",
+                                desc_low,
+                                self.last_step_hint
+                                    .as_ref()
+                                    .map(|h| h.description.to_ascii_lowercase())
+                                    .unwrap_or_default()
+                            );
+                            let mut matches: Vec<(usize, LandType)> = Vec::new();
+                            for (word, lt) in [
+                                ("plains", LandType::Plains),
+                                ("island", LandType::Island),
+                                ("swamp", LandType::Swamp),
+                                ("mountain", LandType::Mountain),
+                                ("forest", LandType::Forest),
+                            ] {
+                                if allowed.contains(&lt) {
+                                    for (pos, _) in combined.match_indices(word) {
+                                        matches.push((pos, lt));
+                                    }
                                 }
                             }
-                        }
-                        matches.sort_by_key(|&(pos, _)| pos);
-                        let mut ordered_types: Vec<LandType> = Vec::new();
-                        for (_, lt) in matches {
-                            if ordered_types.last() != Some(&lt) {
-                                ordered_types.push(lt);
+                            matches.sort_by_key(|&(pos, _)| pos);
+                            let mut ordered_types: Vec<LandType> = Vec::new();
+                            for (_, lt) in matches {
+                                if ordered_types.last() != Some(&lt) {
+                                    ordered_types.push(lt);
+                                }
                             }
+                            let picked = ordered_types
+                                .get(self.creature_type_prompt_idx)
+                                .copied()
+                                .or_else(|| ordered_types.first().copied())
+                                .or_else(|| allowed.first().copied())
+                                .unwrap_or(LandType::Island);
+                            self.creature_type_prompt_idx += 1;
+                            PromptChoiceReply::BasicLandType(picked)
                         }
-                        let picked = ordered_types
-                            .get(self.creature_type_prompt_idx)
-                            .copied()
-                            .or_else(|| ordered_types.first().copied())
-                            .or_else(|| allowed.first().copied())
-                            .unwrap_or(LandType::Island);
-                        self.creature_type_prompt_idx += 1;
-                        PromptChoiceReply::BasicLandType(picked)
                     }
                     ResolvedPromptDomain::PlaneswalkerType { allowed } => {
                         PromptChoiceReply::PlaneswalkerType(
@@ -7352,6 +7462,14 @@ impl BenchmarkSession {
                                     sel.push(t);
                                 }
                             }
+                        } else if let Some(t_alias) = self
+                            .structured_choice(hint, "target")
+                            .and_then(|v| v.as_str().map(str::to_owned))
+                            && let Ok(t) = self.resolve_target(&t_alias)
+                            && candidates.contains(&t)
+                        {
+                            self.mark_choice_consumed("target");
+                            sel.push(t);
                         } else if let Some(t) = self.pick_target_from_hint(candidates, hint) {
                             sel.push(t);
                         }
@@ -8669,14 +8787,24 @@ impl BenchmarkSession {
                 }
             }
         }
+        let alt_cost_face_down = action
+            .get("alternative_cost")
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
         let wants_face_down_cast = !prog.face_up_abilities.is_empty()
-            && (ab_hint.contains("morph")
+            && (alt_cost_face_down == "morph"
+                || alt_cost_face_down == "disguise"
+                || ab_hint.contains("morph")
                 || ab_hint.contains("disguise")
                 || ab_hint.contains("face-down")
                 || desc_low.contains("face down")
                 || desc_low.contains("face-down"));
         if wants_face_down_cast {
-            let kind = if ab_hint.contains("disguise") || desc_low.contains("disguise") {
+            let kind = if alt_cost_face_down == "disguise"
+                || ab_hint.contains("disguise")
+                || desc_low.contains("disguise")
+            {
                 FaceDownKind::Disguise
             } else {
                 FaceDownKind::Morph
@@ -13692,10 +13820,25 @@ impl BenchmarkSession {
                     }
                 }
                 if let Some(sac_alias) = &hint.sacrifice
-                    && sac_alias != src
+                    && (sac_alias != src
+                        || matches!(chosen_ab.source_cost, SourceCost::SacrificeSelected { .. }))
                     && let Ok(obj) = self.object_of(sac_alias)
                 {
                     push_cost_obj(&mut cost_objs, obj.id());
+                }
+                if let Some(arr) = action.get("sacrifice").and_then(Value::as_array) {
+                    for item in arr {
+                        if let Some(s) = item.as_str()
+                            && (s != src
+                                || matches!(
+                                    chosen_ab.source_cost,
+                                    SourceCost::SacrificeSelected { .. }
+                                ))
+                            && let Ok(o) = self.object_of(s)
+                        {
+                            push_cost_obj(&mut cost_objs, o.id());
+                        }
+                    }
                 }
                 for key in [
                     "discard",
@@ -15608,7 +15751,7 @@ impl BenchmarkSession {
                     }
                 }
             }
-            "declare-blockers" => {
+            "declare-blockers" | "attempt-illegal-block" => {
                 let actor = self.seat_of(actor_str)?;
                 let wants_no_blockers = action.get("source").and_then(Value::as_str).is_none()
                     && action.get("target").and_then(Value::as_str).is_none()
@@ -15662,6 +15805,11 @@ impl BenchmarkSession {
                     .filter(|p| matches!(p.frame(), RuleFrame::Combat(CombatDecision::Blockers(_))))
                     .cloned()
                 else {
+                    if kind == "attempt-illegal-block" {
+                        return Err(
+                            "attempt-illegal-block: expected DeclareBlockers prompt".to_owned()
+                        );
+                    }
                     if wants_no_blockers {
                         return Ok(());
                     }
@@ -15672,6 +15820,7 @@ impl BenchmarkSession {
                     return Err("expected DeclareBlockers prompt".to_owned());
                 };
                 let mut decls = Vec::new();
+                let mut proposed_blocks: Vec<(CardId, CardId)> = Vec::new();
                 if let Some(blks) = action
                     .get("blockers")
                     .or_else(|| action.get("blocks"))
@@ -15691,7 +15840,7 @@ impl BenchmarkSession {
                                 (o.id(), o.card_id())
                             };
                             if let (Some(att_c), Some(blk_c)) = (att_card, blk_card) {
-                                self.blocked_attackers.entry(att_c).or_default().push(blk_c);
+                                proposed_blocks.push((att_c, blk_c));
                             }
                             decls.push(BlockDeclaration {
                                 blocker: blk_id,
@@ -15712,7 +15861,7 @@ impl BenchmarkSession {
                         (o.id(), o.card_id())
                     };
                     if let (Some(att_c), Some(blk_c)) = (att_card, blk_card) {
-                        self.blocked_attackers.entry(att_c).or_default().push(blk_c);
+                        proposed_blocks.push((att_c, blk_c));
                     }
                     decls.push(BlockDeclaration {
                         blocker: blk_id,
@@ -15732,10 +15881,7 @@ impl BenchmarkSession {
                         (o.id(), o.card_id())
                     };
                     if let Some(blk_c) = blk_card {
-                        self.blocked_attackers
-                            .entry(att_cid)
-                            .or_default()
-                            .push(blk_c);
+                        proposed_blocks.push((att_cid, blk_c));
                     }
                     decls.push(BlockDeclaration {
                         blocker: blk_id,
@@ -15796,10 +15942,7 @@ impl BenchmarkSession {
                             {
                                 let (blk_id, blk_card) = (o.id(), o.card_id());
                                 if let Some(blk_c) = blk_card {
-                                    self.blocked_attackers
-                                        .entry(att_cid)
-                                        .or_default()
-                                        .push(blk_c);
+                                    proposed_blocks.push((att_cid, blk_c));
                                 }
                                 decls.push(BlockDeclaration {
                                     blocker: blk_id,
@@ -15808,6 +15951,11 @@ impl BenchmarkSession {
                             }
                         }
                     }
+                }
+                if kind == "attempt-illegal-block" && decls.is_empty() {
+                    return Err(
+                        "attempt-illegal-block requires at least one block declaration".to_owned(),
+                    );
                 }
                 let chooser = if pending.chooser() == actor {
                     actor
@@ -15823,6 +15971,12 @@ impl BenchmarkSession {
                 );
                 match res {
                     Ok(()) => {
+                        if kind == "attempt-illegal-block" {
+                            return Err("attempt-illegal-block unexpectedly succeeded".to_owned());
+                        }
+                        for (att_c, blk_c) in proposed_blocks {
+                            self.blocked_attackers.entry(att_c).or_default().push(blk_c);
+                        }
                         self.last_choice_accepted = Some(chooser);
                     }
                     Err(e) if self.current_step_expects_rejection => {
@@ -18335,7 +18489,11 @@ impl BenchmarkSession {
             session.current_step_expects_rejection = if strict_mode {
                 matches!(
                     action.get("kind").and_then(Value::as_str),
-                    Some("attempt-illegal-cast" | "attempt-illegal-activation")
+                    Some(
+                        "attempt-illegal-cast"
+                            | "attempt-illegal-activation"
+                            | "attempt-illegal-block"
+                    )
                 )
             } else {
                 step.get("checkpoint")
@@ -18439,7 +18597,8 @@ impl BenchmarkSession {
                             .or_insert(copy_eid);
                     }
                 };
-                if let Some(cp) = step.get("checkpoint")
+                if !strict_mode
+                    && let Some(cp) = step.get("checkpoint")
                     && let Some(assertions) = cp.get("assertions").and_then(Value::as_array)
                 {
                     for asrt in assertions {
@@ -18530,7 +18689,8 @@ impl BenchmarkSession {
                             .or_insert(new_tokens[0]);
                     }
                 };
-                if let Some(cp) = step.get("checkpoint")
+                if !strict_mode
+                    && let Some(cp) = step.get("checkpoint")
                     && let Some(assertions) = cp.get("assertions").and_then(Value::as_array)
                 {
                     for asrt in assertions {
@@ -20023,6 +20183,195 @@ fn strict_mode_prose_stripping_produces_identical_game_state_and_inline_cache_is
                 sess_rich.game, sess_stripped.game,
                 "strict_mode final GameState must be invariant under prose stripping"
             );
+        })
+        .expect("spawn thread");
+    handle.join().expect("thread join");
+}
+
+#[test]
+fn cr_608_2h_trigger_lki_uses_departure_characteristics_for_etb_copy_and_color_change() {
+    let handle = std::thread::Builder::new()
+        .name("cr-608-2h-trigger-lki".to_owned())
+        .stack_size(128 * 1024 * 1024)
+        .spawn(|| {
+            // Subtest A: Blue `Clone` enters as a copy of Red `Raging Goblin`, then dies to
+            // `Murder` before the color-matching ETB trigger resolves. CR 608.2h must consult its
+            // battlefield departure LKI (Red), NOT its stack/before appearance (Blue).
+            let cards_a = serde_json::json!({
+                "watcher": {
+                    "name": "Color Resonance Test",
+                    "oracle_id": null,
+                    "mana_cost": "{2}",
+                    "type_line": "Enchantment",
+                    "oracle_text": "Whenever a creature enters, destroy each creature that shares a color with it."
+                },
+                "clone": {
+                    "name": "Clone",
+                    "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+                    "mana_cost": "{3}{U}",
+                    "type_line": "Creature — Shapeshifter",
+                    "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+                    "power": "0",
+                    "toughness": "0"
+                },
+                "goblin": {
+                    "name": "Raging Goblin",
+                    "oracle_id": null,
+                    "mana_cost": "{R}",
+                    "type_line": "Creature — Goblin Berserker",
+                    "oracle_text": "Haste",
+                    "power": "1",
+                    "toughness": "1"
+                },
+                "wizard": {
+                    "name": "Fugitive Wizard",
+                    "oracle_id": "381fa2a9-69fc-4558-a0ac-fb99c6f8d77f",
+                    "mana_cost": "{U}",
+                    "type_line": "Creature — Human Wizard",
+                    "oracle_text": "",
+                    "power": "1",
+                    "toughness": "1"
+                },
+                "murder": {
+                    "name": "Murder",
+                    "oracle_id": "2c85772a-7b30-4271-8c8f-56436270e923",
+                    "mana_cost": "{1}{B}{B}",
+                    "type_line": "Instant",
+                    "oracle_text": "Destroy target creature."
+                }
+            });
+            let case_a = serde_json::json!({
+                "id": "cr608-2h-etb-clone-departure-lki",
+                "initial_state": {
+                    "active_player": "A",
+                    "turn_number": 4,
+                    "phase": "PRECOMBAT_MAIN",
+                    "players": [
+                        {"id": "A", "life": 20, "mana_pool": {"U": 4}},
+                        {"id": "B", "life": 20, "mana_pool": {"B": 3}}
+                    ],
+                    "objects": [
+                        {"alias": "watcher", "card": "watcher", "owner": "A", "controller": "A", "zone": "BATTLEFIELD", "entered_turn": 1},
+                        {"alias": "goblin", "card": "goblin", "owner": "A", "controller": "A", "zone": "BATTLEFIELD", "entered_turn": 1},
+                        {"alias": "wizard", "card": "wizard", "owner": "B", "controller": "B", "zone": "BATTLEFIELD", "entered_turn": 1},
+                        {"alias": "clone", "card": "clone", "owner": "A", "controller": "A", "zone": "HAND"},
+                        {"alias": "murder", "card": "murder", "owner": "B", "controller": "B", "zone": "HAND"}
+                    ]
+                },
+                "steps": [
+                    {"step": 1, "action": {"kind": "cast-spell", "actor": "A", "source": "clone", "description": "Cast Clone."}},
+                    {"step": 2, "action": {"kind": "resolve-top", "actor": "A", "choices": {"copy_donor": "goblin"}, "description": "Clone enters copying Red Raging Goblin; watcher triggers."}},
+                    {"step": 3, "action": {"kind": "pass-priority", "actor": "A", "description": "Pass priority to B with watcher trigger on stack."}},
+                    {"step": 4, "action": {"kind": "cast-spell", "actor": "B", "source": "murder", "target": "clone", "description": "B Murders Red Clone before watcher trigger resolves."}},
+                    {"step": 5, "action": {"kind": "resolve-all", "actor": "B", "description": "Resolve Murder and watcher trigger using Clone's Red departure LKI."},
+                     "checkpoint": {"id": "red-destroyed-blue-spared", "assertions": [
+                         {"kind": "object-zone", "object": "clone", "zone": "GRAVEYARD"},
+                         {"kind": "object-zone", "object": "goblin", "zone": "GRAVEYARD"},
+                         {"kind": "object-zone", "object": "wizard", "zone": "BATTLEFIELD"}
+                     ]}}
+                ]
+            });
+            BenchmarkSession::run_case_with_mode(
+                cards_a.as_object().expect("cards object"),
+                &case_a,
+                true,
+            )
+            .expect("Subtest A (ETB copy departure LKI) must pass");
+
+            // Subtest B: Green `Grizzly Bears` enters, then `Thoughtlace` turns it Blue, then
+            // `Murder` kills it before the ETB trigger resolves. CR 608.2h must consult its
+            // post-Thoughtlace departure LKI (Blue), destroying Blue `Fugitive Wizard` and sparing
+            // Green `Runeclaw Bear`.
+            let cards_b = serde_json::json!({
+                "watcher": {
+                    "name": "Color Resonance Test",
+                    "oracle_id": null,
+                    "mana_cost": "{2}",
+                    "type_line": "Enchantment",
+                    "oracle_text": "Whenever a creature enters, destroy each creature that shares a color with it."
+                },
+                "bears": {
+                    "name": "Grizzly Bears",
+                    "oracle_id": null,
+                    "mana_cost": "{1}{G}",
+                    "type_line": "Creature — Bear",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2"
+                },
+                "runeclaw": {
+                    "name": "Runeclaw Bear",
+                    "oracle_id": null,
+                    "mana_cost": "{1}{G}",
+                    "type_line": "Creature — Bear",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2"
+                },
+                "wizard": {
+                    "name": "Fugitive Wizard",
+                    "oracle_id": "381fa2a9-69fc-4558-a0ac-fb99c6f8d77f",
+                    "mana_cost": "{U}",
+                    "type_line": "Creature — Human Wizard",
+                    "oracle_text": "",
+                    "power": "1",
+                    "toughness": "1"
+                },
+                "thoughtlace": {
+                    "name": "Thoughtlace",
+                    "oracle_id": "6452b6a6-6235-46a3-a712-a26592450438",
+                    "mana_cost": "{U}",
+                    "type_line": "Instant",
+                    "oracle_text": "Target spell or permanent becomes blue."
+                },
+                "murder": {
+                    "name": "Murder",
+                    "oracle_id": "2c85772a-7b30-4271-8c8f-56436270e923",
+                    "mana_cost": "{1}{B}{B}",
+                    "type_line": "Instant",
+                    "oracle_text": "Destroy target creature."
+                }
+            });
+            let case_b = serde_json::json!({
+                "id": "cr608-2h-color-change-before-departure-lki",
+                "initial_state": {
+                    "active_player": "A",
+                    "turn_number": 4,
+                    "phase": "PRECOMBAT_MAIN",
+                    "players": [
+                        {"id": "A", "life": 20, "mana_pool": {"G": 2, "U": 1}},
+                        {"id": "B", "life": 20, "mana_pool": {"B": 3}}
+                    ],
+                    "objects": [
+                        {"alias": "watcher", "card": "watcher", "owner": "A", "controller": "A", "zone": "BATTLEFIELD", "entered_turn": 1},
+                        {"alias": "runeclaw", "card": "runeclaw", "owner": "A", "controller": "A", "zone": "BATTLEFIELD", "entered_turn": 1},
+                        {"alias": "wizard", "card": "wizard", "owner": "B", "controller": "B", "zone": "BATTLEFIELD", "entered_turn": 1},
+                        {"alias": "bears", "card": "bears", "owner": "A", "controller": "A", "zone": "HAND"},
+                        {"alias": "thoughtlace", "card": "thoughtlace", "owner": "A", "controller": "A", "zone": "HAND"},
+                        {"alias": "murder", "card": "murder", "owner": "B", "controller": "B", "zone": "HAND"}
+                    ]
+                },
+                "steps": [
+                    {"step": 1, "action": {"kind": "cast-spell", "actor": "A", "source": "bears", "description": "Cast Grizzly Bears."}},
+                    {"step": 2, "action": {"kind": "resolve-top", "actor": "A", "description": "Grizzly Bears enters as Green; watcher trigger goes on stack."}},
+                    {"step": 3, "action": {"kind": "cast-spell", "actor": "A", "source": "thoughtlace", "target": "bears", "description": "Turn Grizzly Bears Blue in response."}},
+                    {"step": 4, "action": {"kind": "resolve-top", "actor": "A", "description": "Thoughtlace resolves turning Bears Blue."}},
+                    {"step": 5, "action": {"kind": "pass-priority", "actor": "A", "description": "Pass priority to B."}},
+                    {"step": 6, "action": {"kind": "cast-spell", "actor": "B", "source": "murder", "target": "bears", "description": "B Murders now-Blue Bears."}},
+                    {"step": 7, "action": {"kind": "resolve-all", "actor": "B", "description": "Watcher resolves using Blue departure LKI."},
+                     "checkpoint": {"id": "blue-destroyed-green-spared", "assertions": [
+                         {"kind": "object-zone", "object": "bears", "zone": "GRAVEYARD"},
+                         {"kind": "object-zone", "object": "wizard", "zone": "GRAVEYARD"},
+                         {"kind": "object-zone", "object": "runeclaw", "zone": "BATTLEFIELD"}
+                     ]}}
+                ]
+            });
+            BenchmarkSession::run_case_with_mode(
+                cards_b.as_object().expect("cards object"),
+                &case_b,
+                true,
+            )
+            .expect("Subtest B (characteristic change before departure LKI) must pass");
         })
         .expect("spawn thread");
     handle.join().expect("thread join");

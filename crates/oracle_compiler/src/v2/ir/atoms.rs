@@ -914,6 +914,9 @@ impl FilterFlags {
     /// Candidate card was exiled by the acting/grantee player themselves
     /// (e.g. "players may play cards they exiled this way", as opposed to shared "cards exiled this way").
     pub const EXILED_BY_ACTING_PLAYER: Self = Self(1 << 32);
+    /// Spell was actually cast by the referenced player (e.g. "a spell you've cast",
+    /// distinct from mere control or uncast spells put onto the stack).
+    pub const CAST_BY_CONTROLLER: Self = Self(1 << 33);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {

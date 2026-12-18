@@ -14233,8 +14233,17 @@ impl EffectWindow {
         actor: SeatId,
         current: &crate::characteristics::EvaluatedCharacteristics,
     ) -> Result<(), EffectError> {
-        use crate::program::Supertype;
         let candidate = current.get(spell).ok_or(EffectError::InconsistentProgram)?;
+        self.validate_legendary_spell_characteristics(candidate, actor, current)
+    }
+
+    pub(super) fn validate_legendary_spell_characteristics(
+        &self,
+        candidate: &crate::characteristics::ObjectCharacteristics,
+        actor: SeatId,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Result<(), EffectError> {
+        use crate::program::Supertype;
         let restricted = candidate.current_supertypes.contains(&Supertype::Legendary)
             && (candidate.current_types.contains(&CardType::Instant)
                 || candidate.current_types.contains(&CardType::Sorcery));
@@ -21916,16 +21925,51 @@ impl EffectWindow {
                 return false;
             }
         }
+        // CR 608.2h: When the trigger subject has already left its zone before this filter runs,
+        // consult its exact departure-time LKI snapshot recorded in `growth_last_known` first,
+        // and only fall back to the trigger-cause appearance whose object ID matches `tid`.
+        let resolving_trigger_appearance = || -> Option<&crate::occurrence::SupportedAppearance> {
+            let tid = resolving_trigger_subject()?;
+            if let Some(dep) = self.growth_last_known.get(&tid) {
+                return Some(dep);
+            }
+            self.window
+                .resolving()
+                .and_then(|entry| self.execution_bindings(entry.id()))
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| {
+                    t.causes.members().iter().find_map(|m| match &m.related {
+                        crate::occurrence::TriggerRelated::SpellCast(cast)
+                            if cast.spell().object.id() == tid =>
+                        {
+                            Some(cast.spell())
+                        }
+                        crate::occurrence::TriggerRelated::ZoneChange { after, .. }
+                        | crate::occurrence::TriggerRelated::Discard { after, .. }
+                        | crate::occurrence::TriggerRelated::TokenCreated { after, .. }
+                            if after.object.id() == tid =>
+                        {
+                            Some(after)
+                        }
+                        _ => None,
+                    })
+                })
+        };
         if clause
             .flags
             .contains(ObjectFilterFlags::SHARES_COLOR_WITH_TRIGGER)
             && !resolving_trigger_subject()
                 .and_then(|tid| evaluated.get(tid))
-                .is_some_and(|tv| {
+                .map(|tv| {
                     p.current_colors
                         .iter()
                         .any(|c| tv.current_colors.contains(c))
                 })
+                .or_else(|| {
+                    resolving_trigger_appearance()
+                        .map(|tv| p.current_colors.iter().any(|c| tv.colors.contains(c)))
+                })
+                .unwrap_or(false)
         {
             return false;
         }
@@ -21945,11 +21989,19 @@ impl EffectWindow {
             .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_TRIGGER)
             && !resolving_trigger_subject()
                 .and_then(|tid| evaluated.get(tid))
-                .is_some_and(|tv| {
+                .map(|tv| {
                     p.current_creature_subtypes
                         .iter()
                         .any(|st| tv.current_creature_subtypes.contains(st))
                 })
+                .or_else(|| {
+                    resolving_trigger_appearance().map(|tv| {
+                        p.current_creature_subtypes
+                            .iter()
+                            .any(|st| tv.creature_subtypes.contains(st))
+                    })
+                })
+                .unwrap_or(false)
         {
             return false;
         }
@@ -21969,7 +22021,12 @@ impl EffectWindow {
                             _ => None,
                         })
                 })
-                .is_some_and(|tv| p.current_types.iter().any(|t| tv.current_types.contains(t)))
+                .map(|tv| p.current_types.iter().any(|t| tv.current_types.contains(t)))
+                .or_else(|| {
+                    resolving_trigger_appearance()
+                        .map(|tv| p.current_types.iter().any(|t| tv.types.contains(t)))
+                })
+                .unwrap_or(false)
         {
             return false;
         }
@@ -21978,10 +22035,17 @@ impl EffectWindow {
             .contains(ObjectFilterFlags::SAME_NAME_AS_TRIGGER)
             && !resolving_trigger_subject()
                 .and_then(|tid| evaluated.get(tid))
-                .is_some_and(|tv| {
+                .map(|tv| {
                     self.name_rules
                         .shares_name(&p.current_names, &tv.current_names)
                 })
+                .or_else(|| {
+                    resolving_trigger_appearance().map(|tv| {
+                        self.name_rules
+                            .shares_name(&p.current_names, &tv.current_names)
+                    })
+                })
+                .unwrap_or(false)
         {
             return false;
         }
@@ -25526,6 +25590,7 @@ impl EffectWindow {
             use crate::characteristics::world_eval::eval_relation_predicate;
             use crate::program::RelationReference;
             let mut refs: Vec<&crate::characteristics::ObjectCharacteristics> = Vec::new();
+            let mut bound_snapshot_checked = false;
             match rel_pred.reference {
                 RelationReference::Source => {
                     if let Some(o) = ability_source.and_then(|src| evaluated.get(src)) {
@@ -25616,16 +25681,63 @@ impl EffectWindow {
                 }
                 RelationReference::Bound(bid) => {
                     if let Some(cursor) = self.resolution_cursor() {
-                        for &bid_obj in cursor.env.objects(bid) {
-                            if let Some(lki) = cursor
-                                .results
-                                .last_action_lki
+                        let snaps = cursor.env.snapshots(bid);
+                        let cross_zone_snaps = !snaps.is_empty()
+                            && snaps
                                 .iter()
-                                .find(|c| c.object == bid_obj)
+                                .any(|s| !evaluated.objects.contains_key(&s.object));
+                        if cross_zone_snaps
+                            && matches!(
+                                rel_pred.property,
+                                crate::program::SharedObjectProperty::CardType
+                                    | crate::program::SharedObjectProperty::Color
+                                    | crate::program::SharedObjectProperty::CreatureType
+                            )
+                        {
+                            use crate::program::SharedObjectProperty;
+                            let matches_snap = |s: &crate::toolbox::ObjectSnapshot| match rel_pred
+                                .property
                             {
-                                refs.push(lki);
-                            } else if let Some(o) = evaluated.get(bid_obj) {
-                                refs.push(o);
+                                SharedObjectProperty::CardType => {
+                                    p.current_types.iter().any(|ct| s.card_types.contains(ct))
+                                }
+                                SharedObjectProperty::Color => p.current_colors.iter().any(|c| {
+                                    (s.colors.bits()
+                                        & crate::program::ColorMask::from_color(*c).bits())
+                                        != 0
+                                }),
+                                SharedObjectProperty::CreatureType => p
+                                    .current_creature_subtypes
+                                    .iter()
+                                    .any(|st| s.subtypes.contains(st)),
+                                _ => false,
+                            };
+                            let ok = if rel_pred.match_all {
+                                snaps.iter().all(|s| {
+                                    let shared = matches_snap(s);
+                                    if rel_pred.negated { !shared } else { shared }
+                                })
+                            } else if rel_pred.negated {
+                                snaps.iter().all(|s| !matches_snap(s))
+                            } else {
+                                snaps.iter().any(matches_snap)
+                            };
+                            if !ok {
+                                return false;
+                            }
+                            bound_snapshot_checked = true;
+                        } else {
+                            for &bid_obj in cursor.env.objects(bid) {
+                                if let Some(lki) = cursor
+                                    .results
+                                    .last_action_lki
+                                    .iter()
+                                    .find(|c| c.object == bid_obj)
+                                {
+                                    refs.push(lki);
+                                } else if let Some(o) = evaluated.get(bid_obj) {
+                                    refs.push(o);
+                                }
                             }
                         }
                     }
@@ -25914,7 +26026,8 @@ impl EffectWindow {
                     }
                 }
             }
-            if rel_pred.reference != RelationReference::SpellCastThisTurn
+            if !bound_snapshot_checked
+                && rel_pred.reference != RelationReference::SpellCastThisTurn
                 && !(rel_pred.reference == RelationReference::SplicedOntoTargetSpell
                     && rel_pred.property == crate::program::SharedObjectProperty::Name)
                 && !eval_relation_predicate(

@@ -2728,7 +2728,26 @@ pub(crate) fn lower_object_mutation(
                         ctx.has_object_target = saved_hot;
                         res
                     } else {
-                        lower_mutation_subject_query(other, acc, ctx)
+                        let res = lower_mutation_subject_query(other, acc, ctx);
+                        // CR 301.5c / 303.4d: An attachment cannot attach to itself. When the
+                        // attachment (`source`) bound `last_moved_binding` (e.g. returning an
+                        // Equipment/Aura to the battlefield before "then attach it to that
+                        // creature"), an anaphoric host colliding with `source` refers to the
+                        // prior antecedent (such as `TriggerSubject`) rather than the moved
+                        // attachment itself.
+                        if let Ok(ref host_q) = res
+                            && *host_q == source
+                            && matches!(source, ObjectQuery::Bound(_))
+                            && matches!(other, v2::SubjectRef::Anaphora(_))
+                            && ctx.last_moved_binding.is_some()
+                        {
+                            let saved_moved = ctx.last_moved_binding.take();
+                            let alt = lower_mutation_subject_query(other, acc, ctx);
+                            ctx.last_moved_binding = saved_moved;
+                            if alt.is_ok() { alt } else { res }
+                        } else {
+                            res
+                        }
                     };
                     AttachOp::ToObject {
                         host: Box::new(host_res?),

@@ -2234,6 +2234,81 @@ impl EffectWindow {
             {
                 continue;
             }
+            // CR 601.3 / 101.2: Exclude faces prohibited by static, temporary, zone,
+            // or global spell-casting restrictions (e.g. Drannith Magistrate, Rule of Law,
+            // Teferi, Lavinia, Grafdigger's Cage) before offering them in an immediate-cast prompt.
+            let Some(base_view) = evaluated.get(card_id) else {
+                continue;
+            };
+            let face_view_owned;
+            let spell_view = if spec.face_down_creature {
+                let mut fv = base_view.clone();
+                fv.current_types = [CardType::Creature].into_iter().collect();
+                fv.current_colors.clear();
+                fv.defined.mana_value = 0.into();
+                fv.current_names = spellwake_contracts::names::ObjectNames::nameless();
+                fv.current_supertypes.clear();
+                fv.current_spell_subtypes.clear();
+                fv.current_creature_subtypes.clear();
+                fv.current_artifact_subtypes.clear();
+                fv.current_enchantment_subtypes.clear();
+                fv.current_land_subtypes.clear();
+                fv.keywords.clear();
+                face_view_owned = fv;
+                &face_view_owned
+            } else if split_half.is_some() || is_adventure || magar_face_down_copy {
+                let mut fv = base_view.clone();
+                fv.current_types = program.card_types.clone();
+                fv.current_colors = program.defined_colors();
+                fv.defined.mana_value = program.mana_value();
+                fv.current_names = program.names.clone();
+                fv.current_supertypes = program.supertypes.clone();
+                fv.current_spell_subtypes = program.spell_subtypes.clone();
+                fv.current_creature_subtypes = program.creature_subtypes.clone();
+                fv.current_artifact_subtypes = program.artifact_subtypes.clone();
+                fv.current_enchantment_subtypes = program.enchantment_subtypes.clone();
+                fv.current_land_subtypes = program.land_subtypes.clone();
+                fv.keywords = program.printed_keywords.clone();
+                face_view_owned = fv;
+                &face_view_owned
+            } else {
+                base_view
+            };
+            let aura_or_equipment = !spec.face_down_creature
+                && ((matches!(
+                    program.permanent().and_then(|p| p.attachment),
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                ) && spell_view.has_type(CardType::Enchantment))
+                    || (spell_view.has_type(CardType::Artifact)
+                        && program.permanent().and_then(|p| p.attachment)
+                            == Some(crate::attachment::AttachmentKind::Equipment)));
+            let cast_program = if spec.face_down_creature {
+                None
+            } else {
+                Some(program)
+            };
+            match self.check_spell_cast_prohibitions(
+                card_id,
+                card,
+                caster,
+                program,
+                cast_program,
+                spell_view,
+                aura_or_equipment,
+                evaluated,
+                None,
+            ) {
+                Ok(()) => {}
+                Err(
+                    EffectError::CastingFromZoneProhibited
+                    | EffectError::SplitSecond
+                    | EffectError::OpponentActionProhibited
+                    | EffectError::SpellCastLimitReached
+                    | EffectError::LegendarySpellPrerequisite
+                    | EffectError::ChosenNameProhibitsCasting,
+                ) => continue,
+                Err(error) => return Err(error),
+            }
             // Check target availability for targeted spells.
             if let crate::program::ProgramKind::Spell(spell) = &program.kind {
                 if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {

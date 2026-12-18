@@ -570,6 +570,7 @@
                         "special-action",
                         "declare-attackers",
                         "declare-blockers",
+                        "attempt-illegal-block",
                         "assign-combat-damage",
                         "choose-replacement-order",
                         "pass-priority",
@@ -602,6 +603,12 @@
                     "search_choice": {
                       "type": "string"
                     },
+                    "chosen_type": {
+                      "type": "string"
+                    },
+                    "chosen_color": {
+                      "type": "string"
+                    },
                     "sacrifice": {
                       "oneOf": [
                         { "type": "string" },
@@ -623,6 +630,12 @@
                     "x_value": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "loyalty": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
                     },
                     "choice": {
                       "type": [

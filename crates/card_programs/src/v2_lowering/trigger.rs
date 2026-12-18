@@ -2238,6 +2238,11 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
                 subject_sole_object_antecedent(target)
             }
         }
+        v2::ConditionExpr::SubjectAttachedTo { subject, .. }
+            if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>
+        {
+            CondAntecedent::AttachedHost
+        }
         v2::ConditionExpr::ValueParity { expr, .. } | v2::ConditionExpr::ValueIsPrime(expr) => {
             value_sole_object_antecedent(expr)
         }
@@ -8103,7 +8108,7 @@ fn is_plain_spell_filter(filter: &v2::ObjectFilter) -> bool {
         && required_keywords.is_empty()
         && forbidden_keywords.is_empty()
         && stat_bounds.is_empty()
-        && flags.is_empty()
+        && (flags.0 & !v2::FilterFlags::CAST_BY_CONTROLLER.0) == 0
         && predicates.is_empty()
         && !*any_permanent
         && !*any_card
@@ -8235,11 +8240,13 @@ fn lower_subject_state_trigger(
             } else {
                 TriggerGrouping::EachOccurrence
             };
+            let action = if flt.flags.contains(v2::FilterFlags::CAST_BY_CONTROLLER) {
+                PlayerTriggerAction::OwnSpellCountered
+            } else {
+                PlayerTriggerAction::SpellCountered
+            };
             return Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
-                    PlayerTriggerAction::OwnSpellCountered,
-                )],
+                vec![EngineTriggerSpec::player_action(rel, action)],
                 grouping,
             ));
         }

@@ -82,6 +82,7 @@ VALID_ACTION_KINDS = {
     "special-action",
     "declare-attackers",
     "declare-blockers",
+    "attempt-illegal-block",
     "assign-combat-damage",
     "choose-replacement-order",
     "pass-priority",
@@ -159,6 +160,7 @@ ALLOWED_STRUCTURED_CHOICE_KEYS = {
     "exile",
     "knowledge_pool_cast",
     "madness_cast",
+    "objects",
     "pile_choice",
     "pile_split",
     "pile_splitter",
@@ -538,9 +540,12 @@ def validate_benchmark_spec(
                 continue
             if not isinstance(card.get("name"), str) or not card["name"].strip():
                 errors.append(f"{label}: cards.{alias}.name must be non-empty")
-            oid = card.get("oracle_id")
-            if oid is not None and (not isinstance(oid, str) or not UUID_RE.match(oid)):
-                errors.append(f"{label}: cards.{alias}.oracle_id must be a valid UUID or null")
+            if "oracle_id" not in card:
+                errors.append(f"{label}: cards.{alias} missing required 'oracle_id' field (UUID string or null)")
+            else:
+                oid = card.get("oracle_id")
+                if oid is not None and (not isinstance(oid, str) or not UUID_RE.match(oid)):
+                    errors.append(f"{label}: cards.{alias}.oracle_id must be a valid UUID or null")
             for req in ("mana_cost", "type_line", "oracle_text"):
                 if not isinstance(card.get(req), str):
                     errors.append(f"{label}: cards.{alias}.{req} must be a string")
@@ -686,6 +691,54 @@ def validate_benchmark_spec(
                     if strict_mode:
                         if "x" in action:
                             errors.append(f"{prefix}.steps[{s_idx - 1}].action uses 'x' instead of 'x_value'")
+                        if action.get("kind") == "attempt-illegal-block":
+                            has_block_list_key = "blockers" in action or "blocks" in action
+                            blks = action.get("blockers") if "blockers" in action else action.get("blocks")
+                            has_pair = (
+                                isinstance(action.get("source"), str)
+                                and action["source"] in seen_obj_aliases
+                                and isinstance(action.get("target"), str)
+                                and action["target"] in seen_obj_aliases
+                            )
+                            has_blks = isinstance(blks, list) and len(blks) > 0 and all(
+                                isinstance(b, dict)
+                                and isinstance(b.get("blocker"), str)
+                                and b["blocker"] in seen_obj_aliases
+                                and isinstance(b.get("attacker"), str)
+                                and b["attacker"] in seen_obj_aliases
+                                for b in blks
+                            )
+                            if (has_block_list_key and not has_blks) or (not has_block_list_key and not has_pair):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action attempt-illegal-block requires non-empty blockers or source/target referencing declared object aliases"
+                                )
+                        if "loyalty" in action:
+                            loy = action["loyalty"]
+                            loy_ok = False
+                            if not isinstance(loy, bool):
+                                if isinstance(loy, int):
+                                    loy_ok = -(2**31) <= loy <= (2**31 - 1)
+                                elif isinstance(loy, str) and re.match(r"^[+-]?[0-9]+$", loy.strip()):
+                                    parsed_loy = int(loy.strip())
+                                    loy_ok = -(2**31) <= parsed_loy <= (2**31 - 1)
+                            if not loy_ok:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.loyalty must be a 32-bit integer or signed integer string, got {loy!r}"
+                                )
+                        if "chosen_color" in action:
+                            cc = action["chosen_color"]
+                            if not isinstance(cc, str) or cc.strip().upper() not in {
+                                "W", "U", "B", "R", "G", "WHITE", "BLUE", "BLACK", "RED", "GREEN"
+                            }:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.chosen_color must be a valid color symbol/name, got {cc!r}"
+                                )
+                        if "chosen_type" in action:
+                            ct = action["chosen_type"]
+                            if not isinstance(ct, str) or not ct.strip():
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.chosen_type must be a non-empty string, got {ct!r}"
+                                )
                         choices = action.get("choices")
                         if isinstance(choices, dict):
                             unknown_ch = set(choices.keys()) - ALLOWED_STRUCTURED_CHOICE_KEYS
@@ -693,6 +746,23 @@ def validate_benchmark_spec(
                                 errors.append(
                                     f"{prefix}.steps[{s_idx - 1}].action.choices has unrecognized keys {sorted(unknown_ch)}"
                                 )
+                            if "objects" in choices:
+                                objs = choices["objects"]
+                                if isinstance(objs, str):
+                                    obj_list = [objs]
+                                elif isinstance(objs, list) and objs and all(isinstance(x, str) for x in objs):
+                                    obj_list = objs
+                                else:
+                                    obj_list = None
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.choices.objects must be a non-empty string or list of alias strings"
+                                    )
+                                if obj_list is not None:
+                                    for alias in obj_list:
+                                        if alias not in seen_obj_aliases:
+                                            errors.append(
+                                                f"{prefix}.steps[{s_idx - 1}].action.choices.objects references unknown object alias {alias!r}"
+                                            )
                             if "pile_split" in choices:
                                 ps = choices["pile_split"]
                                 if (
