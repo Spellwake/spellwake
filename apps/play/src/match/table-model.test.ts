@@ -676,18 +676,29 @@ describe("viewer fan", () => {
     const planar = ["Plane — Tarkir", "Phenomenon"].map((typeLine) => ({
       ...commander,
       handle: typeLine,
-      identity: { ...identity, characteristics: { ...identity.characteristics, typeLine } },
+      identity: { ...identity, characteristics: { ...identity.characteristics, typeLine, name: typeLine.startsWith("Plane") ? "Gavony" : "Spatial Merging" } },
     }));
-    const board = seatBoard({
+    const game = {
       ...testSnapshot,
-      planechase: { canRoll: true, lastRoll: null, nextRollCost: 0, deckSize: 39 },
+      planechase: { canRoll: true, lastRoll: null, nextRollCost: 0, deckSize: 39, departed: ["Otaria", "Krosa"] },
       visibleObjects: [...testSnapshot.visibleObjects, ...planar],
       zones: testSnapshot.zones.map((zone) =>
         zone.zoneType === "command" && zone.visibility === "visible"
           ? { ...zone, objects: [...zone.objects, ...planar.map((p) => p.handle)] }
           : zone),
-    }, seat);
-    expect(board.command).toEqual([commander]);
+    };
+    expect(seatBoard(game, seat).command).toEqual([commander]);
+    const { placements, planarDie } = layoutTable(game, { kind: "overview" }, stage);
+    const piles = placements.filter(p => p.planar);
+    expect(piles.map(p => p.object)).toEqual([...planar, null]);
+    expect(piles[0]).toMatchObject({ zone: "pile", count: 38, rotate: 90, x: stage.width / 2 });
+    expect(piles[1]).toMatchObject({ zone: "pile", count: 1, rotate: 90 });
+    expect(piles[2]).toMatchObject({ departedName: "Krosa", count: 2 });
+    expect(piles[2]!.x).toBeLessThan(piles[0]!.x);
+    const reversed = layoutTable({ ...game, visibleObjects: [...game.visibleObjects].reverse() }, view, stage);
+    expect(reversed.placements.filter(p => p.planar).map(p => p.object)).toEqual([...planar, null]);
+    expect(planarDie!.x).toBeGreaterThan(piles[1]!.x + piles[1]!.width);
+    expect(layoutTable(testSnapshot, view, stage).planarDie).toBeUndefined();
   });
 
   test("the private role stays beside partners without becoming a commander or a hand card", () => {

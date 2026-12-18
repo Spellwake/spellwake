@@ -5,6 +5,7 @@ import type {
   PlayerObject,
 } from "@spellwake/application-contracts";
 import { ActionButton } from "@spellwake/ui";
+import type { KingdomFace } from "./kingdoms-card";
 import { handPosition } from "./hand-position";
 import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
@@ -23,6 +24,7 @@ type Answer = Extract<
 export function OpeningHand({
   decision,
   cards,
+  kingdomFace,
   prints,
   pending,
   faceOf,
@@ -39,6 +41,7 @@ export function OpeningHand({
   /** The hand may already be visible before our turn in mulligan order. */
   decision: PlayerDecision | null;
   cards: readonly PlayerObject[];
+  kingdomFace?: KingdomFace;
   prints: MatchPrints;
   pending: boolean;
   faceOf: (card: PlayerObject) => string | undefined;
@@ -53,6 +56,7 @@ export function OpeningHand({
   fastMode?: boolean;
   hidden?: boolean;
 }) {
+  const slots = cards.length + Number(!!kingdomFace);
   const domain = decision?.domain;
   const bottom = domain?.kind === "objects" ? domain : null;
   const limit = Number(bottom?.maximum ?? 0);
@@ -143,6 +147,14 @@ export function OpeningHand({
               : firstName ? `${firstName} plays first` : "Opening hand"}
         </h2>
         <div ref={hand} className={s.hand}>
+          {kingdomFace && (
+            <div className={s.face} style={handPosition(0, slots)} tabIndex={0}
+              role="img" aria-label={`${kingdomFace.name}, Kingdoms role. ${kingdomFace.oracleText}`}>
+              {kingdomFace.url
+                ? <img className={s.image} src={kingdomFace.url} alt="" draggable={false} />
+                : kingdomFace.name}
+            </div>
+          )}
           {cards.map((card, slot) => {
             const id = card.handle;
             const index = order.indexOf(id);
@@ -156,7 +168,7 @@ export function OpeningHand({
                 type="button"
                 key={id}
                 className={s.face}
-                style={handPosition(slot, cards.length)}
+                style={handPosition(slot + Number(!!kingdomFace), slots)}
                 aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
                 aria-pressed={bottom ? index >= 0 : undefined}
                 disabled={pending}

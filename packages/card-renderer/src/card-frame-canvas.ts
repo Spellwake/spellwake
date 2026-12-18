@@ -143,7 +143,7 @@ export interface CardCanvasRenderOptions {
 
 const INLINED_STATIC_ASSET_CACHE = new Map<string, Promise<string | null>>();
 
-function inlineStaticAssetUrl(url: string | null | undefined): Promise<string | null> {
+export function inlineStaticAssetUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return Promise.resolve(null);
   if (url.startsWith("data:")) return Promise.resolve(url);
   const cached = INLINED_STATIC_ASSET_CACHE.get(url);

@@ -288,20 +288,7 @@ export class TabletopPropsRig {
       return result;
     }
     this.diceAssembly?.shake(sides);
-    this.d20Anim = {
-      active: true,
-      age: 0,
-      duration: this.fastMode ? 0.38 : 0.84,
-      startPos: this.d20BasePos.clone(),
-      peakY: this.fastMode ? 2.1 : 3.2,
-      spinAxis: new THREE.Vector3(
-        0.8 + (result % 3) * 0.25,
-        0.55 + (result % 5) * 0.12,
-        0.35,
-      ).normalize(),
-      totalSpin: Math.PI * (this.fastMode ? 4 : 7) + result * 0.31,
-      endQuat: dieLanding(sides, result),
-    };
+    this.d20Anim = dieTumble(this.d20BasePos, dieLanding(sides, result), result, this.fastMode);
     this.onUpdate?.();
     return result;
   }
@@ -367,8 +354,8 @@ export class TabletopPropsRig {
 
   step(dt: number): void {
     if (this.diceAssembly?.loading) return;
-    this.stepTumble(this.d20Anim, this.d20Mesh, this.d20BasePos, dt);
-    this.stepTumble(this.coinAnim, this.coinGroup, this.coinBasePos, dt);
+    stepTumble(this.d20Anim, this.d20Mesh, this.d20BasePos, dt);
+    stepTumble(this.coinAnim, this.coinGroup, this.coinBasePos, dt);
     if (!this.d20Anim.active && this.d20Linger > 0) {
       this.d20Linger = Math.max(0, this.d20Linger - dt);
       if (this.d20Linger === 0) this.d20Mesh.visible = false;
@@ -390,39 +377,6 @@ export class TabletopPropsRig {
     this.group.visible = anyDiceVisible;
   }
 
-  private stepTumble(
-    anim: TumbleAnim,
-    target: THREE.Object3D,
-    basePos: THREE.Vector3,
-    dt: number,
-  ): void {
-    if (!anim.active) return;
-    anim.age += dt;
-    const t = Math.min(1, anim.age / anim.duration);
-    // Primary parabolic arc (0..0.72) + crisp damped secondary bounce (0.72..1.0)
-    let liftY: number;
-    if (t < 0.72) {
-      const u = t / 0.72;
-      liftY = 4 * u * (1 - u) * anim.peakY;
-    } else {
-      const u = (t - 0.72) / 0.28;
-      liftY = 4 * u * (1 - u) * (anim.peakY * 0.2);
-    }
-    const lateralArc = Math.sin(t * Math.PI) * 0.42;
-    target.position.set(basePos.x + lateralArc, basePos.y + liftY, basePos.z);
-
-    const spinAngle = -anim.totalSpin * Math.pow(1 - t, 1.9);
-    target.quaternion
-      .setFromAxisAngle(anim.spinAxis, spinAngle)
-      .multiply(anim.endQuat);
-
-    if (t >= 1) {
-      anim.active = false;
-      target.position.copy(basePos);
-      target.quaternion.copy(anim.endQuat);
-    }
-  }
-
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -433,5 +387,57 @@ export class TabletopPropsRig {
     for (const m of this.ownedMats) m.dispose();
     for (const t of this.ownedTex) t.dispose();
     this.leatherMats = [];
+  }
+}
+
+export function dieTumble(
+  base: THREE.Vector3, landing: THREE.Quaternion, result: number, fastMode: boolean,
+): TumbleAnim {
+  return {
+    active: true,
+    age: 0,
+    duration: fastMode ? 0.38 : 0.84,
+    startPos: base.clone(),
+    peakY: fastMode ? 2.1 : 3.2,
+    spinAxis: new THREE.Vector3(
+      0.8 + (result % 3) * 0.25,
+      0.55 + (result % 5) * 0.12,
+      0.35,
+    ).normalize(),
+    totalSpin: Math.PI * (fastMode ? 4 : 7) + result * 0.31,
+    endQuat: landing,
+  };
+}
+
+export function stepTumble(
+  anim: TumbleAnim,
+  target: THREE.Object3D,
+  basePos: THREE.Vector3,
+  dt: number,
+): void {
+  if (!anim.active) return;
+  anim.age += dt;
+  const t = Math.min(1, anim.age / anim.duration);
+  // Primary parabolic arc (0..0.72) + crisp damped secondary bounce (0.72..1.0)
+  let liftY: number;
+  if (t < 0.72) {
+    const u = t / 0.72;
+    liftY = 4 * u * (1 - u) * anim.peakY;
+  } else {
+    const u = (t - 0.72) / 0.28;
+    liftY = 4 * u * (1 - u) * (anim.peakY * 0.2);
+  }
+  const lateralArc = Math.sin(t * Math.PI) * 0.42;
+  target.position.set(basePos.x + lateralArc, basePos.y + liftY, basePos.z);
+
+  const spinAngle = -anim.totalSpin * Math.pow(1 - t, 1.9);
+  target.quaternion
+    .setFromAxisAngle(anim.spinAxis, spinAngle)
+    .multiply(anim.endQuat);
+
+  if (t >= 1) {
+    anim.active = false;
+    target.position.copy(basePos);
+    target.quaternion.copy(anim.endQuat);
   }
 }

@@ -1037,6 +1037,12 @@ impl Projection<'_, '_> {
                 .map(|pc| {
                     use spellwake_engine::variants::PlanarDieOutcome;
                     crate::player_wire::PlayerPlanechase {
+                        rolls_this_turn: pc.rolls_this_turn(),
+                        departed: pc
+                            .departed_planes()
+                            .iter()
+                            .map(|p| p.name.clone())
+                            .collect(),
                         next_roll_cost: pc.next_roll_generic_cost(),
                         last_roll: pc.last_roll().map(|outcome| {
                             match outcome {

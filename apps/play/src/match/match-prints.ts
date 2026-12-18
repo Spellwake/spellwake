@@ -87,6 +87,11 @@ type PrintSource = Pick<PlayerObject, "identity"> &
 const colors = { white: "W", blue: "U", black: "B", red: "R", green: "G", colourless: "" };
 const tokenIds: Readonly<Record<string, string>> = tokenPrints;
 const planarIds: Readonly<Record<string, string>> = planarPrints;
+export function planarPrint(name: string) {
+  const id = planarIds[name.trim().toLowerCase()];
+  return id ? matchPrint({ externalPrintingRef: id, layout: "planar", finish: "nonfoil" }) : undefined;
+}
+
 const resolvedTokens = new Map<string, ReturnType<typeof matchPrint>>();
 
 /** Materialized tokens have no deck printing. Match their base stats so a
@@ -120,8 +125,7 @@ export function visiblePrint(
   if (!object || identity?.kind !== "known") return;
   if (!identity.printingId && /^(Plane|Phenomenon)\b/i.test(identity.characteristics.typeLine)) {
     if (object.faceDown) return;
-    const id = planarIds[identity.characteristics.name.trim().toLowerCase()];
-    return id ? matchPrint({ externalPrintingRef: id, layout: "planar", finish: "nonfoil" }) : undefined;
+    return planarPrint(identity.characteristics.name);
   }
   return identity.printingId ? prints.get(identity.printingId) : tokenPrint(object);
 }

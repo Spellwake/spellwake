@@ -875,6 +875,10 @@ pub struct PlayerCastOffer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerPlanechase {
+    #[serde(default)]
+    pub rolls_this_turn: u32,
+    #[serde(default)]
+    pub departed: Vec<String>,
     pub next_roll_cost: u32,
     pub last_roll: Option<String>,
     pub can_roll: bool,

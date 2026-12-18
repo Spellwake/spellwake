@@ -422,6 +422,7 @@ pub struct PlanarRollResolution {
 pub struct PlanechaseState {
     planar_deck: VecDeque<PlaneCard>,
     active_planes: Vec<PlaneCard>,
+    departed: Vec<PlaneCard>,
     rolls_this_turn: u32,
     special_rolls_this_turn: u32,
     last_roll: Option<PlanarDieOutcome>,
@@ -438,6 +439,7 @@ impl PlanechaseState {
         Ok(Self {
             planar_deck: deck,
             active_planes: vec![active_plane],
+            departed: Vec::new(),
             rolls_this_turn: 0,
             special_rolls_this_turn: 0,
             last_roll: None,
@@ -466,6 +468,22 @@ impl PlanechaseState {
     #[must_use]
     pub fn is_active_plane(&self, object_id: ObjectId) -> bool {
         self.active_planes.iter().any(|p| p.object_id == object_id)
+    }
+
+    /// Public departures in play order. This never exposes the hidden deck order.
+    #[must_use]
+    pub fn departed_planes(&self) -> &[PlaneCard] {
+        &self.departed
+    }
+
+    fn retire_plane(&mut self, card: PlaneCard) {
+        self.departed.push(card.clone());
+        self.planar_deck.push_back(card);
+    }
+
+    fn activate_plane(&mut self, card: PlaneCard) {
+        self.departed.retain(|old| old.object_id != card.object_id);
+        self.active_planes.push(card);
     }
 
     /// Remaining cards in the planar deck from top to bottom.
@@ -658,7 +676,7 @@ impl PlanechaseState {
                 plane: previous.object_id,
                 player: actor,
             });
-            self.planar_deck.push_back(previous);
+            self.retire_plane(previous);
         }
         let next = self
             .planar_deck
@@ -674,7 +692,7 @@ impl PlanechaseState {
             plane: next.object_id,
             player: actor,
         });
-        self.active_planes.push(next);
+        self.activate_plane(next);
         Ok(occurrences)
     }
 
@@ -723,7 +741,7 @@ impl PlanechaseState {
                     plane: previous.object_id,
                     player: actor,
                 });
-                self.planar_deck.push_back(previous);
+                self.retire_plane(previous);
             }
         }
         for dest in matched {
@@ -732,7 +750,7 @@ impl PlanechaseState {
                 plane: dest.object_id,
                 player: actor,
             });
-            self.active_planes.push(dest);
+            self.activate_plane(dest);
         }
         for rest in other_revealed {
             self.planar_deck.push_back(rest);
@@ -762,14 +780,14 @@ impl PlanechaseState {
                 plane: previous.object_id,
                 player: actor,
             });
-            self.planar_deck.push_back(previous);
+            self.retire_plane(previous);
         }
         occurrences.push(RulesOccurrence::PlanarEvent {
             event: PlanarTriggerEvent::PlaneswalkToSelf,
             plane: dest.object_id,
             player: actor,
         });
-        self.active_planes.push(dest);
+        self.activate_plane(dest);
         occurrences
     }
 
@@ -1678,6 +1696,11 @@ mod tests {
                 },
             ]
         );
+
+        assert_eq!(pc.departed_planes(), std::slice::from_ref(&plane_a));
+        pc.planeswalk(SeatId(0)).unwrap();
+        assert_eq!(pc.active_plane(), Some(&plane_a));
+        assert_eq!(pc.departed_planes(), &[plane_b]);
 
         // New turn resets roll cost to 0.
         pc.begin_new_turn();

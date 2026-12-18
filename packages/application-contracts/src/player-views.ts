@@ -552,6 +552,8 @@ export const playerSnapshotSchema = z.strictObject({
   landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
   hasPriorityAction: z.boolean().optional(),
   planechase: z.strictObject({
+    rollsThisTurn: z.number().int().nonnegative().optional(),
+    departed: z.array(z.string().min(1)).optional(),
     nextRollCost: z.number().int().nonnegative(),
     lastRoll: z.enum(["blank", "chaos", "planeswalk"]).nullable(),
     canRoll: z.boolean(),

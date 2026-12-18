@@ -118,14 +118,6 @@ export const badge = style({
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
-// The lower edge of the resting command fan extends below the viewport.
-export const roleBadge = style([badge, {
-  top: "48%",
-  left: "50%",
-  bottom: "auto",
-  right: "auto",
-  transform: "translate(-50%, -50%)",
-}]);
 // Projected card text is sized to each hit target, including during camera motion.
 const cardInk = style({
   position: "absolute",
@@ -291,7 +283,7 @@ export const seatLabel = style({
 export const hoverFace = style({
   position: "absolute", zIndex: 620, pointerEvents: "none",
   borderRadius: "5% / 3.6%", boxShadow: t.shadow.modal,
-  "@media": { "(hover: none)": { display: "none" } },
+  "@media": { "(hover: none)": { selectors: { "&:not([data-table-preview])": { display: "none" } } } },
 });
 
 export const carryLayer = style({

@@ -128,9 +128,8 @@ import * as hud from "./match-hud.css";
 import * as s from "./match.css";
 import * as tableMotion from "./table-motion.css";
 
-import { PlanarDeck } from "./PlanarDeck";
+import { useKingdomFace } from "./kingdoms-card";
 import { OpeningHand } from "./OpeningHand";
-import { KingdomsCard } from "./KingdomsCard";
 import { OpeningTable } from "./OpeningRoll";
 import type { TableRenderer } from "./use-table-renderer";
 import { useTableOpening } from "../../match/table-lineup";
@@ -733,12 +732,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
 
   // Out of the game, a player stays at the table and watches.
   const watching = viewerPlayer?.eliminated ?? false;
-  const [roleSeen, setRoleSeen] = useState(false);
-  const [reviewRole, setReviewRole] = useState(false);
-  const [inspectPlane, setInspectPlane] = useState(false);
-  const role = viewerPlayer?.kingdomsRole;
-  const openingRole = !!role && !roleSeen && !snapshot.turn && !result && !watching;
-  const showRole = openingRole || reviewRole;
+  const kingdomFace = useKingdomFace(watching ? undefined : viewerPlayer);
   const { commandPending, commandError, dismissCommandError } = source;
   useToastFeedback(
     commandError
@@ -1215,8 +1209,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
 
   // Pause all gameplay shortcuts while a decision or overlay owns the input.
   const modalBlockingShortcuts =
-    showRole ||
-    inspectPlane ||
     !tableReady ||
     interrupted ||
     !!activationSource ||
@@ -1619,7 +1611,10 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
             onCard: handleCardAction,
             onActivatePermanent: handleActivatePermanent,
             onCardPlay: handleCardPlay,
-            onViewRole: role && !result && !watching ? () => setReviewRole(true) : undefined,
+            kingdomFace,
+            onRollPlanarDie: snapshot.planechase?.canRoll && !watching && !result &&
+              canStartAction && !activationSource && !source.commandPending && !interrupted
+              ? () => source.sendAction({ kind: "roll-planar-die" }) : undefined,
             onHoldingChange: holdingChanged,
             onCancelTargeting: abilityTarget.ui
               ? abilityTarget.cancel
@@ -1681,17 +1676,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
         }
         side={
           <>
-            {!result && snapshot.planechase && snapshot.turn && (
-              <PlanarDeck
-                snapshot={snapshot}
-                artFor={artFor}
-                open={inspectPlane}
-                setOpen={setInspectPlane}
-                enabled={canStartAction && !activationSource && !source.commandPending && !interrupted}
-                fast={preferences.spikeFastMode}
-                onRoll={() => source.sendAction({ kind: "roll-planar-die" })}
-              />
-            )}
             {!result &&
               (exileObjects.length > 0 ||
                 (viewerPlayer?.emblems?.length ?? 0) > 0) && (
@@ -1961,7 +1945,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
           </div>
         )}
         <AnimatePresence>
-          {hasOpeningHand && !openingRole && (arrived || (dealing && deal)) && (
+          {hasOpeningHand && (arrived || (dealing && deal)) && (
             <OpeningHand
               firstSeatId={source.opening?.firstSeatId}
               firstName={source.opening?.firstSeatId ? seatNames.get(source.opening.firstSeatId) : undefined}
@@ -1973,6 +1957,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
               deal={!!deal}
               backUrl={deal?.back}
               fastMode={preferences.spikeFastMode}
+              kingdomFace={kingdomFace}
               cards={objectsIn(zoneByType.viewerHand)}
               pending={!arrived || source.commandPending || interrupted}
               faceOf={artFor}
@@ -2035,19 +2020,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       </GameExperience>
 
       <ModeChoice choice={casting.modeChoice} />
-      {role && showRole && tableReady && (
-        <KingdomsCard
-          role={role}
-          revealed={!!viewerPlayer?.kingdomsRevealed}
-          retired={watching || !!result}
-          opening={openingRole}
-          fast={preferences.spikeFastMode}
-          onClose={() => {
-            setRoleSeen(true);
-            setReviewRole(false);
-          }}
-        />
-      )}
       <CastXChoice choice={casting.xChoice} />
       <MatchSettings
         open={settingsOpen}

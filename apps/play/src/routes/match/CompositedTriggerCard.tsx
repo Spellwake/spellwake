@@ -21,7 +21,7 @@ export interface CompositedTriggerCardSpec {
   readonly isLegendary?: boolean | undefined;
 }
 
-function buildFrameInput(
+export function buildFrameInput(
   spec: CompositedTriggerCardSpec,
   idPrefix: string,
 ): CardFaceFrameInput {

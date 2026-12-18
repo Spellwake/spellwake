@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Group, Mesh, PerspectiveCamera, Vector3 } from "three";
-import { createPlanarDie, planarLanding, planarRollMs, type PlanarOutcome } from "./planar-die";
+import { createPlanarDie, tablePlanarDie, planarLanding, planarRollMs, type PlanarOutcome } from "./planar-die";
 
 const faces: PlanarOutcome[] = ["blank", "blank", "blank", "blank", "planeswalk", "chaos"];
 
@@ -132,5 +132,28 @@ test("only a special roll lights the inlay fully and a turn reset returns to idl
   expect(die.object.position.length()).toBe(0);
   expect(die.object.quaternion.angleTo(idle)).toBeLessThan(.000001);
   expect(uniforms.heat!.value).toBe(0);
+  die.dispose();
+});
+
+test("a single tabletop die animates new authoritative rolls, never reconnects or repeated snapshots", () => {
+  const die = tablePlanarDie(() => {});
+  const show = (key: string, reduced = false) => die.sync(2, 0, .8, key, "chaos", 1, false, reduced);
+  show("initial");
+  expect(die.step(0, .05)).toBe(false);
+  const rest = die.pivot.position.clone();
+  show("second");
+  expect(die.step(.1, .1)).toBe(true);
+  expect(die.pivot.position.y).toBeGreaterThan(rest.y);
+  for (let frame = 0; frame < 70; frame++) {
+    show("second");
+    die.step(.1 + frame / 60, 1 / 60);
+  }
+  expect(die.step(2, .01)).toBe(false);
+  expect(die.pivot.position.equals(rest)).toBe(true);
+  const normal = new Vector3(0, 0, -1).applyQuaternion(die.pivot.children[0]!.quaternion)
+    .applyQuaternion(die.pivot.quaternion);
+  expect(normal.y).toBeCloseTo(1);
+  show("third", true);
+  expect(die.step(3, .01)).toBe(false);
   die.dispose();
 });

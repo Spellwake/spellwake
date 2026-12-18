@@ -1044,7 +1044,10 @@ test("wire parity covers discard-special-action, prompt text/artist/categories, 
     abilityBindings: [],
   };
   expect(validPlayerSnapshot(snapshot, facts)).toBe(true);
-  const planechase = { nextRollCost: 2, lastRoll: "planeswalk", deckSize: 39, canRoll: false };
+  const planechase = {
+    nextRollCost: 2, rollsThisTurn: 3, lastRoll: "planeswalk",
+    deckSize: 39, canRoll: false, departed: ["Gavony"],
+  };
   expect(playerSnapshotSchema.parse({ ...snapshot, planechase }).planechase).toEqual(planechase);
   expect(playerSnapshotSchema.safeParse({
     ...snapshot, planechase: { ...planechase, deck: ["hidden"] },

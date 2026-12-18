@@ -159,4 +159,4 @@ export {
 export { petForId, type PetSpec } from "./pets";
 
 export {createDicePreview,type DicePreviewInput} from "./dice-preview";
-export { createPlanarDie, mountPlanarDie, type PlanarOutcome } from "./planar-die";
+export { createPlanarDie, type PlanarOutcome } from "./planar-die";

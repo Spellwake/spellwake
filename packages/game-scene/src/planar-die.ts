@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { sharedWebGLStudio, type Model3DSubject } from "@spellwake/stage-3d";
+import { type Model3DSubject } from "@spellwake/stage-3d";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { dieTumble, stepTumble } from "./tabletop-props";
 import { planarInlays } from "./planar-inlays";
 import { planarLight } from "./planar-light";
 import { planarBurst } from "./planar-burst";
@@ -398,67 +399,46 @@ export function createPlanarDie(outcome: PlanarOutcome | null, roll: number) {
   return { ...subject, object, rollTo, pose, ready, advance };
 }
 
-// Only the interior moves at rest. Limit the small HUD preview to 20 Hz
-// between rolls and suspend it offscreen or when motion is disabled.
-export function mountPlanarDie(canvas: HTMLCanvasElement, id: string) {
+
+/** The tabletop roll commits a server face, exactly like a forced polyhedral roll.
+ * Only the glass and the illuminated markings belong to the planar model. */
+export function tablePlanarDie(redraw: () => void) {
   const die = createPlanarDie(null, 0);
-  const scene = new THREE.Scene().add(die.object);
-  const camera = new THREE.PerspectiveCamera();
-  die.configureCamera!(camera, 1, 1);
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let previous: PlanarOutcome | null | undefined;
-  let index = -1, started = 0, awake = false, loaded = false, disposed = false;
-  let visible = true, fast = false, last = 0, seconds = 0;
-  const observer = new IntersectionObserver(([entry]) => {
-    visible = !!entry?.isIntersecting;
-    if (visible) sharedWebGLStudio.wake();
-  });
-  observer.observe(canvas);
-  const motionChanged = () => {
-    if (reduced.matches) started = -Infinity;
-    awake = true;
-    sharedWebGLStudio.wake();
-  };
-  reduced.addEventListener("change", motionChanged);
-  void die.ready.then(() => {
-    if (disposed) return;
-    loaded = true;
-    if (awake) sharedWebGLStudio.wake();
-  });
-  const unregister = sharedWebGLStudio.registerLive({
-    id,
-    isActive: () => loaded && visible && (awake || (!fast && !reduced.matches)),
-    render(_, now) {
-      if (!awake && now-last < 49) return;
-      const dt = Math.min(.1, Math.max(0,(now-last)/1000));
-      last = now;
-      const still = fast || reduced.matches;
-      if (!still) seconds += dt;
-      const progress = still ? 1 : Math.min(1, (now - started) / planarRollMs(previous ?? null));
-      if (awake) die.pose(progress);
-      die.advance(seconds,dt);
-      sharedWebGLStudio.renderAndBlit(scene, camera, canvas, 96, 96, sharedWebGLStudio.previewDpr());
-      awake = progress < 1;
-    },
-  });
+  const pivot = new THREE.Group();
+  pivot.add(die.object);
+  const base = new THREE.Vector3();
+  let previous: string | undefined;
+  let tumble: ReturnType<typeof dieTumble> | undefined;
+  let disposed = false;
+  void die.ready.then(() => { if (!disposed) redraw(); });
   return {
-    update(outcome: PlanarOutcome | null, roll: number, instant: boolean) {
-      const changed = previous !== outcome || index !== roll;
-      if (!changed && instant === fast) return;
-      fast = instant;
-      const animate = changed && previous !== undefined && outcome !== null && !fast && !reduced.matches;
-      die.rollTo(outcome, roll);
-      started = animate ? performance.now() : -Infinity;
-      previous = outcome;
-      index = roll;
-      awake = true;
-      sharedWebGLStudio.wake();
+    pivot,
+    sync(x: number, z: number, radius: number, key: string, outcome: PlanarOutcome | null,
+      index: number, fast: boolean, reduced: boolean) {
+      base.set(x, radius + .12, z);
+      pivot.scale.setScalar(radius);
+      if (previous !== key || reduced) {
+        const animate = previous !== undefined && previous !== key && !reduced && outcome !== null;
+        previous = key;
+        const landing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
+          .multiply(rest.clone().invert());
+        die.rollTo(outcome, index);
+        die.pose(1);
+        if (outcome === null) die.object.quaternion.copy(rest);
+        tumble = animate ? dieTumble(base, landing, index, fast) : undefined;
+        if (!tumble) pivot.quaternion.copy(landing);
+      }
+      if (!tumble?.active) pivot.position.copy(base);
+    },
+    step(elapsed: number, dt: number) {
+      die.advance(elapsed, dt);
+      if (!tumble?.active) return false;
+      stepTumble(tumble, pivot, base, dt);
+      return true;
     },
     dispose() {
       disposed = true;
-      observer.disconnect();
-      reduced.removeEventListener("change", motionChanged);
-      unregister();
+      pivot.removeFromParent();
       die.dispose();
     },
   };
