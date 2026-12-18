@@ -2176,6 +2176,25 @@ impl EffectWindow {
         let current_spell = current
             .get(eval_spell)
             .ok_or(EffectError::InconsistentProgram)?;
+        // Some divided spells define X from the sacrificed permanent. It
+        // is fixed before targets and shares are checked, even without {X}.
+        let mut payment = payment;
+        let sacrifice_x = program.division_from_sacrificed_mana_value();
+        if sacrifice_x {
+            let mut sacrificed = payment.objects.iter().filter_map(|cost| match cost {
+                CastResource::SacrificeForSpell(id) => Some(*id),
+                _ => None,
+            });
+            let value = sacrificed
+                .next()
+                .and_then(|id| self.permanent_mana_value(id))
+                .ok_or(EffectError::InvalidCastResource)?;
+            if sacrificed.next().is_some() || payment.chosen_x.as_ref().is_some_and(|x| *x != value)
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            payment.chosen_x = Some(value);
+        }
         let aura_or_equipment = ((cast_bestowed
             || matches!(
                 program.permanent().and_then(|p| p.attachment),
@@ -3305,6 +3324,25 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
+                        if let Some((cost, min, max)) = body.unpaid_target_bounds {
+                            let paid = match cost {
+                                crate::program::TargetPayment::Gift => {
+                                    payment.gift_recipient.is_some()
+                                }
+                                crate::program::TargetPayment::Kicker(index) => payment
+                                    .additional
+                                    .get(&index)
+                                    .is_some_and(RulesInteger::is_positive),
+                            };
+                            if !paid {
+                                if body.graveyard_target_bounds().is_some() {
+                                    body =
+                                        body.with_graveyard_target_bounds(min.into(), max.into());
+                                } else {
+                                    body = body.with_permanent_target_bounds(min, max);
+                                }
+                            }
+                        }
                         // Lock X-dependent target predicates at announcement. Resolution
                         // rechecks the same bound contract after the spell is stacked.
                         if let Some(x) = payment.chosen_x.as_ref() {
@@ -3427,6 +3465,11 @@ impl EffectWindow {
                                 &current,
                                 current_spell,
                             )?;
+                            mode_clauses = segments
+                                .iter()
+                                .flat_map(modes::SelectedMode::clauses)
+                                .cloned()
+                                .collect();
                             mode_targets = targets;
                             let mut payload = StackPayload::from_body(
                                 body,
@@ -4930,7 +4973,9 @@ impl EffectWindow {
             || active_gy_self_extra_uses_x
             || active_flashback_extra_uses_x
             || active_madness_extra_uses_x;
-        let chosen_x = if priced_x_symbols == 0
+        let chosen_x = if sacrifice_x {
+            payment.chosen_x.clone()
+        } else if priced_x_symbols == 0
             && (!cast_for_miracle || program.x_mana_symbols == 0)
             && (!cast_for_madness || program.x_mana_symbols == 0)
             && !program.graveyard_exile_x_cost

@@ -7948,7 +7948,12 @@ fn lower_damage_replacement_rule(
             if matches!(target, Some(v2::SubjectRef::Player(_))) {
                 ctx.trigger_has_participant = true;
             }
+            let prev_damage_event = ctx.trigger_damage_event;
+            if is_bare_self_source {
+                ctx.trigger_damage_event = Some(EventValueKind::DamagePreventedThisWay);
+            }
             let body_res = lower_effect_body(&rewritten_rider, ctx);
+            ctx.trigger_damage_event = prev_damage_event;
             ctx.in_trigger = prev_in_trigger;
             ctx.trigger_has_participant = prev_trigger_has_participant;
             ctx.trigger_has_object_subject = prev_trigger_has_obj;

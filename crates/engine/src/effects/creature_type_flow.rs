@@ -1662,6 +1662,15 @@ impl EffectWindow {
                                 .get(&(source_id, def))
                                 .copied()
                                 .unwrap_or(0)
+                        } else if let Some(StackPayload::Instructions(payload)) =
+                            cursor.and_then(|c| self.payloads.get(&c.entry))
+                            && let Some(origin) = &payload.activated_ability
+                        {
+                            self.characteristics
+                                .activated_resolutions_this_turn
+                                .get(&(source_id, origin.clone()))
+                                .copied()
+                                .unwrap_or(0)
                         } else {
                             self.characteristics
                                 .ability_resolutions_by_source_this_turn

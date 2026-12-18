@@ -1274,6 +1274,8 @@ pub enum SearchDestination {
     SplitBattlefieldTappedAndHand,
     /// Put into hand, or optionally onto the battlefield if a creature died this turn (Morbid).
     HandOrBattlefieldIfCreatureDied,
+    /// Reveal a single card and put it into hand unless its name matches.
+    BattlefieldIfNamed(ExactNameKey),
     /// Put one found card into hand and the other into graveyard.
     SplitHandAndGraveyard,
     /// Leave found card(s) in the library and bind their object IDs into resolution state
@@ -1461,6 +1463,7 @@ impl LibrarySearch {
             self.destination,
             SearchDestination::Battlefield { .. }
                 | SearchDestination::SplitBattlefieldTappedAndHand
+                | SearchDestination::BattlefieldIfNamed(_)
                 | SearchDestination::HandOrBattlefieldIfCreatureDied
         )
     }
@@ -5103,11 +5106,20 @@ impl BodyTarget {
     }
 }
 
+/// Additional payment that changes the number of legal targets at announcement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetPayment {
+    Gift,
+    Kicker(usize),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutableBody {
     pub target: BodyTarget,
     pub instructions: Vec<Instruction>,
     pub(crate) triggered_modes: Option<TriggeredModes>,
+    /// The printed bounds apply when the payment is made. Otherwise use this range.
+    pub unpaid_target_bounds: Option<(TargetPayment, u16, u16)>,
     graveyard_target_bounds: Option<(usize, usize)>,
     pub permanent_target_bounds: Option<(u16, u16)>,
     x_target_count: bool,
@@ -5115,11 +5127,44 @@ pub struct ExecutableBody {
     up_to_one_target: bool,
     pub targets_must_differ_in_controller: bool,
     pub targets_must_share_card_type: bool,
+    pub targets_must_not_share_creature_type: bool,
     /// When true, this body still resolves even if its target becomes illegal (Gilded Drake).
     pub resolves_if_target_illegal: bool,
 }
 
 impl ExecutableBody {
+    /// Defer a shared-type predicate until the first fixed target is known.
+    /// Domain enumeration uses the types permitted for that first choice.
+    pub(crate) fn shares_first_target_type(&self) -> bool {
+        if let BodyTarget::Object {
+            filter: ObjectFilter::Clause(c),
+            ..
+        } = &self.target
+        {
+            c.relation_predicate.is_some_and(|p| {
+                p.property == SharedObjectProperty::CardType
+                    && p.reference == RelationReference::Target
+                    && !p.negated
+            })
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn bind_shared_target_types(&mut self, types: CardTypeMask) -> bool {
+        if self.shares_first_target_type()
+            && let BodyTarget::Object {
+                filter: ObjectFilter::Clause(c),
+                ..
+            } = &mut self.target
+        {
+            c.relation_predicate = None;
+            c.any_types = types;
+            return true;
+        }
+        false
+    }
+
     /// Whether resolving this body could add mana to a player's mana pool
     /// (CR 605.1a / CR 605.1b).
     #[must_use]
@@ -6104,7 +6149,15 @@ impl ExecutableBody {
                         total.as_ref(),
                         ValueExpr::Literal(n) if n.is_positive()
                     );
-                    let min_t = usize::from(positive_literal && max_targets.is_some());
+                    let equipment_value = matches!(
+                        total.as_ref(),
+                        ValueExpr::ObjectStat {
+                            subject: ValueObjectRef::AbilitySource,
+                            stat: ObjectStatKind::ManaValue
+                        }
+                    );
+                    let min_t =
+                        usize::from((positive_literal || equipment_value) && max_targets.is_some());
                     Some((min_t, *max_targets))
                 }
                 _ => None,
@@ -6216,6 +6269,7 @@ impl ExecutableBody {
             target,
             instructions,
             triggered_modes: None,
+            unpaid_target_bounds: None,
             graveyard_target_bounds: None,
             permanent_target_bounds: None,
             x_target_count: false,
@@ -6223,6 +6277,7 @@ impl ExecutableBody {
             up_to_one_target: false,
             targets_must_differ_in_controller: false,
             targets_must_share_card_type: false,
+            targets_must_not_share_creature_type: false,
             resolves_if_target_illegal: false,
         }
     }
@@ -6269,6 +6324,7 @@ impl ExecutableBody {
     pub const fn has_multi_target_constraints(&self) -> bool {
         self.targets_must_differ_in_controller
             || self.targets_must_share_card_type
+            || self.targets_must_not_share_creature_type
             || self.targets_must_share_graveyard()
     }
 
@@ -6420,7 +6476,10 @@ impl ExecutableBody {
                 return Err(DefinitionError::InvalidInstruction);
             }
         }
-        if self.targets_must_differ_in_controller || self.targets_must_share_card_type {
+        if self.targets_must_differ_in_controller
+            || self.targets_must_share_card_type
+            || self.targets_must_not_share_creature_type
+        {
             let valid_target = matches!(
                 &self.target,
                 BodyTarget::Object {
@@ -14291,6 +14350,13 @@ mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
+    /// A sacrifice whose mana value sets the division total, with no X in the price.
+    pub fn division_from_sacrificed_mana_value(&self) -> bool {
+        self.x_mana_symbols == 0
+            && matches!(self.sacrifice_cast_cost_filter, Some(ObjectFilter::Clause(c)) if c.mana_value == ManaValueFilter::EqualX)
+            && matches!(&self.kind, ProgramKind::Spell(spell) if spell.body.target_division_expr().is_some_and(ValueExpr::is_chosen_x))
+    }
+
     /// Whether this program's spell definition is modal (CR 700.2).
     #[must_use]
     pub fn is_modal_spell(&self) -> bool {

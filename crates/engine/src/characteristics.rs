@@ -536,6 +536,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames,
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
+    pub(crate) activated_resolutions_this_turn: BTreeMap<(ObjectId, ActivationOriginPath), u16>,
     pub(crate) ability_resolutions_by_trigger_this_turn:
         BTreeMap<(ObjectId, crate::program::TriggeredAbilityId), u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
@@ -1208,6 +1209,7 @@ impl Default for CharacteristicState {
             nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames::nameless(),
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
+            activated_resolutions_this_turn: BTreeMap::new(),
             ability_resolutions_by_trigger_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_this_turn: BTreeSet::new(),

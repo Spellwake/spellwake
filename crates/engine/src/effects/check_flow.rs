@@ -1754,7 +1754,10 @@ impl EffectWindow {
                 return Ok(false);
             }
         }
-        if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
+        if !body.targets_must_differ_in_controller
+            && !body.targets_must_share_card_type
+            && !body.targets_must_not_share_creature_type
+        {
             return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;

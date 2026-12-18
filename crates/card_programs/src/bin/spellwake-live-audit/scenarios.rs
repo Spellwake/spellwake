@@ -827,6 +827,380 @@ mod tests {
     }
 
     #[test]
+    fn optional_payments_change_object_target_counts() {
+        let (vocab, mut fx) = fixtures();
+        fx.divination = fx.myr.clone();
+        fx.bolt = fx.bear.clone();
+        for (name, kind, cost, text) in [
+            (
+                "Dewdrop Cure",
+                "Sorcery",
+                "{2}{W}",
+                "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, they draw a card before its other effects.)\nReturn up to two target creature cards each with mana value 2 or less from your graveyard to the battlefield. If the gift was promised, instead return up to three target creature cards each with mana value 2 or less from your graveyard to the battlefield.",
+            ),
+            (
+                "Wear Down",
+                "Sorcery",
+                "{1}{G}",
+                "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, they draw a card before its other effects.)\nDestroy target artifact or enchantment. If the gift was promised, instead destroy two target artifacts and/or enchantments.",
+            ),
+            (
+                "Divine Resilience",
+                "Instant",
+                "{W}",
+                "Kicker {2}{W} (You may pay an additional {2}{W} as you cast this spell.)\nTarget creature you control gains indestructible until end of turn. If this spell was kicked, instead any number of target creatures you control gain indestructible until end of turn. (Damage and effects that say \"destroy\" don't destroy them.)",
+            ),
+            (
+                "Blood Beckoning",
+                "Sorcery",
+                "{B}",
+                "Kicker {3} (You may pay an additional {3} as you cast this spell.)\nReturn target creature card from your graveyard to your hand. If this spell was kicked, instead return two target creature cards from your graveyard to your hand.",
+            ),
+            (
+                "Peerless Recycling",
+                "Instant",
+                "{1}{G}",
+                "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, they draw a card before its other effects.)\nReturn target permanent card from your graveyard to your hand. If the gift was promised, instead return two target permanent cards from your graveyard to your hand.",
+            ),
+        ] {
+            let program =
+                compile_fixture(&vocab, name, kind, Some(cost), None, None, text).unwrap();
+            let g = build_sandbox_game(
+                Arc::clone(&vocab),
+                Arc::new(NameRules::literal_names()),
+                &fx,
+                program.clone(),
+                ObjectDestination::Hand,
+                StressBoardPreset::Neutral,
+                Scene::Ordinary,
+            )
+            .unwrap();
+            let cards = match name {
+                "Wear Down" => [6, 16, 17],
+                "Divine Resilience" => [2, 3, 4],
+                _ => [26, 27, 28],
+            };
+            let object = |n| find_card_object(&g, CardId(n)).unwrap();
+            for paid in [false, true] {
+                for n in 0..=3 {
+                    let mut accepted = false;
+                    for single in [false, true] {
+                        if single && n != 1 {
+                            continue;
+                        }
+                        let mut p = CastingPayment::default();
+                        let mut cost = program.printed_mana_cost().unwrap().clone();
+                        if paid {
+                            if program.gift.is_some() {
+                                p.gift_recipient = Some(BOB);
+                            } else {
+                                p.additional.insert(0, 1.into());
+                                if name == "Divine Resilience" {
+                                    cost.generic = 2.into();
+                                    cost.required.insert(ManaType::White, 2.into());
+                                } else {
+                                    cost.generic = 3.into();
+                                }
+                            }
+                        }
+                        p.mana = build_mana_payment_for_cost(&g, ALICE, &cost, 0);
+                        let target = if single {
+                            Some(TargetRef::Object(object(cards[0])))
+                        } else {
+                            p.permanent_targets = cards[..n]
+                                .iter()
+                                .map(|&n| TargetRef::Object(object(n)))
+                                .collect();
+                            None
+                        };
+                        let result = g.advance(GameInput {
+                            basis: g.basis().clone(),
+                            actor: ALICE,
+                            command: GameCommand::CastWithResources {
+                                spell: object(1),
+                                target,
+                                payment: p,
+                            },
+                        });
+                        if let Ok(v) = result {
+                            settle_stack_and_prompts(v.into_state(), &vocab, None, name).unwrap();
+                            accepted = true;
+                        }
+                    }
+                    let expected = match name {
+                        "Divine Resilience" => paid || n == 1,
+                        "Dewdrop Cure" => paid || n <= 2,
+                        _ => n == 1 + usize::from(paid),
+                    };
+                    assert_eq!(accepted, expected, "{name} paid={paid} targets={n}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn detached_equipment_sets_damage_and_checks_shares() {
+        use spellwake_engine::activated::ActivationOrigin;
+        let (vocab, mut fx) = fixtures();
+        let program=compile_fixture(&vocab,"Thrower","Creature — Knight",Some("{R}{W}{U}"),Some(("4","4")),None,"Throw ... — {3}, Unattach an Equipment from Thrower: He deals damage equal to that Equipment's mana value divided as you choose among one, two, or three targets.").unwrap();
+        fx.artifact = compile_fixture(
+            &vocab,
+            "Test Equipment",
+            "Artifact — Equipment",
+            Some("{2}"),
+            None,
+            None,
+            "Equip {1}",
+        )
+        .unwrap();
+        let g = build_sandbox_game(
+            Arc::clone(&vocab),
+            Arc::new(NameRules::literal_names()),
+            &fx,
+            program.clone(),
+            ObjectDestination::Battlefield { controller: ALICE },
+            StressBoardPreset::Neutral,
+            Scene::Ordinary,
+        )
+        .unwrap();
+
+        let hero = find_card_object(&g, CardId(1)).unwrap();
+        let equipment = find_card_object(&g, CardId(6)).unwrap();
+        let equip = &fx.artifact.activated[0];
+        let pay = build_mana_payment_for_cost(&g, ALICE, &equip.mana_cost, 0);
+        let next = g
+            .advance(GameInput {
+                basis: g.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::ActivateAbility {
+                    source: equipment,
+                    ability: equip.id,
+                    target: TargetRef::Object(hero),
+                    payment: pay,
+                },
+            })
+            .unwrap()
+            .into_state();
+        let game = settle_stack_and_prompts(next, &vocab, None, "equip").unwrap();
+        let a = &program.activated[0];
+        let pay = build_mana_payment_for_cost(&game, ALICE, &a.mana_cost, 0);
+
+        let activate = |targets: Vec<TargetRef>, target_division: Vec<u16>, item| {
+            game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::ActivateWithRestrictedMana {
+                    source: hero,
+                    ability: a.id,
+                    granting_effect: None,
+                    chosen_x: None,
+                    origin: ActivationOrigin::SelectedCostWithTargets {
+                        targets,
+                        objects: vec![],
+                        extra_objects: vec![item],
+                        target_division,
+                    },
+                    payment: pay.clone(),
+                    restricted_mana: vec![],
+                },
+            })
+        };
+        let players = vec![TargetRef::Player(ALICE), TargetRef::Player(BOB)];
+        assert!(activate(vec![], vec![], equipment).is_err());
+        assert!(activate(players.clone(), vec![2, 0], equipment).is_err());
+        assert!(activate(players.clone(), vec![1, 2], equipment).is_err());
+        assert!(activate(players.clone(), vec![1, 1], hero).is_err());
+        let thrown = activate(players, vec![1, 1], equipment)
+            .unwrap()
+            .into_state();
+        let after = settle_stack_and_prompts(thrown, &vocab, None, "throw").unwrap();
+        for player in [ALICE, BOB] {
+            assert_eq!(after.execution().life_total(player), Some(&19.into()));
+        }
+    }
+    #[test]
+    fn fight_compares_both_creatures_and_deals_damage() {
+        let (vocab, fx) = fixtures();
+        let program=compile_fixture(&vocab,"Type Duel","Sorcery",Some("{3}{R}"),None,None,"Choose two target creatures that share no creature types. Those creatures fight each other.").unwrap();
+        let g = build_sandbox_game(
+            Arc::clone(&vocab),
+            Arc::new(NameRules::literal_names()),
+            &fx,
+            program.clone(),
+            ObjectDestination::Hand,
+            StressBoardPreset::Neutral,
+            Scene::Ordinary,
+        )
+        .unwrap();
+        let id = |n| find_card_object(&g, CardId(n)).unwrap();
+        let fight = |opponent| {
+            g.advance(GameInput {
+                basis: g.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: id(1),
+                    target: None,
+                    payment: CastingPayment {
+                        mana: build_mana_payment_for_cost(
+                            &g,
+                            ALICE,
+                            program.printed_mana_cost().unwrap(),
+                            0,
+                        ),
+                        permanent_targets: vec![
+                            TargetRef::Object(id(2)),
+                            TargetRef::Object(id(opponent)),
+                        ],
+                        ..Default::default()
+                    },
+                },
+            })
+        };
+        assert!(fight(14).is_err());
+        let game = fight(3).unwrap().into_state();
+        let after = settle_stack_and_prompts(game, &vocab, None, "fight").unwrap();
+        assert_eq!(
+            after
+                .execution()
+                .window()
+                .cards()
+                .get(find_card_object(&after, CardId(3)).unwrap())
+                .unwrap()
+                .zone(),
+            ObjectZone::Graveyard(ALICE)
+        );
+    }
+    #[test]
+    fn dependent_targets_and_costs_are_checked_before_commit() {
+        use spellwake_engine::mana::CastResource;
+        let (vocab, fx) = fixtures();
+        for (name, kind, price, rules) in [
+            (
+                "Last Night Together",
+                "Sorcery",
+                "{3}{R}{G}",
+                "Choose two target creatures. Untap them. Put two +1/+1 counters on each of them. They gain vigilance, indestructible, and haste until end of turn. After this main phase, there is an additional combat phase. Only the chosen creatures can attack during that combat phase.",
+            ),
+            (
+                "Legerdemain",
+                "Sorcery",
+                "{2}{U}{U}",
+                "Exchange control of target artifact or creature and another target permanent that shares one of those types with it. (This effect lasts indefinitely.)",
+            ),
+            (
+                "Cut Short",
+                "Instant",
+                "{2}{W}",
+                "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nDestroy target planeswalker that was activated this turn or tapped creature.",
+            ),
+            (
+                "Nahiri's Sacrifice",
+                "Sorcery",
+                "{1}{R}",
+                "As an additional cost to cast this spell, sacrifice an artifact or creature with mana value X.\nNahiri's Sacrifice deals X damage divided as you choose among any number of target creatures.",
+            ),
+            (
+                "Game Over",
+                "Sorcery",
+                "{3}{B}{B}",
+                "This spell costs {2} less to cast if a player's life total is less than or equal to half their starting life total.\nDestroy all creatures.",
+            ),
+        ] {
+            let program =
+                compile_fixture(&vocab, name, kind, Some(price), None, None, rules).unwrap();
+            let mut game = build_sandbox_game(
+                Arc::clone(&vocab),
+                Arc::new(NameRules::literal_names()),
+                &fx,
+                program.clone(),
+                ObjectDestination::Hand,
+                StressBoardPreset::Neutral,
+                Scene::Ordinary,
+            )
+            .unwrap();
+            let source = find_card_object(&game, CardId(1)).unwrap();
+            let id = |n| find_card_object(&game, CardId(n)).unwrap();
+            let target = |n| TargetRef::Object(id(n));
+            let mut cost = program.printed_mana_cost().unwrap().clone();
+            let mut bad = CastingPayment::default();
+            let mut good = CastingPayment::default();
+            let mut single = None;
+            let mut invalid_single = None;
+            match name {
+                "Cut Short" => {
+                    single = Some(target(14));
+                    invalid_single = Some(target(2));
+                    game.seed_permanent_tapped(id(14), true).unwrap();
+                }
+                "Legerdemain" => {
+                    good.fixed_targets = vec![target(2), target(14)];
+                    bad.fixed_targets = vec![target(2), target(6)];
+                }
+                "Last Night Together" => {
+                    good.fixed_targets = vec![target(2), target(3)];
+                    bad.fixed_targets = vec![target(2), target(2)];
+                }
+                "Nahiri's Sacrifice" => {
+                    good.objects = vec![CastResource::SacrificeForSpell(id(3))];
+                    good.permanent_targets = vec![target(14)];
+                    good.target_division = vec![2];
+                    bad = good.clone();
+                    bad.target_division = vec![1];
+                }
+                "Game Over" => {
+                    game.seed_player_life(BOB, 10.into());
+                    cost.generic = 1.into();
+                }
+                _ => unreachable!(),
+            }
+            good.mana = build_mana_payment_for_cost(&game, ALICE, &cost, 0);
+            bad.mana = good.mana.clone();
+            let cast = |g: &GameState, target, payment| {
+                g.advance(GameInput {
+                    basis: g.basis().clone(),
+                    actor: ALICE,
+                    command: GameCommand::CastWithResources {
+                        spell: source,
+                        target,
+                        payment,
+                    },
+                })
+            };
+            let mut invalid = game.clone();
+            if name == "Game Over" {
+                invalid.seed_player_life(BOB, 11.into());
+            }
+            assert!(
+                cast(&invalid, invalid_single, bad).is_err(),
+                "{name} accepted an illegal announcement"
+            );
+            let announced = cast(&game, single, good)
+                .unwrap_or_else(|e| panic!("{name} rejected a legal announcement: {e:?}"))
+                .into_state();
+            let after = settle_stack_and_prompts(announced, &vocab, None, name).unwrap();
+            let object = |n| find_card_object(&after, CardId(n)).unwrap();
+            let card = |n| after.execution().window().cards().get(object(n)).unwrap();
+            match name {
+                "Cut Short" => assert_eq!(card(14).zone(), ObjectZone::Graveyard(BOB)),
+                "Legerdemain" => assert_eq!(
+                    (card(2).controller(), card(14).controller()),
+                    (Some(BOB), Some(ALICE))
+                ),
+                "Last Night Together" => {
+                    for n in [2, 3] {
+                        assert_eq!(
+                            after.execution().permanent_total_counters(object(n)),
+                            2.into()
+                        );
+                    }
+                }
+                "Nahiri's Sacrifice" => assert_eq!(card(3).zone(), ObjectZone::Graveyard(ALICE)),
+                "Game Over" => assert_eq!(card(2).zone(), ObjectZone::Graveyard(ALICE)),
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    #[test]
     fn gunk_has_no_printed_cost_and_cycles_from_hand() {
         let (vocab, fixtures) = fixtures();
         for (name, ty, cost, pt, oracle) in [

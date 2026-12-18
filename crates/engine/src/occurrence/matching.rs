@@ -7110,11 +7110,16 @@ fn match_single_trigger_event(
                     });
                 }
             }
-            StatusTriggerKind::Explored => {
+            StatusTriggerKind::Explored | StatusTriggerKind::ExploredCard { .. } => {
                 if let RulesOccurrence::Explored {
                     source: exp_src,
                     controller: exp_ctrl,
+                    revealed_land,
                 } = value
+                    && match kind {
+                        StatusTriggerKind::ExploredCard { land } => *revealed_land == Some(*land),
+                        _ => true,
+                    }
                     && after.evaluated.get(exp_src.id()).is_some_and(|v| {
                         matches_evaluated_permanent(*subject, source, controller, v, after)
                     })
@@ -7820,8 +7825,20 @@ fn match_single_trigger_event(
                         });
                     }
                 }
+                PlayerTriggerAction::Discovered => {
+                    if let RulesOccurrence::Discovered { player, value } = value
+                        && player_matches(*relation, controller, *player, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*player),
+                            related: TriggerRelated::ActionAmount(value.clone()),
+                        });
+                    }
+                }
                 PlayerTriggerAction::Explored => {
                     if let RulesOccurrence::Explored {
+                        revealed_land: _,
                         source: exp_src,
                         controller: actor,
                     } = value
@@ -8268,7 +8285,6 @@ fn match_single_trigger_event(
                 | PlayerTriggerAction::RingTemptsYou
                 | PlayerTriggerAction::Expend(_)
                 | PlayerTriggerAction::Populated
-                | PlayerTriggerAction::Discovered
                 | PlayerTriggerAction::Ventured
                 | PlayerTriggerAction::CompletedDungeon
                 | PlayerTriggerAction::ManifestedDread
@@ -8299,7 +8315,11 @@ fn match_single_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(*actor),
-                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                            related: if *seen == PlayerTriggerAction::ScryToBottom {
+                                TriggerRelated::ActionAmount(1.into())
+                            } else {
+                                TriggerRelated::StateTriggerSource(source.object.id())
+                            },
                         });
                     }
                 }

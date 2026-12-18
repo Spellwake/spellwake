@@ -2117,6 +2117,7 @@ fn related(value: &TriggerRelated) -> Value {
             json!({"tag":"Step","position":damage_trace::turn_position_view(*position),"active":active.0})
         }
         TriggerRelated::ReflexiveTrigger { .. } => json!({"tag":"ReflexiveTrigger"}),
+        TriggerRelated::ActionAmount(n) => json!({"tag":"ActionAmount","value":format!("{n:?}")}),
         TriggerRelated::DieRollResult(result) => json!({"tag":"DieRollResult","result":result}),
     }
 }
@@ -4183,8 +4184,15 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         RulesOccurrence::FaceDownRevealed { object: value } => {
             json!({"tag":"FaceDownRevealed","object":object(value)})
         }
-        RulesOccurrence::Explored { source, controller } => {
-            json!({"tag":"Explored","source":object(source),"controller":controller.0})
+        RulesOccurrence::Discovered { player, value } => {
+            json!({"tag":"Discovered","player":player.0,"value":format!("{value:?}")})
+        }
+        RulesOccurrence::Explored {
+            source,
+            controller,
+            revealed_land,
+        } => {
+            json!({"tag":"Explored","source":object(source),"controller":controller.0,"revealedLand":revealed_land})
         }
         RulesOccurrence::TurnedFaceUpByEffect { before, after } => {
             json!({"tag":"TurnedFaceUpByEffect","before":appearance(before),"after":appearance(after)})

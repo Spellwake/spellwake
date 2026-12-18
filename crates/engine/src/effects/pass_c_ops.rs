@@ -4887,12 +4887,21 @@ impl EffectWindow {
                                 bottom_order: None,
                             });
                         }
-                        self.emit_keyword_action_event(
-                            entry.id(),
-                            index,
-                            discoverer,
-                            PlayerTriggerAction::Discovered,
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
                             ctx.append,
+                            |_, _, _| {
+                                Ok(vec![crate::occurrence::RulesOccurrence::Discovered {
+                                    player: discoverer,
+                                    value: limit.clone(),
+                                }])
+                            },
                         )?;
                         return Ok(StepOutcome::Continue);
                     }

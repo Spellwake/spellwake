@@ -284,7 +284,20 @@ pub(super) fn retry(
         for x in xs {
             let choices = announcements(game, source, face, x.as_ref());
             for objects in &resources {
-                for (target, template) in &choices {
+                let cost_choices;
+                let candidates = if face.division_from_sacrificed_mana_value() {
+                    let [CastResource::SacrificeForSpell(id)] = objects.as_slice() else {
+                        continue;
+                    };
+                    let Some(total) = game.execution().permanent_mana_value(*id) else {
+                        continue;
+                    };
+                    cost_choices = announcements(game, source, face, Some(&total));
+                    &cost_choices
+                } else {
+                    &choices
+                };
+                for (target, template) in candidates {
                     let mut payment = template.clone();
                     payment.split_half = half;
                     payment.chosen_x = x.clone();

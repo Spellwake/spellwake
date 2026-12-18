@@ -577,6 +577,7 @@ pub enum TriggerRelated {
     PlayerLost(SeatId),
     /// A die roll result captured by a die-roll or visit-Attractions trigger (CR 603.4).
     DieRollResult(u16),
+    ActionAmount(RulesInteger),
     LeftGame(ObjectId),
     SagaChapter {
         number: u8,
@@ -1127,8 +1128,14 @@ pub enum RulesOccurrence {
     LibraryCardRevealed {
         object: GameObject,
     },
+    /// The discover value, independent of any card found.
+    Discovered {
+        player: SeatId,
+        value: RulesInteger,
+    },
     /// The permanent explored, including when its library was empty.
     Explored {
+        revealed_land: Option<bool>,
         source: GameObject,
         controller: SeatId,
     },

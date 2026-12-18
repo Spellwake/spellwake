@@ -2152,6 +2152,7 @@ pub struct EffectWindow {
     entry_pay_life_choices: BTreeMap<ObjectId, bool>,
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
+    devoured_objects: BTreeMap<ObjectId, Vec<crate::characteristics::ObjectCharacteristics>>,
     prospective_devour_counters: BTreeMap<ObjectId, usize>,
     prospective_amplify_counters: BTreeMap<ObjectId, usize>,
     prospective_as_enters_counters: BTreeMap<ObjectId, Vec<(CounterKind, RulesInteger)>>,
@@ -4126,6 +4127,7 @@ impl EffectWindow {
             entry_pay_life_choices: BTreeMap::new(),
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
+            devoured_objects: BTreeMap::new(),
             prospective_devour_counters: BTreeMap::new(),
             prospective_amplify_counters: BTreeMap::new(),
             prospective_as_enters_counters: BTreeMap::new(),
@@ -12702,6 +12704,7 @@ impl EffectWindow {
         next.characteristics
             .put_into_gy_from_library_this_turn
             .clear();
+        next.characteristics.activated_resolutions_this_turn.clear();
         next.characteristics.activated_sources_this_turn.clear();
         next.characteristics
             .ability_resolutions_by_source_this_turn
@@ -17464,6 +17467,50 @@ impl EffectWindow {
         }
     }
 
+    // Start the resolution with the values captured when this ability triggered.
+    // Subsequent instructions can replace these with their own action results.
+    fn initial_action_results(&self, entry: StackEntryId) -> ResolutionResults {
+        use crate::occurrence::TriggerRelated;
+        let mut results = ResolutionResults::default();
+        if let Some(binding) = self
+            .execution_bindings(entry)
+            .and_then(|b| b.trigger.as_ref())
+        {
+            for cause in binding.causes.members() {
+                let amount = match &cause.related {
+                    TriggerRelated::DieRollResult(roll) => RulesInteger::from(i64::from(*roll)),
+                    TriggerRelated::ActionAmount(n)
+                    | TriggerRelated::ReflexiveTrigger {
+                        chosen_x: Some(n), ..
+                    }
+                    | TriggerRelated::CombatDamageToPlayer { amount: n, .. }
+                    | TriggerRelated::DamageReceived { amount: n, .. }
+                    | TriggerRelated::DamageToOpponent { amount: n, .. }
+                    | TriggerRelated::DamageDealtToPermanent { amount: n, .. } => n.clone(),
+                    TriggerRelated::ZoneChange { after, .. }
+                        if after.object.id() == binding.source.object.id() =>
+                    {
+                        if let Some(objects) = self.devoured_objects.get(&after.object.id()) {
+                            results.last_action_lki.clone_from(objects);
+                            RulesInteger::from_usize(objects.len())
+                        } else {
+                            continue;
+                        }
+                    }
+                    _ => continue,
+                };
+                results.last_action_count = Some(
+                    results
+                        .last_action_count
+                        .take()
+                        .unwrap_or_else(|| 0.into())
+                        .plus(&amount),
+                );
+            }
+        }
+        results
+    }
+
     /// Run the target gate once for instructions, or complete an ordinary
     /// targetless permanent, then return to the shared supported check boundary.
     pub fn begin_resolution(&self, expected: u64) -> Result<RuleProgress, EffectError> {
@@ -17498,6 +17545,17 @@ impl EffectWindow {
                         .entry(source.id())
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    if let Some(StackPayload::Instructions(payload)) =
+                        next.payloads.get(&entry.id())
+                        && let Some(origin) = &payload.activated_ability
+                    {
+                        let n = next
+                            .characteristics
+                            .activated_resolutions_this_turn
+                            .entry((source.id(), origin.clone()))
+                            .or_default();
+                        *n = n.saturating_add(1);
+                    }
                     if let Some(def) = next
                         .execution_bindings(entry.id())
                         .and_then(|b| b.trigger.as_ref())
@@ -17511,7 +17569,7 @@ impl EffectWindow {
                         *tcount = tcount.saturating_add(1);
                     }
                 }
-                let mut results = ResolutionResults::default();
+                let mut results = next.initial_action_results(entry.id());
                 let mut exiled_target = None;
                 let mut env = next
                     .payloads
@@ -17755,6 +17813,16 @@ impl EffectWindow {
                 .entry(source.id())
                 .or_insert(0);
             *count = count.saturating_add(1);
+            if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
+                && let Some(origin) = &payload.activated_ability
+            {
+                let n = next
+                    .characteristics
+                    .activated_resolutions_this_turn
+                    .entry((source.id(), origin.clone()))
+                    .or_default();
+                *n = n.saturating_add(1);
+            }
             if let Some(def) = next
                 .execution_bindings(entry.id())
                 .and_then(|b| b.trigger.as_ref())
@@ -17769,7 +17837,7 @@ impl EffectWindow {
             }
         }
         next.apply_stack_spell_layer3_text_changes(&entry);
-        let mut results = ResolutionResults::default();
+        let mut results = next.initial_action_results(entry.id());
         let mut exiled_target = None;
         if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
             && let Some(ctx) = &payload.reflexive_context
@@ -18621,6 +18689,9 @@ impl EffectWindow {
             } else {
                 self.window.set_entering_controller(new, controller)?;
             }
+        }
+        if let Some(objects) = self.devoured_objects.remove(&old) {
+            self.devoured_objects.insert(new, objects);
         }
         if let Some(count) = self.prospective_devour_counters.remove(&old) {
             self.prospective_devour_counters.insert(new, count);
@@ -19954,7 +20025,14 @@ impl EffectWindow {
             clauses.push(body);
         }
         let mut slots = Vec::new();
-        for clause in clauses {
+        let first_types = clauses.first().and_then(|c| match &c.target {
+            BodyTarget::Object {
+                filter: crate::program::ObjectFilter::Clause(f),
+                ..
+            } => Some(f.any_types),
+            _ => None,
+        });
+        for (index, clause) in clauses.into_iter().enumerate() {
             let mut bound;
             let clause = if let Some(x) = chosen_x {
                 bound = clause.clone();
@@ -19962,6 +20040,16 @@ impl EffectWindow {
                     .target
                     .with_chosen_x(u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX));
                 &bound
+            } else {
+                clause
+            };
+            let mut linked;
+            let clause = if index > 0
+                && let Some(types) = first_types
+            {
+                linked = clause.clone();
+                linked.bind_shared_target_types(types);
+                &linked
             } else {
                 clause
             };
@@ -27680,6 +27768,22 @@ impl EffectWindow {
                     return Err(EffectError::IllegalTarget);
                 };
                 if !seen_controllers.insert(ctrl) {
+                    return Err(EffectError::IllegalTarget);
+                }
+            }
+        }
+        if body.targets_must_not_share_creature_type {
+            let mut seen = BTreeSet::new();
+            for &target in targets {
+                let TargetRef::Object(id) = target else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let obj = evaluated.get(id).ok_or(EffectError::IllegalTarget)?;
+                if obj
+                    .current_creature_subtypes
+                    .iter()
+                    .any(|t| !seen.insert(t))
+                {
                     return Err(EffectError::IllegalTarget);
                 }
             }

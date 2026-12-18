@@ -1011,6 +1011,7 @@ pub(crate) struct BodyAcc {
     pub target_set: bool,
     pub first_target_effect_seq: Option<u32>,
     pub target_bounds: Option<(u16, u16)>,
+    pub unpaid_target_bounds: Option<(spellwake_engine::program::TargetPayment, u16, u16)>,
     pub up_to_one: bool,
     pub x_target_count: bool,
     pub up_to_x_target_count: bool,
@@ -1032,6 +1033,7 @@ impl BodyAcc {
             target_set: false,
             first_target_effect_seq: None,
             target_bounds: None,
+            unpaid_target_bounds: None,
             up_to_one: false,
             x_target_count: false,
             up_to_x_target_count: false,
@@ -1597,6 +1599,7 @@ impl BodyAcc {
         }
 
         let mut body = ExecutableBody::new(self.target, self.instructions);
+        body.unpaid_target_bounds = self.unpaid_target_bounds;
         if let Some((min, max)) = self.target_bounds {
             if is_gy_or_exile_obj {
                 body = body.with_graveyard_target_bounds(usize::from(min), usize::from(max));

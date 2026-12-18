@@ -1417,8 +1417,27 @@ impl EffectWindow {
                             )
                         }
                     };
-                let first_objs = resolve_side(first)?;
-                let second_objs = resolve_side(second)?;
+                // In a single two-target clause both operands use Targets.
+                // Fight the two distinct legal targets once (CR 701.12).
+                let (first_objs, second_objs) = if matches!(
+                    (&**first, &**second),
+                    (
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ObjectQuery::Targets
+                    )
+                ) {
+                    match self
+                        .legal_permanent_targets()?
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .as_slice()
+                    {
+                        [a, b] => (vec![*a], vec![*b]),
+                        _ => (Vec::new(), Vec::new()),
+                    }
+                } else {
+                    (resolve_side(first)?, resolve_side(second)?)
+                };
                 let mut pairs = Vec::new();
                 if pairwise {
                     for (a, b) in first_objs.into_iter().zip(second_objs) {

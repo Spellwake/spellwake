@@ -713,6 +713,7 @@ impl EffectWindow {
                 matches!(
                     search.destination,
                     SearchDestination::Battlefield { .. }
+                        | SearchDestination::BattlefieldIfNamed(_)
                         | SearchDestination::SplitBattlefieldTappedAndHand
                 )
             });
@@ -1502,7 +1503,10 @@ impl EffectWindow {
                     entropy,
                 );
             }
-            if matches!(filter.destination, SearchDestination::Battlefield { .. }) {
+            if matches!(filter.destination, SearchDestination::Battlefield { .. })
+                || matches!(filter.destination, SearchDestination::BattlefieldIfNamed(name)
+                    if selected.and_then(|id| eval_search.get(id)).is_some_and(|card| name.matches_exact_names(&card.current_names)))
+            {
                 let moves = selected
                     .into_iter()
                     .map(|id| (id, ObjectDestination::Battlefield { controller: actor }))

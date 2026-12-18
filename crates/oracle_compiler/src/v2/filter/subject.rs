@@ -2859,11 +2859,18 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                                 .peek_word()
                                 .is_some_and(|w| w.eq_ignore_ascii_case("except")))
                     {
-                        targets.push(SubjectRef::TargetObject {
-                            filter: Box::new(flt2),
-                            count,
-                            another,
-                        });
+                        if let [SubjectRef::TargetObject { filter, .. }] = targets.as_mut_slice() {
+                            let first = std::mem::take(filter.as_mut());
+                            filter
+                                .predicates
+                                .push(FilterPredicate::AnyOf(vec![first, flt2]));
+                        } else {
+                            targets.push(SubjectRef::TargetObject {
+                                filter: Box::new(flt2),
+                                count,
+                                another,
+                            });
+                        }
                         continue;
                     }
                     ts.restore(ocp);

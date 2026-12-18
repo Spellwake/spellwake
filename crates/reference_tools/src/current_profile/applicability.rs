@@ -1112,6 +1112,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::DamageDealtToPermanent { .. }
             | TriggerRelated::CounterDelta { .. }
             | TriggerRelated::ReflexiveTrigger { .. }
+            | TriggerRelated::ActionAmount(_)
             | TriggerRelated::DieRollResult(_) => Ok(()),
         })
 });
@@ -1689,6 +1690,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::Phased { .. }
         | RulesOccurrence::MiracleRevealed { .. }
         | RulesOccurrence::HandCardRevealed { .. }
+        | RulesOccurrence::Discovered { .. }
         | RulesOccurrence::Explored { .. }
         | RulesOccurrence::LibraryCardRevealed { .. } => Err(ApplicabilityError),
         RulesOccurrence::LoreCountersChanged { .. }
