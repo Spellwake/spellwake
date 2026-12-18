@@ -8889,6 +8889,21 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .unwrap_or_default();
                 RulesInteger::from_usize(defenders.len())
             }
+            PlayerStatExpr::PlayersAtMostHalfStartingLife => {
+                let Some(life) = ctx.life else {
+                    return 0.into();
+                };
+                RulesInteger::from_usize(
+                    ctx.participants
+                        .iter()
+                        .filter(|&&seat| {
+                            life.get(seat)
+                                .zip(life.starting_total(seat))
+                                .is_some_and(|(cur, start)| cur.times(&2.into()) <= *start)
+                        })
+                        .count(),
+                )
+            }
             PlayerStatExpr::OpponentsBelowHalfStartingLife => {
                 let Some(life) = ctx.life else {
                     return 0.into();
@@ -9287,6 +9302,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::CrimesCommittedThisTurn(_)
             | PlayerStatExpr::LandsCanProduceColor { .. }
             | PlayerStatExpr::PlayerHasMostLife { .. }
+            | PlayerStatExpr::PlayersAtMostHalfStartingLife
             | PlayerStatExpr::OpponentsBelowHalfStartingLife
             | PlayerStatExpr::PlayersBeingAttacked(_)
             | PlayerStatExpr::OpponentsAttackedThisCombat

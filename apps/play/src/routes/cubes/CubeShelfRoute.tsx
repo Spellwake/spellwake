@@ -296,6 +296,43 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
         };
       }
 
+      if (!faceDefinitionId && cubeMeta?.faceCard) {
+        const faceResolved = await resolveDeckLines(services.api, token, [
+          {
+            line: 1,
+            section: "main",
+            quantity: "1",
+            name: cubeMeta.faceCard.name,
+            sourceText: cubeMeta.faceCard.name,
+            printingHint: cubeMeta.faceCard.setCode
+              ? {
+                  setCode: cubeMeta.faceCard.setCode,
+                  ...(cubeMeta.faceCard.collectorNumber
+                    ? { collectorNumber: cubeMeta.faceCard.collectorNumber }
+                    : {}),
+                }
+              : null,
+          },
+        ]);
+        const faceHit = faceResolved[0];
+        if (faceHit?.state === "resolved") {
+          const matchingEntry =
+            [...mergedByKey.values()].find(
+              (e) =>
+                e.definitionId === faceHit.identity.definitionId &&
+                (faceHit.identity.printingId === null ||
+                  e.printingId === faceHit.identity.printingId),
+            ) ??
+            [...mergedByKey.values()].find(
+              (e) => e.definitionId === faceHit.identity.definitionId,
+            );
+          if (matchingEntry) {
+            faceDefinitionId = matchingEntry.definitionId;
+            facePrintingId = matchingEntry.printingId;
+          }
+        }
+      }
+
       if (!faceDefinitionId) {
         const defaultFace =
           [...mergedByKey.values()].find(

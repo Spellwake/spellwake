@@ -14,7 +14,7 @@ function Membership({ short = false }: { short?: boolean }) {
   return (
     <a
       className={s.membership}
-      href="https://www.patreon.com/spellwake/membership"
+      href="https://patreon.spellwake.com/join"
       target="_blank"
       rel="noopener noreferrer"
     >

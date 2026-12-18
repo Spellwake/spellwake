@@ -20,6 +20,7 @@ impl CapturedAbilityCopy {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CastCopySource {
+    copied_source: Option<Box<crate::occurrence::SupportedAppearance>>,
     entry: StackEntry,
     mana_value: RulesInteger,
     sacrificed_creature_power: Option<RulesInteger>,
@@ -299,6 +300,7 @@ impl EffectWindow {
             let cap = self.capture_ability(original, &evaluated)?;
             let body = Some(cap.payload.body.clone());
             return Ok(CastCopySource {
+                copied_source: None,
                 mana_value: 0.into(),
                 sacrificed_permanent_mana_value: None,
                 sacrificed_creature_power: None,
@@ -422,7 +424,20 @@ impl EffectWindow {
             .as_ref()
             .and_then(|h| h.played_mana_values.get(&entry.controller()))
             .map_or_else(|| 0.into(), |s| RulesInteger::from(s.len() as i64));
+        let copied_source = match entry.kind() {
+            StackKind::CardSpell(id) => self
+                .rules_snapshot(None)?
+                .view()
+                .appearance(*id)
+                .map(Box::new),
+            StackKind::SpellCopy { .. } => match self.payloads.get(&entry.id()) {
+                Some(StackPayload::Instructions(p)) => p.copied_source.clone(),
+                _ => None,
+            },
+            _ => None,
+        };
         Ok(CastCopySource {
+            copied_source,
             mana_value: copy_mv,
             sacrificed_permanent_mana_value: payload
                 .and_then(|p| p.sacrificed_permanent_mana_value.clone()),
@@ -1007,6 +1022,7 @@ impl EffectWindow {
                 .clone_from(&source.splice_target_bodies);
             p.target_controllers.clone_from(&source.target_controllers);
             p.copied_mana_value = Some(source.mana_value.clone());
+            p.copied_source.clone_from(&source.copied_source);
             p.sacrificed_permanent_mana_value
                 .clone_from(&source.sacrificed_permanent_mana_value);
             p.sacrificed_creature_power

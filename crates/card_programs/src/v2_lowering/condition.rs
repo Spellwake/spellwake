@@ -700,6 +700,24 @@ fn lower_compare_condition(
     rhs: &v2::ValueExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    if matches!(
+        (lhs, op, rhs),
+        (
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::AnyPlayer,
+                stat: ast::PlayerStatKind::LifeTotal
+            },
+            ast::CompareOp::Le,
+            v2::ValueExpr::HalfStartingLifeTotal {
+                player: v2::PlayerRef::ThatPlayer,
+                ..
+            }
+        )
+    ) {
+        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::PlayersAtMostHalfStartingLife,
+        )));
+    }
     if let Some(rc) = try_lower_most_player_stat_compare(lhs, op, rhs, ctx)? {
         return Ok(rc);
     }
@@ -3285,6 +3303,23 @@ pub(crate) fn lower_resolution_condition(
             let obj_filter = lower_object_filter(&normalized, ctx)?;
             let mref = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(mref, obj_filter)))
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if filter.is_source
+                && filter.any_permanent
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+                ) =>
+        {
+            // A damage source can be a spell on the stack.
+            let mut damage_source = filter.clone();
+            damage_source.any_permanent = false;
+            let matcher = lower_object_filter(&damage_source, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                MatchObjectRef::TriggerSubject,
+                matcher,
+            )))
         }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
             if let Some((property, reference, negated, remaining)) =

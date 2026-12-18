@@ -485,7 +485,7 @@ impl EffectWindow {
                 card.zone() == ObjectZone::Battlefield
                     && card.tapped() == Some(false)
                     && evaluated.get(card.id()).is_some_and(|current| {
-                        current.controller == Some(actor)
+                        current.controller.is_some_and(|seat| seat == actor || (self.window.is_active(actor) && self.window.is_active(seat)))
                             && current.is_creature()
                             && !current.has_type(CardType::Battle)
                             && (!self.characteristics.current_combat_aggressive_only
@@ -537,12 +537,25 @@ impl EffectWindow {
         }
     }
 
-    pub(super) fn attack_destinations(
+    fn attackable_opponents(&self, actor: SeatId) -> Result<Vec<SeatId>, CombatError> {
+        let mut opponents = self.opponents_of(actor)?;
+        if self.emperor.is_some()
+            || self.table_variant == crate::variants::TableVariant::AlternatingTeams
+        {
+            opponents.retain(|&defender| {
+                crate::variants::circular_seat_distance(self.window.participants(), actor, defender)
+                    == Some(1)
+            });
+        }
+        Ok(opponents)
+    }
+
+    pub(crate) fn attack_destinations(
         &self,
         controller: SeatId,
         current: &EvaluatedCharacteristics,
     ) -> Result<BTreeMap<TargetRef, SeatId>, EffectError> {
-        let opponents = self.opponents_of(controller)?;
+        let opponents = self.attackable_opponents(controller)?;
         let mut defenders: BTreeMap<_, _> = opponents
             .iter()
             .map(|&player| (TargetRef::Player(player), player))
@@ -727,8 +740,12 @@ impl EffectWindow {
         player: SeatId,
         evaluated: &EvaluatedCharacteristics,
     ) -> Result<AttackersDecision, EffectError> {
-        let defenders = self.opponents_of(player)?;
-        let eligible = self.eligible_attackers(player)?;
+        let defenders = self.attackable_opponents(player)?;
+        let eligible = if defenders.is_empty() {
+            vec![]
+        } else {
+            self.eligible_attackers(player)?
+        };
         let eligible_permanents = evaluated.objects.values().filter(|view| {
             self.permanent_defender(view)
                 .is_some_and(|seat| defenders.contains(&seat))
@@ -2502,7 +2519,7 @@ impl EffectWindow {
                     return Err(CombatError::InvalidContext.into());
                 }
                 let eligible = self.eligible_attackers(attacking_player)?;
-                let defenders = self.opponents_of(attacking_player)?;
+                let defenders = self.attackable_opponents(attacking_player)?;
                 let mut seen = BTreeSet::new();
                 for declaration in &selected {
                     if !seen.insert(declaration.attacker) {

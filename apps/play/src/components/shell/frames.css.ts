@@ -1,5 +1,9 @@
 import { createVar, globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerLeft,
+} from "@spellwake/ui/tokens";
 import { glassSurface, TOUCH_TARGET, touch } from "./glass.css";
 import { headerBox, shellTokens } from "./shell.css";
 
@@ -13,40 +17,45 @@ const safe = (side: "top" | "right" | "bottom" | "left", minimum: string) =>
 
 /* Focus frame: one task, one header. ------------------------------------- */
 
-export const taskHeader = style({
-  ...glassSurface,
-  position: "relative",
-  zIndex: 2,
-  flexShrink: 0,
-  minHeight: shellTokens.headerHeight,
-  display: "flex",
-  alignItems: "center",
-  gap: "22px",
-  paddingBlock: "10px",
-  paddingInline: `${safe("left", "22px")} ${safe("right", "22px")}`,
-  borderBottom: `1px solid ${shellTokens.headerEdge}`,
-  selectors: {
-    [compact]: {
-      gap: "12px",
-      paddingTop: `calc(10px + env(safe-area-inset-top, 0px))`,
-      paddingInline: `${safe("left", "14px")} ${safe("right", "14px")}`,
+export const taskHeader = style([
+  dividerBottom,
+  {
+    ...glassSurface,
+    position: "relative",
+    zIndex: 2,
+    flexShrink: 0,
+    minHeight: shellTokens.headerHeight,
+    display: "flex",
+    alignItems: "center",
+    gap: "22px",
+    paddingBlock: "10px",
+    paddingInline: `${safe("left", "22px")} ${safe("right", "22px")}`,
+    selectors: {
+      [compact]: {
+        gap: "12px",
+        paddingTop: `calc(10px + env(safe-area-inset-top, 0px))`,
+        paddingInline: `${safe("left", "14px")} ${safe("right", "14px")}`,
+      },
     },
   },
-});
-export const taskTitleRow = style({
-  flex: 1,
-  minWidth: 0,
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  paddingLeft: "22px",
-  borderLeft: `1px solid ${shellTokens.divider}`,
-  selectors: {
-    [compact]: { paddingLeft: "12px" },
-    '&[data-no-back="true"]': { paddingLeft: 0, borderLeft: "none" },
-    [`${compact}[data-no-back="true"]`]: { paddingLeft: 0, borderLeft: "none" },
+]);
+export const taskTitleRow = style([
+  dividerLeft,
+  {
+    flex: 1,
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    paddingLeft: "22px",
+    selectors: {
+      [compact]: { paddingLeft: "12px" },
+      '&[data-no-back="true"]': { paddingLeft: 0 },
+      [`${compact}[data-no-back="true"]`]: { paddingLeft: 0 },
+      '&[data-no-back="true"]::before': { display: "none" },
+    },
   },
-});
+]);
 const titleType = {
   font: `400 ${t.type.hero}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,

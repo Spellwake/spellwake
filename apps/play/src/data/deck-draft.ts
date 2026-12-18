@@ -43,7 +43,13 @@ const row = (
 export const BUILDER_SECTIONS = ["main", "sideboard", "considering"] as const;
 export type BuilderSection = (typeof BUILDER_SECTIONS)[number];
 
-export type CardFacts = { type: string; manaValue: number | null };
+export type CardFacts = {
+  type: string;
+  manaValue: number | null;
+  colors?: readonly string[];
+};
+export type DeckGrouping = "type" | "mana" | "color" | "none";
+export type DeckSort = "name" | "mana" | "color" | "type";
 export type DeckGroup = {
   label: string;
   /** Total copies in the group. Quantities are exact, so this is a bigint. */
@@ -693,60 +699,113 @@ export function addCopyWithSpillover(params: {
   return { entries: res.entries, added: res.added };
 }
 
-const TYPE_GROUPS = [
+export const TYPE_GROUPS = [
   ["Creature", "Creatures"],
   ["Artifact", "Artifacts"],
-  ["Enchantment", "Enchantments"],
   ["Instant", "Instants"],
+  ["Enchantment", "Enchantments"],
   ["Sorcery", "Sorceries"],
   ["Planeswalker", "Planeswalkers"],
   ["Battle", "Battles"],
   ["Land", "Lands"],
 ] as const;
 const byName = new Intl.Collator("en", { sensitivity: "base" });
+const colors = new Map([
+  ["W", "White"],
+  ["U", "Blue"],
+  ["B", "Black"],
+  ["R", "Red"],
+  ["G", "Green"],
+]);
 
-/** One section's rows, grouped by card type or mana value and sorted within each group. */
+function classifyCard(facts: CardFacts | undefined) {
+  const types =
+    facts?.type.split("//")[0]?.split(" — ")[0]?.trim().split(/\s+/) ?? [];
+  const index = types.includes("Land")
+    ? TYPE_GROUPS.length - 1
+    : TYPE_GROUPS.findIndex(([type]) => types.includes(type));
+  const type = TYPE_GROUPS[index]?.[1] ?? "Other";
+  const hues = facts?.colors;
+  const color = !hues
+    ? "Unknown color"
+    : hues.length > 1
+      ? "Multicolor"
+      : (colors.get(hues[0] ?? "") ?? "Colorless");
+  return {
+    type,
+    typeOrder: index < 0 ? TYPE_GROUPS.length : index,
+    color,
+    mana: facts?.manaValue ?? Infinity,
+  };
+}
+
 export function groupSection(
   entries: readonly DeckLine[],
   section: BuilderSection,
-  options: { groupBy: "type" | "mana"; sortBy: "name" | "mana" },
+  options: {
+    groupBy: DeckGrouping;
+    sortBy: DeckSort;
+  },
   lookup: (name: string) => CardFacts | undefined,
 ): DeckGroup[] {
   const groups = new Map<string, DeckGroup & { order: number }>();
+  const info = new Map<DeckLine, ReturnType<typeof classifyCard>>();
   for (const entry of entries) {
     if (entry.section !== section) continue;
-    const facts = lookup(entry.name);
-    const types = facts?.type.split(" — ")[0]?.split(" ") ?? [];
-    const typeIndex = TYPE_GROUPS.findIndex(([type]) => types.includes(type));
-    const label =
-      options.groupBy === "mana"
-        ? facts?.manaValue == null
-          ? "Unknown mana value"
-          : `Mana value ${facts.manaValue}`
-        : (TYPE_GROUPS[typeIndex]?.[1] ?? "Other");
-    const order =
-      options.groupBy === "mana"
-        ? (facts?.manaValue ?? Infinity)
-        : typeIndex >= 0
-          ? typeIndex
-          : Infinity;
-    const group = groups.get(label) ?? { label, order, count: 0n, entries: [] };
+    const facts = classifyCard(lookup(entry.name));
+    info.set(entry, facts);
+    const { type, typeOrder, color, mana } = facts;
+    let label: string;
+    let order = 0;
+    switch (options.groupBy) {
+      case "type":
+        label = type;
+        order = typeOrder;
+        break;
+      case "mana":
+        label =
+          type === "Lands"
+            ? type
+            : Number.isFinite(mana)
+              ? `Mana value ${mana}`
+              : "Unknown mana value";
+        order = type === "Lands" ? Number.MAX_SAFE_INTEGER : mana;
+        break;
+      case "color":
+        label = color;
+        break;
+      case "none":
+        label = "All cards";
+        break;
+    }
+    const group = groups.get(label) ?? {
+      label,
+      order,
+      count: 0n,
+      entries: [],
+    };
     group.entries.push(entry);
     group.count += copiesOf(entry);
     groups.set(label, group);
   }
-  const manaOf = (entry: DeckLine): number =>
-    lookup(entry.name)?.manaValue ?? Infinity;
   return [...groups.values()]
-    .sort((a, b) => a.order - b.order)
+    .sort((a, b) => a.order - b.order || byName.compare(a.label, b.label))
     .map(({ label, count, entries: rows }) => ({
       label,
       count,
-      entries: rows.sort(
-        (a, b) =>
-          (options.sortBy === "mana" ? manaOf(a) - manaOf(b) : 0) ||
-          byName.compare(a.name, b.name),
-      ),
+      entries: rows.sort((a, b) => {
+        const left = info.get(a)!;
+        const right = info.get(b)!;
+        const diff =
+          options.sortBy === "mana"
+            ? left.mana - right.mana
+            : options.sortBy === "type"
+              ? left.typeOrder - right.typeOrder
+              : options.sortBy === "color"
+                ? byName.compare(left.color, right.color)
+                : 0;
+        return diff || byName.compare(a.name, b.name);
+      }),
     }));
 }
 

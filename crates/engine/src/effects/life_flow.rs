@@ -30,7 +30,13 @@ impl EffectWindow {
     /// CR 810.9g–h: Under shared team life totals (2HG/3HG), any restriction saying a player can't
     /// gain life, can't lose life, or their life total can't change applies to their entire team.
     fn expand_shared_life_team(&self, mut seats: BTreeSet<SeatId>) -> BTreeSet<SeatId> {
-        if self.table_variant.uses_shared_team_turns() && !self.seat_teams.is_empty() {
+        if self.table_variant.uses_shared_team_turns()
+            && !self.seat_teams.is_empty()
+            && self
+                .archenemy
+                .as_ref()
+                .is_none_or(crate::variants::ArchenemyState::shared_life)
+        {
             let expanded: Vec<SeatId> = seats
                 .iter()
                 .copied()
@@ -1054,6 +1060,7 @@ impl EffectWindow {
                     LifeAdjustment::Lose(_) => true,
                 }
         });
+        self.life.coalesce_shared_sets(adjustments);
         // CR 119.5: Setting a player's life total to a specific number means that player
         // gains or loses the necessary amount of life to end up with the new total, so
         // life-gain / life-loss replacement effects (e.g. Sulfuric Vortex, Tainted Remedy,

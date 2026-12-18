@@ -1684,6 +1684,15 @@ impl EffectWindow {
                                 .get(&(source_id, def))
                                 .copied()
                                 .unwrap_or(0)
+                        } else if let Some(StackPayload::Instructions(payload)) =
+                            cursor.and_then(|c| self.payloads.get(&c.entry))
+                            && let Some(origin) = &payload.activated_ability
+                        {
+                            self.characteristics
+                                .activated_resolutions_this_turn
+                                .get(&(source_id, origin.clone()))
+                                .copied()
+                                .unwrap_or(0)
                         } else {
                             self.characteristics
                                 .ability_resolutions_by_source_this_turn
@@ -2938,6 +2947,22 @@ impl EffectWindow {
                         Err(_) if entry.targets().targets().is_empty() => return Ok(0.into()),
                         Err(err) => return Err(err),
                     };
+                    if let TargetRef::Stack(sid) = bound.choice().target {
+                        // A counter instruction can remove the targeted creature spell
+                        // before the next instruction reads its power or toughness.
+                        let observed = cursor
+                            .or_else(|| self.resolution_cursor())
+                            .filter(|c| c.results.counter_target_entry == Some(sid))
+                            .and_then(|c| c.results.counter_target_lki.as_deref());
+                        let stats = observed
+                            .and_then(|o| o.power_toughness.as_ref())
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        return Ok(if *stat == ObjectStatKind::Power {
+                            stats.derived.power.clone()
+                        } else {
+                            stats.derived.toughness.clone()
+                        });
+                    }
                     let TargetRef::Object(id) = bound.choice().target else {
                         return Err(EffectError::InconsistentProgram);
                     };

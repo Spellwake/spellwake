@@ -159,7 +159,9 @@ impl GameState {
             .iter()
             .copied()
             .filter(|&player| {
-                if !self.execution.seat_teams().is_empty() {
+                if self.execution.table_variant().is_team_based()
+                    && !self.execution.seat_teams().is_empty()
+                {
                     !crate::variants::are_teammates(self.execution.seat_teams(), player, winner)
                 } else {
                     player != winner
@@ -344,8 +346,12 @@ impl GameState {
                 }
                 return;
             }
-            crate::variants::TableVariant::Archenemy if !self.execution.seat_teams().is_empty() => {
-                // CR 904.4b: losing one ally does not eliminate the remaining allies.
+            crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
+            | crate::variants::TableVariant::Archenemy
+                if !self.execution.seat_teams().is_empty() =>
+            {
+                // Individual losses leave the rest of the team in play.
                 let teams = self.execution.seat_teams();
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .execution
@@ -386,6 +392,8 @@ impl GameState {
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
             | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
             | crate::variants::TableVariant::Archenemy => {}
         }
         if self
@@ -506,9 +514,13 @@ impl GameState {
                     ));
                 }
             }
-            crate::variants::TableVariant::Archenemy if !self.execution.seat_teams().is_empty() => {
-                // CR 904.4b: An ally conceding leaves the remaining allies in play; if the
-                // Archenemy or the last surviving ally concedes, the opposing side wins.
+            crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
+            | crate::variants::TableVariant::Archenemy
+                if !self.execution.seat_teams().is_empty() =>
+            {
+                // CR 904.4b / open-team concession: Individual concessions leave teammates in play;
+                // the game ends once only one team remains.
                 let teams = self.execution.seat_teams();
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .execution
@@ -621,6 +633,8 @@ impl GameState {
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
             | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
             | crate::variants::TableVariant::Archenemy => {}
         }
         let [first, second] = self.execution.window().participants() else {
@@ -676,34 +690,18 @@ impl GameState {
             });
         };
         let winner = if player == *first { *second } else { *first };
-        let conclusion = GameConclusion {
-            face_down_reveals: self.terminal_face_down_reveals(),
-            outcome: GameOutcome::Winner(winner),
-            cause: GameConclusionCause::Conceded { player },
-            earlier_departures: self
-                .execution
-                .window()
-                .original_participants()
-                .iter()
-                .copied()
-                .filter(|seat| !self.execution.window().participants().contains(seat))
-                .collect(),
-        };
-        let mut next = self.clone();
-        next.basis.revision = revision;
-        next.face_down_reveals.clear();
-        next.cascade_reveals.clear();
-        next.conclusion = Some(conclusion.clone());
-        let mut facts = TransitionFacts::default();
-        facts
-            .rules_journal
-            .records
-            .push(crate::occurrence::RulesRecord::GameConcluded { conclusion });
-        Ok(NativeCandidate {
-            base: CandidateBase::Advance(self.basis.clone()),
-            next,
-            facts,
-        })
+        let earlier_departures = self
+            .execution
+            .window()
+            .original_participants()
+            .iter()
+            .copied()
+            .filter(|seat| !self.execution.window().participants().contains(seat))
+            .collect();
+        Ok(conclude_from_concession(
+            GameOutcome::Winner(winner),
+            earlier_departures,
+        ))
     }
 
     /// Classify the exact rules-engine `WinCause` for a concluded game with a winner.

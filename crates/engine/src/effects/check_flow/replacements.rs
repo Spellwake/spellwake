@@ -623,19 +623,7 @@ impl EffectWindow {
                 before: r.before,
                 after: r.after,
             }));
-        if let Some(next_discard) = self.cleanup_discard_phase()? {
-            self.check_process_mut()?.phase = next_discard;
-        } else {
-            self.cleanup_characteristics(turn.ok_or(EffectError::WrongPhase)?, append)?;
-            let process = self.check_process_mut()?;
-            process.event.pass = process
-                .event
-                .pass
-                .checked_add(1)
-                .ok_or(CheckError::IterationExhausted)?;
-            process.phase = CheckPhase::Observe;
-        }
-        Ok(())
+        self.finish_cleanup_discard(turn.ok_or(EffectError::WrongPhase)?, append)
     }
 }
 

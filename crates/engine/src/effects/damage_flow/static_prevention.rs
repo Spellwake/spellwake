@@ -600,13 +600,24 @@ impl EffectWindow {
                 } else {
                     ctx.damage_source_object
                 };
+                // When the dealer itself grants prevention, its controller
+                // and the recipient are separate participants in the event.
+                let related = match ctx.target_recipient {
+                    DamageRecipient::Player(recipient)
+                        if ctx.source_object.is_some()
+                            && ctx.source_object == ctx.damage_source_object =>
+                    {
+                        recipient
+                    }
+                    _ => ctx.damage_source_controller,
+                };
                 followups.push_back(DamageFollowup::InlineBody {
                     replacement: Box::new(
                         crate::effects::event_replacement::EventBodyReplacement {
                             source: ctx.source_object,
                             ability: ctx.ability_id,
                             controller: ctx.rule_controller,
-                            affected_player: ctx.damage_source_controller,
+                            affected_player: related,
                             optional: false,
                             body: *body,
                         },

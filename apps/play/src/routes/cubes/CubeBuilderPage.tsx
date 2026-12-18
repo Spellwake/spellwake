@@ -29,6 +29,7 @@ import type {
   DefaultSelection,
 } from "../../cosmetics/cosmetic-sources";
 import { useWholeInventory } from "../../collection/connected-inventory";
+import { usePageTitle } from "../../atoms/page-title";
 import { CardSearchPane } from "../../components/CardSearchPane";
 import type { MtgColorFilterValue } from "../../components/ColorSelector";
 import {
@@ -107,12 +108,15 @@ export type CubeCard = {
   definitionId: string;
   printingId: string | null;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   type: string;
   manaValue: number;
   colors: readonly string[];
   cost: readonly string[];
   faceUrl: string | null;
   finish?: string | null;
+  layout?: string | null;
   promoTypes?: readonly string[] | null;
   setCode?: string | null;
   collectorNumber?: string | null;
@@ -775,7 +779,14 @@ function ReadyCubeBuilder({
             ? {
                 ...fallbackCard,
                 printingId: candidate.choice.printingId,
+                flavorName: candidate.choice.flavorName ?? null,
                 faceUrl: candidate.choice.faceUrl ?? fallbackCard.faceUrl,
+                setCode: candidate.choice.setCode ?? fallbackCard.setCode ?? null,
+                collectorNumber:
+                  candidate.choice.collectorNumber ??
+                  fallbackCard.collectorNumber ??
+                  null,
+                layout: candidate.choice.layout ?? fallbackCard.layout ?? null,
                 finish: candidate.choice.finish ?? fallbackCard.finish ?? null,
                 promoTypes:
                   candidate.choice.promoTypes ??
@@ -801,7 +812,12 @@ function ReadyCubeBuilder({
       ? {
           ...card,
           printingId: chosenPrinting.printingId,
+          flavorName: chosenPrinting.flavorName ?? null,
           faceUrl: chosenPrinting.faceUrl ?? card.faceUrl,
+          setCode: chosenPrinting.setCode ?? card.setCode ?? null,
+          collectorNumber:
+            chosenPrinting.collectorNumber ?? card.collectorNumber ?? null,
+          layout: chosenPrinting.layout ?? card.layout ?? null,
           finish: chosenPrinting.finish ?? card.finish ?? null,
           promoTypes: chosenPrinting.promoTypes ?? card.promoTypes ?? null,
         }
@@ -1158,6 +1174,9 @@ function ReadyCubeBuilder({
             return {
               id: entry.id,
               name: entry.name,
+              ...(entry.card?.flavorName
+                ? { flavorName: entry.card.flavorName }
+                : {}),
               quantity: String(entry.quantity),
               removeOnDecrease: entry.quantity === 1,
               canIncrease: entry.quantity < 99,
@@ -1222,6 +1241,8 @@ function ReadyCubeBuilder({
     }
     return items;
   }, [isPlayable, mainCards, draft.rules, draft.entries]);
+
+  usePageTitle(draft.name.trim() || (cube.id === "new" ? "New Cube" : null));
 
   return (
     <BuilderShell
@@ -1460,12 +1481,14 @@ function ReadyCubeBuilder({
           inspectedCard
             ? {
                 url: resolvedPrinting?.faceUrl || inspectedCard.faceUrl || null,
+                backUrl: resolvedPrinting?.backUrl ?? null,
                 name: inspectedCard.name,
                 setCode: resolvedPrinting ? resolvedPrinting.setCode : inspectedCard.setCode ?? null,
                 collectorNumber: resolvedPrinting
                   ? resolvedPrinting.collectorNumber
                   : inspectedCard.collectorNumber ?? null,
-                layout: resolvedPrinting?.layout ?? null,
+                layout: resolvedPrinting?.layout ?? inspectedCard.layout ?? null,
+                typeLine: inspectedCard.type ?? null,
                 finish:
                   resolvedPrinting?.finish || inspectedCard.finish || "Nonfoil",
                 promoTypes:
@@ -1653,6 +1676,7 @@ function ReadyCubeBuilder({
                                       card: {
                                         ...entry.card,
                                         printingId: choice.printingId,
+                                        flavorName: choice.flavorName ?? null,
                                         faceUrl:
                                           choice.faceUrl ?? entry.card.faceUrl,
                                         finish:

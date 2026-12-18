@@ -200,6 +200,7 @@ pub enum TargetChooser {
 /// Filter applied to a targeted player slot via [`SingleTargetKind::PlayerFiltered`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerTargetFilter {
+    DeploymentTeammate,
     ExcludeTriggerController,
     /// Exclude the controller of the ability's source permanent (`Hangman`).
     ExcludeSourceController,

@@ -729,7 +729,17 @@ impl EffectWindow {
                 )?;
                 let offered: Vec<String> = avail
                     .iter()
-                    .filter_map(|&idx| labels.get(usize::from(idx)).cloned())
+                    .filter_map(|&idx| {
+                        let raw = labels.get(usize::from(idx))?;
+                        if raw == "Create tokens"
+                            && let Some(branch) = spec.option_branches.get(usize::from(idx))
+                            && let Some(refined) =
+                                self.describe_create_tokens_branch(&branch.instructions)
+                        {
+                            return Some(refined);
+                        }
+                        Some(raw.clone())
+                    })
                     .collect();
                 let cap = u8::try_from(offered.len()).unwrap_or(u8::MAX);
                 let (raw_min, raw_max) = match dynamic_count.as_deref() {
@@ -1717,5 +1727,78 @@ impl EffectWindow {
             }
         }
         Ok(defenders)
+    }
+
+    /// Derive a specific player-facing label for a modal/choice branch whose generic
+    /// lowered label is `"Create tokens"` (e.g. Tireless Provisioner's Food vs Treasure choice).
+    fn describe_create_tokens_branch(
+        &self,
+        instructions: &[crate::program::Instruction],
+    ) -> Option<String> {
+        let mut parts: Vec<String> = Vec::new();
+        for inst in instructions {
+            let crate::program::Instruction::CreateTokens { creations } = inst else {
+                continue;
+            };
+            for creation in creations {
+                let Ok(prog) = creation.definition.materialize(&self.creature_vocabulary) else {
+                    continue;
+                };
+                let raw_name = prog
+                    .names
+                    .iter()
+                    .next()
+                    .map(|n| n.as_str().to_owned())
+                    .unwrap_or_default();
+                let clean_name = raw_name
+                    .strip_suffix(" Token")
+                    .or_else(|| raw_name.strip_suffix(" token"))
+                    .unwrap_or(&raw_name)
+                    .trim();
+                if clean_name.is_empty() {
+                    continue;
+                }
+                let pt = prog.permanent().and_then(|perm| {
+                    let pt = perm.printed_pt.as_ref()?;
+                    match (&pt.power, &pt.toughness) {
+                        (
+                            crate::characteristics::PrintedStat::Number(p),
+                            crate::characteristics::PrintedStat::Number(t),
+                        ) => Some(format!(
+                            "{}/{} ",
+                            String::from(p.clone()),
+                            String::from(t.clone())
+                        )),
+                        _ => None,
+                    }
+                });
+                let desc = match pt {
+                    Some(pt) => format!("{pt}{clean_name}"),
+                    None => clean_name.to_owned(),
+                };
+                let qty = match &creation.amount {
+                    crate::program::ValueExpr::Literal(n) => n.to_usize(),
+                    _ => None,
+                };
+                let phrase = match qty {
+                    Some(1) | None => {
+                        let first = desc.chars().next().unwrap_or('t').to_ascii_lowercase();
+                        let article = if matches!(first, 'a' | 'e' | 'i' | 'o' | 'u') {
+                            "an"
+                        } else {
+                            "a"
+                        };
+                        format!("{article} {desc} token")
+                    }
+                    Some(n) => format!("{n} {desc} tokens"),
+                };
+                parts.push(phrase);
+            }
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(format!("Create {}", parts.join(" and ")))
+        }
     }
 }

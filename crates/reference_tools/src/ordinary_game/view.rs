@@ -667,6 +667,7 @@ pub(super) fn input(
             }
             GameCommand::Foretell { .. }
             | GameCommand::Suspend { .. }
+            | GameCommand::RollPlanarDie
             | GameCommand::DiscardSpecialAction { .. }
             | GameCommand::Plot { .. }
             | GameCommand::CastWithResources { .. } => {
@@ -1255,7 +1256,8 @@ fn decision(
                     count: *count,
                     exact_hand: refs(hand)?,
                 },
-                OpeningDecision::PregameBattlefield { .. }
+                OpeningDecision::Companion { .. }
+                | OpeningDecision::PregameBattlefield { .. }
                 | OpeningDecision::PregameExile { .. } => {
                     return Err("historical scope excludes pregame battlefield choices".into());
                 }

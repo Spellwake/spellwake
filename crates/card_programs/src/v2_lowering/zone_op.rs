@@ -5580,6 +5580,7 @@ fn search_dest_zone_kind(dest: SearchDestination) -> Option<v2::ZoneKind> {
         SearchDestination::Exile { .. } => Some(v2::ZoneKind::Exile),
         SearchDestination::LibraryTop => Some(v2::ZoneKind::Library),
         SearchDestination::SplitBattlefieldTappedAndHand
+        | SearchDestination::BattlefieldIfNamed(_)
         | SearchDestination::HandOrBattlefieldIfCreatureDied
         | SearchDestination::SplitHandAndGraveyard
         | SearchDestination::BindOnly => None,

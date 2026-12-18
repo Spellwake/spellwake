@@ -33,6 +33,7 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CheckProcess {
+    cleanup_seat: Option<SeatId>,
     boundary: CheckBoundary,
     event: CheckEventId,
     performed: bool,
@@ -153,6 +154,7 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.pending_work = Some(PendingWork::Checks(CheckProcess {
+            cleanup_seat: None,
             boundary: CheckBoundary::Priority,
             event: CheckEventId {
                 started_revision: revision,
@@ -174,7 +176,7 @@ impl EffectWindow {
         if self.pending_work.is_some() {
             return Err(EffectError::WrongPhase);
         }
-        let discard = self.cleanup_discard_phase()?;
+        let (cleanup_seat, discard) = self.cleanup_discard_phase(None)?;
         let mut next = self.clone();
         next.revision = revision;
         let mut append = RulesJournal::default();
@@ -187,7 +189,7 @@ impl EffectWindow {
         };
         next.pending_work = Some(PendingWork::Checks(CheckProcess {
             boundary,
-            // Slot zero belongs only to cleanup discard, even when none occurs.
+            cleanup_seat,
             event: CheckEventId {
                 started_revision: revision,
                 pass: u64::from(phase == CheckPhase::Observe),
@@ -415,6 +417,17 @@ impl EffectWindow {
         let max_hand_size = usize::try_from(adjusted).unwrap_or(0);
         Ok(Some(max_hand_size))
     }
+    fn cleanup_seat(&self) -> SeatId {
+        match &self.pending_work {
+            Some(PendingWork::Checks(process)) => match &process.phase {
+                CheckPhase::Discard { player, .. }
+                | CheckPhase::DiscardSelection { player, .. }
+                | CheckPhase::CleanupMoves { player, .. } => *player,
+                _ => process.cleanup_seat.unwrap_or(self.window.active_player()),
+            },
+            _ => self.window.active_player(),
+        }
+    }
     fn cleanup_hand_for(&self, player: SeatId) -> Vec<ObjectId> {
         self.window
             .cards()
@@ -423,8 +436,21 @@ impl EffectWindow {
             .map(GameObject::id)
             .collect()
     }
-    fn cleanup_discard_phase(&self) -> Result<Option<CheckPhase>, EffectError> {
-        for player in self.active_team_seats() {
+    // Each active player discards from their own hand. Keep the chooser
+    // stable across replacement choices and expire turn effects only once.
+    fn cleanup_discard_phase(
+        &self,
+        after: Option<SeatId>,
+    ) -> Result<(Option<SeatId>, Option<CheckPhase>), EffectError> {
+        let mut ready = after.is_none();
+        for &player in self.window.participants() {
+            if !ready {
+                ready = after == Some(player);
+                continue;
+            }
+            if !(self.window.is_active(player) || self.window.is_active_seat(player)) {
+                continue;
+            }
             let domain = self.cleanup_hand_for(player);
             let required = self.cleanup_discard_count_for(player, domain.len())?;
             if required == 0 {
@@ -443,9 +469,32 @@ impl EffectWindow {
                     required,
                 }
             };
-            return Ok(Some(phase));
+            return Ok((Some(player), Some(phase)));
         }
-        Ok(None)
+        Ok((None, None))
+    }
+    fn finish_cleanup_discard(
+        &mut self,
+        turn: &TurnScheduler,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        let (seat, phase) = self.cleanup_discard_phase(Some(self.cleanup_seat()))?;
+        if let Some(phase) = phase {
+            let process = self.check_process_mut()?;
+            process.cleanup_seat = seat;
+            process.phase = phase;
+        } else {
+            self.cleanup_characteristics(turn, append)?;
+            let process = self.check_process_mut()?;
+            process.cleanup_seat = None;
+            process.event.pass = process
+                .event
+                .pass
+                .checked_add(1)
+                .ok_or(CheckError::IterationExhausted)?;
+            process.phase = CheckPhase::Observe;
+        }
+        Ok(())
     }
     fn check_process(&self) -> Result<&CheckProcess, EffectError> {
         match &self.pending_work {
@@ -730,21 +779,7 @@ impl EffectWindow {
                         after: change.after,
                     });
                 }
-                if let Some(next_discard) = next.cleanup_discard_phase()? {
-                    next.check_process_mut()?.phase = next_discard;
-                } else {
-                    next.cleanup_characteristics(
-                        turn.ok_or(EffectError::WrongPhase)?,
-                        &mut append,
-                    )?;
-                    let process = next.check_process_mut()?;
-                    process.event.pass = process
-                        .event
-                        .pass
-                        .checked_add(1)
-                        .ok_or(CheckError::IterationExhausted)?;
-                    process.phase = CheckPhase::Observe;
-                }
+                next.finish_cleanup_discard(turn.ok_or(EffectError::WrongPhase)?, &mut append)?;
             }
             CheckChoice::BattleProtector { battle, protector } => {
                 let CheckPhase::Actions(actions) = &mut next.check_process_mut()?.phase else {
@@ -1792,7 +1827,10 @@ impl EffectWindow {
                 return Ok(false);
             }
         }
-        if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
+        if !body.targets_must_differ_in_controller
+            && !body.targets_must_share_card_type
+            && !body.targets_must_not_share_creature_type
+        {
             return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;
@@ -1850,9 +1888,8 @@ impl EffectWindow {
             (Vec::new(), None)
         } else if let BodyTarget::MultiTarget(multi_spec) = &body.target {
             let evaluated = self.evaluated_characteristics()?;
-            let protection = source
-                .map(|s| self.waiting_protection_source(s, &evaluated))
-                .unwrap_or_default();
+            let protection =
+                self.waiting_protection_source(source, placement.controller, &evaluated);
             let waiting_causes = self
                 .triggers
                 .waiting()
@@ -2036,9 +2073,8 @@ impl EffectWindow {
                 .pending_trigger_placement()?
                 .ok_or(EffectError::InconsistentProgram)?;
             let evaluated = self.evaluated_characteristics()?;
-            let protection = source
-                .map(|s| self.waiting_protection_source(s, &evaluated))
-                .unwrap_or_default();
+            let protection =
+                self.waiting_protection_source(source, placement.controller, &evaluated);
             let waiting_causes = self
                 .triggers
                 .waiting()
@@ -2137,9 +2173,8 @@ impl EffectWindow {
             let bound_body =
                 self.bound_trigger_fixed_clause_body(body, frame.instance(), source)?;
             let evaluated = self.evaluated_characteristics()?;
-            let protection_source = source
-                .map(|s| self.waiting_protection_source(s, &evaluated))
-                .unwrap_or_default();
+            let protection_source =
+                self.waiting_protection_source(source, frame.chooser(), &evaluated);
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
@@ -2358,10 +2393,7 @@ impl EffectWindow {
         };
         let evaluated = self.evaluated_characteristics()?;
         let empty_kicker_counts = BTreeMap::new();
-        let protection = source
-            .map(|s| self.waiting_protection_source(s, &evaluated))
-            .unwrap_or_default()
-            .with_ability_controller(frame.chooser());
+        let protection = self.waiting_protection_source(source, frame.chooser(), &evaluated);
         let multi_ctx = super::modes::ModalMultiTargetContext {
             actor: frame.chooser(),
             source_ctx: TargetSourceContext {
@@ -2976,7 +3008,11 @@ impl EffectWindow {
             .is_some()
         } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
             let evaluated = self.evaluated_characteristics()?;
-            let protection = self.waiting_protection_source(&waiting.source, &evaluated);
+            let protection = self.waiting_protection_source(
+                Some(&waiting.source),
+                placement.controller,
+                &evaluated,
+            );
             let source_ctx = TargetSourceContext {
                 id: Some(waiting.source.object.id()),
                 names: Some(&waiting.source.current_names),
@@ -4122,6 +4158,30 @@ impl EffectWindow {
                             occurrences.push(RulesOccurrence::PlayerLost { player, reasons });
                         }
                     }
+                    // A surviving Usurper can take the crown once. Apply this after
+                    // normal prevention/replacement and before publishing any loss.
+                    if let Some(state) = self.kingdoms.as_mut()
+                        && let Some(usurper) = state.pending_usurper.take()
+                        && let Some(king) = state.king_seat()
+                        && surviving_losses.contains(&king)
+                        && !self.failed_draws.contains(&king)
+                        && !surviving_losses.contains(&usurper)
+                        && self.window.participants().contains(&usurper)
+                    {
+                        state
+                            .record_elimination(king, Some(usurper), &mut surviving_losses)
+                            .map_err(|_| EffectError::InconsistentProgram)?;
+                        occurrences.retain(|event| !matches!(event, RulesOccurrence::PlayerLost { player, .. } if *player == king));
+                        if self.life.get(king).is_some_and(|life| *life <= 0.into()) {
+                            self.life.restore_total(king, 1.into());
+                        }
+                        if self.poison.get(&king).is_some_and(|n| {
+                            *n >= self.table_variant.poison_loss_threshold().into()
+                        }) {
+                            self.poison.remove(&king);
+                        }
+                        self.clear_lethal_commander_damage(king);
+                    }
                     self.state_based_losses.extend(surviving_losses);
                     self.failed_draws.clear();
                     self.deathtouch_damage.clear();
@@ -4276,6 +4336,9 @@ impl EffectWindow {
         append: RulesJournal,
     ) -> Result<RuleProgress, EffectError> {
         let waiting_triggers = self.triggers.waiting_count() != 0;
+        if let Some(state) = self.kingdoms.as_mut() {
+            state.pending_usurper = None;
+        }
         self.prune_payloads();
         self.pending_work = None;
         if boundary == CheckBoundary::Priority && self.state_based_losses.is_empty() {

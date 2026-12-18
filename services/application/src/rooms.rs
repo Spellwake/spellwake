@@ -2,10 +2,8 @@
 pub mod configuration;
 pub mod invitations;
 pub mod reads;
-use crate::{amount::Amount, commands::CommandAck, decks::PlayMode};
+use crate::{amount::Amount, decks::PlayMode};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// Visibility is independent of gameplay qualification.
@@ -110,69 +108,6 @@ impl RoomCommand {
             Ok(())
         } else {
             Err("invalid room intent")
-        }
-    }
-    pub(crate) fn valid_ack(&self, ack: &CommandAck) -> bool {
-        !ack.resource_id.is_nil()
-            && match self {
-                Self::Create(_) => true,
-                Self::SelectDeck(c) => ack.resource_id == c.room_id,
-                Self::Leave(c) => ack.resource_id == c.room_id,
-            }
-    }
-    pub(crate) fn failure(&self, errors: &BTreeMap<String, String>) -> bool {
-        if errors.len() != 1 {
-            return false;
-        }
-        let value = errors.iter().next().map(|(k, v)| (k.as_str(), v.as_str()));
-        matches!(value, Some(("account", "unavailable")))
-            || match self {
-                Self::Create(_) => matches!(
-                    value,
-                    Some(
-                        ("configuration", "invalid")
-                            | ("format", "unavailable")
-                            | ("profile", "unavailable")
-                    )
-                ),
-                Self::SelectDeck(_) => matches!(
-                    value,
-                    Some(
-                        ("room", "unavailable")
-                            | ("revision", "conflict")
-                            | ("deck", "unavailable")
-                    )
-                ),
-                Self::Leave(_) => matches!(
-                    value,
-                    Some(
-                        ("room", "unavailable")
-                            | ("revision", "conflict")
-                            | ("queue", "unavailable" | "already reserved")
-                    )
-                ),
-            }
-    }
-    pub(crate) fn rpc(&self, subject: Uuid, session: Uuid, lookup: bool) -> (&'static str, Value) {
-        if lookup {
-            return (
-                "read_room_command",
-                json!({"p_subject":subject,"p_session":session,"p_input":self}),
-            );
-        }
-        match self {
-            Self::Create(c) => (
-                "create_room_command",
-                json!({"p_subject":subject,"p_session":session,"p_request":c.request_id,"p_format":c.format_id,"p_profile":c.profile_id,"p_mode":c.mode,"p_competitive":c.competitive,"p_visibility":c.visibility}),
-            ),
-            Self::SelectDeck(c) => (
-                "select_room_deck_command",
-                json!({"p_subject":subject,"p_session":session,"p_request":c.request_id,"p_room":c.room_id,"p_expected":c.expected_revision,"p_revision":c.deck_revision_id}),
-            ),
-            Self::Leave(c) => (
-                "leave_room_command",
-                json!({"p_subject":subject,"p_session":session,"p_request":c.request_id,"p_room":c.room_id,"p_expected":c.expected_revision}),
-            ),
         }
     }
 }

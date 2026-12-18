@@ -52,6 +52,7 @@ export const printingSummarySchema = z.strictObject({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,16}$/)
     .nullable(),
+  flavorName: label(256).nullable().optional(),
   promoTypes: z.array(z.string().min(1).max(64)).nullable().optional(),
   frameEffects: z.array(z.string().min(1).max(64)).nullable().optional(),
   borderColor: z.string().min(1).max(32).nullable().optional(),

@@ -6,6 +6,7 @@
  * 1062x1482 layer assets, precision alpha masks, and calibrated text/art geometry.
  */
 
+import { loyaltyPath } from "./card-icons";
 import { MEASURED_FRAME_GEOMETRY } from "./card-frame-geometry.generated";
 import {
   CARD_HEIGHT,
@@ -1626,7 +1627,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       layers.push({ kind: "image", asset: `${folder}/${left}.webp` });
     }
     for (const band of pwBands) {
-      if (!band.badge) continue;
+      if (!band.badge || loyaltyPath(band.badge)) continue;
       const kind = band.badge.startsWith("+") ? "plus" : band.badge.startsWith("−") ? "minus" : "zero";
       layers.push({
         kind: "image",

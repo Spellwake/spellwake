@@ -15,9 +15,7 @@ pub(super) fn player_matches(
     view: &RulesView<'_>,
 ) -> bool {
     view.window.participants().contains(&player)
-        && view
-            .characteristics
-            .seats_within_roi(view.window.participants(), controller, player)
+        && view.seats_within_roi(controller, player)
         && match relation {
             PlayerRelation::Controller => player == controller,
             PlayerRelation::Opponent => {
@@ -1322,14 +1320,9 @@ pub(super) fn matches_evaluated_permanent(
                     player_matches(PlayerRelation::Opponent, controller, seat, after)
                 })
             }
-            crate::program::ControllerFilter::NotYou => candidate.controller.is_some_and(|seat| {
-                seat != controller
-                    && after.characteristics.seats_within_roi(
-                        after.window.participants(),
-                        controller,
-                        seat,
-                    )
-            }),
+            crate::program::ControllerFilter::NotYou => candidate
+                .controller
+                .is_some_and(|seat| seat != controller && after.seats_within_roi(controller, seat)),
             crate::program::ControllerFilter::OwnerYou => candidate.owner == controller,
             crate::program::ControllerFilter::OwnerOpponent => {
                 player_matches(PlayerRelation::Opponent, controller, candidate.owner, after)
@@ -2966,6 +2959,8 @@ fn match_single_trigger_event(
                     | EventCause::TurnFaceUp { actor: seat, .. }
                     | EventCause::Foretell { actor: seat, .. }
                     | EventCause::Suspend { actor: seat, .. }
+                    | EventCause::EncounterEnded { actor: seat }
+                    | EventCause::RollPlanarDie { actor: seat }
                     | EventCause::DiscardSpecialAction { actor: seat, .. }
                     | EventCause::Plot { actor: seat, .. } => *seat,
                     EventCause::ManaAbilityCost { source: src_id, .. }
@@ -7668,11 +7663,16 @@ fn match_single_trigger_event(
                     });
                 }
             }
-            StatusTriggerKind::Explored => {
+            StatusTriggerKind::Explored | StatusTriggerKind::ExploredCard { .. } => {
                 if let RulesOccurrence::Explored {
                     source: exp_src,
                     controller: exp_ctrl,
+                    revealed_land,
                 } = value
+                    && match kind {
+                        StatusTriggerKind::ExploredCard { land } => *revealed_land == Some(*land),
+                        _ => true,
+                    }
                     && after.evaluated.get(exp_src.id()).is_some_and(|v| {
                         matches_evaluated_permanent(*subject, source, controller, v, after)
                     })
@@ -8378,8 +8378,20 @@ fn match_single_trigger_event(
                         });
                     }
                 }
+                PlayerTriggerAction::Discovered => {
+                    if let RulesOccurrence::Discovered { player, value } = value
+                        && player_matches(*relation, controller, *player, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*player),
+                            related: TriggerRelated::ActionAmount(value.clone()),
+                        });
+                    }
+                }
                 PlayerTriggerAction::Explored => {
                     if let RulesOccurrence::Explored {
+                        revealed_land: _,
                         source: exp_src,
                         controller: actor,
                     } = value
@@ -8823,7 +8835,6 @@ fn match_single_trigger_event(
                 | PlayerTriggerAction::RingTemptsYou
                 | PlayerTriggerAction::Expend(_)
                 | PlayerTriggerAction::Populated
-                | PlayerTriggerAction::Discovered
                 | PlayerTriggerAction::Ventured
                 | PlayerTriggerAction::CompletedDungeon
                 | PlayerTriggerAction::ManifestedDread
@@ -8854,7 +8865,11 @@ fn match_single_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(*actor),
-                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                            related: if *seen == PlayerTriggerAction::ScryToBottom {
+                                TriggerRelated::ActionAmount(1.into())
+                            } else {
+                                TriggerRelated::StateTriggerSource(source.object.id())
+                            },
                         });
                     }
                 }
@@ -8932,13 +8947,19 @@ fn match_single_trigger_event(
             if let RulesOccurrence::StepBegan { position, active } = value
                 && position.step == *step
             {
-                let active_seats: Vec<SeatId> = if after.characteristics.uses_shared_team_turns {
+                let active_seats: Vec<SeatId> = if after.characteristics.uses_shared_team_turns
+                    || after.window.allies.contains(active)
+                {
                     let mut team: Vec<SeatId> = after
                         .window
                         .participants()
                         .iter()
                         .copied()
-                        .filter(|seat| after.characteristics.is_active_seat(*active, *seat))
+                        .filter(|seat| {
+                            after.characteristics.is_active_seat(*active, *seat)
+                                || (after.window.allies.contains(active)
+                                    && after.window.allies.contains(seat))
+                        })
                         .collect();
                     if team.is_empty() {
                         team.push(*active);

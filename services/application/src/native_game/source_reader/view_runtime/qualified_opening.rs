@@ -215,7 +215,13 @@ fn open_qualified_with_material(
     }
     let shuffles = 1 + spellwake_engine::opening::HAND_SIZE + usize::from(meta.seats.len() > 2);
     let required = (shuffle_steps * shuffles).min(8192).max(shuffle_steps);
-    let entropy = opening_entropy(game, context, seeds, required, largest)?;
+    let entropy = opening_entropy(
+        game,
+        context,
+        seeds,
+        required + meta.variant_entropy_words(),
+        meta.entropy_bound(largest),
+    )?;
     let root =
         runtime
             .programs

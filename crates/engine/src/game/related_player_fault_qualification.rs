@@ -27,7 +27,7 @@ impl GameState {
             .execution
             .qualification_with_related_player_cause_fault(fault)?;
         let next = Self {
-            execution: Box::new(execution),
+            execution: SealedExecution::from_window(execution),
             ..self.clone()
         };
         // All private root fields other than the separately checked executor are exact.

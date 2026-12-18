@@ -914,6 +914,11 @@ impl EffectWindow {
                 return false;
             }
             return match filter {
+                PlayerTargetFilter::DeploymentTeammate => {
+                    self.emperor.as_ref().is_some_and(|emp| {
+                        emp.can_deploy_creature(self.window.participants(), actor, seat)
+                    })
+                }
                 PlayerTargetFilter::ExcludeTriggerController => seat != actor,
                 PlayerTargetFilter::OpponentsOnly => {
                     !crate::variants::are_teammates(&self.seat_teams, actor, seat)

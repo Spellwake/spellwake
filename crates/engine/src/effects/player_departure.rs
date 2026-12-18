@@ -123,6 +123,9 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        if let Some(kingdoms) = self.kingdoms.as_mut() {
+            kingdoms.reveal_departures(players);
+        }
         let before = self.rules_snapshot(turn)?;
         let departed_permanents = self
             .window
@@ -145,7 +148,8 @@ impl EffectWindow {
             })
             .cloned()
             .collect::<Vec<_>>();
-        self.window.remove_departed_owners(players)?;
+        self.window
+            .remove_departed_owners(players, self.planechase.as_ref())?;
         let spell_control = self.window.end_departed_spell_control(players)?;
         self.characteristics
             .emblems

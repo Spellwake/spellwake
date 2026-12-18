@@ -29,8 +29,12 @@ import { useOpeningLoad } from "./use-opening-load";
 import * as s from "./opening.css";
 import * as progress from "./match-progress.css";
 
-function seatName(seat: TableOpening["seats"][number]) {
+function seatName(
+  seat: TableOpening["seats"][number],
+  seatNames?: ReadonlyMap<string, string>,
+) {
   return (
+    seatNames?.get(seat.seatId) ??
     seat.name ??
     (seat.aiTier ? formatBotName(seat.seatId, seat.aiTier) : "Player")
   );
@@ -54,12 +58,14 @@ function RollPanel({ children, label }: { children: ReactNode; label?: string })
 
 function OpeningChoice({
   badges,
+  seatNames,
   opening,
   seats,
   refresh,
   onDecided,
 }: {
   badges: ReadonlyMap<string, SeatBadgeDisplay> | undefined;
+  seatNames?: ReadonlyMap<string, string> | undefined;
   opening: TableOpening;
   seats: readonly RolledSeat[];
   onDecided: (seatId: string) => void;
@@ -123,13 +129,13 @@ function OpeningChoice({
       <div className={s.rollFocus}>
         <h2 className={s.title} role="status">
           {first
-            ? `${seatName(first)} plays first`
+            ? `${seatName(first, seatNames)} plays first`
             : canChoose
               ? "Who plays first?"
               : !refresh
                 ? "Starting game"
                 : chooser
-                ? `${seatName(chooser)} chooses who plays first`
+                ? `${seatName(chooser, seatNames)} chooses who plays first`
                 : "Opening roll"}
         </h2>
         {!opening.fromPreviousGame && (
@@ -141,7 +147,7 @@ function OpeningChoice({
                 data-winner={seat.seatId === opening.chooserSeatId}
               >
                 {avatar(seat, 36)}
-                {seatName(seat)} · {faces.join(" → ")}
+                {seatName(seat, seatNames)} · {faces.join(" → ")}
               </span>
             ))}
           </div>
@@ -154,7 +160,7 @@ function OpeningChoice({
               return (
                 <ActionButton
                   key={seat.seatId}
-                  title={seats.length > 2 ? seatName(seat) : undefined}
+                  title={seats.length > 2 ? seatName(seat, seatNames) : undefined}
                   className={self ? progress.next : progress.other}
                   icon={seats.length > 2 ? avatar(seat, 36) : undefined}
                   pending={pending === seat.seatId}
@@ -168,7 +174,7 @@ function OpeningChoice({
                       "Draw first"
                     )
                   ) : (
-                    <span className={s.choiceName}>{seatName(seat)}</span>
+                    <span className={s.choiceName}>{seatName(seat, seatNames)}</span>
                   )}
                 </ActionButton>
               );
@@ -272,6 +278,7 @@ function RollPrompt({ scene, anchor, onThrow }: {
 /** Keep one renderer through preparation, the roll, admission and opening hand. */
 export function OpeningTable({
   room,
+  seatNames,
   seatBadges: badges,
   opening,
   viewerSeatId,
@@ -282,6 +289,7 @@ export function OpeningTable({
   children,
 }: {
   room: TableRoom;
+  seatNames?: ReadonlyMap<string, string> | undefined;
   seatBadges?: ReadonlyMap<string, SeatBadgeDisplay> | undefined;
   opening: TableOpening;
   viewerSeatId?: string | undefined;
@@ -495,6 +503,7 @@ export function OpeningTable({
         opening={opening}
         title={title}
         structure={structure}
+        {...(seatNames ? { seatNames } : {})}
         seatBadges={badges}
         viewerSeatId={localSeat ?? opening.seats[viewerIndex]?.seatId}
         viewerProgress={load.progress}
@@ -526,11 +535,19 @@ export function OpeningTable({
                 <OpeningChoice
                   key="choice"
                   badges={badges}
+                  seatNames={seatNames}
                   opening={opening}
                   seats={seats}
                   refresh={refresh}
                   onDecided={setDecided}
                 />
+              )}
+              {settled && Boolean(firstSeatId) && !live && (
+                <RollPanel key="starting" label="Starting game">
+                  <span className={s.throwHint} role="status">
+                    Starting game…
+                  </span>
+                </RollPanel>
               )}
             </AnimatePresence>
           </MotionConfig>

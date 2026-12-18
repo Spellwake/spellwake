@@ -1041,6 +1041,17 @@ impl EffectWindow {
                 opt += max.saturating_sub(min);
             }
         }
+        let first_types = body.instructions.iter().find_map(|op| match op {
+            Instruction::FixedTargetClause(c) => match &c.target {
+                BodyTarget::Object {
+                    filter: crate::program::ObjectFilter::Clause(f),
+                    ..
+                } => Some(f.any_types),
+                _ => None,
+            },
+            _ => None,
+        });
+        let choices_original = choices;
         let mut choices = choices.iter();
         let mut instructions = Vec::new();
         let mut segments = Vec::new();
@@ -1060,6 +1071,31 @@ impl EffectWindow {
                 {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
                     *filter = filter.bind_first_target_controller(seat);
+                }
+                if bound_clause.shares_first_target_type()
+                    && let Some(&TargetRef::Object(first)) = choices_original.first()
+                    && let Some(TargetRef::Object(candidate)) = choices.as_slice().first()
+                    && !targets.is_empty()
+                {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let first_object = evaluated.get(first).ok_or(EffectError::IllegalTarget)?;
+                    let mask = first_object
+                        .current_types
+                        .iter()
+                        .filter(|&&kind| {
+                            first_types.is_none_or(|allowed| {
+                                allowed == crate::program::CardTypeMask::EMPTY
+                                    || allowed.contains(kind)
+                            })
+                        })
+                        .fold(crate::program::CardTypeMask::EMPTY, |m, &kind| {
+                            m.union(crate::program::CardTypeMask::from_card_type(kind))
+                        });
+                    if bound_clause.bind_shared_target_types(mask)
+                        && (first == *candidate || mask == crate::program::CardTypeMask::EMPTY)
+                    {
+                        return Err(EffectError::IllegalTarget);
+                    }
                 }
                 let (min, max) = clause_bounds(clause);
                 let mut chosen_targets = Vec::with_capacity(max.min(8));

@@ -2,6 +2,7 @@ import { style, globalStyle } from "@vanilla-extract/css";
 import * as opening from "./opening.css";
 import * as stage from "./decision-stage.css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
 const phone = "(max-width:660px) and (orientation:portrait)";
 const line = `1PX solid ${t.glass.border}`;
 const blue = t.status.infoInk;
@@ -24,6 +25,73 @@ export const zone = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   "@media": { [phone]: { minHeight: "min(210PX,34dvh)" } },
+});
+export const stackZone = style({
+  flex: 1,
+  minWidth: 0,
+  minHeight: 0,
+  padding: "0 20PX 20PX",
+  borderRadius: t.radius.lg,
+  border: `1PX solid ${glassEdge}`,
+  ...navigationGlass,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "flex-start",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+});
+export const stackHeader = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  width: "100%",
+  padding: "14PX 4PX 4PX",
+  gap: "6PX",
+  boxSizing: "border-box",
+});
+export const stackImprint = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12PX",
+  width: "100%",
+  paddingLeft: "0.24em",
+  boxSizing: "border-box",
+  font: `600 ${t.type.lg}/1 ${t.font.display}`,
+  letterSpacing: "0.24em",
+  textTransform: "uppercase",
+  color: t.ink.muted,
+  "::before": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
+  "::after": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
+  /* token-allow: subtle debossed letterpress imprint */
+  textShadow:
+    "0 -1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06)",
+});
+export const stackOrderSub = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7PX",
+  paddingLeft: "0.18em",
+  font: `600 ${t.type.xs}/1 ${t.font.display}`,
+  letterSpacing: "0.18em",
+  textTransform: "uppercase",
+  color: t.ink.muted,
+  opacity: 0.86,
+  /* token-allow: subtle debossed letterpress imprint matching stack label */
+  textShadow:
+    "0 -1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06)",
+});
+export const stackOrderIcon = style({
+  width: "11PX",
+  height: "11PX",
+  flexShrink: 0,
+  color: t.ink.gold,
+  opacity: 0.78,
+  transform: "translateY(-0.5PX)",
+  /* token-allow: subtle debossed imprint matching engraved stack label */
+  filter: "drop-shadow(0 -1px 1px rgba(0, 0, 0, 0.8))",
 });
 export const handZone = style({
   width: "100%",
@@ -80,6 +148,7 @@ export const cards = style({
   flexWrap: "wrap",
   boxSizing: "border-box",
 });
+globalStyle(`${stackZone} > ${cards}`, { marginBlock: "auto" });
 export const controls = style({
   display: "flex",
   flexWrap: "wrap",
@@ -114,6 +183,11 @@ export const piece = style({
       border: 0,
       padding: 0,
       background: "transparent",
+    },
+    "&[data-trigger-card=true]": {
+      width: "min(27dvh,30vw)",
+      outline: `2PX solid ${t.glass.border}`,
+      boxShadow: t.shadow.modal,
     },
     "&[aria-pressed=true]": {
       outline: `3PX solid ${t.ink.goldBright}`,

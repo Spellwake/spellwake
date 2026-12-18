@@ -81,7 +81,9 @@ pub struct ExileCastOffer {
     pub target_slots: Option<Vec<crate::targets::TargetSlotDomain>>,
     /// Mode choices, when this is a modal impulse cast.
     pub modes: Option<ExileCastModes>,
-    /// Whether the printed mana cost requires an announced X.
+    /// Number of mana symbols paid per X. Other costs can also require announcing X.
+    pub x_mana_symbols: u8,
+    /// Whether this offer accepts an announced X.
     pub allows_x: bool,
     /// The current represented face offers an alternative cost.
     pub allows_alternative: bool,
@@ -89,6 +91,8 @@ pub struct ExileCastOffer {
     pub alternative_targetless: bool,
     /// Printed alternative mana price, before reductions, when targetless.
     pub alternative_price: Option<ManaCost>,
+    /// X multiplier of the offered overload price, independent of the base spell.
+    pub alternative_x_mana_symbols: u8,
     /// None for a spell without targets. A targeted spell offers only legal current choices.
     pub targets: Option<Vec<TargetRef>>,
 }
@@ -809,11 +813,13 @@ impl EffectWindow {
                 return Ok(None);
             }
         }
-        let alternative_targetless = ability == ExileCastAbility::Impulse
-            && matches!(
-                program.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Overload { .. })
-            );
+        let overload = match &program.conditional_cost {
+            Some(crate::program::ConditionalCastCost::Overload {
+                mana, x_symbols, ..
+            }) if ability == ExileCastAbility::Impulse => Some((mana, *x_symbols)),
+            _ => None,
+        };
+        let alternative_targetless = overload.is_some();
         let target = match &program.kind {
             ProgramKind::Spell(spell) => spell.body.target.clone(),
             ProgramKind::Permanent(p) => match p.attachment {
@@ -881,6 +887,12 @@ impl EffectWindow {
             }
             Some(options)
         };
+        let x_mana_symbols = match ability {
+            ExileCastAbility::Miracle => program.miracle.as_ref().map_or(0, |p| p.x_symbols),
+            ExileCastAbility::Madness => program.madness.as_ref().map_or(0, |p| p.x_symbols),
+            ExileCastAbility::Impulse => program.x_mana_symbols,
+            _ => 0,
+        };
         Ok(Some(ExileCastOffer {
             normal_available: true,
             adventure: None,
@@ -905,20 +917,16 @@ impl EffectWindow {
                 Vec::new()
             },
             normal_price,
-            allows_x: (ability == ExileCastAbility::Miracle
-                && program
-                    .miracle
-                    .as_ref()
-                    .is_some_and(|price| price.x_symbols != 0))
+            x_mana_symbols,
+            allows_x: x_mana_symbols != 0
+                || overload.is_some_and(|(_, count)| count != 0)
                 || (ability == ExileCastAbility::Madness
                     && program.madness.as_ref().is_some_and(|price| {
-                        price.x_symbols != 0
-                            || price
-                                .extra_costs
-                                .iter()
-                                .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                        price
+                            .extra_costs
+                            .iter()
+                            .any(crate::activated::ExtraActivationCost::uses_chosen_x)
                     }))
-                || (ability == ExileCastAbility::Impulse && program.x_mana_symbols != 0)
                 || program.x_mana_symbols == 0
                     && (program
                         .additional_life_cost
@@ -930,14 +938,8 @@ impl EffectWindow {
             allows_alternative: ability == ExileCastAbility::Impulse
                 && program.conditional_cost.is_some(),
             alternative_targetless,
-            alternative_price: if alternative_targetless {
-                program
-                    .conditional_cost
-                    .as_ref()
-                    .map(|cost| cost.mana().clone())
-            } else {
-                None
-            },
+            alternative_price: overload.map(|(price, _)| price.clone()),
+            alternative_x_mana_symbols: overload.map_or(0, |(_, count)| count),
             modes,
             permanent_targets,
             fixed_targets,

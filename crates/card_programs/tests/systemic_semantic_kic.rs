@@ -2133,3 +2133,667 @@ fn catalog_triage_five_regression_cards_compile_cleanly() {
         );
     });
 }
+
+// ===========================================================================
+// CR 603.2 / 603.3a / 603.3c-d / 704.5j: Dack Fayden, Helping Hand + Venser,
+// Fervent Forger + Archon of Cruelty + Avacyn, Angel of Horror (split-controller
+// ETB trigger self-targeting, Legend Rule SBA before triggers, and token copy loop)
+// ===========================================================================
+
+#[test]
+fn kic_dack_fayden_venser_archon_split_controller_self_target_and_legend_loop() {
+    use spellwake_engine::{
+        characteristics::KeywordAbility, checks::CheckDecision, mana::CastMode,
+        toolbox::ResolvedPromptDomain,
+    };
+
+    with_large_stack(|| {
+        const CHARLIE: SeatId = SeatId(2);
+        const DANA: SeatId = SeatId(3);
+
+        let vocab = full_vocab();
+        let dack = compile_card(
+            &vocab,
+            "Dack Fayden, Helping Hand",
+            Some("{4}{W}{W}"),
+            "Legendary Creature — Human Advisor",
+            "When Dack Fayden enters, reveal cards from the top of your library until you reveal X creature cards, where X is the number of opponents you have. Put those creature cards onto the battlefield, then shuffle. They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control of the permanent for which they were chosen.",
+            Some("4"),
+            Some("6"),
+            None,
+        );
+        let venser = compile_card(
+            &vocab,
+            "Venser, Fervent Forger",
+            Some("{4}{R}{R}"),
+            "Legendary Creature — Human Sorcerer",
+            "Flash\nWhen Venser enters, choose one —\n• Copy target instant or sorcery spell an opponent controls twice. You may choose new targets for the copies.\n• Create two tokens that are copies of target permanent an opponent controls. They gain haste. At the beginning of the next end step, sacrifice them.",
+            Some("5"),
+            Some("3"),
+            None,
+        );
+        let archon = compile_card(
+            &vocab,
+            "Archon of Cruelty",
+            Some("{6}{B}{B}"),
+            "Creature — Archon",
+            "Flying\nWhenever this creature enters or attacks, target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life. You draw a card and gain 3 life.",
+            Some("6"),
+            Some("6"),
+            None,
+        );
+        let avacyn = compile_card(
+            &vocab,
+            "Avacyn, Angel of Horror",
+            Some("{5}{B}{B}{B}"),
+            "Legendary Creature — Angel",
+            "Flying, deathtouch\nWhenever Avacyn or another nontoken creature you control dies, return that card to the battlefield under your control at the beginning of the next end step.",
+            Some("8"),
+            Some("8"),
+            None,
+        );
+        let plains = compile_card(
+            &vocab,
+            "Plains",
+            None,
+            "Basic Land — Plains",
+            "",
+            None,
+            None,
+            None,
+        );
+
+        let mut game = setup_game_with_life(
+            vocab,
+            vec![ALICE, BOB, CHARLIE, DANA],
+            ALICE,
+            BTreeMap::from([
+                (ALICE, 40.into()),
+                (BOB, 40.into()),
+                (CHARLIE, 40.into()),
+                (DANA, 40.into()),
+            ]),
+            vec![
+                seed(1, ALICE, ObjectDestination::Hand, dack),
+                seed(2, ALICE, ObjectDestination::LibraryTop, avacyn),
+                seed(3, ALICE, ObjectDestination::LibraryTop, archon),
+                seed(4, ALICE, ObjectDestination::LibraryTop, venser),
+                // Extra library cards so Archon ETB draws don't deck Alice.
+                seed(10, ALICE, ObjectDestination::LibraryTop, plains.clone()),
+                seed(11, ALICE, ObjectDestination::LibraryTop, plains.clone()),
+                seed(12, ALICE, ObjectDestination::LibraryTop, plains),
+            ],
+            vec![(ALICE, vec![(ManaType::White, 6)])],
+            Step::PrecombatMain,
+        );
+
+        let dack_hand = find_card(&game, CardId(1));
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: dack_hand,
+                payment: Some(spend(&[(ManaType::White, 6)])),
+            },
+        );
+
+        // Resolve Dack Fayden, Helping Hand onto the battlefield (4 players pass).
+        for _ in 0..4 {
+            game = pass_priority(&game);
+        }
+        assert_eq!(find_card_zone(&game, CardId(1)), ObjectZone::Battlefield);
+
+        // Dack's ETB is now on the stack. Pass priority around to start resolving it.
+        for _ in 0..4 {
+            game = pass_priority(&game);
+        }
+
+        // Answer Dack's per-permanent distinct-opponent prompts (one for each of the 3 creatures).
+        let mut prompts_answered = 0usize;
+        while let Some(dec) = game.pending_decision() {
+            if let RuleFrame::PromptChoice(p) = dec.frame() {
+                assert_eq!(dec.chooser(), ALICE);
+                let chosen = match &p.domain {
+                    ResolvedPromptDomain::Players { candidates, .. } => candidates[0],
+                    other => panic!("expected player prompt for Dack, got {other:?}"),
+                };
+                let did = dec.id();
+                game = advance(
+                    &game,
+                    ALICE,
+                    GameCommand::Reply {
+                        decision: did,
+                        choice: DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![
+                            chosen,
+                        ])),
+                    },
+                );
+                prompts_answered += 1;
+            } else {
+                break;
+            }
+        }
+        assert!(
+            prompts_answered >= 2,
+            "Dack should prompt Alice to choose distinct opponents (got {prompts_answered})"
+        );
+
+        // Verify all 3 creatures are now on the battlefield controlled by distinct opponents.
+        let avacyn_id = find_card(&game, CardId(2));
+        let archon_id = find_card(&game, CardId(3));
+        let venser_id = find_card(&game, CardId(4));
+        let eval = game.execution().evaluated_characteristics().expect("eval");
+        let avacyn_ctrl = eval.get(avacyn_id).unwrap().controller.unwrap();
+        let archon_ctrl = eval.get(archon_id).unwrap().controller.unwrap();
+        let venser_ctrl = eval.get(venser_id).unwrap().controller.unwrap();
+        assert_ne!(avacyn_ctrl, ALICE);
+        assert_ne!(archon_ctrl, ALICE);
+        assert_ne!(venser_ctrl, ALICE);
+        assert_ne!(avacyn_ctrl, archon_ctrl);
+        assert_ne!(archon_ctrl, venser_ctrl);
+        assert_ne!(avacyn_ctrl, venser_ctrl);
+
+        // CR 603.3a: Alice STILL controls BOTH Archon's and Venser's waiting ETB triggers!
+        let dec = game
+            .pending_decision()
+            .expect("expected trigger order decision for Alice");
+        assert_eq!(
+            dec.chooser(),
+            ALICE,
+            "Alice must control both ETB triggers even though opponents now control the creatures"
+        );
+        let (archon_trig, venser_trig) = match dec.frame() {
+            RuleFrame::Triggers(order) => {
+                assert_eq!(order.instances().len(), 2);
+                let mut a_id = None;
+                let mut v_id = None;
+                for &inst in order.instances() {
+                    let src = game
+                        .execution()
+                        .waiting_triggers()
+                        .find(|w| w.id == inst)
+                        .expect("waiting trigger")
+                        .source
+                        .object
+                        .id();
+                    if src == archon_id {
+                        a_id = Some(inst);
+                    } else if src == venser_id {
+                        v_id = Some(inst);
+                    }
+                }
+                (
+                    a_id.expect("Archon ETB waiting"),
+                    v_id.expect("Venser ETB waiting"),
+                )
+            }
+            other => panic!("expected Triggers order frame, got {other:?}"),
+        };
+        let did = dec.id();
+        // Put Archon on the stack first, Venser on top (so Venser resolves first).
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::OrderTriggers(vec![archon_trig, venser_trig]),
+            },
+        );
+
+        // Choose target opponent for Archon's ETB trigger.
+        let dec = game.pending_decision().expect("Archon target decision");
+        assert_eq!(dec.chooser(), ALICE);
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::TriggerTarget(TargetRef::Player(DANA)),
+            },
+        );
+
+        // CR 603.3c-d: Now Alice chooses mode & target for Venser's ETB trigger.
+        // Because an opponent now controls Venser, Venser MUST be a legal target for its own Mode 2!
+        let dec = game
+            .pending_decision()
+            .expect("Venser modal target decision");
+        assert_eq!(dec.chooser(), ALICE);
+        let modal = match dec.frame() {
+            RuleFrame::TriggerTarget(tt) => tt.modal().expect("Venser is modal").clone(),
+            other => panic!("expected Venser TriggerTarget frame, got {other:?}"),
+        };
+        let copy_mode = modal
+            .modes
+            .iter()
+            .find(|m| m.index == 1)
+            .expect("Venser mode 2 (create two token copies) must be legal");
+        assert!(
+            copy_mode.targets.contains(&TargetRef::Object(venser_id)),
+            "CR 603.3d: Opponent-controlled Venser MUST be a legal target for its own ETB trigger! targets={:?}",
+            copy_mode.targets
+        );
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::TriggerModes(vec![CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(venser_id)),
+                    targets: vec![],
+                }]),
+            },
+        );
+
+        // Pass priority around so Venser's trigger resolves and creates 2 hasty Venser tokens.
+        for _ in 0..4 {
+            game = pass_priority(&game);
+        }
+        // Answer CR 613.7m simultaneous-token timestamp order if prompted.
+        if let Some(dec) = game.pending_decision()
+            && let RuleFrame::TimestampOrder(ts) = dec.frame()
+        {
+            let order = ts.members().iter().map(|m| m.member).collect();
+            let did = dec.id();
+            game = advance(
+                &game,
+                dec.chooser(),
+                GameCommand::Reply {
+                    decision: did,
+                    choice: DecisionReply::TimestampOrder(order),
+                },
+            );
+        }
+
+        // CR 704.5j: BEFORE the 2 new Venser token ETBs go on the stack, the Legend Rule SBA
+        // fires for Alice with a 2-token cohort!
+        let dec = game
+            .pending_decision()
+            .expect("expected Legend Rule SBA choice before token ETB triggers");
+        assert_eq!(dec.chooser(), ALICE);
+        let (conflict_id, keep_token) = match dec.frame() {
+            RuleFrame::Checks(CheckDecision::Legend(legend)) => {
+                assert_eq!(legend.conflicts().len(), 1);
+                let conflict = &legend.conflicts()[0];
+                assert_eq!(
+                    conflict.domain().len(),
+                    2,
+                    "Alice should have 2 legendary Venser tokens triggering Legend Rule"
+                );
+                (conflict.id(), conflict.domain()[0])
+            }
+            other => panic!("expected Legend SBA frame, got {other:?}"),
+        };
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::KeepLegend {
+                    conflict: conflict_id,
+                    keep: keep_token,
+                },
+            },
+        );
+
+        // CR 113.7a / 603.3: Even though the second Venser token died to Legend Rule and ceased
+        // to exist, BOTH Venser token ETB triggers MUST still go on the stack under Alice's control!
+        let dec = game
+            .pending_decision()
+            .expect("expected Triggers order frame for both Venser token ETBs");
+        assert_eq!(dec.chooser(), ALICE);
+        let two_venser_triggers = match dec.frame() {
+            RuleFrame::Triggers(order) => {
+                assert_eq!(
+                    order.instances().len(),
+                    2,
+                    "both Venser token ETB triggers must survive the Legend Rule"
+                );
+                order.instances().to_vec()
+            }
+            other => panic!("expected 2 waiting Venser token triggers, got {other:?}"),
+        };
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::OrderTriggers(two_venser_triggers),
+            },
+        );
+
+        // Trigger 1 targets Opponent's Venser (to continue the loop); Trigger 2 (on top) targets
+        // Opponent's Archon of Cruelty (to create 2 hasty Archon tokens).
+        let dec = game.pending_decision().expect("first token Venser target");
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::TriggerModes(vec![CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(venser_id)),
+                    targets: vec![],
+                }]),
+            },
+        );
+        let dec = game.pending_decision().expect("second token Venser target");
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::TriggerModes(vec![CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(archon_id)),
+                    targets: vec![],
+                }]),
+            },
+        );
+
+        // Resolve the top trigger (targeting Archon) -> Alice gets 2 hasty Archon token copies
+        // plus 2 Archon ETB triggers under Alice's control!
+        for _ in 0..4 {
+            game = pass_priority(&game);
+        }
+        if let Some(dec) = game.pending_decision()
+            && let RuleFrame::TimestampOrder(ts) = dec.frame()
+        {
+            let order = ts.members().iter().map(|m| m.member).collect();
+            let did = dec.id();
+            game = advance(
+                &game,
+                dec.chooser(),
+                GameCommand::Reply {
+                    decision: did,
+                    choice: DecisionReply::TimestampOrder(order),
+                },
+            );
+        }
+        let eval = game.execution().evaluated_characteristics().expect("eval");
+        let alice_hasty_archons: Vec<_> = eval
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == ObjectZone::Battlefield
+                    && o.controller == Some(ALICE)
+                    && o.current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Archon of Cruelty")
+            })
+            .collect();
+        assert_eq!(
+            alice_hasty_archons.len(),
+            2,
+            "Alice should now control 2 token copies of Archon of Cruelty"
+        );
+        assert!(
+            alice_hasty_archons
+                .iter()
+                .all(|a| a.keywords.contains(&KeywordAbility::Haste)),
+            "Archon token copies must have haste"
+        );
+        let dec = game
+            .pending_decision()
+            .expect("expected 2 Archon token ETB triggers");
+        assert_eq!(dec.chooser(), ALICE);
+        match dec.frame() {
+            RuleFrame::Triggers(order) => assert_eq!(order.instances().len(), 2),
+            other => panic!("expected 2 Archon ETB triggers, got {other:?}"),
+        }
+    });
+}
+
+#[test]
+fn kic_split_controller_trigger_hexproof_uses_trigger_controller_not_source_controller() {
+    with_large_stack(|| {
+        const CHARLIE: SeatId = SeatId(2);
+
+        let vocab = full_vocab();
+        let dack = compile_card(
+            &vocab,
+            "Dack Fayden, Helping Hand",
+            Some("{4}{W}{W}"),
+            "Legendary Creature — Human Advisor",
+            "When Dack Fayden enters, reveal cards from the top of your library until you reveal X creature cards, where X is the number of opponents you have. Put those creature cards onto the battlefield, then shuffle. They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control of the permanent for which they were chosen.",
+            Some("4"),
+            Some("6"),
+            None,
+        );
+        let venser = compile_card(
+            &vocab,
+            "Venser, Fervent Forger",
+            Some("{4}{R}{R}"),
+            "Legendary Creature — Human Sorcerer",
+            "Flash\nWhen Venser enters, choose one —\n• Copy target instant or sorcery spell an opponent controls twice. You may choose new targets for the copies.\n• Create two tokens that are copies of target permanent an opponent controls. They gain haste. At the beginning of the next end step, sacrifice them.",
+            Some("5"),
+            Some("3"),
+            None,
+        );
+        let tap_etb = compile_card(
+            &vocab,
+            "Split Tapper",
+            Some("{1}{U}"),
+            "Creature — Wizard",
+            "When Split Tapper enters, tap target creature.",
+            Some("1"),
+            Some("1"),
+            None,
+        );
+        let asceticism = compile_card(
+            &vocab,
+            "Asceticism",
+            Some("{3}{G}{G}"),
+            "Enchantment",
+            "Creatures you control have hexproof.",
+            None,
+            None,
+            None,
+        );
+        let bogle = compile_card(
+            &vocab,
+            "Slippery Bogle",
+            Some("{G}"),
+            "Creature — Beast",
+            "Hexproof",
+            Some("1"),
+            Some("1"),
+            None,
+        );
+        let charlie_bear = vanilla(&vocab, "Charlie Bear", "{1}{G}", "Bear", "2", "2");
+
+        // 3-player game: Alice, Bob (controls Asceticism), Charlie (controls a vanilla bear).
+        // Alice also controls Slippery Bogle (Hexproof).
+        // Dack reveals Venser and Split Tapper; Alice gives BOTH to Bob / Charlie so we can test:
+        // 1. Bob's Hexproof Venser is NOT a legal target for Alice's Venser ETB trigger.
+        // 2. Alice's own Hexproof Slippery Bogle IS a legal target for Alice's Split Tapper ETB
+        //    trigger even after Bob/Charlie controls Split Tapper!
+        let mut game = setup_game_with_life(
+            vocab,
+            vec![ALICE, BOB, CHARLIE],
+            ALICE,
+            BTreeMap::from([(ALICE, 40.into()), (BOB, 40.into()), (CHARLIE, 40.into())]),
+            vec![
+                seed(1, ALICE, ObjectDestination::Hand, dack),
+                seed(2, ALICE, ObjectDestination::LibraryTop, venser),
+                seed(3, ALICE, ObjectDestination::LibraryTop, tap_etb),
+                seed(
+                    4,
+                    BOB,
+                    ObjectDestination::Battlefield { controller: BOB },
+                    asceticism,
+                ),
+                seed(
+                    5,
+                    ALICE,
+                    ObjectDestination::Battlefield { controller: ALICE },
+                    bogle,
+                ),
+                seed(
+                    6,
+                    CHARLIE,
+                    ObjectDestination::Battlefield {
+                        controller: CHARLIE,
+                    },
+                    charlie_bear,
+                ),
+            ],
+            vec![(ALICE, vec![(ManaType::White, 6)])],
+            Step::PrecombatMain,
+        );
+
+        let dack_hand = find_card(&game, CardId(1));
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: dack_hand,
+                payment: Some(spend(&[(ManaType::White, 6)])),
+            },
+        );
+        // Resolve Dack + start resolving Dack's ETB (3 players).
+        for _ in 0..3 {
+            game = pass_priority(&game);
+        }
+        for _ in 0..3 {
+            game = pass_priority(&game);
+        }
+
+        // Answer Dack's opponent-selection prompt(s), always picking BOB first so whichever
+        // creature is prompted first goes to BOB (gaining Hexproof from Asceticism).
+        while let Some(dec) = game.pending_decision() {
+            if let RuleFrame::PromptChoice(p) = dec.frame() {
+                let chosen = match &p.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Players {
+                        candidates, ..
+                    } => {
+                        if candidates.contains(&BOB) {
+                            BOB
+                        } else {
+                            candidates[0]
+                        }
+                    }
+                    other => panic!("expected player prompt, got {other:?}"),
+                };
+                let did = dec.id();
+                game = advance(
+                    &game,
+                    ALICE,
+                    GameCommand::Reply {
+                        decision: did,
+                        choice: DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![
+                            chosen,
+                        ])),
+                    },
+                );
+            } else {
+                break;
+            }
+        }
+
+        let venser_id = find_card(&game, CardId(2));
+        let tapper_id = find_card(&game, CardId(3));
+        let bogle_id = find_card(&game, CardId(5));
+        let charlie_bear_id = find_card(&game, CardId(6));
+        let eval = game.execution().evaluated_characteristics().expect("eval");
+        let bob_creature = if eval.get(venser_id).unwrap().controller == Some(BOB) {
+            venser_id
+        } else {
+            assert_eq!(eval.get(tapper_id).unwrap().controller, Some(BOB));
+            tapper_id
+        };
+
+        // Order Split Tapper first, Venser second.
+        let dec = game.pending_decision().expect("expected trigger order");
+        assert_eq!(dec.chooser(), ALICE);
+        let (tapper_trig, venser_trig) = match dec.frame() {
+            RuleFrame::Triggers(order) => {
+                let mut t_id = None;
+                let mut v_id = None;
+                for &inst in order.instances() {
+                    let src = game
+                        .execution()
+                        .waiting_triggers()
+                        .find(|w| w.id == inst)
+                        .expect("waiting trigger")
+                        .source
+                        .object
+                        .id();
+                    if src == tapper_id {
+                        t_id = Some(inst);
+                    } else if src == venser_id {
+                        v_id = Some(inst);
+                    }
+                }
+                (t_id.expect("tapper trigger"), v_id.expect("venser trigger"))
+            }
+            other => panic!("expected Triggers frame, got {other:?}"),
+        };
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::OrderTriggers(vec![tapper_trig, venser_trig]),
+            },
+        );
+
+        // 1. Split Tapper's trigger ("tap target creature") is controlled by ALICE, even though
+        //    an opponent now controls Split Tapper.
+        //    - ALICE's own Hexproof Slippery Bogle MUST be a legal target!
+        //    - BOB's Hexproof creature (given by Dack under Asceticism) MUST NOT be a legal target!
+        let dec = game.pending_decision().expect("tapper target choice");
+        assert_eq!(dec.chooser(), ALICE);
+        let tapper_domain = match dec.frame() {
+            RuleFrame::TriggerTarget(tt) => tt.domain().to_vec(),
+            other => panic!("expected TriggerTarget for Split Tapper, got {other:?}"),
+        };
+        assert!(
+            tapper_domain.contains(&TargetRef::Object(bogle_id)),
+            "CR 702.11b / 603.3a: Alice's own Hexproof creature MUST be legal for Alice's trigger even after an opponent gained control of its source! domain={tapper_domain:?}"
+        );
+        assert!(
+            !tapper_domain.contains(&TargetRef::Object(bob_creature)),
+            "CR 702.11b / 603.3a: Bob's Hexproof creature MUST NOT be legal for Alice's trigger even when Bob controls its source! domain={tapper_domain:?}"
+        );
+        let did = dec.id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: did,
+                choice: DecisionReply::TriggerTarget(TargetRef::Object(bogle_id)),
+            },
+        );
+
+        // 2. Venser's modal trigger ("target permanent an opponent controls") is controlled by ALICE.
+        //    - BOB's Hexproof creature MUST NOT be in Mode 2's legal targets!
+        //    - CHARLIE's non-Hexproof bear MUST be in Mode 2's legal targets!
+        let dec = game.pending_decision().expect("venser modal target choice");
+        assert_eq!(dec.chooser(), ALICE);
+        let modal = match dec.frame() {
+            RuleFrame::TriggerTarget(tt) => tt.modal().expect("modal").clone(),
+            other => panic!("expected modal TriggerTarget for Venser, got {other:?}"),
+        };
+        let copy_mode = modal.modes.iter().find(|m| m.index == 1).expect("mode 2");
+        assert!(
+            !copy_mode.targets.contains(&TargetRef::Object(bob_creature)),
+            "CR 702.11b / 603.3a: Bob's Hexproof creature MUST NOT be legal for Venser's modal trigger controlled by Alice! targets={:?}",
+            copy_mode.targets
+        );
+        assert!(
+            copy_mode
+                .targets
+                .contains(&TargetRef::Object(charlie_bear_id)),
+            "Charlie's non-Hexproof bear must remain a legal target! targets={:?}",
+            copy_mode.targets
+        );
+    });
+}

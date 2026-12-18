@@ -714,6 +714,9 @@ fn build_decision_replies(
                 cards.truncate((*count).min(cards.len()));
                 replies.push(DecisionReply::Bottom(cards));
             }
+            OpeningDecision::Companion { .. } => {
+                replies.push(DecisionReply::OpeningBattlefield(vec![]))
+            }
             OpeningDecision::PregameBattlefield { eligible, .. } => {
                 replies.push(DecisionReply::OpeningBattlefield(eligible.clone()));
             }

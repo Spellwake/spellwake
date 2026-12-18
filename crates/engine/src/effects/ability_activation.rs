@@ -1381,6 +1381,90 @@ impl EffectWindow {
             ability,
             terms.origin.clone(),
         );
+        // Lock the Equipment's mana value and the announced damage shares
+        // before any costs are paid. Do not read the host's mana value.
+        let unattach_division = extra_activation_costs.iter().any(|cost| {
+            matches!(
+                cost,
+                crate::activated::ExtraActivationCost::Unattach { self_source: false }
+            )
+        }) && matches!(
+            selected.body.target_division_expr(),
+            Some(crate::program::ValueExpr::ObjectStat {
+                subject: crate::program::ValueObjectRef::AbilitySource,
+                stat: crate::program::ObjectStatKind::ManaValue
+            })
+        );
+        let mut activation_shares = BTreeMap::new();
+        let mut divided_amount = None;
+        let origin = if unattach_division {
+            let (targets, objects, mut shares) = match origin {
+                ActivationOrigin::SelectedCost { target, objects } => {
+                    (target.into_iter().collect::<Vec<_>>(), objects, Vec::new())
+                }
+                ActivationOrigin::SelectedCostWithTargets {
+                    targets,
+                    objects,
+                    extra_objects,
+                    target_division,
+                } if objects.is_empty() || extra_objects.is_empty() => (
+                    targets,
+                    if objects.is_empty() {
+                        extra_objects
+                    } else {
+                        objects
+                    },
+                    target_division,
+                ),
+                _ => return Err(EffectError::InvalidCastResource),
+            };
+            if targets.is_empty() {
+                return Err(EffectError::TargetRequired);
+            }
+            let [equipment] = objects.as_slice() else {
+                return Err(EffectError::InvalidCastResource);
+            };
+            if self.characteristics.attachments.get(equipment) != Some(&TargetRef::Object(source))
+                || !evaluated.get(*equipment).is_some_and(|o| {
+                    o.current_artifact_subtypes
+                        .contains(&crate::program::ArtifactSubtype::Equipment)
+                })
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let amount = self
+                .permanent_mana_value(*equipment)
+                .ok_or(EffectError::InvalidCastResource)?;
+            let n = amount.to_usize().ok_or(EffectError::InvalidCastResource)?;
+            if targets.len() == 1 && shares.is_empty() {
+                shares.push(u16::try_from(n).map_err(|_| EffectError::InvalidCastResource)?);
+            }
+            if targets.len() != shares.len()
+                || shares.contains(&0)
+                || shares.iter().map(|&s| usize::from(s)).sum::<usize>() != n
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            for (i, &share) in shares.iter().enumerate() {
+                activation_shares.insert(
+                    TargetId(u32::try_from(i).map_err(|_| EffectError::IllegalTarget)?),
+                    share,
+                );
+            }
+            divided_amount = Some(amount);
+            ActivationOrigin::SelectedCostWithTargets {
+                targets,
+                objects: Vec::new(),
+                extra_objects: objects,
+                target_division: shares,
+            }
+        } else {
+            if matches!(&origin,ActivationOrigin::SelectedCostWithTargets {target_division,..} if !target_division.is_empty())
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            origin
+        };
         let extra_selected_count = extra_activation_costs
             .iter()
             .filter(|c| c.uses_selected_objects())
@@ -3957,6 +4041,16 @@ impl EffectWindow {
         if let Some(x) = effective_x {
             next.window.set_chosen_x(entry, x.clone())?;
         }
+        if let Some(amount) = divided_amount {
+            for instruction in &mut body.instructions {
+                if let Instruction::DealDamage(damage) = instruction
+                    && let crate::toolbox::DamageTargetQuery::Divided { total, .. } =
+                        &mut damage.recipients
+                {
+                    **total = crate::program::ValueExpr::Literal(amount.clone());
+                }
+            }
+        }
         let is_mana_ability_body = !is_loyalty
             && !cost_moves_library
             && !selected.source_cost.moves_library_cards()
@@ -3965,6 +4059,7 @@ impl EffectWindow {
             && !body.moves_library_cards();
         let mut payload = StackPayload::from_body(body, None);
         if let StackPayload::Instructions(value) = &mut payload {
+            value.target_division = activation_shares;
             value.is_activated_mana_ability = is_mana_ability_body;
             value.tapped_source_for_mana = is_mana_ability_body
                 && (selected.source_cost.taps_source()

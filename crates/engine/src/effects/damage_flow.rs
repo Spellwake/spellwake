@@ -2074,6 +2074,17 @@ impl EffectWindow {
         false
     }
 
+    fn kingdoms_lethal_damage(&self, player: SeatId) -> bool {
+        self.life.get(player).is_some_and(|life| *life <= 0.into())
+            || self
+                .poison
+                .get(&player)
+                .is_some_and(|poison| *poison >= self.table_variant.poison_loss_threshold().into())
+            || self
+                .commander_damage_losses()
+                .any(|(seat, _)| seat == player)
+    }
+
     fn commit_damage_results(
         &mut self,
         journal: &mut DamageJournal,
@@ -2086,6 +2097,12 @@ impl EffectWindow {
         self.validate_damage_origin_context(origin)?;
         let attempted_recipients = batch.attempted_recipients();
         let (applied, completions) = self.damage_state.finish_batch(batch)?;
+        let threatened_king = self
+            .kingdoms
+            .as_ref()
+            .filter(|state| !state.usurper_swapped())
+            .and_then(crate::variants::KingdomsState::king_seat)
+            .filter(|king| !self.kingdoms_lethal_damage(*king));
         let exile_if_dies = match origin {
             DamageOrigin::Resolution { entry, instruction } => {
                 match self
@@ -3186,6 +3203,22 @@ impl EffectWindow {
             }
         }
         let any_dealt = total_dealt.is_positive();
+        if let Some(king) = threatened_king
+            && self.kingdoms_lethal_damage(king)
+            && let Some(state) = self.kingdoms.as_mut()
+        {
+            // Simultaneous damage with different controllers has no single killer.
+            let mut sources = applied
+                .iter()
+                .filter(|fact| {
+                    fact.target == DamageRecipient::Player(king) && fact.amount.is_positive()
+                })
+                .map(|fact| fact.source.controller());
+            state.pending_usurper = sources.next().filter(|killer| {
+                state.role_of(*killer) == Some(crate::variants::KingdomsRole::Usurper)
+                    && sources.all(|seat| seat == *killer)
+            });
+        }
         journal.applied.extend(applied);
         journal.completions.extend(completions);
         let squirrel_token_program = if !squirrellink_tokens.is_empty() {

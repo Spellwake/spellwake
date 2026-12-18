@@ -26,6 +26,10 @@ pub struct CardId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectId(u64);
 impl ObjectId {
+    // GameObjects starts at one and allocates once per card in seed order.
+    pub(crate) fn for_seed_index(index: usize) -> Option<Self> {
+        u64::try_from(index).ok()?.checked_add(1).map(Self)
+    }
     pub(crate) const SENTINEL: Self = Self(u64::MAX);
     #[must_use]
     pub(crate) const fn raw(self) -> u64 {
@@ -863,8 +867,20 @@ impl GameObjects {
     pub(crate) fn remove_departed_owners(
         &mut self,
         players: &BTreeSet<SeatId>,
+        planar_custody: Option<(&crate::variants::PlanechaseState, SeatId)>,
     ) -> Result<(), ObjectIdentityError> {
         let revision = self.next_revision(self.revision)?;
+        // A shared planar deck stays in the game if its original custodian leaves.
+        if let Some((deck, survivor)) = planar_custody {
+            for card in deck.active_planes().iter().chain(deck.planar_deck()) {
+                if let Some(object) = self.current.get_mut(&card.object_id)
+                    && object.zone == ObjectZone::Command
+                    && players.contains(&object.owner)
+                {
+                    object.owner = survivor;
+                }
+            }
+        }
         self.current
             .retain(|_, object| !players.contains(&object.owner()));
         self.phased_out

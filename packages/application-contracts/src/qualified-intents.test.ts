@@ -11,7 +11,6 @@ import {
   betweenGameAckSchema,
   questRerollAckSchema,
   validRoomAdmissionAck,
-  validRoomAdmissionDisposition,
   validBetweenGameAck,
   validBetweenGameDisposition,
   validQuestRerollAck,
@@ -65,15 +64,6 @@ for (const c of cases)
           valid = a.success && validQuestRerollAck(c.original_reroll, a.data);
           break;
         }
-        case "ready_disposition":
-        case "force_disposition":
-          valid = validRoomAdmissionDisposition(
-            c.original_room,
-            c.room,
-            c.kind === "force_disposition",
-            value,
-          );
-          break;
         case "between_disposition":
           valid = validBetweenGameDisposition(c.original_between, value);
           break;

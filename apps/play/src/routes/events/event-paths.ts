@@ -7,6 +7,7 @@ export function matchPath(
   gameId?: string | null,
   contextId?: string | null,
   eventId?: string | null,
+  mode?: "open" | "collection" | null,
 ): string {
   const id = encodeURIComponent(matchId);
   if (spectator) return `/spectate/${id}`;
@@ -14,6 +15,7 @@ export function matchPath(
   if (gameId) query.set("game", gameId);
   if (contextId) query.set("context", contextId);
   if (eventId) query.set("event", eventId);
+  if (mode === "open") query.set("mode", "open");
   return `/match?${query.toString()}`;
 }
 

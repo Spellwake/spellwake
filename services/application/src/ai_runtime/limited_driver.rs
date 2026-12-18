@@ -249,6 +249,7 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         tier: work.ai_tier,
         game_id: work.event_id,
         seat_id: work.participant_id,
+        basis: None,
         cache_key: format!("spellwake:draft:{}:{}", work.event_id, work.participant_id),
         prompt,
         schema,
@@ -269,6 +270,14 @@ pub fn decide_draft_pick(
     if picks_needed == 0 {
         return ValidatedDraftPick {
             pick_item_ids: Vec::new(),
+            burn_item_id: None,
+        };
+    }
+    // 100% lossless fast-path: when the pack contains exactly as many cards as must be
+    // picked and no burn choice exists (e.g. Pick 15), skip the LLM roundtrip.
+    if !needs_burn && work.pack.len() == picks_needed {
+        return ValidatedDraftPick {
+            pick_item_ids: work.pack.iter().map(|c| c.item_id).collect(),
             burn_item_id: None,
         };
     }
@@ -480,6 +489,7 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
         tier: work.ai_tier,
         game_id: work.event_id,
         seat_id: work.participant_id,
+        basis: None,
         cache_key: format!(
             "spellwake:deckbuild:{}:{}",
             work.event_id, work.participant_id
@@ -759,6 +769,7 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
         tier: work.ai_tier,
         game_id: work.match_id,
         seat_id: work.seat_id,
+        basis: None,
         cache_key: format!("spellwake:sideboard:{}:{}", work.match_id, work.seat_id),
         prompt,
         schema,

@@ -418,10 +418,8 @@ impl EffectWindow {
         self.characteristics
             .entry_player_choices
             .insert(pending.object, seat);
-        if pending.ongoing
-            && let Some(active_schemes) = &mut self.characteristics.active_ongoing_schemes
-        {
-            active_schemes.insert(pending.object);
+        if pending.ongoing {
+            self.characteristics.activate_scheme(pending.object);
         }
         let mut append = RulesJournal::default();
         self.emit_from(

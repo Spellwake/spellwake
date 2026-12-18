@@ -3288,6 +3288,9 @@ fn lower_prior_action_count(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
     match kind {
+        v2::PriorActionKind::AbilityResolutionsThisTurn => Ok(EngineValueExpr::SourceState(
+            spellwake_engine::program::SourceStateExpr::AbilityResolvedCountThisTurn,
+        )),
         v2::PriorActionKind::ThatMany => {
             if ctx.in_mana_spent_branch {
                 return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
@@ -5134,6 +5137,25 @@ fn lower_count_expr(
         stripped
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
+        if ctx.in_trigger
+            && ctx.trigger_is_spell_cast
+            && ctx.last_moved_binding.is_none()
+            && filter.any_spell
+            && filter.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::CastThisWay)
+                )
+            })
+        {
+            return Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players: spellwake_engine::program::AffectedPlayers::EachPlayer,
+                    filter: Box::new(lower_object_filter(&stripped, ctx)?),
+                    from_zone: None,
+                },
+            ));
+        }
         if stripped.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
             stripped.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
             let base_query = ctx

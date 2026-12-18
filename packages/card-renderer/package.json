@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./svg": "./src/card-frame-svg.ts",
+    "./card-icons": "./src/card-icons.ts",
     "./resolver": "./src/card-frame-resolver.ts",
     "./compositor": "./src/card-frame-compositor.ts",
     "./canvas": "./src/card-frame-canvas.ts",

@@ -1,4 +1,9 @@
-import type { MatchAction } from "@spellwake/ui";
+export interface MatchAction {
+  label: string;
+  onActivate: () => void;
+  disabled?: boolean;
+  pending?: boolean;
+}
 
 /** Count creatures, even when one blocker has several links. */
 export function combatActions({

@@ -1161,11 +1161,70 @@ fn lower_triggered_ability_with_engine_guards(
                 TriggerZone::CommandZone
             };
         }
+        let mut body = exec_body.clone();
+        // Resolve the name predicate on the revealed search result. Both
+        // destinations must describe the same single-card search.
+        if let [
+            Instruction::BranchCondition {
+                condition,
+                destination: 3,
+            },
+            Instruction::SearchLibrary { filter: yes },
+            Instruction::Jump { destination: 4 },
+            Instruction::SearchLibrary { filter: no },
+        ] = body.instructions.as_slice()
+            && let EngineConditionExpr::Compare {
+                left,
+                op: Comparison::GreaterOrEqual,
+                right,
+            } = condition.as_ref()
+            && **right == EngineValueExpr::literal(1)
+            && let EngineValueExpr::LastActionMatchingCount(filter) = left.as_ref()
+            && let ObjectFilter::Clause(clause) = filter.as_ref()
+            && let Some(spellwake_engine::program::ExactNameOrDraft::Exact(name)) =
+                clause.name_or_draft
+            && matches!(
+                yes.destination,
+                spellwake_engine::program::SearchDestination::Battlefield {
+                    tapped: false,
+                    post_entry: spellwake_engine::program::SearchBattlefieldPostEntry::None
+                }
+            )
+            && yes.reveal
+            && yes.count == spellwake_engine::program::SearchCount::UpTo(1)
+            && no.destination == spellwake_engine::program::SearchDestination::Hand
+        {
+            let mut search = yes.clone();
+            search.destination = no.destination;
+            if &search == no {
+                search.destination =
+                    spellwake_engine::program::SearchDestination::BattlefieldIfNamed(name);
+                body.instructions = vec![Instruction::SearchLibrary { filter: search }];
+            }
+        }
+        // An explore qualifier selects the triggering event, including when
+        // the revealed card has already moved. Empty libraries match neither.
+        if let EngineTriggerEvent::StatusChanged { kind, .. } = &mut cond_spec.event
+            && *kind == StatusTriggerKind::Explored
+            && let Some(Instruction::BranchCondition { condition, .. }) =
+                body.instructions.first_mut()
+            && let EngineConditionExpr::Compare { left, .. } = condition.as_ref()
+            && let EngineValueExpr::LastActionMatchingCount(filter) = left.as_ref()
+            && let spellwake_engine::program::ObjectFilter::Clause(clause) = filter.as_ref()
+        {
+            let land = spellwake_engine::program::CardTypeMask::LAND;
+            if clause.any_types == land || clause.forbidden_types == land {
+                *kind = StatusTriggerKind::ExploredCard {
+                    land: clause.any_types == land,
+                };
+                **condition = EngineConditionExpr::Always(true);
+            }
+        }
         out.push(TriggeredAbility {
             id: ctx.alloc_triggered_id(),
             condition: cond_spec,
             grouping,
-            body: exec_body.clone(),
+            body,
         });
     }
     Ok(out)

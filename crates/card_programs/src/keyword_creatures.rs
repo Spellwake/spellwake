@@ -84,11 +84,10 @@ pub const KEYWORD_GAMEPLAY_V4_PROFILE: &str = "keyword-gameplay-v4";
 pub const KEYWORD_GAMEPLAY_V5_PROFILE: &str = "keyword-gameplay-v5";
 /// Stable source compiler for registry revision 17.
 pub const KEYWORD_GAMEPLAY_V6_PROFILE: &str = "keyword-gameplay-v6";
-/// Rolling source compiler for the newest supported abilities.
+/// Historical six-format regression profile with the current compiler.
 pub const CURRENT_KEYWORD_PROFILE: &str = "keyword-gameplay-current";
-/// Combined profile for source-guarded cards with executable keyword mechanics.
-/// Dynamic rolling catalog profile accepting any validated Scryfall snapshot (including newly
-/// spoiled/preview cards), silently omitting cards that fail Stage 1/Stage 2 validation.
+/// Dynamic catalogue profile covering every policy-eligible identity in the input.
+/// Failed compilations remain visible as blocked coverage rows.
 pub const DYNAMIC_CATALOG_PROFILE: &str = "dynamic-catalog-current";
 /// Third keyword gameplay profile.
 pub const KEYWORD_GAMEPLAY_V3_PROFILE: &str = "keyword-gameplay-v3";
@@ -163,7 +162,7 @@ impl Registry {
     ) -> Result<Self, RegistryError> {
         Self::compile_keyword_inventory(inventory, vocabulary, Profile::GameplayV3)
     }
-    /// Build the current gameplay registry from the exact saved inventory and matching vocabulary.
+    /// Replay the historical six-format gameplay profile. Use from_dynamic_inventory for live coverage.
     ///
     /// # Errors
     /// Returns a source or vocabulary error on mismatch, or an error for an invalid compiled definition.
@@ -190,6 +189,8 @@ impl Registry {
         let mut nonland_names = None;
         let mut bindings = BTreeMap::new();
         let mut cards = Vec::with_capacity(inventory.cards.len());
+        // Every row selected by the dynamic profile contributes to required_records,
+        // including non-deck cards and blocked programs. Format legality stays on the input.
         for (index, card) in inventory.cards.iter().enumerate() {
             if !inventory.is_engine_supported_at(index) {
                 continue;
@@ -202,7 +203,7 @@ impl Registry {
                 cards.push(CardCoverage {
                     name: card.name.clone(),
                     oracle_id: card.oracle_id.clone(),
-                    required: card.required_by_base_formats,
+                    required: true,
                     binding: BindingStatus::Blocked {
                         reason: "missing-oracle-id",
                     },
@@ -238,7 +239,7 @@ impl Registry {
             cards.push(CardCoverage {
                 name: card.name.clone(),
                 oracle_id: card.oracle_id.clone(),
-                required: card.required_by_base_formats,
+                required: true,
                 binding,
                 behavior_evidence: "not-evaluated-by-registry",
             });
@@ -298,7 +299,16 @@ impl Registry {
         profile: Profile,
         selected: Option<&BTreeSet<String>>,
     ) -> Result<Self, RegistryError> {
-        if !saved_inventory_matches(inventory) || inventory.required_records != 32_155 {
+        // Historical regression profiles authenticate the exact snapshot and its
+        // materialized rows. Their six-format subset is independent of live support.
+        if !saved_inventory_matches(inventory)
+            || inventory.required_records
+                != inventory
+                    .cards
+                    .iter()
+                    .filter(|c| c.required_by_base_formats)
+                    .count()
+        {
             return Err(RegistryError::KeywordCreatureSourceMismatch);
         }
         if vocabulary.id().to_string() != TEACHING_VOCABULARY_ID {
@@ -368,8 +378,15 @@ impl Registry {
                         );
                     }
                     if let Err(reason) = program.validate(vocabulary) {
-                        invalid_definitions.push((id, reason));
-                        continue;
+                        if profile == Profile::Current
+                            && let Some(replacement) =
+                                validated_v2_program(card, inventory, vocabulary)
+                        {
+                            program = replacement;
+                        } else {
+                            invalid_definitions.push((id, reason));
+                            continue;
+                        }
                     }
                     let semantic_sha256 = signature(card, &id)?;
                     let (key, scope) = match profile {
@@ -499,30 +516,38 @@ pub(crate) fn compile_current_card_program(
         );
     }
     if let Err(err) = program.validate(vocabulary) {
-        if let Ok(mut v2_program) =
-            crate::v2_lowering::compile_v2_with_inventory(card, Some(inventory), vocabulary, true)
-        {
-            if v2_program.split.is_none() {
-                let primary_name = if v2_program.back_face().is_some()
-                    || v2_program.adventure.is_some()
-                    || v2_program.prepare_spell.is_some()
-                {
-                    card.faces[0].name.clone()
-                } else {
-                    card.name.clone()
-                };
-                v2_program.names = ObjectNames::single(
-                    EnglishCardName::new(primary_name)
-                        .map_err(|_| "invalid-english-name".to_owned())?,
-                );
-            }
-            if v2_program.validate(vocabulary).is_ok() {
-                return Ok(Box::new(v2_program));
-            }
+        if let Some(replacement) = validated_v2_program(card, inventory, vocabulary) {
+            return Ok(Box::new(replacement));
         }
         return Err(format!("validation:{err:?}"));
     }
     Ok(program)
+}
+
+// Both current registries retry the original printed faces when the legacy
+// compiler produced an invalid definition. Never bind an unvalidated fallback.
+#[inline(never)]
+fn validated_v2_program(
+    card: &InventoryCard,
+    inventory: &Inventory,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Option<Program> {
+    let mut program =
+        crate::v2_lowering::compile_v2_with_inventory(card, Some(inventory), vocabulary, true)
+            .ok()?;
+    if program.split.is_none() {
+        let name = if program.back_face().is_some()
+            || program.adventure.is_some()
+            || program.prepare_spell.is_some()
+        {
+            &card.faces.first()?.name
+        } else {
+            &card.name
+        };
+        program.names = ObjectNames::single(EnglishCardName::new(name.clone()).ok()?);
+    }
+    program.validate(vocabulary).ok()?;
+    Some(program)
 }
 
 #[inline(never)]

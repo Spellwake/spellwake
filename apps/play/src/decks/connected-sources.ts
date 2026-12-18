@@ -19,6 +19,7 @@ import { useAccount } from "../auth/AccountProvider";
 import { useConnectedCards } from "../collection/connected-cards";
 import { ownerBearer, useDeckLibrary } from "../data/account";
 import { cardKey, type BuilderCard } from "../data/builder-catalogue";
+import { isExcludedCatalogueCard } from "../data/catalogue-policy";
 import {
   builderCardFromMetadata,
   lookupFormatLegality,
@@ -88,7 +89,6 @@ type CommandDraft = Extract<
   Parameters<Command["run"]["mutateAsync"]>[0],
   { type: "submit" }
 >["draft"];
-/** The box shown for an account deck. Chosen cosmetics do not map to box art yet. */
 
 const SEARCH_PAUSE_MS = 180;
 const MIN_SEARCH_CHARS = 2;
@@ -215,6 +215,7 @@ async function submit(
 function useFormats(): {
   formats: readonly FormatChoice[];
   gap: SourceGap | null;
+  refetch: () => void;
 } {
   const query = useDeckFormats();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
@@ -235,13 +236,16 @@ function useFormats(): {
       : query.isPending || hasNextPage
         ? "loading"
         : null,
+    refetch: () => {
+      void query.refetch();
+    },
   };
 }
 
 export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   const accountGap = useAccountGap();
   const library = useDeckLibrary();
-  const { formats, gap: formatGap } = useFormats();
+  const { formats, gap: formatGap, refetch: refetchFormats } = useFormats();
   const create = useDeckCommand({ kind: "create" });
   const importCommand = useDeckImportCommand();
   const collectionCardsForImport = useConnectedCards(mode === "collection");
@@ -291,11 +295,19 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     [modeDecks, issuesCache],
   );
   if (accountGap) return { status: accountGap };
-  if (library.isError) return { status: "unavailable" };
+  const retryShelf = () => {
+    void library.refetch();
+    refetchFormats();
+  };
+  if (library.isError) return { status: "unavailable", retry: retryShelf };
   if (library.isPending || hasNextPage) {
     return { status: "loading" };
   }
-  if (formatGap) return { status: formatGap };
+  if (formatGap) {
+    return formatGap === "unavailable"
+      ? { status: formatGap, retry: retryShelf }
+      : { status: formatGap };
+  }
   return {
     status: "ready",
     decks,
@@ -367,17 +379,25 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         ) {
           const ownedPrintingsByDef = new Map<
             string,
-            { printingId: string; available: number }[]
+            { printingId: string; available: number; flavorName?: string | null }[]
           >();
           const unlimitedBasicPrintingByDef = new Map<string, string>();
           for (const card of collectionCardsForImport.cards) {
-            const ownedList: { printingId: string; available: number }[] = [];
+            const ownedList: {
+              printingId: string;
+              available: number;
+              flavorName?: string | null;
+            }[] = [];
             for (const p of card.printings) {
               if (p.isUnlimitedBasic) {
                 unlimitedBasicPrintingByDef.set(card.id, p.id);
               }
               if (p.copies > 0) {
-                ownedList.push({ printingId: p.id, available: p.copies });
+                ownedList.push({
+                  printingId: p.id,
+                  available: p.copies,
+                  flavorName: p.flavorName ?? null,
+                });
               }
             }
             if (ownedList.length > 0) {
@@ -388,6 +408,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             found.entries,
             { ownedPrintingsByDef, unlimitedBasicPrintingByDef },
             found.totalCount,
+            found.flexibleFlavorPrintings,
           );
           entriesToImport = reconciled.entries;
           importedCount = reconciled.importedCount;
@@ -487,9 +508,41 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                 if (deckMeta.faceCard) {
                   const needle = deckMeta.faceCard.name.trim().toLowerCase();
                   for (const [defId, card] of metaByDef.entries()) {
-                    if (card.name.trim().toLowerCase() === needle) {
+                    if (
+                      card.name.trim().toLowerCase() === needle ||
+                      card.flavorName?.trim().toLowerCase() === needle
+                    ) {
                       faceCardId = defId;
                       break;
+                    }
+                  }
+                  if (!faceCardId && typeof services.api.resolveCardNames === "function") {
+                    const resolvedFace = await services.api.resolveCardNames(
+                      bearer,
+                      [deckMeta.faceCard.name],
+                    );
+                    const faceItem =
+                      resolvedFace.status === "success"
+                        ? resolvedFace.data.items[0]
+                        : undefined;
+                    if (
+                      faceItem?.state === "resolved" &&
+                      faceItem.definitionId &&
+                      entriesToImport.some(
+                        (entry) => entry.definitionId === faceItem.definitionId,
+                      )
+                    ) {
+                      faceCardId = faceItem.definitionId;
+                      if (
+                        faceItem.printingId &&
+                        entriesToImport.some(
+                          (entry) =>
+                            entry.definitionId === faceItem.definitionId &&
+                            entry.printingId === faceItem.printingId,
+                        )
+                      ) {
+                        facePrintingId = faceItem.printingId;
+                      }
                     }
                   }
                   if (faceCardId && deckMeta.faceCard.setCode) {
@@ -641,7 +694,7 @@ export function useConnectedDeckBuilder(
     setOpened(owned.data);
     setBasis(owned.data);
   }
-  const labels = useDeckLabels(opened?.revision?.entries ?? []);
+  const labels = useDeckLabels(opened?.revision?.entries ?? [], { metadataFallback: true });
   const [query, setQuery] = useState("");
   const [sent, setSent] = useState("");
   const [colorFilter, setColorFilter] = useState<MtgColorFilterValue>("All");
@@ -747,6 +800,28 @@ export function useConnectedDeckBuilder(
     },
   });
 
+  const patreonAccount = useQuery({
+    queryKey: ["patreon-account-status", owner?.accountId, owner?.sessionId],
+    enabled: Boolean(isOpenPlayDeck && owner && services),
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const result = await services.api.patreonAccountStatus(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return result.status === "success" ? result.data : null;
+    },
+  });
+
+  const hasCustomCardsAccess = Boolean(
+    patreonAccount.data?.supporter &&
+      ((patreonAccount.data.tier?.rank ?? 0) >= 2 ||
+        ["adept", "mage", "archmage", "benefactor"].includes(
+          (patreonAccount.data.tier?.name ?? "").trim().toLowerCase(),
+        )),
+  );
+
   const customVault = useQuery({
     queryKey: ["open-play-builder-custom-cards", owner?.accountId, owner?.sessionId],
     enabled: Boolean(isOpenPlayDeck && owner && services),
@@ -761,7 +836,7 @@ export function useConnectedDeckBuilder(
     },
   });
 
-  // Resolve authenticated custom card front-face art into ref-counted blob URLs.
+  // Resolve authenticated custom card front-face baked image (falling back to art) into ref-counted blob URLs.
   const [customArtUrls, setCustomArtUrls] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
@@ -775,8 +850,14 @@ export function useConnectedDeckBuilder(
     const targets: Array<{ revisionId: string; path: string }> = [];
     for (const card of cards) {
       const rev = card.currentRevision;
+      const frontBaked = rev.bakedFaces?.find((b) => b.faceIndex === 0);
       const frontArt = rev.art.find((a) => a.faceIndex === 0);
-      if (frontArt?.hasArt) {
+      if (frontBaked) {
+        targets.push({
+          revisionId: rev.revisionId,
+          path: `/v1/custom-cards/revisions/${rev.revisionId}/baked/0`,
+        });
+      } else if (frontArt?.hasArt) {
         targets.push({
           revisionId: rev.revisionId,
           path: `/v1/custom-cards/revisions/${rev.revisionId}/art/0`,
@@ -843,6 +924,9 @@ export function useConnectedDeckBuilder(
           if (upper.includes(color)) derivedColors.add(color);
         }
       }
+      const collectorMatch = rev.collectorNote
+        ?.trim()
+        .match(/^([A-Za-z0-9]{2,8})\s+#(\S+)$/);
       map.set(rev.revisionId, {
         name: rev.name,
         faceUrl: artUrl,
@@ -854,7 +938,9 @@ export function useConnectedDeckBuilder(
         artist: frontArt?.artist ?? null,
         colors: WUBRG_ORDER.filter((color) => derivedColors.has(color)),
         legality: null,
-        printing: null,
+        printing: collectorMatch
+          ? { set: collectorMatch[1]!.toUpperCase(), number: collectorMatch[2]! }
+          : null,
       });
     }
     return map;
@@ -974,6 +1060,8 @@ export function useConnectedDeckBuilder(
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
               : null,
+          finish: primary.finish ?? null,
+          layout: primary.layout ?? null,
           ...((primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond) != null
             ? {
                 isUniversesBeyond:
@@ -985,6 +1073,10 @@ export function useConnectedDeckBuilder(
             : {}),
         };
         if (
+          isExcludedCatalogueCard({
+            layout: primary.layout,
+            typeLine: ownedCard.type,
+          }) ||
           (activeFormatName && !isCardLegalInFormat(facts, activeFormatName)) ||
           !matchesBuilderColorFilter(facts, colorFilter) ||
           !matchesBuilderTypeFilter(facts, typeFilter)
@@ -1045,24 +1137,39 @@ export function useConnectedDeckBuilder(
     }
 
     const customMatches =
-      isOpenPlayDeck && q.length > 0
+      isOpenPlayDeck && hasCustomCardsAccess && q.length > 0
         ? (customVault.data ?? [])
-            .filter(
-              (card) =>
-                card.currentRevision.stage2Playable &&
-                card.currentRevision.name.toLowerCase().includes(q),
-            )
-          .map((card) => {
-            const facts = customFactsByRevisionId.get(
-              card.currentRevision.revisionId,
-            );
-            return {
-              name: card.currentRevision.name,
-              customCardRevisionId: card.currentRevision.revisionId,
-              ...(facts ? { facts } : {}),
-            };
-          })
-      : [];
+            .filter((card) => {
+              if (!card.currentRevision.stage2Playable) return false;
+              const nameMatch = card.currentRevision.name
+                .toLowerCase()
+                .includes(q);
+              const setMatch = Boolean(
+                card.currentRevision.collectorNote
+                  ?.toLowerCase()
+                  .includes(q),
+              );
+              if (!nameMatch && !setMatch) return false;
+              const facts = customFactsByRevisionId.get(
+                card.currentRevision.revisionId,
+              );
+              if (!facts) return true;
+              return (
+                matchesBuilderColorFilter(facts, colorFilter) &&
+                matchesBuilderTypeFilter(facts, typeFilter)
+              );
+            })
+            .map((card) => {
+              const facts = customFactsByRevisionId.get(
+                card.currentRevision.revisionId,
+              );
+              return {
+                name: card.currentRevision.name,
+                customCardRevisionId: card.currentRevision.revisionId,
+                ...(facts ? { facts } : {}),
+              };
+            })
+        : [];
     const richItems = richSearch.data ?? [];
     const seenDefinitions = new Set<string>();
     const officialMatches =
@@ -1086,6 +1193,10 @@ export function useConnectedDeckBuilder(
             })
             .filter(
               (entry) =>
+                !isExcludedCatalogueCard({
+                  layout: entry.facts.layout,
+                  typeLine: entry.facts.type,
+                }) &&
                 (!activeFormatName ||
                   isCardLegalInFormat(entry.facts, activeFormatName)) &&
                 matchesBuilderColorFilter(entry.facts, colorFilter) &&
@@ -1105,8 +1216,12 @@ export function useConnectedDeckBuilder(
             .filter(
               (entry) =>
                 !entry.facts ||
-                ((!activeFormatName ||
-                  isCardLegalInFormat(entry.facts, activeFormatName)) &&
+                (!isExcludedCatalogueCard({
+                  layout: entry.facts.layout,
+                  typeLine: entry.facts.type,
+                }) &&
+                  (!activeFormatName ||
+                    isCardLegalInFormat(entry.facts, activeFormatName)) &&
                   matchesBuilderColorFilter(entry.facts, colorFilter) &&
                   matchesBuilderTypeFilter(entry.facts, typeFilter)),
             );
@@ -1122,6 +1237,7 @@ export function useConnectedDeckBuilder(
     colorFilter,
     typeFilter,
     isOpenPlayDeck,
+    hasCustomCardsAccess,
     customVault.data,
     customFactsByRevisionId,
     sent,
@@ -1377,7 +1493,7 @@ export function useConnectedDeckBuilder(
     };
   }
   if (!isValidId) return { status: "missing" };
-  if (owned.isError || labels.isError) return { status: "unavailable" };
+  if (owned.isError || (labels.isError && !labels.data)) return { status: "unavailable" };
 
   if (!opened || !basis || !lines || !labels.data) return { status: "loading" };
   if (formatGap) return { status: formatGap };

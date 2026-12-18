@@ -937,6 +937,7 @@ impl FilterFlags {
 /// Prior-action reference kind within the same resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PriorActionKind {
+    AbilityResolutionsThisTurn,
     ExiledThisWay,
     SacrificedThisWay,
     DestroyedThisWay,

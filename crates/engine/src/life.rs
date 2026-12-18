@@ -83,6 +83,19 @@ impl LifeState {
         Self::new_with_shared_teams(players, supplied, None)
     }
 
+    // Multiple players may name the same shared total in one set-life event.
+    // Keep a single assignment before converting the set to a gain or loss.
+    pub(crate) fn coalesce_shared_sets(&self, changes: &mut BTreeMap<SeatId, LifeAdjustment>) {
+        let Some(teams) = &self.shared_teams else {
+            return;
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        changes.retain(|seat, change| {
+            !matches!(change, LifeAdjustment::Set(_))
+                || teams.get(seat).is_none_or(|team| seen.insert(*team))
+        });
+    }
+
     pub(crate) fn new_with_shared_teams(
         players: &[SeatId],
         supplied: Vec<StartingLife>,
@@ -368,6 +381,15 @@ mod tests {
             Some(teams),
         )
         .unwrap();
+
+        let mut sets = BTreeMap::from([
+            (a, LifeAdjustment::Set(10.into())),
+            (b, LifeAdjustment::Set(10.into())),
+            (c, LifeAdjustment::Lose(3.into())),
+            (d, LifeAdjustment::Lose(3.into())),
+        ]);
+        state.coalesce_shared_sets(&mut sets);
+        assert_eq!(sets.keys().copied().collect::<Vec<_>>(), vec![a, c, d]);
 
         // Damage to seat A reduces both A and B to 24; C and D remain 30.
         state

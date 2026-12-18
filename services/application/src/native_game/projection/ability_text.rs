@@ -11,6 +11,25 @@ pub(super) fn printed(
     ability: NativeAbilityReference,
     visible: bool,
 ) -> (Option<String>, Option<PlayerAbilityInput>) {
+    // Deployment is a visible rules ability even on a face-down creature.
+    // Its single filtered player slot uses the ordinary targeted command.
+    if matches!(
+        ability,
+        NativeAbilityReference::Activated(spellwake_engine::variants::DEPLOY_CREATURE)
+    ) {
+        return (
+            None,
+            Some(PlayerAbilityInput {
+                zones: vec![PlayerZoneKind::Battlefield],
+                taps_source: true,
+                chosen_x: false,
+                loyalty_x: false,
+                needs_target: true,
+                multiple_targets: false,
+                selected_cost: false,
+            }),
+        );
+    }
     if !visible {
         return (None, None);
     }
@@ -86,7 +105,9 @@ pub(super) fn activation(
         chosen_x: x_mana || cost.generic_x_symbols().is_some(),
         loyalty_x,
         needs_target: !matches!(a.body.target, BodyTarget::None),
-        multiple_targets: matches!(a.body.target, BodyTarget::MultiTarget(_)),
+        multiple_targets: matches!(a.body.target, BodyTarget::MultiTarget(_))
+            || a.body.permanent_target_bounds().is_some()
+            || a.body.graveyard_target_bounds().is_some(),
         selected_cost: cost.uses_selected_cost_origin(),
     }
 }

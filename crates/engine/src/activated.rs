@@ -1611,6 +1611,7 @@ impl ExtraActivationCost {
                 ..
             }
             | Self::SacrificeAnyNumber(_)
+            | Self::BouncePermanent { count: None, .. }
             | Self::TapPermanent {
                 count: None,
                 min_total_power: None,
@@ -1666,6 +1667,8 @@ pub enum ActivationOrigin {
     },
     /// Multi-target or fixed-target activation paired with disjoint selected cost objects.
     SelectedCostWithTargets {
+        /// Shares in target order, declared before paying costs.
+        target_division: Vec<u16>,
         targets: Vec<crate::targets::TargetRef>,
         objects: Vec<ObjectId>,
         extra_objects: Vec<ObjectId>,

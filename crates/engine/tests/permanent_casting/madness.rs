@@ -236,3 +236,28 @@ fn cleanup_discard_can_create_a_madness_trigger_before_the_extra_cleanup() {
         ObjectZone::Battlefield
     );
 }
+
+#[test]
+fn madness_mana_preview_does_not_commit_a_tap_before_casting() {
+    let choice = resolve(&discard(&setup_discard(false, false))).into_state();
+    let source = object(&choice, 9);
+    let ability = ManaAbilityRef::Printed(ManaAbilityId(1));
+    let preview = choice
+        .execution()
+        .preview_cast_mana(A, source, ability)
+        .unwrap();
+    assert!(
+        matches!(preview.result(),spellwake_engine::effects::ManaActivationResult::Pending{frame} if frame.colors().contains(&ManaType::Green))
+    );
+    assert!(
+        choice
+            .advance(input(
+                &choice,
+                A,
+                GameCommand::ActivateMana { source, ability }
+            ))
+            .is_err()
+    );
+    assert_eq!(physical(&choice, 9).tapped(), Some(false));
+    assert_eq!(choice.execution().mana(A, ManaType::Green), 0.into());
+}

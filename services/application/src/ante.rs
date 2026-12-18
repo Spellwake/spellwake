@@ -147,43 +147,6 @@ pub enum AnteIntent {
     Cancel(CancelAnte),
 }
 impl AnteIntent {
-    pub(crate) fn request_id(&self) -> Uuid {
-        match self {
-            Self::Offer(i) => i.request_id,
-            Self::Accept(i) => i.request_id,
-            Self::Cancel(i) => i.request_id,
-        }
-    }
-    pub(crate) fn basis(&self) -> &Amount {
-        match self {
-            Self::Offer(i) => &i.expected_terms_revision,
-            Self::Accept(i) => &i.expected_terms_revision,
-            Self::Cancel(i) => &i.expected_terms_revision,
-        }
-    }
-    pub(crate) fn kind(&self) -> &'static str {
-        match self {
-            Self::Offer(_) => "offer",
-            Self::Accept(_) => "accept",
-            Self::Cancel(_) => "cancel",
-        }
-    }
-    pub(crate) fn valid(&self) -> bool {
-        !self.request_id().is_nil()
-            && match self {
-                Self::Offer(i) => i.validate().is_ok(),
-                Self::Accept(i) => i.validate().is_ok(),
-                Self::Cancel(_) => true,
-            }
-    }
-    pub(crate) fn parameters(
-        &self,
-        subject: Uuid,
-        session: Uuid,
-        target: Uuid,
-    ) -> serde_json::Value {
-        serde_json::json!({"p_subject":subject,"p_session":session,"p_request":self.request_id(),"p_kind":self.kind(),"p_target":target,"p_expected":self.basis(),"p_lines":match self{Self::Offer(i)=>Some(&i.assets),_=>None},"p_hash":match self{Self::Accept(i)=>Some(&i.terms_hash),_=>None}})
-    }
     /// Bind the precise operation acknowledgment to its original target/terms revision.
     pub fn valid_ack(&self, target: Uuid, ack: &AnteAck) -> bool {
         match (self, ack) {

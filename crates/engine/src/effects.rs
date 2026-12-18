@@ -711,17 +711,31 @@ impl EntryChoiceFrame {
         &self.eligible_reveals
     }
 }
-/// General N-way option choice issued during resolution (mana bundles, disjunctive choices, modes).
+/// A special action has no stack entry. Keep its choices distinct from resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OptionOrigin {
+    Resolution {
+        entry: StackEntryId,
+        instruction: usize,
+    },
+    PlanarFaces(Vec<u64>),
+    PlanarBottom,
+}
+
+/// General N-way option choice issued during resolution or a special action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionIndexFrame {
     pub(crate) revision: u64,
-    pub(crate) entry: StackEntryId,
-    pub(crate) instruction: usize,
+    pub(crate) origin: OptionOrigin,
     pub(crate) chooser: SeatId,
     pub(crate) count: u8,
     pub(crate) labels: Vec<String>,
 }
 impl OptionIndexFrame {
+    pub(crate) fn is_planar(&self) -> bool {
+        !matches!(self.origin, OptionOrigin::Resolution { .. })
+    }
+
     /// Revision at which this choice frame was issued.
     #[must_use]
     pub fn revision(&self) -> u64 {
@@ -1884,6 +1898,74 @@ pub(crate) struct HalfDamagePreventionShield {
     pub duration: crate::characteristics::ResolvedDuration,
 }
 
+/// Sealed lazy cache for `EffectWindow::evaluated_characteristics_shared`.
+///
+/// - Starts unsealed (`sealed: false`) on construction and after every `EffectWindow::clone()`,
+///   so in-flight mutations inside `crates/engine/src/effects/**` never read or populate stale
+///   evaluated characteristics.
+/// - Only sealed by `GameState` at immutable state boundaries (after `GameState::open` /
+///   `GameState::advance` finish), and automatically unsealed on any `&mut EffectWindow` through
+///   `SealedExecution::deref_mut`.
+struct EvaluatedCacheCell {
+    sealed: bool,
+    cell: std::sync::OnceLock<Arc<EvaluatedCharacteristics>>,
+}
+
+impl EvaluatedCacheCell {
+    const fn unsealed() -> Self {
+        Self {
+            sealed: false,
+            cell: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn seal(&mut self) {
+        self.cell = std::sync::OnceLock::new();
+        self.sealed = true;
+    }
+
+    fn unseal(&mut self) {
+        self.cell = std::sync::OnceLock::new();
+        self.sealed = false;
+    }
+
+    fn clone_preserving_seal(&self) -> Self {
+        let cell = std::sync::OnceLock::new();
+        if self.sealed
+            && let Some(cached) = self.cell.get()
+        {
+            let _ = cell.set(Arc::clone(cached));
+        }
+        Self {
+            sealed: self.sealed,
+            cell,
+        }
+    }
+}
+
+impl std::fmt::Debug for EvaluatedCacheCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EvaluatedCacheCell")
+            .field("sealed", &self.sealed)
+            .field("cached", &self.cell.get().is_some())
+            .finish()
+    }
+}
+
+impl Clone for EvaluatedCacheCell {
+    fn clone(&self) -> Self {
+        Self::unsealed()
+    }
+}
+
+impl PartialEq for EvaluatedCacheCell {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for EvaluatedCacheCell {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectWindow {
     revision: u64,
@@ -2093,6 +2175,7 @@ pub struct EffectWindow {
     entry_pay_life_choices: BTreeMap<ObjectId, bool>,
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
+    devoured_objects: BTreeMap<ObjectId, Vec<crate::characteristics::ObjectCharacteristics>>,
     prospective_devour_counters: BTreeMap<ObjectId, usize>,
     prospective_amplify_counters: BTreeMap<ObjectId, usize>,
     prospective_as_enters_counters: BTreeMap<ObjectId, Vec<(CounterKind, RulesInteger)>>,
@@ -2167,6 +2250,8 @@ pub struct EffectWindow {
     kingdoms: Option<crate::variants::KingdomsState>,
     warped: BTreeMap<ObjectId, u64>,
     plotted: BTreeMap<ObjectId, u64>,
+    /// Eligibility is fixed at setup, before cards can leave the starting deck.
+    eligible_companions: BTreeSet<ObjectId>,
     /// Revealed companions per player (CR 103.2b / 702.139a), cleared on game restart.
     revealed_companions: BTreeMap<SeatId, ObjectId>,
     /// Players who have already taken the CR 116.2g / 702.139a companion special action this game.
@@ -2221,6 +2306,7 @@ pub struct EffectWindow {
     /// Per-player CRANK! counter position (`0` = not yet placed, `1..=3` = active sprocket) (CR 701.39).
     crank_counters: BTreeMap<SeatId, u8>,
     choice_history: Vec<crate::toolbox::ChoiceRecord>,
+    evaluated_cache: EvaluatedCacheCell,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct SpellCastPositions {
@@ -2553,6 +2639,9 @@ struct InstructionPayload {
     activated_planeswalker_types: BTreeSet<crate::program::PlaneswalkerSubtype>,
     spell_target_mana_value: Option<RulesInteger>,
     copied_mana_value: Option<RulesInteger>,
+    /// Physical source as it appeared when a nonpermanent copy was created.
+    /// The stack copy itself has no CardId and its original may already have moved.
+    copied_source: Option<Box<crate::occurrence::SupportedAppearance>>,
     departed_source_counters: BTreeMap<CounterKind, RulesInteger>,
     encore_source: Option<Box<crate::occurrence::SupportedAppearance>>,
     source_charge_count: Option<RulesInteger>,
@@ -2662,6 +2751,7 @@ impl StackPayload {
             activated_planeswalker_types: BTreeSet::new(),
             spell_target_mana_value: None,
             copied_mana_value: None,
+            copied_source: None,
             departed_source_counters: BTreeMap::new(),
             encore_source: None,
             source_charge_count: None,
@@ -3483,8 +3573,12 @@ impl EffectWindow {
                     .collect();
                 surviving_teams.len() <= 1
             }
-            crate::variants::TableVariant::Archenemy if !self.seat_teams.is_empty() => {
-                // CR 904.4b: losing one ally does not eliminate the remaining allies.
+            crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
+            | crate::variants::TableVariant::Archenemy
+                if !self.seat_teams.is_empty() =>
+            {
+                // Individual losses leave the rest of the team in play.
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
                     .window
                     .original_participants()
@@ -3497,6 +3591,8 @@ impl EffectWindow {
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
             | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::TeamVsTeam
+            | crate::variants::TableVariant::AlternatingTeams
             | crate::variants::TableVariant::Archenemy => {
                 self.window
                     .original_participants()
@@ -3515,8 +3611,47 @@ impl EffectWindow {
         source_seat: SeatId,
         target_seat: SeatId,
     ) -> bool {
-        self.characteristics
-            .seats_within_roi(self.window.participants(), source_seat, target_seat)
+        self.seats_within_range_of_influence_in(
+            self.window.participants(),
+            source_seat,
+            target_seat,
+        )
+    }
+
+    fn seats_within_range_of_influence_in(
+        &self,
+        live_participants: &[SeatId],
+        source_seat: SeatId,
+        target_seat: SeatId,
+    ) -> bool {
+        if self.emperor.is_none() {
+            return self.characteristics.seats_within_roi(
+                live_participants,
+                source_seat,
+                target_seat,
+            );
+        }
+        if !live_participants.contains(&source_seat) || !live_participants.contains(&target_seat) {
+            return false;
+        }
+        let seats = if self.characteristics.roi_turn_start_seats.is_empty() {
+            live_participants
+        } else {
+            &self.characteristics.roi_turn_start_seats
+        };
+        crate::variants::seats_within_range_of_influence(
+            seats,
+            self.influence_for(source_seat),
+            source_seat,
+            target_seat,
+        )
+    }
+
+    fn influence_for(&self, source: SeatId) -> Option<u8> {
+        self.emperor
+            .as_ref()
+            .map(|emp| emp.influence(source))
+            .or(self.range_of_influence)
     }
 
     /// Check whether a [`TargetRef`] (player, permanent/object, or stack entry) is within
@@ -3527,30 +3662,38 @@ impl EffectWindow {
         target: TargetRef,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
-        if self.range_of_influence.is_none() {
+        if self.influence_for(actor).is_none() {
             return true;
         }
         match target {
             TargetRef::Player(seat) => self.seats_within_range_of_influence(actor, seat),
             TargetRef::Object(object_id) => {
-                if let Some(view) = evaluated.get(object_id) {
-                    self.characteristics.object_within_roi(
-                        self.window.participants(),
-                        actor,
-                        object_id,
-                        view.controller,
-                        view.owner,
-                    )
+                let (object_controller, object_owner) = if let Some(view) = evaluated.get(object_id)
+                {
+                    (view.controller, view.owner)
                 } else if let Some(obj) = self.window.cards().get(object_id) {
+                    (obj.controller(), obj.owner())
+                } else {
+                    return false;
+                };
+                if self.emperor.is_some() {
+                    let primary_seat = object_controller.unwrap_or(object_owner);
+                    self.seats_within_range_of_influence(actor, primary_seat)
+                        || self
+                            .characteristics
+                            .battle_protectors
+                            .get(&object_id)
+                            .is_some_and(|&protector| {
+                                self.seats_within_range_of_influence(actor, protector)
+                            })
+                } else {
                     self.characteristics.object_within_roi(
                         self.window.participants(),
                         actor,
                         object_id,
-                        obj.controller(),
-                        obj.owner(),
+                        object_controller,
+                        object_owner,
                     )
-                } else {
-                    false
                 }
             }
             TargetRef::Stack(entry_id) => self
@@ -3928,9 +4071,13 @@ impl EffectWindow {
                     .map_err(|_| EffectError::InvalidSetup)?,
             );
         }
-        if let Some(emp) = &emperor
-            && seat_teams.is_empty()
-        {
+        if let Some(emp) = &emperor {
+            if table_variant != crate::variants::TableVariant::Emperor
+                || emp.play_order() != order
+                || (!seat_teams.is_empty() && seat_teams != emp.seat_teams())
+            {
+                return Err(EffectError::InvalidSetup);
+            }
             seat_teams = emp.seat_teams();
         }
         if let Some(ae) = &archenemy
@@ -3940,6 +4087,14 @@ impl EffectWindow {
             for &ally in ae.allies() {
                 seat_teams.insert(ally, crate::variants::TeamId(1));
             }
+        }
+        if table_variant.is_open_team_game()
+            && table_variant
+                .team_play_order(&order, &seat_teams)
+                .as_deref()
+                != Ok(order.as_slice())
+        {
+            return Err(EffectError::InvalidSetup);
         }
         if !table_variant.is_team_based() && !seat_teams.is_empty() {
             return Err(EffectError::InvalidSetup);
@@ -4052,8 +4207,17 @@ impl EffectWindow {
                 .insert(seat, lib_size);
         }
         characteristics.register_initial_battlefield(&objects, &initial_battlefield_order)?;
-        let shared_life_teams = (table_variant.uses_shared_team_turns() && !seat_teams.is_empty())
-            .then(|| seat_teams.clone());
+        // The initial evaluation runs before the window exists. Face-down
+        // schemes must already be inactive when it builds static effects.
+        if let Some(ae) = &archenemy {
+            characteristics.initialize_schemes(ae);
+        }
+        let shared_life_teams = (table_variant.uses_shared_team_turns()
+            && !seat_teams.is_empty()
+            && archenemy
+                .as_ref()
+                .is_none_or(crate::variants::ArchenemyState::shared_life))
+        .then(|| seat_teams.clone());
         let life = crate::life::LifeState::new_with_shared_teams(&order, life, shared_life_teams)
             .ok_or(EffectError::InvalidSetup)?;
         let evaluated = evaluate(CharacteristicWorld {
@@ -4091,6 +4255,9 @@ impl EffectWindow {
         if table_variant.uses_shared_team_turns() && !seat_teams.is_empty() {
             window.set_shared_teams(seat_teams.clone())?;
         }
+        if let Some(ae) = &archenemy {
+            window.allies = ae.allies().to_vec();
+        }
         let mut result = Self {
             turn_start_incarnation: window.cards().next_incarnation(),
             table_variant,
@@ -4126,6 +4293,7 @@ impl EffectWindow {
             entry_pay_life_choices: BTreeMap::new(),
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
+            devoured_objects: BTreeMap::new(),
             prospective_devour_counters: BTreeMap::new(),
             prospective_amplify_counters: BTreeMap::new(),
             prospective_as_enters_counters: BTreeMap::new(),
@@ -4327,6 +4495,7 @@ impl EffectWindow {
             damage_state: Box::new(DamageState::default()),
             warped:BTreeMap::new(),
             plotted: BTreeMap::new(),
+            eligible_companions: BTreeSet::new(),
             revealed_companions: BTreeMap::new(),
             used_companion_action: BTreeSet::new(),
             free_exiled_cards:BTreeSet::new(),
@@ -4365,6 +4534,7 @@ impl EffectWindow {
             contraption_sprockets: BTreeMap::new(),
             crank_counters: BTreeMap::new(),
             choice_history: Vec::new(),
+            evaluated_cache: EvaluatedCacheCell::unsealed(),
         };
         result.characteristics.ext.turn_start_snapshot_turn = Some(1);
         result.characteristics.ext.turn_start_card_zones = result
@@ -4379,18 +4549,11 @@ impl EffectWindow {
             .iter()
             .filter_map(|&seat| result.life.get(seat).map(|l| (seat, l.clone())))
             .collect();
-        if let Some(ae) = &result.archenemy {
-            result.characteristics.active_ongoing_schemes = Some(
-                ae.ongoing_schemes()
-                    .iter()
-                    .map(|scheme| scheme.object_id)
-                    .collect(),
-            );
-        }
         let evaluated = result.evaluated_characteristics()?;
         result.reconcile_day_night(None, &evaluated)?;
         let evaluated = result.evaluated_characteristics()?;
         result.update_city_blessing(&evaluated);
+        result.qualify_companions();
         Ok(result)
     }
     /// Query legal opponents of `seat` within `participants`, excluding teammates (CR 102.2 / CR 805.2)
@@ -4408,9 +4571,7 @@ impl EffectWindow {
             .into_iter()
             .filter(|&other| {
                 !crate::variants::are_teammates(&self.seat_teams, seat, other)
-                    && self
-                        .characteristics
-                        .seats_within_roi(participants, seat, other)
+                    && self.seats_within_range_of_influence_in(participants, seat, other)
             })
             .collect())
     }
@@ -4589,6 +4750,25 @@ impl EffectWindow {
         }
         if let Some(program) = self.conjure_catalog.get(&key) {
             return Some(program.clone());
+        }
+        // A named token card defined by the creating effect, with no standalone
+        // printing. No mana cost is distinct from a payable cost of zero.
+        if key == "gunk" {
+            use crate::activated::{ActivatedAbility, ActivatedAbilityId};
+            use spellwake_contracts::names::{EnglishCardName, ObjectNames};
+            let mut token = Program::sorcery(
+                crate::mana::ManaCost::free(),
+                ExecutableBody::new(BodyTarget::None, Vec::new()),
+            );
+            token.names = ObjectNames::single(EnglishCardName::new("Gunk".to_owned()).ok()?);
+            if let crate::program::ProgramKind::Spell(spell) = &mut token.kind {
+                spell.uncastable_mana_cost = true;
+            }
+            token.activated.push(ActivatedAbility::cycling(
+                ActivatedAbilityId(1),
+                crate::mana::ManaCost::generic(4.into()),
+            ));
+            return Some(token);
         }
         self.programs
             .values()
@@ -6325,6 +6505,7 @@ impl EffectWindow {
                     activated_planeswalker_types: BTreeSet::new(),
                     spell_target_mana_value: None,
                     copied_mana_value: None,
+                    copied_source: None,
                     departed_source_counters: BTreeMap::new(),
                     encore_source: None,
                     source_charge_count: None,
@@ -6435,7 +6616,7 @@ impl EffectWindow {
     /// In shared-team variants (2HG / 3HG, CR 810.10), poison counters are synchronized across
     /// every teammate on the same team.
     pub(super) fn set_poison_counters(&mut self, player: SeatId, after: RulesInteger) {
-        let seats: Vec<SeatId> = if self.table_variant.uses_shared_team_turns()
+        let seats: Vec<SeatId> = if self.table_variant.shares_poison()
             && let Some(&team) = self.seat_teams.get(&player)
         {
             self.seat_teams
@@ -6471,6 +6652,7 @@ impl EffectWindow {
     #[must_use]
     pub fn is_active_seat(&self, seat: SeatId) -> bool {
         self.window.is_active_seat(seat)
+            || (self.window.participants().contains(&seat) && self.window.is_active(seat))
     }
 
     /// All living seats on the active side for the current turn, in seating order.
@@ -6502,6 +6684,29 @@ impl EffectWindow {
             || (self.table_variant.uses_shared_team_turns()
                 && !self.seat_teams.is_empty()
                 && crate::variants::are_teammates(&self.seat_teams, seat, starting_player))
+    }
+
+    /// CR 103.8b: In Two-Headed Giant / Three-Headed Giant, the starting team skips the draw step
+    /// of its first turn. Returns `true` during each starting-team seat's first turn.
+    #[must_use]
+    pub(crate) fn is_starting_team_first_turn(&self, active: SeatId) -> bool {
+        if self.table_variant == crate::variants::TableVariant::Archenemy
+            || !self.table_variant.uses_shared_team_turns()
+            || self.seat_teams.is_empty()
+        {
+            return false;
+        }
+        let Some(starting_player) = self.characteristics.starting_player_seat else {
+            return false;
+        };
+        crate::variants::are_teammates(&self.seat_teams, active, starting_player)
+            && self
+                .characteristics
+                .turns_started_by_seat
+                .get(&active)
+                .copied()
+                .unwrap_or(1)
+                <= 1
     }
     pub(crate) fn take_end_turn_jump(&mut self) -> bool {
         std::mem::take(&mut self.ending_turn)
@@ -7380,10 +7585,41 @@ impl EffectWindow {
             .printed_pt
             .clone()
     }
+    /// Seal this `EffectWindow` at an immutable `GameState` boundary so subsequent read-only
+    /// calls to `evaluated_characteristics_shared` memoize layer evaluation.
+    pub(crate) fn seal_evaluated_cache(&mut self) {
+        self.evaluated_cache.seal();
+    }
+    /// Invalidate and unseal the cached evaluation before any mutable access on `GameState`.
+    pub(crate) fn unseal_evaluated_cache(&mut self) {
+        self.evaluated_cache.unseal();
+    }
+    /// Clone an immutable `GameState`'s `EffectWindow` while preserving its sealed `Arc` cache.
+    pub(crate) fn clone_for_game_state(&self) -> Self {
+        let mut cloned = self.clone();
+        cloned.evaluated_cache = self.evaluated_cache.clone_preserving_seal();
+        cloned
+    }
+    /// Shared memoized characteristic evaluation for this exact immutable state cut.
+    pub fn evaluated_characteristics_shared(
+        &self,
+    ) -> Result<Arc<EvaluatedCharacteristics>, EffectError> {
+        if self.evaluated_cache.sealed {
+            if let Some(cached) = self.evaluated_cache.cell.get() {
+                return Ok(Arc::clone(cached));
+            }
+            let computed = Arc::new(self.evaluate_for_participants(self.window.participants())?);
+            let _ = self.evaluated_cache.cell.set(Arc::clone(&computed));
+            return Ok(computed);
+        }
+        Ok(Arc::new(
+            self.evaluate_for_participants(self.window.participants())?,
+        ))
+    }
     /// A fresh, pure result for this exact physical/definition/effect cut.
     /// Batch consumers compute it once and perform lookups in the returned map.
     pub fn evaluated_characteristics(&self) -> Result<EvaluatedCharacteristics, EffectError> {
-        self.evaluate_for_participants(self.window.participants())
+        Ok((*self.evaluated_characteristics_shared()?).clone())
     }
     /// Stored die roll results `(sides, value)` attached to `object`.
     #[must_use]
@@ -7724,14 +7960,23 @@ impl EffectWindow {
                 }
             }
         }
+        if self.emperor.is_some() {
+            for creature in evaluated
+                .objects
+                .values_mut()
+                .filter(|object| object.zone == ObjectZone::Battlefield && object.is_creature())
+            {
+                crate::variants::grant_deployment(creature);
+            }
+        }
         Ok(evaluated)
     }
     pub fn current_characteristics(
         &self,
         object: ObjectId,
     ) -> Result<Option<ObjectCharacteristics>, EffectError> {
-        let mut evaluated = self.evaluated_characteristics()?;
-        Ok(evaluated.objects.remove(&object))
+        let evaluated = self.evaluated_characteristics_shared()?;
+        Ok(evaluated.objects.get(&object).cloned())
     }
     /// A noncreature permanent has no current PT even when it has a literal pair.
     /// Current numeric PT in any represented zone (CR 208.3).
@@ -7745,6 +7990,14 @@ impl EffectWindow {
         Ok(self
             .current_characteristics(object)?
             .and_then(|value| value.power_toughness))
+    }
+    /// Current class level of a Class permanent on the battlefield (defaults to 1, CR 716.2b).
+    pub fn class_level(&self, source: ObjectId) -> u8 {
+        self.characteristics
+            .class_levels
+            .get(&source)
+            .copied()
+            .unwrap_or(1)
     }
     /// Whether this exact printed or copied ability instance spent its exhaust activation.
     pub fn ability_exhausted(&self, source: ObjectId, ability: ActivatedAbilityId) -> bool {
@@ -12769,6 +13022,7 @@ impl EffectWindow {
         next.characteristics
             .put_into_gy_from_library_this_turn
             .clear();
+        next.characteristics.activated_resolutions_this_turn.clear();
         next.characteristics.activated_sources_this_turn.clear();
         next.characteristics
             .ability_resolutions_by_source_this_turn
@@ -13756,6 +14010,36 @@ impl EffectWindow {
             ManaActivationResult::PendingRule { .. } => Err(EffectError::SelectionRequired),
         }
     }
+    /// Preview an untargeted mana ability for a spell offered during resolution.
+    /// The returned simulation never advances the game. The actual activation
+    /// belongs to the cast reply, so declining cannot keep mana or other effects.
+    ///
+    /// # Errors
+    /// Rejects a different chooser, an unrelated decision or an illegal activation.
+    pub fn preview_cast_mana(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        ability: crate::mana::ManaAbilityRef,
+    ) -> Result<ManaActivationProgress, EffectError> {
+        let Some(PendingWork::OptionalEffect(work)) = &self.pending_work else {
+            return Err(EffectError::WrongPhase);
+        };
+        if work.cast.is_none() || work.chooser != actor {
+            return Err(EffectError::WrongChooser);
+        }
+        let mut preview = self.clone();
+        preview.pending_work = None;
+        preview.begin_mana_with_parent(
+            self.revision,
+            actor,
+            source,
+            ability,
+            Some(ManaParent::Casting(work.cursor.entry)),
+            ManaActivationChoices::default(),
+        )
+    }
+
     /// Pay the tap cost, then resolve immediately or suspend for an effect-time color.
     /// No stack object, priority, checks or pool credit occurs during the choice.
     ///
@@ -15323,12 +15607,11 @@ impl EffectWindow {
         use crate::characteristics::{StaticContinuousAbility, StaticRestriction};
         // CR 810.10c: In shared-team-life formats (2HG / 3HG), if an effect states that a player
         // can't get poison counters, neither teammate can get poison counters.
-        let checked_seats =
-            if kind == CounterKind::Poison && self.table_variant.uses_shared_team_turns() {
-                self.team_seats_for(player)
-            } else {
-                vec![player]
-            };
+        let checked_seats = if kind == CounterKind::Poison && self.table_variant.shares_poison() {
+            self.team_seats_for(player)
+        } else {
+            vec![player]
+        };
         let matches_player =
             |rel: crate::program::PlayerRelation, ctrl: SeatId| -> Result<bool, EffectError> {
                 Ok(match rel {
@@ -17671,6 +17954,50 @@ impl EffectWindow {
         }
     }
 
+    // Start the resolution with the values captured when this ability triggered.
+    // Subsequent instructions can replace these with their own action results.
+    fn initial_action_results(&self, entry: StackEntryId) -> ResolutionResults {
+        use crate::occurrence::TriggerRelated;
+        let mut results = ResolutionResults::default();
+        if let Some(binding) = self
+            .execution_bindings(entry)
+            .and_then(|b| b.trigger.as_ref())
+        {
+            for cause in binding.causes.members() {
+                let amount = match &cause.related {
+                    TriggerRelated::DieRollResult(roll) => RulesInteger::from(i64::from(*roll)),
+                    TriggerRelated::ActionAmount(n)
+                    | TriggerRelated::ReflexiveTrigger {
+                        chosen_x: Some(n), ..
+                    }
+                    | TriggerRelated::CombatDamageToPlayer { amount: n, .. }
+                    | TriggerRelated::DamageReceived { amount: n, .. }
+                    | TriggerRelated::DamageToOpponent { amount: n, .. }
+                    | TriggerRelated::DamageDealtToPermanent { amount: n, .. } => n.clone(),
+                    TriggerRelated::ZoneChange { after, .. }
+                        if after.object.id() == binding.source.object.id() =>
+                    {
+                        if let Some(objects) = self.devoured_objects.get(&after.object.id()) {
+                            results.last_action_lki.clone_from(objects);
+                            RulesInteger::from_usize(objects.len())
+                        } else {
+                            continue;
+                        }
+                    }
+                    _ => continue,
+                };
+                results.last_action_count = Some(
+                    results
+                        .last_action_count
+                        .take()
+                        .unwrap_or_else(|| 0.into())
+                        .plus(&amount),
+                );
+            }
+        }
+        results
+    }
+
     /// Run the target gate once for instructions, or complete an ordinary
     /// targetless permanent, then return to the shared supported check boundary.
     pub fn begin_resolution(&self, expected: u64) -> Result<RuleProgress, EffectError> {
@@ -17705,6 +18032,17 @@ impl EffectWindow {
                         .entry(source.id())
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    if let Some(StackPayload::Instructions(payload)) =
+                        next.payloads.get(&entry.id())
+                        && let Some(origin) = &payload.activated_ability
+                    {
+                        let n = next
+                            .characteristics
+                            .activated_resolutions_this_turn
+                            .entry((source.id(), origin.clone()))
+                            .or_default();
+                        *n = n.saturating_add(1);
+                    }
                     if let Some(def) = next
                         .execution_bindings(entry.id())
                         .and_then(|b| b.trigger.as_ref())
@@ -17718,7 +18056,7 @@ impl EffectWindow {
                         *tcount = tcount.saturating_add(1);
                     }
                 }
-                let mut results = ResolutionResults::default();
+                let mut results = next.initial_action_results(entry.id());
                 let mut exiled_target = None;
                 let mut env = next
                     .payloads
@@ -17968,6 +18306,16 @@ impl EffectWindow {
                 .entry(source.id())
                 .or_insert(0);
             *count = count.saturating_add(1);
+            if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
+                && let Some(origin) = &payload.activated_ability
+            {
+                let n = next
+                    .characteristics
+                    .activated_resolutions_this_turn
+                    .entry((source.id(), origin.clone()))
+                    .or_default();
+                *n = n.saturating_add(1);
+            }
             if let Some(def) = next
                 .execution_bindings(entry.id())
                 .and_then(|b| b.trigger.as_ref())
@@ -17982,7 +18330,7 @@ impl EffectWindow {
             }
         }
         next.apply_stack_spell_layer3_text_changes(&entry);
-        let mut results = ResolutionResults::default();
+        let mut results = next.initial_action_results(entry.id());
         let mut exiled_target = None;
         if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
             && let Some(ctx) = &payload.reflexive_context
@@ -18840,6 +19188,9 @@ impl EffectWindow {
             } else {
                 self.window.set_entering_controller(new, controller)?;
             }
+        }
+        if let Some(objects) = self.devoured_objects.remove(&old) {
+            self.devoured_objects.insert(new, objects);
         }
         if let Some(count) = self.prospective_devour_counters.remove(&old) {
             self.prospective_devour_counters.insert(new, count);
@@ -20130,6 +20481,127 @@ impl EffectWindow {
                     .shares_name(source_names, &target.current_names)
             })
         })
+    }
+
+    /// Read-only announcement candidates for an unkicked spell. The actual cast
+    /// still validates costs, protection and all cross-slot relationships.
+    ///
+    /// # Errors
+    /// Returns the underlying evaluation error for an unavailable source or slot.
+    pub fn spell_target_domains(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        body: &ExecutableBody,
+        chosen_x: Option<&RulesInteger>,
+    ) -> Result<Option<Vec<crate::targets::TargetSlotDomain>>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let spell = evaluated.get(source).ok_or(EffectError::NotCastableSpell)?;
+        let ctx = TargetSourceContext {
+            id: Some(source),
+            names: Some(&spell.current_names),
+            related_player: None,
+        };
+        let protection = protection::ProtectionSource::from(spell).with_controller(actor);
+        if let BodyTarget::MultiTarget(spec) = &body.target {
+            return self.multi_target_slot_domains(
+                spec,
+                actor,
+                ctx,
+                &protection,
+                chosen_x,
+                0,
+                &BTreeMap::new(),
+                &evaluated,
+                None,
+            );
+        }
+        let mut clauses: Vec<&ExecutableBody> = body
+            .instructions
+            .iter()
+            .filter_map(|op| {
+                if let Instruction::FixedTargetClause(c) = op {
+                    Some(c.as_ref())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if clauses.is_empty() && body.target != BodyTarget::None {
+            clauses.push(body);
+        }
+        let mut slots = Vec::new();
+        let first_types = clauses.first().and_then(|c| match &c.target {
+            BodyTarget::Object {
+                filter: crate::program::ObjectFilter::Clause(f),
+                ..
+            } => Some(f.any_types),
+            _ => None,
+        });
+        for (index, clause) in clauses.into_iter().enumerate() {
+            let mut bound;
+            let clause = if let Some(x) = chosen_x {
+                bound = clause.clone();
+                bound.target = bound
+                    .target
+                    .with_chosen_x(u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX));
+                &bound
+            } else {
+                clause
+            };
+            let mut linked;
+            let clause = if index > 0
+                && let Some(types) = first_types
+            {
+                linked = clause.clone();
+                linked.bind_shared_target_types(types);
+                &linked
+            } else {
+                clause
+            };
+            let targets: Vec<_> = self
+                .window
+                .cards()
+                .iter()
+                .filter(|o| o.id() != source)
+                .map(|o| TargetRef::Object(o.id()))
+                .chain(
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .map(TargetRef::Player),
+                )
+                .chain(
+                    self.window
+                        .entries()
+                        .iter()
+                        .map(|e| TargetRef::Stack(e.id())),
+                )
+                .filter(|&t| {
+                    !Self::protected_target(t, &protection, &evaluated)
+                        && self.legal_body_target_in_with_source(clause, t, actor, ctx, &evaluated)
+                })
+                .collect();
+            let (minimum, maximum) = clause
+                .permanent_target_bounds()
+                .or_else(|| clause.graveyard_target_bounds())
+                .unwrap_or((1, 1));
+            if targets.len() < minimum {
+                return Ok(None);
+            }
+            slots.push(crate::targets::TargetSlotDomain {
+                slot_index: u8::try_from(slots.len())
+                    .map_err(|_| EffectError::InconsistentProgram)?,
+                minimum,
+                maximum,
+                targets,
+                per_player_seat: None,
+                relations: Vec::new(),
+                division_total: None,
+            });
+        }
+        Ok(Some(slots))
     }
 
     #[cfg(test)]
@@ -26937,6 +27409,9 @@ impl EffectWindow {
         source: TargetSourceContext<'_>,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
+        if !self.target_within_range_of_influence(controller, target, evaluated) {
+            return false;
+        }
         if let TargetRef::Player(player) = target {
             let has_shroud = evaluated.objects.values().any(|perm| {
                 perm.zone == ObjectZone::Battlefield
@@ -28462,6 +28937,22 @@ impl EffectWindow {
                 }
             }
         }
+        if body.targets_must_not_share_creature_type {
+            let mut seen = BTreeSet::new();
+            for &target in targets {
+                let TargetRef::Object(id) = target else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let obj = evaluated.get(id).ok_or(EffectError::IllegalTarget)?;
+                if obj
+                    .current_creature_subtypes
+                    .iter()
+                    .any(|t| !seen.insert(t))
+                {
+                    return Err(EffectError::IllegalTarget);
+                }
+            }
+        }
         if body.targets_must_share_card_type {
             let mut shared: Option<BTreeSet<CardType>> = None;
             for target in targets {
@@ -28516,9 +29007,7 @@ impl EffectWindow {
         excluding_entry: Option<StackEntryId>,
     ) -> Result<Vec<TargetRef>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
-        let protection_source = source
-            .map(|s| self.waiting_protection_source(s, &evaluated))
-            .unwrap_or_default();
+        let protection_source = self.waiting_protection_source(source, controller, &evaluated);
         let source_ctx = TargetSourceContext {
             id: source.map(|s| s.object.id()),
             names: source.map(|s| &s.current_names),

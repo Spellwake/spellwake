@@ -527,7 +527,8 @@ fn owned_native_cast_activity_to_quest_consumption() {
                                 issued: &issued,
                                 original: &original,
                                 next: &next,
-                                candidate: &forged
+                                candidate: &forged,
+                                skip_original_lookup: false,
                             }
                         )
                         .is_err()

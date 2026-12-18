@@ -446,7 +446,6 @@ const UPDATE_ICON: Record<UpdateKind, ReactElement> = {
 
 const UPDATE_HINT: Partial<Record<UpdateKind, string>> = {
   "trade-offer": "Open trade",
-  "trade-accepted": "Open trade",
   sold: "View listings",
   "game-invite": "Join table",
   "crucible-update": "View Crucible",
@@ -459,7 +458,9 @@ function UpdateRow({
   update: Update;
   onOpen: ((update: Update) => void) | null;
 }): ReactElement {
-  const hint = UPDATE_HINT[update.kind];
+  const ended = update.inviteStatusLabel ?? null;
+  const hint = ended ?? UPDATE_HINT[update.kind];
+  const clickable = Boolean(!ended && UPDATE_HINT[update.kind] && onOpen);
   const inner = (
     <>
       <span className={s.updateIcon} data-new={update.isNew}>
@@ -467,15 +468,15 @@ function UpdateRow({
       </span>
       <span className={s.rowBody}>
         <span className={s.rowName}>{renderUpdateTitle(update)}</span>
-        {hint && onOpen && <span className={s.rowLine}>{hint}</span>}
+        {hint && (ended || onOpen) && <span className={s.rowLine}>{hint}</span>}
       </span>
       <span className={s.rowTrail}>
         {update.isNew && <NotificationDot size="sm" />}
-        {hint && onOpen && <ChevronRight aria-hidden="true" />}
+        {clickable && <ChevronRight aria-hidden="true" />}
       </span>
     </>
   );
-  return hint && onOpen ? (
+  return clickable && onOpen ? (
     <button type="button" className={s.row} onClick={() => onOpen(update)}>
       {inner}
     </button>

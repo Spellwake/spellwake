@@ -1016,6 +1016,7 @@ pub(crate) struct BodyAcc {
     pub target_set: bool,
     pub first_target_effect_seq: Option<u32>,
     pub target_bounds: Option<(u16, u16)>,
+    pub unpaid_target_bounds: Option<(spellwake_engine::program::TargetPayment, u16, u16)>,
     pub up_to_one: bool,
     pub x_target_count: bool,
     pub up_to_x_target_count: bool,
@@ -1037,6 +1038,7 @@ impl BodyAcc {
             target_set: false,
             first_target_effect_seq: None,
             target_bounds: None,
+            unpaid_target_bounds: None,
             up_to_one: false,
             x_target_count: false,
             up_to_x_target_count: false,
@@ -1503,6 +1505,7 @@ impl BodyAcc {
             || self.up_to_x_target_count;
 
         if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            bind_second_target_controller(spec);
             let referenced = collect_referenced_slot_bindings(&self.instructions);
             let unref_player_slots: Vec<usize> = spec
                 .slots
@@ -1601,6 +1604,7 @@ impl BodyAcc {
         }
 
         let mut body = ExecutableBody::new(self.target, self.instructions);
+        body.unpaid_target_bounds = self.unpaid_target_bounds;
         if let Some((min, max)) = self.target_bounds {
             if is_gy_or_exile_obj {
                 body = body.with_graveyard_target_bounds(usize::from(min), usize::from(max));
@@ -3053,6 +3057,7 @@ pub(crate) fn merge_independent_bodies_into_multi(
         return None;
     }
     let mut spec = MultiTargetSpec::new(all_slots);
+    bind_second_target_controller(&mut spec);
     if let Some((idx, expr)) = division_slot {
         spec = spec.with_division_slot(idx, expr);
     }
@@ -3060,6 +3065,44 @@ pub(crate) fn merge_independent_bodies_into_multi(
         BodyTarget::multi(spec),
         all_instructions,
     ))
+}
+
+/// A reference to an earlier target cannot be evaluated during the independent
+/// candidate scan. Keep the condition on the pair for announcement and resolution.
+fn bind_second_target_controller(spec: &mut MultiTargetSpec) {
+    let [first, second] = spec.slots.as_mut_slice() else {
+        return;
+    };
+    if first.min != TargetBound::Fixed(1)
+        || first.max != TargetBound::Fixed(1)
+        || first.per_player.is_some()
+        || second.kicker_widened_kind.is_some()
+    {
+        return;
+    }
+    let SingleTargetKind::Object {
+        zone: TargetZone::Battlefield,
+        filter: ObjectFilter::Clause(clause),
+    } = &mut second.kind
+    else {
+        return;
+    };
+    match (clause.controller, &first.kind) {
+        (
+            ControllerFilter::FirstTargetController,
+            SingleTargetKind::Object {
+                zone: TargetZone::Battlefield,
+                ..
+            },
+        )
+        | (ControllerFilter::TargetPlayer, SingleTargetKind::Player { .. }) => {}
+        _ => return,
+    }
+    let relation = TargetSlotRelation::SameControllerAsSlot(0);
+    if !second.relations.contains(&relation) {
+        second.relations.push(relation);
+    }
+    clause.controller = ControllerFilter::Any;
 }
 
 fn rebind_obj_query(query: &mut ObjectQuery, from: BindingId, to: BindingId) {

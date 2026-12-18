@@ -7,6 +7,7 @@ import {
   type PlayerTarget,
 } from "@spellwake/application-contracts";
 import {
+  availableBattlefieldManaSources,
   buildActivateEmblemAction,
   buildActivateLoyaltyXAction,
   buildActivateManaAction,
@@ -30,6 +31,7 @@ import {
   buildSuspendAction,
   buildTransmuteAction,
   buildTurnFaceUpAction,
+  canActivateManaDuringDecision,
   canPlayNow,
   castPlayLabel,
   classifyAbility,
@@ -39,6 +41,7 @@ import {
   inspectionAbilities,
   isActivatableEmblem,
   isPlayableFromZone,
+  manaAbilitiesOnPermanent,
   priorityWaitLabel,
   resolveObjectZoneType,
   singleBattlefieldAbility,
@@ -1108,5 +1111,153 @@ describe("activated ability classification & command construction", () => {
     expect(emblemLabel({ kind: "loyalty-any-turn" })).toBe(
       "Emblem: Loyalty any turn",
     );
+  });
+
+  test("permits mana activation during payment and cast-recovery decisions only", () => {
+    const base = makeSnapshot([]).basis;
+    const mk = (domain: PlayerSnapshot["decisions"][number]["domain"]): PlayerSnapshot["decisions"][number] => ({
+      decision: "dec-1",
+      visibility: "responding-seat",
+      deadlineAt: null,
+      kind: "resolution-payment",
+      basis: base,
+      respondingSeatIds: [VIEWER_SEAT],
+      domain,
+    });
+    expect(canActivateManaDuringDecision(null)).toBe(false);
+    expect(
+      canActivateManaDuringDecision(
+        mk({
+          kind: "payment",
+          minimumSpend: [],
+          maximumSpend: [],
+          total: "2",
+          allowDecline: true,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      canActivateManaDuringDecision(
+        mk({ kind: "attack-cost", generic: "2", whitePhyrexian: "0" }),
+      ),
+    ).toBe(true);
+    expect(
+      canActivateManaDuringDecision(
+        mk({ kind: "options", query: null, options: [{ handle: "o1", label: "Yes" }] }),
+      ),
+    ).toBe(false);
+
+    const island = makeObject({
+      handle: "obj:island",
+      zone: "z:bf",
+      identity: {
+        kind: "known",
+        definitionId: null,
+        printingId: null,
+        characteristics: {
+          name: "Island",
+          typeLine: "Basic Land — Island",
+          rulesText: "{T}: Add {U}.",
+          manaCost: null,
+          printedPower: null,
+          printedToughness: null,
+          printedLoyalty: null,
+        },
+        currentNames: ["Island"],
+      },
+      abilities: [
+        {
+          handle: "ab:u",
+          kind: "mana",
+          label: "Add {U}",
+          input: {
+            zones: ["battlefield"],
+            tapsSource: true,
+            chosenX: false,
+            needsTarget: false,
+            multipleTargets: false,
+            selectedCost: false,
+            loyaltyX: false,
+          },
+        },
+        { handle: "ab:nonmana", kind: "activated-untargeted", label: "Scry 1" },
+      ],
+    });
+    const tappedIsland = makeObject({
+      ...island,
+      handle: "obj:tapped-island",
+      tapped: true,
+    });
+    const oppIsland = makeObject({
+      ...island,
+      handle: "obj:opp-island",
+      ownerSeatId: OPPONENT_SEAT,
+      controllerSeatId: OPPONENT_SEAT,
+    });
+    const snapshot = makeSnapshot([island, tappedIsland, oppIsland]);
+    expect(manaAbilitiesOnPermanent(island, snapshot).map((a) => a.handle)).toEqual(["ab:u"]);
+    expect(manaAbilitiesOnPermanent(tappedIsland, snapshot)).toEqual([]);
+    expect(manaAbilitiesOnPermanent(oppIsland, snapshot)).toEqual([]);
+    expect(availableBattlefieldManaSources(snapshot)).toEqual([
+      {
+        source: "obj:island",
+        ability: "ab:u",
+        name: "Island",
+        label: "Tap Island",
+      },
+    ]);
+  });
+
+  test("paymentOffer resolves exact costOption payment and taps by matching resources", () => {
+    const snap = makeSnapshot([
+      makeObject({ handle: "eaten", zone: "z:hand:v" }),
+      makeObject({ handle: "token", zone: "z:bf" }),
+      makeObject({ handle: "swamp", zone: "z:bf", abilities: [{ kind: "mana", handle: "tap-b", label: "Add {B}" }] }),
+    ]);
+    const sacPayment = { spend: [{ amount: "1", color: "black" as const }] };
+    const manaPayment = { spend: [{ amount: "5", color: "black" as const }] };
+    snap.castOffers = [
+      {
+        source: "eaten",
+        cost: "{B}",
+        costOptions: [
+          {
+            id: "sac:token",
+            label: "Sacrifice Token",
+            cost: "{B}",
+            resources: [{ kind: "sacrifice-for-spell", source: "token" }],
+            paySources: ["swamp"],
+            taps: [{ source: "swamp", ability: "tap-b" }],
+            payment: sacPayment,
+          },
+          {
+            id: "pay-mana",
+            label: "Pay {3}{B}",
+            cost: "{3}{B}{B}",
+            resources: [],
+            paySources: [],
+            taps: [],
+            payment: manaPayment,
+          },
+        ],
+      },
+    ];
+    const sacAction = {
+      kind: "cast-with-resources" as const,
+      source: "eaten",
+      target: { kind: "object" as const, handle: "token" },
+      payment: null,
+      resources: [{ kind: "sacrifice-for-spell" as const, source: "token" }],
+    };
+    const payAction = {
+      kind: "cast-with-resources" as const,
+      source: "eaten",
+      target: { kind: "object" as const, handle: "token" },
+      payment: null,
+      resources: [],
+    };
+    expect(paymentOffer(snap, sacAction)?.payment).toEqual(sacPayment);
+    expect(paymentOffer(snap, sacAction)?.taps).toEqual([{ source: "swamp", ability: "tap-b" }]);
+    expect(paymentOffer(snap, payAction)?.payment).toEqual(manaPayment);
   });
 });

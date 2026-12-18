@@ -16,6 +16,7 @@ import {
 } from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { usePageTitle } from "../../atoms/page-title";
 import { browsePile } from "../../match/browsed-pile";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import { viewingSnapshot, type ReplaySource } from "../../match/replay-sources";
@@ -148,6 +149,22 @@ export function WatchGame({
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const view = useGameView(snapshot);
+  const watchTitle = useMemo(() => {
+    const names = snapshot.players
+      .map((p) => source.seatNames.get(p.seatId)?.trim() || "")
+      .filter(Boolean);
+    if (names.length === 2) {
+      const pairing = `${names[0]} vs ${names[1]}`;
+      return replay ? `Replay: ${pairing}` : `Spectating: ${pairing}`;
+    }
+    if (names.length > 2) {
+      return replay
+        ? `Replay · ${names.length}p Match`
+        : `Spectating · ${names.length}p Match`;
+    }
+    return null;
+  }, [snapshot.players, source.seatNames, replay]);
+  usePageTitle(watchTitle);
   const { inspection, pile, setPile, setInspection } = view;
   const inspected = inspection
     ? (snapshot.visibleObjects.find((o) => o.handle === inspection.handle) ??

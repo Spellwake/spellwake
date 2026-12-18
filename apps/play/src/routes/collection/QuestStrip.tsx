@@ -1,26 +1,24 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   Cards,
-  Dragon,
   Fire,
-  Gem,
   HatWizard,
   Heart,
   LayerGroup,
   Meteor,
   Moon,
-  Mountain,
-  MountainSun,
   ShieldHalved,
   Skull,
   Sparkles,
   Swords,
   Trophy,
-  WandSparkles,
 } from "@spellwake/ui/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { sortMagicColors } from "@spellwake/application-contracts";
 import { toast, useAllowsControlMotion } from "@spellwake/ui";
+import { cardTypes, cardIcons } from "@spellwake/card-renderer/card-icons";
+import { CardIcon } from "../../components/CardIcon";
 import { AstrolabeMedallion } from "../../components/medallion/AstrolabeMedallion";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { questManaSymbols } from "../../play/quests";
@@ -32,6 +30,8 @@ import * as s from "./quest-strip.css";
 
 const CELEBRATED_STORAGE_KEY = "spellwake:celebrated-quests:v1";
 const CELEBRATE_DURATION_MS = 1900;
+/** Shared across simultaneous responsive `<QuestStrip>` mounts (`list` + `edge`) so each completed quest toasts once. */
+const toastedQuestIds = new Set<string>();
 
 function readCelebratedIds(): Set<string> {
   try {
@@ -57,6 +57,10 @@ function writeCelebratedIds(ids: ReadonlySet<string>): void {
   }
 }
 
+const questTypes = cardTypes.map(name => [
+  name, name === "sorcery" ? /\bsorcer(?:y|ies)\b/ : new RegExp("\\b" + name + "s?\\b"),
+] as const);
+
 function QuestCrest({ text }: { text: string }): ReactElement {
   const mana = sortMagicColors(questManaSymbols(text));
   if (mana.length > 0) {
@@ -75,39 +79,26 @@ function QuestCrest({ text }: { text: string }): ReactElement {
     );
   }
   const lower = text.toLowerCase();
-  const Glyph = lower.includes("nonbasic land")
-    ? MountainSun
-    : lower.includes("land")
-      ? Mountain
-      : lower.includes("instant") || lower.includes("sorcery")
-        ? WandSparkles
-        : lower.includes("artifact") || lower.includes("enchantment")
-          ? Gem
-          : lower.includes("multicolor")
-            ? HatWizard
-            : lower.includes("opponent's turn")
-              ? Moon
-              : lower.includes("mana value")
-                ? Meteor
-                : lower.includes("draw")
-                  ? Cards
-                  : lower.includes("token")
-                    ? LayerGroup
-                    : lower.includes("life")
-                      ? Heart
-                      : lower.includes("combat damage")
-                        ? Fire
-                        : lower.includes("counter") || lower.includes("nonland")
-                          ? ShieldHalved
-                          : lower.includes("destroy") || lower.includes("exile")
-                            ? Skull
-                            : lower.includes("attack")
-                              ? Swords
-                              : lower.includes("creature")
-                                ? Dragon
-                                : lower.includes("win")
-                                  ? Trophy
-                                  : Sparkles;
+  const type = questTypes.find(([, pattern]) => pattern.test(lower))?.[0];
+  if (type && cardIcons) {
+    return (
+      <span className={s.crest} aria-hidden="true">
+        <CardIcon name={type} className={s.crestGlyph} />
+      </span>
+    );
+  }
+  const Glyph = lower.includes("multicolor") ? HatWizard
+    : lower.includes("opponent's turn") ? Moon
+    : lower.includes("mana value") ? Meteor
+    : lower.includes("draw") ? Cards
+    : lower.includes("token") ? LayerGroup
+    : lower.includes("life") ? Heart
+    : lower.includes("combat damage") ? Fire
+    : lower.includes("counter") || lower.includes("nonland") ? ShieldHalved
+    : lower.includes("destroy") || lower.includes("exile") ? Skull
+    : lower.includes("attack") ? Swords
+    : lower.includes("win") ? Trophy
+    : Sparkles;
   return (
     <span className={s.crest} aria-hidden="true">
       <Glyph className={s.crestGlyph} />
@@ -311,14 +302,23 @@ export function QuestStrip({
     }
   }, [phoenixSlot, slots, swappingId]);
 
+  const queryClient = useContext(QueryClientContext);
+
   useEffect(() => {
     const newlyDone = quests.filter(
       (q) => q.done && !celebratedIds.has(q.id),
     );
     if (newlyDone.length === 0) return;
 
+    let toastedAny = false;
     for (const q of newlyDone) {
+      if (toastedQuestIds.has(q.id)) continue;
+      toastedQuestIds.add(q.id);
+      toastedAny = true;
       toast.success(formatCoinText(`Quest complete · + ${q.rewardCoins} ¤`));
+    }
+    if (toastedAny) {
+      void queryClient?.invalidateQueries({ queryKey: ["account-summary"] });
     }
 
     const timer = window.setTimeout(() => {
@@ -331,7 +331,7 @@ export function QuestStrip({
     }, CELEBRATE_DURATION_MS);
 
     return () => window.clearTimeout(timer);
-  }, [quests, celebratedIds]);
+  }, [quests, celebratedIds, queryClient]);
 
   useToastFeedback(
     source.status === "ready" && source.notice

@@ -78,17 +78,48 @@ pub(super) fn describe(
     program: &Program,
     vocabulary: &CreatureTypeVocabulary,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
-    let ProgramKind::Permanent(permanent) = &program.kind else {
-        return Err(NativeInitialError::Invalid);
-    };
+    describe_program(program, vocabulary, true)
+}
+
+/// Synthesize display characteristics for a verified physical card whose
+/// displayed `Program` was dynamically transformed by a copy-exception effect
+/// (e.g. `Superior Spider-Man`, `Sakashima`, `Spark Double`, `Lazav`).
+pub(super) fn describe_copy_program(
+    program: &Program,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Result<PlayerCharacteristics, NativeInitialError> {
+    describe_program(program, vocabulary, false)
+}
+
+fn describe_program(
+    program: &Program,
+    vocabulary: &CreatureTypeVocabulary,
+    is_token: bool,
+) -> Result<PlayerCharacteristics, NativeInitialError> {
     let name = program
         .names
         .iter()
         .next()
         .map(|n| n.as_str().to_owned())
-        .unwrap_or_else(|| "Token".to_owned());
+        .or_else(|| is_token.then(|| "Token".to_owned()))
+        .ok_or(NativeInitialError::Invalid)?;
 
-    let mut type_words = vec!["Token".to_owned()];
+    let mut type_words = Vec::new();
+    if is_token {
+        type_words.push("Token".to_owned());
+    }
+    for st in &program.supertypes {
+        type_words.push(match st {
+            spellwake_engine::program::Supertype::Basic => "Basic".to_owned(),
+            spellwake_engine::program::Supertype::Legendary => "Legendary".to_owned(),
+            spellwake_engine::program::Supertype::Ongoing => "Ongoing".to_owned(),
+            spellwake_engine::program::Supertype::Snow => "Snow".to_owned(),
+            spellwake_engine::program::Supertype::World => "World".to_owned(),
+            spellwake_engine::program::Supertype::Elite => "Elite".to_owned(),
+            spellwake_engine::program::Supertype::Host => "Host".to_owned(),
+            spellwake_engine::program::Supertype::Poly => "Poly".to_owned(),
+        });
+    }
     for ct in &program.card_types {
         type_words.push(match ct {
             CardType::Artifact => "Artifact".to_owned(),
@@ -134,22 +165,26 @@ pub(super) fn describe(
         format!("{} \u{2014} {}", type_words.join(" "), subtypes.join(" "))
     };
 
-    let (printed_power, printed_toughness) = match permanent.printed_pt.as_ref() {
-        Some(stats) => {
-            let p = match &stats.power {
-                PrintedStat::Number(n) => Some(String::from(n.clone())),
-                _ => Some("*".to_owned()),
-            };
-            let t = match &stats.toughness {
-                PrintedStat::Number(n) => Some(String::from(n.clone())),
-                _ => Some("*".to_owned()),
-            };
-            (p, t)
-        }
-        None => (None, None),
+    let (printed_power, printed_toughness) = match &program.kind {
+        ProgramKind::Permanent(permanent) => match permanent.printed_pt.as_ref() {
+            Some(stats) => {
+                let p = match &stats.power {
+                    PrintedStat::Number(n) => Some(String::from(n.clone())),
+                    _ => Some("*".to_owned()),
+                };
+                let t = match &stats.toughness {
+                    PrintedStat::Number(n) => Some(String::from(n.clone())),
+                    _ => Some("*".to_owned()),
+                };
+                (p, t)
+            }
+            None => (None, None),
+        },
+        _ if is_token => return Err(NativeInitialError::Invalid),
+        _ => (None, None),
     };
 
-    // Effective token keywords are projected separately via `publicProperties.keywords`.
+    // Effective keywords/abilities are projected separately via `publicProperties` and `abilities`.
     let rules_text = String::new();
 
     let result = PlayerCharacteristics {

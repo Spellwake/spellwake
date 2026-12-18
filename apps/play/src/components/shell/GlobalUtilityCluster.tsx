@@ -40,7 +40,7 @@ const INSTALL = "install";
 const LEAVE_TABLE = "leave-table";
 
 export const DISCORD_INVITE_URL = "https://discord.gg/KBquKDGFuA";
-export const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/membership";
+export const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/join";
 
 async function openExternalUrl(url: string): Promise<void> {
   try {
@@ -201,7 +201,7 @@ export function GlobalUtilityCluster({
         className={s.iconAction}
         aria-label={
           newUpdates > 0
-            ? `Messages and notifications, ${newUpdates} new updates`
+            ? `Messages and notifications, ${newUpdates} new ${newUpdates === 1 ? "update" : "updates"}`
             : "Messages and notifications"
         }
         aria-expanded={isMessagesOpen}

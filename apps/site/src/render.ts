@@ -1,6 +1,7 @@
-import { count, particleSeeds, labelTargets, ribbonRanges } from "./fields";
+import { count, projectedHeight, particleSeeds, openingTargets, ribbonRanges } from "./fields";
 import {
   MARK_RELEASE,
+  STRANDS_END,
   markLayout,
   strandVertex,
   colorFragment,
@@ -97,17 +98,21 @@ export function createRenderer(
   gl.bindVertexArray(vao);
   const geometry = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, geometry);
-  gl.bufferData(gl.ARRAY_BUFFER, particleSeeds(), gl.STATIC_DRAW);
+  const strands = particleSeeds();
+  gl.bufferData(gl.ARRAY_BUFFER, strands, gl.STATIC_DRAW);
   for (let i = 0; i < 2; i++) {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16);
     gl.vertexAttribDivisor(i, 1);
   }
-  const labels = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, labels);
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 8, 0);
-  gl.vertexAttribDivisor(2, 1);
+  const targets = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, targets);
+  gl.bufferData(gl.ARRAY_BUFFER, strands.byteLength, gl.STATIC_DRAW);
+  for (const i of [2, 3]) {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, (i - 2) * 16);
+    gl.vertexAttribDivisor(i, 1);
+  }
   gl.bindVertexArray(null);
   const ratio = still.naturalWidth / still.naturalHeight;
   function texture() {
@@ -152,12 +157,9 @@ export function createRenderer(
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, w, h);
   };
-  function layout() {
-    gl!.bindBuffer(gl!.ARRAY_BUFFER, labels);
-    gl!.bufferData(gl!.ARRAY_BUFFER, labelTargets(), gl!.STATIC_DRAW);
-  }
+  let targetsDirty = true;
   function resize() {
-    layout();
+    targetsDirty = true;
     const dpr = Math.min(
       devicePixelRatio,
       compact ? 1.75 : 1.5,
@@ -185,7 +187,9 @@ export function createRenderer(
     }
   }
   resize();
-  void document.fonts.ready.then(layout);
+  void document.fonts.ready.then(() => {
+    targetsDirty = true;
+  });
   gl.clearColor(0, 0, 0, 0);
   const fullscreen = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   const videoFrame = () =>
@@ -193,8 +197,14 @@ export function createRenderer(
   const hasNewFrame = () => videoFrame() !== lastFrame;
   function draw(state: Scene) {
     const { time, clockTime, chapter, finish, pointer } = state;
+    // Skip the contour pass on first paint, playback resizes and direct jumps.
+    if (targetsDirty && time > 1.5 && time < SWEEP) {
+      gl!.bindBuffer(gl!.ARRAY_BUFFER, targets);
+      gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, openingTargets(still, strands));
+      targetsDirty = false;
+    }
     const aspect = innerWidth / innerHeight;
-    const filmHeight = aspect <= 1 ? aspect / ratio : Math.max(1, aspect / ratio);
+    const filmHeight = projectedHeight(aspect, ratio);
     const common = (pass: typeof silk) => {
       pass.use();
       for (const [k, v] of Object.entries({ time, clockTime, chapter, finish, aspect })) pass.scalar(k, v);
@@ -247,6 +257,11 @@ export function createRenderer(
       fullscreen();
       if (playback) return;
 
+      // Let the burst inherit the same soft halo as the strands it leaves.
+      if (!burning) {
+        bind(lines.fb, width, height);
+        gl!.clear(gl!.COLOR_BUFFER_BIT);
+      }
       prepare(particles);
       particles.sample("paths", paths, 2);
       particles.scalar("pixelScale", height / innerHeight);
@@ -256,19 +271,22 @@ export function createRenderer(
       gl!.drawArraysInstanced(gl!.POINTS, 0, 2, count);
       gl!.bindVertexArray(null);
       gl!.disable(gl!.BLEND);
-      if (time >= 6.15) return;
+      if (burning) return;
+    } else {
+      bind(lines.fb, width, height);
+      gl!.clear(gl!.COLOR_BUFFER_BIT);
     }
-    bind(lines.fb, width, height);
-    gl!.clear(gl!.COLOR_BUFFER_BIT);
-    common(silk);
-    silk.array4("bursts[0]", state.bursts);
-    silk.sample("paths", paths, 2);
-    gl!.enable(gl!.BLEND);
-    gl!.blendFunc(gl!.ONE, gl!.ONE);
-    gl!.bindVertexArray(vao);
-    gl!.drawArraysInstanced(gl!.LINE_STRIP, 0, 9, chapter > 2 && chapter < 3 ? 6000 : count);
-    gl!.bindVertexArray(null);
-    gl!.disable(gl!.BLEND);
+    if (chapter > 0 || time < STRANDS_END) {
+      common(silk);
+      silk.array4("bursts[0]", state.bursts);
+      silk.sample("paths", paths, 2);
+      gl!.enable(gl!.BLEND);
+      gl!.blendFunc(gl!.ONE, gl!.ONE);
+      gl!.bindVertexArray(vao);
+      gl!.drawArraysInstanced(gl!.LINE_STRIP, 0, 9, chapter > 2 && chapter < 3 ? 6000 : count);
+      gl!.bindVertexArray(null);
+      gl!.disable(gl!.BLEND);
+    }
     blur.use();
     bind(soft.fb, smallW, smallH);
     blur.sample("image", lines.map);

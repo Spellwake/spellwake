@@ -667,7 +667,7 @@ export const empty = style({
   alignItems: "center",
   minHeight: "210px",
   margin: 0,
-  font: `italic 18px/1.3 ${shellTokens.serif}`,
+  font: `400 17px/1.35 ${t.font.face}`,
   color: "rgba(216, 205, 185, 0.72)",
   selectors: {
     "&::before": {

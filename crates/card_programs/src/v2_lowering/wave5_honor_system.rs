@@ -401,6 +401,18 @@ fn player_ref_for_zone_owner(owner: v2::ZoneOwner, fallback: v2::PlayerRef) -> v
         v2::ZoneOwner::TargetOpponent => v2::PlayerRef::TargetOpponent,
         v2::ZoneOwner::Opponent => v2::PlayerRef::EachOpponent,
         v2::ZoneOwner::EachPlayer => v2::PlayerRef::EachPlayer,
+        // In "each opponent shuffles ... into their library", the possessive
+        // refers to the actor, even when the trigger has a different controller.
+        v2::ZoneOwner::ThatPlayer
+            if matches!(
+                fallback,
+                v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOtherPlayer
+            ) =>
+        {
+            fallback
+        }
         v2::ZoneOwner::ThatPlayer => v2::PlayerRef::ThatPlayer,
         v2::ZoneOwner::ItsOwner | v2::ZoneOwner::ItsController => v2::PlayerRef::ItsOwner,
         _ => fallback,

@@ -147,6 +147,86 @@ fn sanitize_reference_price_usd(raw: Option<&str>) -> Option<&str> {
     Some(trimmed)
 }
 
+fn sanitize_flavor_name(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 256 || trimmed.contains('\0') {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+/// Extract a printing's alternate English title from a Scryfall card record.
+/// Checks `flavor_name` (Godzilla / Universes Beyond reskins) first, then
+/// English-only `printed_name` (Universes Within / CR 201.3 interchangeable
+/// names such as `Eleven, the Mage` for `Cecily, Haunted Mage`), skipping
+/// case-only stylizations (e.g. `VANDALBLAST` for `Vandalblast`).
+fn extract_flavor_name(raw: &Value) -> Option<String> {
+    let is_reversible = raw
+        .get("layout")
+        .and_then(Value::as_str)
+        .is_some_and(|layout| layout.eq_ignore_ascii_case("reversible_card"));
+    let extract_field = |field: &str| -> Option<String> {
+        if let Some(root) = sanitize_flavor_name(raw.get(field).and_then(Value::as_str)) {
+            return Some(root);
+        }
+        let faces = raw.get("card_faces").and_then(Value::as_array)?;
+        let has_face_value = faces
+            .iter()
+            .any(|face| sanitize_flavor_name(face.get(field).and_then(Value::as_str)).is_some());
+        if !has_face_value {
+            return None;
+        }
+        let parts: Vec<String> = if is_reversible {
+            // Reversible cards represent two printings of the same card (e.g.
+            // "The AllSpark // The AllSpark" or "Chucky" on face 0 only). Keep
+            // only explicit alternate face names and deduplicate identical sides.
+            let mut deduped: Vec<String> = Vec::new();
+            for face in faces {
+                let face_name = face.get("name").and_then(Value::as_str).map(str::trim);
+                if let Some(val) = sanitize_flavor_name(face.get(field).and_then(Value::as_str))
+                    && face_name.is_none_or(|n| !val.eq_ignore_ascii_case(n))
+                    && !deduped
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(&val))
+                {
+                    deduped.push(val);
+                }
+            }
+            deduped
+        } else {
+            faces
+                .iter()
+                .filter_map(|face| {
+                    sanitize_flavor_name(face.get(field).and_then(Value::as_str))
+                        .or_else(|| sanitize_flavor_name(face.get("name").and_then(Value::as_str)))
+                })
+                .collect()
+        };
+        if parts.is_empty() {
+            return None;
+        }
+        let joined = parts.join(" // ");
+        sanitize_flavor_name(Some(joined.as_str()))
+    };
+
+    let oracle_name = raw.get("name").and_then(Value::as_str).map(str::trim);
+    let differs_from_oracle = |candidate: &String| {
+        oracle_name.is_none_or(|oracle| !candidate.eq_ignore_ascii_case(oracle))
+    };
+
+    if let Some(flavor) = extract_field("flavor_name").filter(differs_from_oracle) {
+        return Some(flavor);
+    }
+    let is_english = raw
+        .get("lang")
+        .and_then(Value::as_str)
+        .is_none_or(|lang| lang.eq_ignore_ascii_case("en"));
+    if is_english && let Some(printed) = extract_field("printed_name").filter(differs_from_oracle) {
+        return Some(printed);
+    }
+    None
+}
+
 fn rpc_with_retry<T: serde::de::DeserializeOwned>(
     backend: &BackendClient,
     rpc_name: &str,
@@ -680,6 +760,7 @@ impl ScryfallStreamEvaluator {
         let border_color = raw.get("border_color").and_then(Value::as_str);
         let frame_effects = json_str_array(raw.get("frame_effects"));
         let square_corners = self.policy.is_square_corner_set(set_code);
+        let flavor_name = extract_flavor_name(raw);
         let prices = raw.get("prices");
 
         let finishes: Vec<String> = json_str_array(raw.get("finishes"))
@@ -722,6 +803,8 @@ impl ScryfallStreamEvaluator {
                 "backImageRef": back_image_ref,
                 "frameEffects": frame_effects,
                 "referencePriceUsd": ref_price,
+                "flavorName": flavor_name,
+                "printingName": name,
             }));
             self.total_printings += 1;
         }
@@ -3773,5 +3856,192 @@ mod tests {
             .expect("Tatyova legalities recorded");
         assert_eq!(tatyova[PAUPERCOMMANDER_SLOT], b'R');
         assert_eq!(tatyova[OLDSCHOOL_SLOT], b'N');
+    }
+
+    #[test]
+    fn extract_flavor_name_handles_godzilla_dfc_and_universes_within_printings() {
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let cards = vec![
+            json!({
+                "id": "e1111111-1111-4111-8111-111111111111",
+                "oracle_id": "f1111111-1111-4111-8111-111111111111",
+                "name": "Zilortha, Strength Incarnate",
+                "flavor_name": "Godzilla, King of the Monsters",
+                "set": "iko",
+                "set_name": "Ikoria: Lair of Behemoths",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Creature \u{2014} Dinosaur",
+                "mana_cost": "{3}{R}{G}",
+                "cmc": 5.0,
+                "oracle_text": "Trample",
+                "power": "7",
+                "toughness": "3",
+                "colors": ["R", "G"],
+                "color_identity": ["R", "G"],
+                "rarity": "mythic",
+                "finishes": ["foil"],
+                "legalities": { "commander": "legal" }
+            }),
+            json!({
+                "id": "e2222222-2222-4222-8222-222222222222",
+                "oracle_id": "f2222222-2222-4222-8222-222222222222",
+                "name": "Cecily, Haunted Mage",
+                "set": "slx",
+                "set_name": "Universes Within",
+                "set_type": "masters",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Creature \u{2014} Human Wizard",
+                "mana_cost": "{1}{U}{B}{R}",
+                "cmc": 4.0,
+                "oracle_text": "Your maximum hand size is eleven.",
+                "power": "3",
+                "toughness": "5",
+                "colors": ["U", "B", "R"],
+                "color_identity": ["U", "B", "R"],
+                "rarity": "mythic",
+                "finishes": ["nonfoil"],
+                "legalities": { "commander": "legal" }
+            }),
+            json!({
+                "id": "e2222222-2222-4222-8222-222222222223",
+                "oracle_id": "f2222222-2222-4222-8222-222222222222",
+                "name": "Eleven, the Mage",
+                "set": "sld",
+                "set_name": "Secret Lair Drop",
+                "set_type": "box",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Creature \u{2014} Human Wizard",
+                "mana_cost": "{1}{U}{B}{R}",
+                "cmc": 4.0,
+                "oracle_text": "Your maximum hand size is eleven.",
+                "power": "3",
+                "toughness": "5",
+                "colors": ["U", "B", "R"],
+                "color_identity": ["U", "B", "R"],
+                "rarity": "mythic",
+                "finishes": ["nonfoil"],
+                "legalities": { "commander": "legal" }
+            }),
+        ];
+
+        let pending_printings = std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(move || {
+                let mut evaluator = ScryfallStreamEvaluator::new(&vocabulary, false);
+                for card in &cards {
+                    evaluator.evaluate_card(card);
+                }
+                evaluator.pending_printings
+            })
+            .expect("spawn compiler thread")
+            .join()
+            .expect("join compiler thread");
+
+        assert_eq!(pending_printings.len(), 3);
+        assert_eq!(
+            pending_printings[0]["flavorName"],
+            json!("Godzilla, King of the Monsters")
+        );
+        assert_eq!(
+            pending_printings[0]["printingName"],
+            json!("Zilortha, Strength Incarnate")
+        );
+        assert_eq!(pending_printings[2]["flavorName"], json!(null));
+        assert_eq!(
+            pending_printings[2]["printingName"],
+            json!("Eleven, the Mage")
+        );
+
+        let dfc = json!({
+            "name": "Front Real // Back Real",
+            "card_faces": [
+                { "name": "Front Real", "flavor_name": "Dracula, the Voyager" },
+                { "name": "Back Real", "flavor_name": "Dracula's Coffin" }
+            ]
+        });
+        assert_eq!(
+            extract_flavor_name(&dfc).as_deref(),
+            Some("Dracula, the Voyager // Dracula's Coffin")
+        );
+
+        let uw_printed = json!({
+            "name": "Cecily, Haunted Mage",
+            "printed_name": "Eleven, the Mage",
+            "lang": "en"
+        });
+        assert_eq!(
+            extract_flavor_name(&uw_printed).as_deref(),
+            Some("Eleven, the Mage")
+        );
+
+        let all_caps = json!({
+            "name": "Vandalblast",
+            "printed_name": "VANDALBLAST",
+            "lang": "en"
+        });
+        assert_eq!(extract_flavor_name(&all_caps), None);
+
+        let localized = json!({
+            "name": "Lightning Bolt",
+            "printed_name": "Foudre",
+            "lang": "fr"
+        });
+        assert_eq!(extract_flavor_name(&localized), None);
+
+        let rev_same = json!({
+            "layout": "reversible_card",
+            "name": "Doubling Cube // Doubling Cube",
+            "card_faces": [
+                { "name": "Doubling Cube", "flavor_name": "The AllSpark" },
+                { "name": "Doubling Cube", "flavor_name": "The AllSpark" }
+            ]
+        });
+        assert_eq!(
+            extract_flavor_name(&rev_same).as_deref(),
+            Some("The AllSpark")
+        );
+
+        let rev_one_side = json!({
+            "layout": "reversible_card",
+            "name": "Kardur, Doomscourge // Kardur, Doomscourge",
+            "card_faces": [
+                { "name": "Kardur, Doomscourge", "flavor_name": "Chucky" },
+                { "name": "Kardur, Doomscourge" }
+            ]
+        });
+        assert_eq!(
+            extract_flavor_name(&rev_one_side).as_deref(),
+            Some("Chucky")
+        );
+
+        let rev_two_sides = json!({
+            "layout": "reversible_card",
+            "name": "Birds of Paradise // Birds of Paradise",
+            "card_faces": [
+                { "name": "Birds of Paradise", "flavor_name": "African Swallow" },
+                { "name": "Birds of Paradise", "flavor_name": "European Swallow" }
+            ]
+        });
+        assert_eq!(
+            extract_flavor_name(&rev_two_sides).as_deref(),
+            Some("African Swallow // European Swallow")
+        );
+
+        let rev_normal = json!({
+            "layout": "reversible_card",
+            "name": "Command Tower // Command Tower",
+            "card_faces": [
+                { "name": "Command Tower" },
+                { "name": "Command Tower" }
+            ]
+        });
+        assert_eq!(extract_flavor_name(&rev_normal), None);
     }
 }

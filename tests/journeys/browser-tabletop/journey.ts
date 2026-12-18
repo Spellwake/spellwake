@@ -288,29 +288,12 @@ await withPlayE2eRuntime(
             selectedBadge: null,
           });
         }
-        if (method === "GET" && path === `/v1/rooms/${AI_ROOM}/configuration`) {
-          return apiSuccess({
-            accountId: ACCOUNT,
-            roomId: AI_ROOM,
-            revision: "1",
-            profileId: PROFILE,
-            structure: "bo1",
-            teams: [],
-          });
-        }
         if (method === "POST" && path === "/v1/quests/sync") {
           return apiSuccess({ items: [], nextCursor: null });
-        }
-        if (method === "POST" && path === `/v1/rooms/${AI_ROOM}/invitations`) {
-          return apiSuccess({
-            resourceId: makeUuid(499),
-            token: INVITE_TOKEN,
-          });
         }
         if (
           method === "GET" &&
           (path === "/v1/friends" ||
-            path === "/v1/rooms/invitations" ||
             path === "/v1/notifications" ||
             path === "/v1/events" ||
             path === "/v1/events/calendar" ||
@@ -392,115 +375,10 @@ await withPlayE2eRuntime(
       };
     };
 
-    // 1. Desktop (1440x900) Connected Lobby with Basic Bot cooldown active:
-    //    - Shows gentle tomorrow cooldown notice
-    //    - NEVER leaks 35/50/75/120/250 anywhere in visible text
-    //    - Clicking "Copy invite link" actually posts /invitations & copies #invite= fragment!
-    await runJourneyCheck(
-      "Step 1 Desktop Lobby displays Basic Bot cooldown notice without cap leakage and live Copy invite link works for friends",
-      async () => {
-        await runtime.withAuthedPage(
-          {
-            token: OWNER_TOKEN,
-            subject: SUBJECT,
-            viewport: { width: 1440, height: 900 },
-            answer: buildAnswer({ basicCooldown: true }),
-            extraRoutes: async (context) => {
-              await context.grantPermissions([
-                "clipboard-read",
-                "clipboard-write",
-              ]);
-            },
-          },
-          async ({ page, sent }) => {
-            const guards = attachGuards(page);
-            await page.goto(`${runtime.origin}/collection/lobby?room=${AI_ROOM}`);
-            const statusNotice = page.getByRole("status").filter({
-              hasText: /Basic Bots are cooling down/i,
-            });
-            await statusNotice.waitFor({ state: "visible", timeout: 15_000 });
-            const noticeText = await statusNotice.innerText();
-            assertCondition(
-              /Available tomorrow/i.test(noticeText),
-              `Expected 'Available tomorrow' in cooldown notice, got: ${noticeText}`,
-            );
-
-            const bodyText = await page.evaluate(() => document.body.innerText);
-            assertCondition(
-              !SILENT_CAP_REGEX.test(bodyText),
-              `SECURITY: Silent Basic Bot cap number leaked in Lobby DOM text: ${bodyText}`,
-            );
-
-            const inviteBtn = page.getByRole("button", {
-              name: /Copy invite link/i,
-            });
-            await inviteBtn.waitFor({ state: "visible", timeout: 10_000 });
-            assertCondition(
-              await inviteBtn.isEnabled(),
-              "Copy invite link must remain enabled during Basic Bot cooldown",
-            );
-            await inviteBtn.click();
-            await page
-              .getByText(/Invite link copied/i)
-              .waitFor({ state: "visible", timeout: 10_000 });
-            assertCondition(
-              sent(`/v1/rooms/${AI_ROOM}/invitations`).length === 1,
-              "Expected exactly 1 POST /invitations when clicking Copy invite link",
-            );
-            const copied = await page.evaluate(() =>
-              navigator.clipboard.readText(),
-            );
-            assertCondition(
-              copied.includes(`#invite=${INVITE_TOKEN}`),
-              `Expected #invite= fragment token in copied link, got: ${copied}`,
-            );
-            guards.assertClean("Step 1");
-          },
-        );
-      },
-    );
-
-    // 2. Desktop Lobby: basicCooldown=false hides notice completely + Benefactor displayUnlimited=true shows "Unlimited" with zero 250 leak!
-    await runJourneyCheck(
-      "Step 2 Desktop Lobby hides Basic cooldown when unreached and renders Benefactor Unlimited without leaking 250",
-      async () => {
-        await runtime.withAuthedPage(
-          {
-            token: OWNER_TOKEN,
-            subject: SUBJECT,
-            viewport: { width: 1440, height: 900 },
-            answer: buildAnswer({ basicCooldown: false, displayUnlimited: true }),
-          },
-          async ({ page }) => {
-            const guards = attachGuards(page);
-            await page.goto(`${runtime.origin}/collection/lobby?room=${AI_ROOM}`);
-            await page
-              .getByText(/Advanced Bot: Unlimited/i)
-              .waitFor({ state: "visible", timeout: 15_000 });
-
-            const cooldownCount = await page
-              .getByText(/Basic Bots are cooling down/i)
-              .count();
-            assertCondition(
-              cooldownCount === 0,
-              `Expected 0 Basic Bot cooldown notices when basicCooldown=false, found ${cooldownCount}`,
-            );
-
-            const bodyText = await page.evaluate(() => document.body.innerText);
-            assertCondition(
-              !SILENT_CAP_REGEX.test(bodyText),
-              `SECURITY: Silent cap number leaked in Benefactor Lobby DOM: ${bodyText}`,
-            );
-            guards.assertClean("Step 2");
-          },
-        );
-      },
-    );
-
-    // 3. Desktop Core App Route Walk (Decks, real /market/listings, /open-play/custom-cards, Account modal + Escape close):
+    // 1. Desktop Core App Route Walk (Decks, real /market/listings, /open-play/custom-cards, Account modal + Escape close):
     //    verifies exact URL (no silent catch-all redirect!), real page content, zero console/page/HTTP errors!
     await runJourneyCheck(
-      "Step 3 Desktop real route walk (Decks, /market/listings, Custom Cards, Account modal + Escape) verified cleanly",
+      "Step 1 Desktop real route walk (Decks, /market/listings, Custom Cards, Account modal + Escape) verified cleanly",
       async () => {
         await runtime.withAuthedPage(
           {
@@ -561,9 +439,9 @@ await withPlayE2eRuntime(
       },
     );
 
-    // 4. Mobile (390x844) Zero Horizontal Overflow Audit across Lobby (cooldown), Decks & Account dialog!
+    // 2. Mobile (390x844) Zero Horizontal Overflow Audit across Decks & Account dialog!
     await runJourneyCheck(
-      "Step 4 Mobile (390x844) Lobby (AI cooldown), Decks, and Account modal render with zero horizontal overflow or errors",
+      "Step 2 Mobile (390x844) Decks and Account modal render with zero horizontal overflow or errors",
       async () => {
         await runtime.withAuthedPage(
           {
@@ -575,7 +453,6 @@ await withPlayE2eRuntime(
           async ({ page }) => {
             const guards = attachGuards(page);
             const mobileRoutes = [
-              { path: `/collection/lobby?room=${AI_ROOM}`, expectText: /Basic Bots are cooling down/i },
               { path: "/collection/decks", expectText: /Goblins/i },
               { path: "/collection/decks?account=patreon", expectText: /Not linked/i },
             ];

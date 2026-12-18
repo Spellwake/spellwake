@@ -53,7 +53,7 @@ export type ShelfDeck = {
 };
 
 export type DeckShelfSource =
-  | { status: SourceGap }
+  | { status: SourceGap; retry?: () => void }
   | {
       status: "ready";
       decks: readonly ShelfDeck[];

@@ -327,6 +327,7 @@ function evaluateTerm(
     if (!needle) return true;
     return [
       card.name,
+      printing.flavorName ?? "",
       card.type ?? "",
       card.rules ?? "",
       printing.setName,
@@ -438,7 +439,12 @@ function evaluateTerm(
       return false;
     }
     default:
-      return [card.name, card.type ?? "", card.rules ?? ""].some((text) =>
+      return [
+        card.name,
+        printing.flavorName ?? "",
+        card.type ?? "",
+        card.rules ?? "",
+      ].some((text) =>
         text.toLowerCase().includes(`${field}${op}${needle}`),
       );
   }

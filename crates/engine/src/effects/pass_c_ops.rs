@@ -243,8 +243,10 @@ impl EffectWindow {
         let count = u8::try_from(labels.len()).map_err(|_| EffectError::InconsistentProgram)?;
         Ok(EffectDecision::OptionIndex(OptionIndexFrame {
             revision: self.revision,
-            entry: entry_id,
-            instruction: index,
+            origin: OptionOrigin::Resolution {
+                entry: entry_id,
+                instruction: index,
+            },
             chooser,
             count,
             labels,
@@ -4905,12 +4907,21 @@ impl EffectWindow {
                                 bottom_order: None,
                             });
                         }
-                        self.emit_keyword_action_event(
-                            entry.id(),
-                            index,
-                            discoverer,
-                            PlayerTriggerAction::Discovered,
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
                             ctx.append,
+                            |_, _, _| {
+                                Ok(vec![crate::occurrence::RulesOccurrence::Discovered {
+                                    player: discoverer,
+                                    value: limit.clone(),
+                                }])
+                            },
                         )?;
                         return Ok(StepOutcome::Continue);
                     }

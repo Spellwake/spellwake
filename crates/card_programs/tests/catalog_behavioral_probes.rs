@@ -1387,7 +1387,9 @@ fn candidate_replies(
                     hand.iter().copied().take(*count).collect(),
                 ));
             }
-            OpeningDecision::PregameBattlefield { .. } | OpeningDecision::PregameExile { .. } => {
+            OpeningDecision::Companion { .. }
+            | OpeningDecision::PregameBattlefield { .. }
+            | OpeningDecision::PregameExile { .. } => {
                 out.push(DecisionReply::OpeningBattlefield(Vec::new()));
             }
         },

@@ -104,11 +104,6 @@ const VIEWS = [
     query: "?view=AS01:stack",
     readySelector: "main",
   },
-  {
-    name: "combat damage walkthrough",
-    query: "?walkthrough=combat-damage",
-    readySelector: "#root > *",
-  },
 ] as const;
 
 const galleryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");

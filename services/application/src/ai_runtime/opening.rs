@@ -28,12 +28,21 @@ pub(super) fn opening_command(snapshot: &PlayerSnapshot) -> Option<PlayerCommand
                 query: None,
             },
         ) => {
-            let keep = options.iter().find(|o| o.label == "Keep")?;
+            let keep = options
+                .iter()
+                .find(|o| o.label == "Keep" || o.label.starts_with("Keep "))?;
+            let kept_size = keep
+                .label
+                .strip_prefix("Keep ")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or_else(|| hand.lands.len() + hand.spells.len());
             let choice = match options.len() {
                 1 => keep,
                 2 => {
-                    let redraw = options.iter().find(|o| o.label == "Mulligan")?;
-                    if hand.keep() { keep } else { redraw }
+                    let redraw = options
+                        .iter()
+                        .find(|o| o.label.to_ascii_lowercase().contains("mulligan"))?;
+                    if hand.keep(kept_size) { keep } else { redraw }
                 }
                 _ => return None,
             };
@@ -115,10 +124,10 @@ impl<'a> Hand<'a> {
         Some(hand)
     }
 
-    fn keep(&self) -> bool {
-        // The engine applies the exact bottom charge before re-declaring.
-        // A free redraw therefore keeps the full seven-card evaluation.
-        let size = self.lands.len() + self.spells.len();
+    fn keep(&self, kept_size: usize) -> bool {
+        // Under standard London mulligan the hand still has 7 cards when deciding
+        // whether to keep; evaluate against the effective kept hand size.
+        let size = kept_size.min(self.lands.len() + self.spells.len());
         if size <= 4 {
             return true;
         }
@@ -129,7 +138,7 @@ impl<'a> Hand<'a> {
             .min()
             .unwrap_or(u32::MAX);
         match self.lands.len() {
-            2..=4 => cheapest <= 3 || size <= 6,
+            2..=5 => cheapest <= 3 || size <= 6,
             1 => size == 5 && cheapest <= 1,
             _ => false,
         }
@@ -169,9 +178,9 @@ mod tests {
             lands: cards[..4].iter().collect(),
             spells: vec![(5, &cards[4]), (6, &cards[5]), (7, &cards[6])],
         };
-        assert!(!hand.keep());
+        assert!(!hand.keep(7));
         hand.spells[0].0 = 2;
-        assert!(hand.keep());
+        assert!(hand.keep(7));
         let bottom = hand.bottom(3).unwrap();
         assert_eq!(bottom.len(), 3);
         assert_eq!(

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ActionButton,
   ActionMenu,
+  SelectMenu,
   EmptyState,
   TextField,
   type MenuCommand,
@@ -23,7 +24,7 @@ import {
   isAdvancedBotTier,
 } from "../../lib/bot-names";
 import { TableSeatAvatar } from "./TableAvatar";
-import { seatReady, seatPages, type LobbySeat } from "./table-lineup";
+import { openTeams, teamIssue, teamOptions, seatReady, seatPages, type LobbySeat } from "./table-lineup";
 import type {
   TableSummary,
   TableParticipantPreview as Player,
@@ -159,10 +160,13 @@ export function LobbyLineup({
     jump(i, p.id);
     closeSearch();
   }
+  const chooseTeams = openTeams(table.tableProfileKey);
+  const issue = teamIssue(table.tableProfileKey, players);
   function renderSeat(
     { index, player: p, anonymous }: LobbySeat,
     position: number,
     team: string | null = null,
+    role?: string,
   ): ReactNode {
     const isSelf = !!p && p.id === self?.id;
     const isBot = p?.controllerKind === "ai";
@@ -246,6 +250,7 @@ export function LobbyLineup({
           )}
           <span>{name}</span>
         </span>
+        {role && !hidden && <span className={s.role}>{role}</span>}
         <span
           className={s.status}
           data-warning={!!missing || (add && !checking && !canAddAnyBot)}
@@ -324,6 +329,24 @@ export function LobbyLineup({
         ) : (
           content
         )}
+        {chooseTeams && p && !hidden && (
+          table.isHost || isSelf ? (
+            <div className={s.teamChoice}>
+              <SelectMenu
+                label={`Team for seat ${index + 1}, ${name}`}
+                size="compact"
+                variant="toolbar"
+                value={p.teamRef ?? ""}
+                placeholder="Team"
+                options={teamOptions}
+                disabled={locked || assigned}
+                onValueChange={(next) => onJoin(p.id, next)}
+              />
+            </div>
+          ) : (
+            <span className={s.role}>{teamOptions.find((t) => t.value === p.teamRef)?.label}</span>
+          )
+        )}
         {menu && !isBot && (
           <ActionMenu
             className={s.seatMenu}
@@ -365,6 +388,14 @@ export function LobbyLineup({
                 ? (player.teamRef === "archenemy") === !i
                 : (player.teamRef === "team_b") === (i === 1)),
           );
+          const emperorMode = table.tableProfileKey === "emperor";
+          const leader = emperorMode
+            ? members.find(({ player }) => player?.isEmperor) ?? members[1]
+            : undefined;
+          if (leader) {
+            members.splice(members.indexOf(leader), 1);
+            members.splice(1, 0, leader);
+          }
           const vacancies = slots.slice(
             offset,
             offset + Math.max(0, capacity - members.length),
@@ -395,7 +426,9 @@ export function LobbyLineup({
               </div>
               <div className={s.players}>
                 {[...members, ...vacancies].map((slot, n) =>
-                  renderSeat(slot, n, key),
+                  renderSeat(slot, n, key, emperorMode && slot.player
+                    ? slot === leader ? "Emperor" : "General"
+                    : undefined),
                 )}
               </div>
             </div>
@@ -503,6 +536,13 @@ export function LobbyLineup({
           </nav>
         )}
         {assigned && blind && <h2 className={s.navigator}>Your draft pod</h2>}
+        {chooseTeams && (
+          <div className={s.teamHint} data-warning={!!issue} role="status">
+            {issue ?? (table.tableProfileKey === "alternating_teams"
+              ? "Equal teams sit in alternating order. Attack either neighbor."
+              : "Teammates sit together and can see each other’s hands. Everyone takes their own turn.")}
+          </div>
+        )}
         {teamMode ? (
           teams()
         ) : (

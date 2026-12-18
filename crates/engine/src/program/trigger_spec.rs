@@ -478,6 +478,9 @@ pub enum StatusTriggerKind {
     Saddled,
     Exerted,
     Explored,
+    ExploredCard {
+        land: bool,
+    },
     Regenerated,
     ClassLevelReached(u8),
     CaseSolved,

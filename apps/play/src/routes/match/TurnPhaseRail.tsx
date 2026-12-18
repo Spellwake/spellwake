@@ -90,6 +90,8 @@ export interface TurnPhaseRailProps {
   onToggleSkip?: () => void;
   /** True when viewer is eliminated and observing the table. */
   watching?: boolean;
+  /** Optional direct exit handler shown when the viewer is watching after elimination. */
+  onLeave?: (() => void) | undefined;
 }
 
 /**
@@ -116,6 +118,7 @@ export function TurnPhaseRail({
   skipShortcut,
   onToggleSkip,
   watching = false,
+  onLeave,
 }: TurnPhaseRailProps): ReactElement {
   const inCombat = phase === "combat";
   const trackSteps = inCombat ? COMBAT_STEPS : NORMAL_PHASES;
@@ -183,7 +186,17 @@ export function TurnPhaseRail({
 
         <div className={s.actionRow}>
           {watching ? (
-            <span className={s.waitActionLabel}>Watching</span>
+            onLeave ? (
+              <button
+                type="button"
+                className={s.primaryActionBtn}
+                onClick={onLeave}
+              >
+                Leave table
+              </button>
+            ) : (
+              <span className={s.waitActionLabel}>Watching</span>
+            )
           ) : action ? (
             <button
               type="button"
@@ -214,7 +227,7 @@ export function TurnPhaseRail({
           ) : (
             !watching &&
             onToggleSkip &&
-            !skipDisabled && (
+            (skipActive || !skipDisabled) && (
               <button
                 type="button"
                 className={s.skipBtn}

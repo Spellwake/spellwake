@@ -79,7 +79,7 @@ export function DestinationNav<Id extends string>({
       })}
       {activeSystemEvent && (
         <Link
-          to={activeSystemEvent.to ?? `/events/${activeSystemEvent.id}`}
+          to={activeSystemEvent.to ?? `/events/${activeSystemEvent.id}#join`}
           className={s.liveEventBadge}
         >
           <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>

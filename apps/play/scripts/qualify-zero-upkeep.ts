@@ -409,7 +409,7 @@ await withPlayE2eRuntime(
     );
 
     await runtime.runCheck(
-      "Open Play Decks, CanLander Deck Builder, and Lobby render cleanly with synced formats",
+      "Open Play Decks, CanLander Deck Builder, and Tables render cleanly with synced formats",
       async () => {
         await withScenario(async ({ page, requests, pageErrors }) => {
           await page.goto(`${runtime.origin}/open-play/decks`);
@@ -421,7 +421,7 @@ await withPlayE2eRuntime(
             requests.some((r) => r === "GET /v1/formats/canadian-highlander/points"),
             `Expected deck builder to fetch live CanLander points list; saw: ${requests.join(", ")}`,
           );
-          await page.goto(`${runtime.origin}/open-play/lobby`);
+          await page.goto(`${runtime.origin}/open-play/tables`);
           await page.waitForTimeout(300);
           assertCondition(
             pageErrors.length === 0,

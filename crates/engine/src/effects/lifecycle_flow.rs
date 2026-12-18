@@ -801,8 +801,17 @@ impl EffectWindow {
         let ordinary = match self.resume_turn_order_at {
             Some(resume) => resume,
             None => {
-                let mut order = self.window.original_turn_order_from(current)?;
-                if reverse_order {
+                let mut order = self
+                    .window
+                    .original_turn_order_from(current)?
+                    .filter(|&seat| {
+                        self.archenemy.is_none()
+                            || (table.contains(&seat)
+                                && self.seat_teams.get(&seat) != self.seat_teams.get(&current))
+                    });
+                if self.archenemy.is_some() {
+                    order.next().ok_or(EffectError::WrongPhase)?
+                } else if reverse_order {
                     order.last().ok_or(EffectError::WrongPhase)?
                 } else {
                     order.nth(1).ok_or(EffectError::WrongPhase)?
@@ -833,6 +842,11 @@ impl EffectWindow {
         let mut cycle: Vec<SeatId> = self.window.original_turn_order_from(ordinary)?.collect();
         if reverse_order && cycle.len() > 1 {
             cycle[1..].reverse();
+        }
+        if self.archenemy.is_some() {
+            // One calendar anchor per surviving team, including skipped turns.
+            let mut visited = BTreeSet::new();
+            cycle.retain(|seat| table.contains(seat) && visited.insert(self.seat_teams.get(seat)));
         }
         if cycle.is_empty() {
             return Err(EffectError::WrongPhase);
@@ -1295,6 +1309,30 @@ impl EffectWindow {
         if entered {
             next.characteristics.players_attacked_this_step.clear();
             // The new active/window and actual control-history stamp already exist.
+            // Reveal the shared opening plane after pregame actions. Its entry triggers
+            // wait with other opening triggers for the first priority checkpoint.
+            if previous.is_none()
+                && let Some(plane) = next
+                    .planechase
+                    .as_ref()
+                    .and_then(|pc| pc.active_plane())
+                    .map(|card| card.object_id)
+            {
+                let opening = next.rules_snapshot(Some(next_turn))?;
+                next.emit_from(
+                    EventCause::StepBegan { position },
+                    &opening,
+                    Some(next_turn),
+                    &mut append,
+                    |_, _, _| {
+                        Ok(vec![RulesOccurrence::PlanarEvent {
+                            event: crate::program::PlanarTriggerEvent::PlaneswalkToSelf,
+                            plane,
+                            player: active,
+                        }])
+                    },
+                )?;
+            }
             let before = next.rules_snapshot(Some(next_turn))?;
             next.characteristics
                 .record_step_begun_this_turn(position.step);
@@ -1456,11 +1494,8 @@ impl EffectWindow {
                                 position,
                             });
                         } else {
-                            if scheme.ongoing
-                                && let Some(active_schemes) =
-                                    &mut next.characteristics.active_ongoing_schemes
-                            {
-                                active_schemes.insert(scheme.object_id);
+                            if scheme.ongoing {
+                                next.characteristics.activate_scheme(scheme.object_id);
                             }
                             next.emit_from(
                                 EventCause::StepBegan { position },

@@ -437,7 +437,7 @@ impl NativeScope<'_> {
             deadline_at: None,
             disclosure: NativeDisclosure::LiveParticipant,
         };
-        self.project_checked(&metadata, display, None, Some(hands))
+        self.project_checked(&metadata, display, None, Some(hands), false)
             .map(NativeProjectedSnapshot::into_snapshot)
     }
 
@@ -465,7 +465,20 @@ impl NativeScope<'_> {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, None, None)
+        self.project_checked(metadata, display, None, None, true)
+    }
+    /// Lightweight live participant snapshot projection that skips `populate_cast_offers`
+    /// (legal-surface affordance probing). Used for read-only AI scheduler preview and
+    /// compact-handle decoding when no published live view is cached yet.
+    /// # Errors
+    /// Returns the same source/display/visibility/projection errors as project().
+    pub(crate) fn project_lightweight(
+        &mut self,
+        metadata: &NativeProjectionMetadata,
+        display: &dyn NativeDisplaySource,
+    ) -> Result<PlayerSnapshot, NativeProjectionError> {
+        self.project_checked(metadata, display, None, None, false)
+            .map(NativeProjectedSnapshot::into_snapshot)
     }
     pub(super) fn project_historical(
         &mut self,
@@ -473,7 +486,7 @@ impl NativeScope<'_> {
         display: &dyn NativeDisplaySource,
         permit: &HistoricalProjectionPermit<'_>,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, Some(permit), None)
+        self.project_checked(metadata, display, Some(permit), None, true)
     }
     fn project_checked(
         &mut self,
@@ -481,6 +494,7 @@ impl NativeScope<'_> {
         display: &dyn NativeDisplaySource,
         permit: Option<&HistoricalProjectionPermit<'_>>,
         spectator: Option<SpectatorHands>,
+        populate_offers: bool,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
         if permit.is_some_and(|permit| !permit.matches(self, metadata)) {
             return Err(NativeProjectionError::InvalidMetadata);
@@ -536,12 +550,76 @@ impl NativeScope<'_> {
             stack: vec![],
         };
         let mut projected = builder.build()?;
-        if spectator.is_none() {
+        if spectator.is_none() && populate_offers {
             populate_cast_offers(&staged, metadata, &mut projected)?;
         }
         self.references = staged.references;
         self.used_handles = staged.used_handles;
         Ok(projected)
+    }
+}
+
+// These outputs describe choices for one atomic cast reply. No proposed
+// activation is installed while the player is still deciding whether to cast.
+fn populate_optional_cast_mana(scope: &NativeScope<'_>, snapshot: &mut PlayerSnapshot) {
+    use legal_surface::{rules_int_to_u32, wire_mana_color};
+    use spellwake_engine::effects::ManaActivationResult;
+    let actor = scope.binding.actor;
+    let game = scope.source.execution();
+    let spend = |color, amount: u32| {
+        Some(ManaSpend {
+            color: wire_mana_color(color),
+            amount: RulesCount::try_from(amount.to_string()).ok()?,
+        })
+    };
+    for object in &mut snapshot.visible_objects {
+        if object.controller_seat_id.unwrap_or(object.owner_seat_id) != snapshot.viewer_seat_id {
+            continue;
+        }
+        for view in &mut object.abilities {
+            if view.kind != PlayerAbilityKind::Mana {
+                continue;
+            }
+            let Ok(NativeReference::ManaAbility { source, ability }) =
+                scope.reference(&view.handle)
+            else {
+                continue;
+            };
+            let Ok(probe) = game.preview_cast_mana(actor, source, ability) else {
+                continue;
+            };
+            match probe.result() {
+                ManaActivationResult::Pending { frame } => {
+                    for &kind in frame.colors() {
+                        if let Some(output) = spend(kind, rules_int_to_u32(frame.amount())) {
+                            view.cast_mana.push(PlayerCastManaOption {
+                                chosen_color: Some(output.color),
+                                produces: vec![output],
+                            });
+                        }
+                    }
+                }
+                ManaActivationResult::Complete { .. } => {
+                    let mut produces = Vec::new();
+                    for kind in ManaType::ALL {
+                        let before = rules_int_to_u32(&game.mana(actor, kind));
+                        let after = rules_int_to_u32(&probe.state().mana(actor, kind));
+                        if after > before
+                            && let Some(output) = spend(kind, after - before)
+                        {
+                            produces.push(output);
+                        }
+                    }
+                    if !produces.is_empty() {
+                        view.cast_mana.push(PlayerCastManaOption {
+                            chosen_color: None,
+                            produces,
+                        });
+                    }
+                }
+                ManaActivationResult::PendingRule { .. } => {}
+            }
+        }
     }
 }
 
@@ -551,6 +629,19 @@ fn populate_cast_offers(
     metadata: &NativeProjectionMetadata,
     projected: &mut NativeProjectedSnapshot,
 ) -> Result<(), NativeProjectionError> {
+    if metadata.disclosure == NativeDisclosure::LiveParticipant
+        && !projected.snapshot.decisions.is_empty()
+        && scope.source.pending_decision().is_some_and(|pending| {
+            matches!(
+                pending.frame(),
+                spellwake_engine::game::RuleFrame::OptionalEffect(frame)
+                    if frame.exile_cast().is_some()
+            )
+        })
+    {
+        populate_optional_cast_mana(scope, &mut projected.snapshot);
+        return Ok(());
+    }
     // CR 805.6 shared-priority policy:
     // - `turn.priority_seat_ids` exposes `unpassed_priority_holders()` (seats that still owe a Pass).
     // - Cast/activation offers use `window().has_priority(actor)` (matching `legal_surface` and
@@ -596,13 +687,28 @@ fn populate_cast_offers(
             .cloned()
             .collect();
         offers.push(crate::player_wire::PlayerCastOffer {
+            hybrid_choices: match spell.sample_action.as_ref() {
+                Some(crate::player_wire::PlayerAction::CastWithResources {
+                    hybrid_choices,
+                    ..
+                }) => hybrid_choices.clone(),
+                _ => Vec::new(),
+            },
             source: spell.source.clone(),
             taps: spell.taps.clone(),
-            targets: if spell.untargeted {
+            targets: if spell.untargeted || spell.modes.is_some() || spell.slots.is_some() {
                 None
             } else {
                 Some(spell.legal_targets.clone())
             },
+            slots: spell.slots.clone(),
+            use_slot_targets: spell.use_slot_targets,
+            modes: spell.modes.clone(),
+            choose: spell.choose,
+            kicker_options: spell.kicker_options.clone(),
+            x_choices: spell.x_choices.clone(),
+            cost_options: spell.cost_options.clone(),
+            resources: spell.resources.clone(),
             cost: spell.cost_text.clone(),
             pay_sources,
             payment: spell.payment.clone(),
@@ -624,6 +730,16 @@ fn populate_cast_offers(
         .any(|zone| zone.zone_type() == PlayerZoneKind::Library && !zone.objects().is_empty());
     projected.snapshot.has_priority_action =
         Some(surface.has_any_legal_non_pass || can_inspect_library);
+    if let Some(pc) = &mut projected.snapshot.planechase {
+        pc.can_roll = surface
+            .special_actions
+            .iter()
+            .any(|a| matches!(a, crate::player_wire::PlayerAction::RollPlanarDie {}));
+    }
+    projected
+        .snapshot
+        .action_offers
+        .clone_from(&surface.action_offers);
     projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
@@ -803,7 +919,25 @@ impl Projection<'_, '_> {
                     })
                 })
                 .collect::<Result<_, NativeProjectionError>>()?;
+            let kingdoms_role = source.kingdoms().and_then(|state| {
+                use crate::player_wire::PlayerKingdomsRole as Wire;
+                use spellwake_engine::variants::KingdomsRole;
+                let viewer = self.spectator.is_none().then_some(self.scope.binding.actor);
+                state
+                    .visible_role(native, viewer, source.conclusion().is_some())
+                    .map(|role| match role {
+                        KingdomsRole::King => Wire::King,
+                        KingdomsRole::Knight => Wire::Knight,
+                        KingdomsRole::Bandit => Wire::Bandit,
+                        KingdomsRole::Assassin => Wire::Assassin,
+                        KingdomsRole::Usurper => Wire::Usurper,
+                    })
+            });
             players.push(PlayerSeatView {
+                kingdoms_role,
+                kingdoms_revealed: source.kingdoms().is_some_and(|state| {
+                    state.is_revealed(native) || source.conclusion().is_some()
+                }),
                 phased_out,
                 emblems: source.execution().emblems().filter(|emblem| emblem.controller == native).map(|emblem| match &emblem.definition {
                     spellwake_engine::emblem::EmblemDefinition::PreventAllButOne => PlayerEmblem::PreventAllButOne {},
@@ -837,6 +971,14 @@ impl Projection<'_, '_> {
                 search_reveal,
                 search_reveals,
                 seat_id: self.app_seat(native)?,
+                team_id: source.execution().seat_teams().get(&native).map(|t| t.0),
+                team_position: if source.table_variant().is_open_team_game(){
+                    source.execution().window().original_participants().iter().position(|&seat| seat==native).and_then(|index|u8::try_from(index).ok())
+                } else {None},
+                emperor_position: source.emperor().and_then(|state| {
+                    state.play_order().iter().position(|&seat| seat == native)
+                        .and_then(|index| u8::try_from(index).ok())
+                }),
                 life: source
                     .execution()
                     .life_total(native)
@@ -986,7 +1128,86 @@ impl Projection<'_, '_> {
             .iter()
             .map(|object| object.handle.clone())
             .collect();
+        let archenemy = if let Some(ae) = source.archenemy() {
+            Some(crate::player_wire::PlayerArchenemy {
+                seat_id: self.app_seat(ae.archenemy())?,
+                deck_size: u32::try_from(ae.scheme_deck().len()).unwrap_or(u32::MAX),
+                shared_life: ae.shared_life(),
+                current: ae.last_set_in_motion().map(|card| card.name.clone()),
+                ongoing: ae
+                    .ongoing_schemes()
+                    .iter()
+                    .map(|card| card.name.clone())
+                    .collect(),
+                departed: ae.departed().iter().map(|card| card.name.clone()).collect(),
+            })
+        } else {
+            None
+        };
+        let combat = source
+            .execution()
+            .combat()
+            .map(
+                |c| -> Result<Option<crate::player_wire::PlayerCombat>, NativeProjectionError> {
+                    let mut attackers = Vec::new();
+                    for entry in c.attackers() {
+                        let obj = entry.combatant().object();
+                        if !self.visible.contains(&obj) {
+                            continue;
+                        }
+                        let attacker = self.scope.issue(NativeReference::Object(obj))?;
+                        let target = if let Some(pw) = entry
+                            .defending_planeswalker()
+                            .filter(|id| self.visible.contains(id))
+                        {
+                            PlayerTarget::Object {
+                                handle: self.scope.issue(NativeReference::Object(pw))?,
+                            }
+                        } else {
+                            PlayerTarget::Seat {
+                                seat_id: self.app_seat(entry.defender())?,
+                            }
+                        };
+                        let defender = VisibleSubject::try_from(target)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        attackers
+                            .push(crate::player_wire::PlayerCombatAttacker { attacker, defender });
+                    }
+                    let mut blockers = Vec::new();
+                    for entry in c.blockers() {
+                        let obj = entry.combatant().object();
+                        if !self.visible.contains(&obj) {
+                            continue;
+                        }
+                        let blocked: Vec<PlayerHandle> = entry
+                            .attackers()
+                            .iter()
+                            .filter(|id| self.visible.contains(id))
+                            .map(|&id| self.scope.issue(NativeReference::Object(id)))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if blocked.is_empty() {
+                            continue;
+                        }
+                        let blocker = self.scope.issue(NativeReference::Object(obj))?;
+                        blockers.push(crate::player_wire::PlayerCombatBlocker {
+                            blocker,
+                            attackers: blocked,
+                        });
+                    }
+                    if attackers.is_empty() && blockers.is_empty() {
+                        Ok(None)
+                    } else {
+                        Ok(Some(crate::player_wire::PlayerCombat {
+                            attackers,
+                            blockers,
+                        }))
+                    }
+                },
+            )
+            .transpose()?
+            .flatten();
         let snapshot = PlayerSnapshot {
+            archenemy,
             basis: self.scope.basis().clone(),
             viewer_seat_id: self.scope.viewer_seat_id(),
             players,
@@ -995,9 +1216,36 @@ impl Projection<'_, '_> {
             zones,
             stack: self.stack,
             decisions,
+            combat,
             cast_offers: None,
+            action_offers: Vec::new(),
             land_play_offers: None,
             has_priority_action: None,
+            planechase: source
+                .planechase()
+                .filter(|_| source.turn().is_some())
+                .map(|pc| {
+                    use spellwake_engine::variants::PlanarDieOutcome;
+                    crate::player_wire::PlayerPlanechase {
+                        rolls_this_turn: pc.rolls_this_turn(),
+                        departed: pc
+                            .departed_planes()
+                            .iter()
+                            .map(|p| p.name.clone())
+                            .collect(),
+                        next_roll_cost: pc.next_roll_generic_cost(),
+                        last_roll: pc.last_roll().map(|outcome| {
+                            match outcome {
+                                PlanarDieOutcome::Blank => "blank",
+                                PlanarDieOutcome::Chaos => "chaos",
+                                PlanarDieOutcome::Planeswalk => "planeswalk",
+                            }
+                            .to_owned()
+                        }),
+                        can_roll: false,
+                        deck_size: u32::try_from(pc.planar_deck().len()).unwrap_or(u32::MAX),
+                    }
+                }),
             through_event_sequence: self.metadata.through_event_sequence.clone(),
         };
         snapshot
@@ -1056,6 +1304,27 @@ impl Projection<'_, '_> {
                 .cards()
                 .iter()
                 .filter(|object| object.zone() == zone)
+                .filter(|object| {
+                    if zone == ObjectZone::Command
+                        && source.archenemy().is_some_and(|ae| {
+                            !ae.is_face_up(object.id())
+                                && ae
+                                    .scheme_deck()
+                                    .iter()
+                                    .any(|card| card.object_id == object.id())
+                        })
+                    {
+                        return false;
+                    }
+                    zone != ObjectZone::Command
+                        || !source.planechase().is_some_and(|pc| {
+                            (source.turn().is_none() && pc.is_active_plane(object.id()))
+                                || pc
+                                    .planar_deck()
+                                    .iter()
+                                    .any(|card| card.object_id == object.id())
+                        })
+                })
                 .map(GameObject::id)
                 .collect(),
         };
@@ -1063,7 +1332,7 @@ impl Projection<'_, '_> {
         // A spectator has a camera seat, never its private knowledge. Do not
         // enter player-only library search, choice or reveal branches.
         if let Some(hands) = self.spectator
-            && (matches!(zone, ObjectZone::Library(_) | ObjectZone::OutsideTheGame(_))
+            && (matches!(zone, ObjectZone::Library(_))
                 || matches!(zone, ObjectZone::Hand(_)) && hands == SpectatorHands::Hidden)
         {
             return Ok(PlayerZone::Hidden {
@@ -1073,15 +1342,33 @@ impl Projection<'_, '_> {
                 hidden_count: count(ids.len())?,
             });
         }
-        let hidden = self.spectator.is_none()
-            && self.metadata.disclosure == NativeDisclosure::LiveParticipant
-            && match zone {
-                ObjectZone::Library(_) => true,
-                ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
-                    seat != self.scope.binding.actor
-                }
-                _ => false,
-            };
+        let hidden = (self.spectator.is_some() && matches!(zone, ObjectZone::OutsideTheGame(_)))
+            || self.spectator.is_none()
+                && self.metadata.disclosure == NativeDisclosure::LiveParticipant
+                && match zone {
+                    ObjectZone::Library(_) => true,
+                    ObjectZone::Hand(seat) if source.table_variant().is_open_team_game() => {
+                        let actor = self.scope.binding.actor;
+                        let circle = source.execution().window().participants();
+                        seat != actor
+                            && !(circle.contains(&actor)
+                                && circle.contains(&seat)
+                                && spellwake_engine::variants::are_teammates(
+                                    source.seat_teams(),
+                                    actor,
+                                    seat,
+                                )
+                                && (source.table_variant()
+                                    == spellwake_engine::variants::TableVariant::TeamVsTeam
+                                    || spellwake_engine::variants::circular_seat_distance(
+                                        circle, actor, seat,
+                                    ) == Some(1)))
+                    }
+                    ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
+                        seat != self.scope.binding.actor
+                    }
+                    _ => false,
+                };
         let total = ids.len();
         let ids = if hidden {
             match zone {
@@ -1199,6 +1486,10 @@ impl Projection<'_, '_> {
                         })
                         .collect()
                 }
+                ObjectZone::OutsideTheGame(seat) => ids
+                    .into_iter()
+                    .filter(|&id| source.execution().revealed_companion(seat) == Some(id))
+                    .collect(),
                 _ => Vec::new(),
             }
         } else {
@@ -1215,8 +1506,12 @@ impl Projection<'_, '_> {
         }
         let order_known = matches!(zone, ObjectZone::Library(_) | ObjectZone::Graveyard(_));
         let mut objects = vec![];
+        // Register every object visible in this zone before projecting any of
+        // them so same-zone attachments (e.g. an earlier-ObjectId Equipment or
+        // Aura attached to a later-ObjectId permanent) resolve cleanly instead
+        // of failing with `NativeProjectionError::HiddenReference`.
+        self.visible.extend(ids.iter().copied());
         for id in ids {
-            self.visible.insert(id);
             let object = self.object(id, &handle)?;
             objects.push(object.handle.clone());
             if matches!(object.identity, PlayerObjectIdentity::Known { .. }) {
@@ -1469,7 +1764,12 @@ impl Projection<'_, '_> {
                     PlayerAbilityKind::Continuous,
                 ),
             };
-            let mut label = if face_down.is_some() {
+            let mut label = if matches!(
+                ability,
+                NativeAbilityReference::Activated(spellwake_engine::variants::DEPLOY_CREATURE)
+            ) {
+                "{T}: Deploy to teammate".into()
+            } else if face_down.is_some() {
                 match ability {
                     NativeAbilityReference::Triggered(_) => "Triggered ability",
                     NativeAbilityReference::Activated(_) => "Activated ability",
@@ -1547,13 +1847,39 @@ impl Projection<'_, '_> {
             };
             let (oracle_text, input) =
                 ability_text::printed(&current, ability, face_down.is_none());
+            let class_level_unavailable = matches!(
+                ability,
+                NativeAbilityReference::Activated(number)
+                    if current.zone == ObjectZone::Battlefield
+                        && current.printed_text.activated.iter().any(|ab| {
+                            ab.id == number
+                                && matches!(
+                                    ab.body.instructions.as_slice(),
+                                    [spellwake_engine::program::Instruction::MutateObject(spec)]
+                                        if matches!(
+                                            spec.op,
+                                            spellwake_engine::toolbox::ObjectMutation::StateMarker(
+                                                spellwake_engine::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(target)
+                                            ) if target
+                                                != self
+                                                    .scope
+                                                    .source
+                                                    .execution()
+                                                    .class_level(id)
+                                                    .saturating_add(1)
+                                        )
+                                )
+                        })
+            );
             abilities.push(PlayerAbilityView {
                 oracle_text,
                 input,
                 activation: None,
                 mana_color: None,
+                cast_mana: Vec::new(),
                 power_up_cost,
-                exhausted:matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
+                exhausted: class_level_unavailable
+                    || matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
                 handle: issued,
                 kind,
                 label,
@@ -1675,6 +2001,7 @@ impl Projection<'_, '_> {
                     )),
                     activation: None,
                     mana_color: None,
+                    cast_mana: Vec::new(),
                     power_up_cost,
                     exhausted,
                     handle: issued,
@@ -1770,6 +2097,212 @@ impl Projection<'_, '_> {
                 count: quantity(&amount)?,
             });
         }
+        let abilities_removed =
+            current.abilities.cast_abilities_removed || current.abilities.layer6_all_removed;
+        let projected_keywords: Vec<PlayerKeyword> = {
+            let mut seen = std::collections::BTreeSet::new();
+            current
+                .keywords
+                .iter()
+                .copied()
+                .filter_map(keyword)
+                .chain(
+                    current
+                        .printed_text
+                        .activation_tables
+                        .restrictions
+                        .iter()
+                        .any(|(id, r)| {
+                            *r == spellwake_engine::activated::ActivationRestriction::PowerUp
+                                && current.abilities.activated.contains(id)
+                        })
+                        .then_some(PlayerKeyword::PowerUp),
+                )
+                .chain(
+                    current
+                        .toxic_value
+                        .is_some()
+                        .then_some(PlayerKeyword::Toxic),
+                )
+                .chain(
+                    current
+                        .printed_text
+                        .triggered
+                        .iter()
+                        .filter(|a| current.abilities.triggered.contains(&a.id))
+                        .filter_map(|a| {
+                            match &a.condition.event {
+                            spellwake_engine::program::TriggerEvent::Attacks {
+                                subject,
+                                mode:
+                                    spellwake_engine::program::AttackTriggerMode::Individual {
+                                        capture_defender: true,
+                                    },
+                            } if *subject
+                                == spellwake_engine::program::ObjectFilter::self_object() =>
+                            {
+                                if a.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        spellwake_engine::program::Instruction::MutateObject(spec)
+                                            if matches!(
+                                                spec.op,
+                                                spellwake_engine::toolbox::ObjectMutation::Myriad
+                                            )
+                                    )
+                                }) {
+                                    Some(PlayerKeyword::Myriad)
+                                } else if a.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        spellwake_engine::program::Instruction::ZoneOp(spec)
+                                            if spec.as_group_sacrifice().is_some()
+                                    )
+                                }) {
+                                    Some(PlayerKeyword::Annihilator)
+                                } else {
+                                    None
+                                }
+                            }
+                            spellwake_engine::program::TriggerEvent::Keyword(
+                                spellwake_engine::program::TriggerKeywordEvent::Counter(k),
+                            ) => match k {
+                                spellwake_engine::program::CounterKeyword::Fading(_) => {
+                                    Some(PlayerKeyword::Fading)
+                                }
+                                spellwake_engine::program::CounterKeyword::Vanishing(_) => {
+                                    Some(PlayerKeyword::Vanishing)
+                                }
+                                spellwake_engine::program::CounterKeyword::Persist => {
+                                    Some(PlayerKeyword::Persist)
+                                }
+                                spellwake_engine::program::CounterKeyword::Undying => {
+                                    Some(PlayerKeyword::Undying)
+                                }
+                                _ => None,
+                            },
+                            spellwake_engine::program::TriggerEvent::Keyword(
+                                spellwake_engine::program::TriggerKeywordEvent::Upkeep(
+                                    spellwake_engine::program::UpkeepKeyword::Echo,
+                                ),
+                            ) => Some(PlayerKeyword::Echo),
+                            spellwake_engine::program::TriggerEvent::Keyword(
+                                spellwake_engine::program::TriggerKeywordEvent::Upkeep(
+                                    spellwake_engine::program::UpkeepKeyword::CumulativeUpkeep,
+                                ),
+                            ) => Some(PlayerKeyword::CumulativeUpkeep),
+                            _ => match a.body.instructions.as_slice() {
+                                [
+                                    _,
+                                    spellwake_engine::program::Instruction::MutatePlayer(spec),
+                                ] if matches!(
+                                    spec.op,
+                                    spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+                                        spellwake_engine::toolbox::PlayerKeywordAction::ExtortDrain
+                                    )
+                                ) =>
+                                {
+                                    Some(PlayerKeyword::Extort)
+                                }
+                                [
+                                    _,
+                                    spellwake_engine::program::Instruction::MutateObject(spec),
+                                ] => match &spec.op {
+                                    spellwake_engine::toolbox::ObjectMutation::ResolveTransfer(
+                                        key,
+                                    ) => {
+                                        use spellwake_engine::program::TransferKeyword;
+                                        Some(match key {
+                                            TransferKeyword::Graft(_) => PlayerKeyword::Graft,
+                                            TransferKeyword::Modular(_) => PlayerKeyword::Modular,
+                                            TransferKeyword::Soulshift(_) => {
+                                                PlayerKeyword::Soulshift
+                                            }
+                                        })
+                                    }
+                                    _ => None,
+                                },
+                                [spellwake_engine::program::Instruction::MutateObject(spec)] => {
+                                    match &spec.op {
+                                        spellwake_engine::toolbox::ObjectMutation::ResolveGrowth(
+                                            key,
+                                        ) => {
+                                            use spellwake_engine::program::GrowthKeyword;
+                                            Some(match key {
+                                                GrowthKeyword::Mentor => PlayerKeyword::Mentor,
+                                                GrowthKeyword::Increment => {
+                                                    PlayerKeyword::Increment
+                                                }
+                                                GrowthKeyword::Evolve => PlayerKeyword::Evolve,
+                                                GrowthKeyword::Backup { .. } => {
+                                                    PlayerKeyword::Backup
+                                                }
+                                            })
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            },
+                        }
+                        }),
+                )
+                .chain((current.exalted_instances() > 0).then_some(PlayerKeyword::Exalted))
+                .chain(
+                    current
+                        .printed_text
+                        .triggered
+                        .iter()
+                        .filter(|a| current.abilities.triggered.contains(&a.id))
+                        .filter_map(|a| {
+                            use spellwake_engine::program::TokenKeyword;
+                            TokenKeyword::from_ability(a, source.execution().creature_vocabulary())
+                                .map(|k| match k {
+                                    TokenKeyword::Afterlife => PlayerKeyword::Afterlife,
+                                    TokenKeyword::Fabricate => PlayerKeyword::Fabricate,
+                                })
+                        }),
+                )
+                .chain(current.combat_trigger_keywords().map(|ability| {
+                    use spellwake_engine::program::CombatTriggerKeyword;
+                    match ability {
+                        CombatTriggerKeyword::Decayed => PlayerKeyword::Decayed,
+                        CombatTriggerKeyword::Mobilize(_) => PlayerKeyword::Mobilize,
+                        CombatTriggerKeyword::Ingest => PlayerKeyword::Ingest,
+                        CombatTriggerKeyword::Poisonous(_) => PlayerKeyword::Poisonous,
+                        CombatTriggerKeyword::Afflict(_) => PlayerKeyword::Afflict,
+                        CombatTriggerKeyword::Dethrone => PlayerKeyword::Dethrone,
+                        CombatTriggerKeyword::Melee => PlayerKeyword::Melee,
+                        CombatTriggerKeyword::DoubleTeam => PlayerKeyword::DoubleTeam,
+                        CombatTriggerKeyword::Renown(_) => PlayerKeyword::Renown,
+                        CombatTriggerKeyword::Training => PlayerKeyword::Training,
+                        CombatTriggerKeyword::Prowess => PlayerKeyword::Prowess,
+                        CombatTriggerKeyword::BattleCry => PlayerKeyword::BattleCry,
+                        CombatTriggerKeyword::Bushido(_) => PlayerKeyword::Bushido,
+                        CombatTriggerKeyword::Flanking => PlayerKeyword::Flanking,
+                        CombatTriggerKeyword::Frenzy(_) => PlayerKeyword::Frenzy,
+                        CombatTriggerKeyword::Rampage(_) | CombatTriggerKeyword::ArtRampage(_) => {
+                            PlayerKeyword::Rampage
+                        }
+                    }
+                }))
+                .filter(|kw| seen.insert(*kw))
+                .collect()
+        };
+        let removed_keywords: Vec<PlayerKeyword> = if abilities_removed {
+            Vec::new()
+        } else {
+            let mut seen = std::collections::BTreeSet::new();
+            current
+                .printed_text
+                .printed_keywords
+                .iter()
+                .copied()
+                .filter(|kw| !current.keywords.contains(kw))
+                .filter_map(keyword)
+                .filter(|kw| !projected_keywords.contains(kw) && seen.insert(*kw))
+                .collect()
+        };
         let properties = PlayerPublicProperties {
             chosen_creature_type: source
                 .execution()
@@ -1787,6 +2320,7 @@ impl Projection<'_, '_> {
                 })
                 .transpose()?,
             renowned: source.execution().renowned_objects().contains(&id),
+            abilities_removed,
             card_types: current
                 .current_types
                 .iter()
@@ -1820,6 +2354,18 @@ impl Projection<'_, '_> {
                 .copied()
                 .filter_map(land_type)
                 .collect(),
+            artifact_types: if current
+                .current_types
+                .contains(&spellwake_engine::program::CardType::Artifact)
+            {
+                current
+                    .current_artifact_subtypes
+                    .iter()
+                    .map(|kind| kind.wire_label().to_owned())
+                    .collect()
+            } else {
+                Vec::new()
+            },
             planeswalker_types: current
                 .current_planeswalker_subtypes
                 .iter()
@@ -1849,200 +2395,8 @@ impl Projection<'_, '_> {
                 })
                 .collect(),
             colors: current.current_colors.iter().copied().map(color).collect(),
-            keywords: {
-                let mut seen = std::collections::BTreeSet::new();
-                current
-                    .keywords
-                    .iter()
-                    .copied()
-                    .filter_map(keyword)
-                    .chain(
-                        current
-                            .printed_text
-                            .activation_tables.restrictions
-                            .iter()
-                            .any(|(id, r)| {
-                                *r == spellwake_engine::activated::ActivationRestriction::PowerUp
-                                    && current.abilities.activated.contains(id)
-                            })
-                            .then_some(PlayerKeyword::PowerUp),
-                    )
-                    .chain(
-                        current
-                            .toxic_value
-                            .is_some()
-                            .then_some(PlayerKeyword::Toxic),
-                    )
-                    .chain(
-                        current
-                            .printed_text
-                            .triggered
-                            .iter()
-                            .filter(|a| current.abilities.triggered.contains(&a.id))
-                            .filter_map(|a| {
-                                match &a.condition.event {
-                                spellwake_engine::program::TriggerEvent::Attacks {
-                                    subject,
-                                    mode:
-                                        spellwake_engine::program::AttackTriggerMode::Individual {
-                                            capture_defender: true,
-                                        },
-                                } if *subject
-                                    == spellwake_engine::program::ObjectFilter::self_object() =>
-                                {
-                                    if a.body.instructions.iter().any(|op| {
-                                        matches!(
-                                            op,
-                                            spellwake_engine::program::Instruction::MutateObject(
-                                                spec
-                                            ) if matches!(
-                                                spec.op,
-                                                spellwake_engine::toolbox::ObjectMutation::Myriad
-                                            )
-                                        )
-                                    }) {
-                                        Some(PlayerKeyword::Myriad)
-                                    } else if a.body.instructions.iter().any(|op| {
-                                        matches!(
-                                            op,
-                                            spellwake_engine::program::Instruction::ZoneOp(spec)
-                                                if spec.as_group_sacrifice().is_some()
-                                        )
-                                    }) {
-                                        Some(PlayerKeyword::Annihilator)
-                                    } else {
-                                        None
-                                    }
-                                }
-                                spellwake_engine::program::TriggerEvent::Keyword(
-                                    spellwake_engine::program::TriggerKeywordEvent::Counter(k),
-                                ) => match k {
-                                    spellwake_engine::program::CounterKeyword::Fading(_) => {
-                                        Some(PlayerKeyword::Fading)
-                                    }
-                                    spellwake_engine::program::CounterKeyword::Vanishing(_) => {
-                                        Some(PlayerKeyword::Vanishing)
-                                    }
-                                    spellwake_engine::program::CounterKeyword::Persist => {
-                                        Some(PlayerKeyword::Persist)
-                                    }
-                                    spellwake_engine::program::CounterKeyword::Undying => {
-                                        Some(PlayerKeyword::Undying)
-                                    }
-                                    _ => None,
-                                },
-                                spellwake_engine::program::TriggerEvent::Keyword(
-                                    spellwake_engine::program::TriggerKeywordEvent::Upkeep(
-                                        spellwake_engine::program::UpkeepKeyword::Echo,
-                                    ),
-                                ) => Some(PlayerKeyword::Echo),
-                                spellwake_engine::program::TriggerEvent::Keyword(
-                                    spellwake_engine::program::TriggerKeywordEvent::Upkeep(
-                                        spellwake_engine::program::UpkeepKeyword::CumulativeUpkeep,
-                                    ),
-                                ) => Some(PlayerKeyword::CumulativeUpkeep),
-                                _ => match a.body.instructions.as_slice() {
-                                    [
-                                        _,
-                                        spellwake_engine::program::Instruction::MutatePlayer(spec),
-                                    ] if matches!(
-                                        spec.op,
-                                        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
-                                            spellwake_engine::toolbox::PlayerKeywordAction::ExtortDrain
-                                        )
-                                    ) =>
-                                    {
-                                        Some(PlayerKeyword::Extort)
-                                    }
-                                    [
-                                        _,
-                                        spellwake_engine::program::Instruction::MutateObject(spec),
-                                    ] => match &spec.op {
-                                        spellwake_engine::toolbox::ObjectMutation::ResolveTransfer(
-                                            key,
-                                        ) => {
-                                            use spellwake_engine::program::TransferKeyword;
-                                            Some(match key {
-                                                TransferKeyword::Graft(_) => PlayerKeyword::Graft,
-                                                TransferKeyword::Modular(_) => {
-                                                    PlayerKeyword::Modular
-                                                }
-                                                TransferKeyword::Soulshift(_) => {
-                                                    PlayerKeyword::Soulshift
-                                                }
-                                            })
-                                        }
-                                        _ => None,
-                                    },
-                                    [
-                                        spellwake_engine::program::Instruction::MutateObject(spec),
-                                    ] => match &spec.op {
-                                        spellwake_engine::toolbox::ObjectMutation::ResolveGrowth(
-                                            key,
-                                        ) => {
-                                            use spellwake_engine::program::GrowthKeyword;
-                                            Some(match key {
-                                                GrowthKeyword::Mentor => PlayerKeyword::Mentor,
-                                                GrowthKeyword::Increment => {
-                                                    PlayerKeyword::Increment
-                                                }
-                                                GrowthKeyword::Evolve => PlayerKeyword::Evolve,
-                                                GrowthKeyword::Backup { .. } => {
-                                                    PlayerKeyword::Backup
-                                                }
-                                            })
-                                        }
-                                        _ => None,
-                                    },
-                                    _ => None,
-                                },
-                            }
-                            }),
-                    )
-                    .chain((current.exalted_instances() > 0).then_some(PlayerKeyword::Exalted))
-                    .chain(
-                        current
-                            .printed_text
-                            .triggered
-                            .iter()
-                            .filter(|a| current.abilities.triggered.contains(&a.id))
-                            .filter_map(|a| {
-                                use spellwake_engine::program::TokenKeyword;
-                                TokenKeyword::from_ability(
-                                    a,
-                                    source.execution().creature_vocabulary(),
-                                )
-                                .map(|k| match k {
-                                    TokenKeyword::Afterlife => PlayerKeyword::Afterlife,
-                                    TokenKeyword::Fabricate => PlayerKeyword::Fabricate,
-                                })
-                            }),
-                    )
-                    .chain(current.combat_trigger_keywords().map(|ability| {
-                        use spellwake_engine::program::CombatTriggerKeyword;
-                        match ability {
-                            CombatTriggerKeyword::Decayed => PlayerKeyword::Decayed,
-                            CombatTriggerKeyword::Mobilize(_) => PlayerKeyword::Mobilize,
-                            CombatTriggerKeyword::Ingest => PlayerKeyword::Ingest,
-                            CombatTriggerKeyword::Poisonous(_) => PlayerKeyword::Poisonous,
-                            CombatTriggerKeyword::Afflict(_) => PlayerKeyword::Afflict,
-                            CombatTriggerKeyword::Dethrone => PlayerKeyword::Dethrone,
-                            CombatTriggerKeyword::Melee => PlayerKeyword::Melee,
-                            CombatTriggerKeyword::DoubleTeam => PlayerKeyword::DoubleTeam,
-                            CombatTriggerKeyword::Renown(_) => PlayerKeyword::Renown,
-                            CombatTriggerKeyword::Training => PlayerKeyword::Training,
-                            CombatTriggerKeyword::Prowess => PlayerKeyword::Prowess,
-                            CombatTriggerKeyword::BattleCry => PlayerKeyword::BattleCry,
-                            CombatTriggerKeyword::Bushido(_) => PlayerKeyword::Bushido,
-                            CombatTriggerKeyword::Flanking => PlayerKeyword::Flanking,
-                            CombatTriggerKeyword::Frenzy(_) => PlayerKeyword::Frenzy,
-                            CombatTriggerKeyword::Rampage(_)
-                            | CombatTriggerKeyword::ArtRampage(_) => PlayerKeyword::Rampage,
-                        }
-                    }))
-                    .filter(|kw| seen.insert(*kw))
-                    .collect()
-            },
+            keywords: projected_keywords,
+            removed_keywords,
             power: current
                 .power_toughness
                 .as_ref()
@@ -2051,6 +2405,14 @@ impl Projection<'_, '_> {
                 .power_toughness
                 .as_ref()
                 .map(|value| value.derived.toughness.clone()),
+            base_power: current
+                .power_toughness
+                .as_ref()
+                .map(|value| value.base.power.clone()),
+            base_toughness: current
+                .power_toughness
+                .as_ref()
+                .map(|value| value.base.toughness.clone()),
         };
         let commander = physical
             .card_id()
@@ -2129,6 +2491,7 @@ impl Projection<'_, '_> {
             None
         };
         Ok(PlayerObject {
+            revealed_companion: source.execution().revealed_companion(physical.owner()) == Some(id),
             times_mutated: (physical.times_mutated() > 0)
                 .then(|| count(physical.times_mutated()))
                 .transpose()?,
@@ -2996,7 +3359,9 @@ pub(super) fn project_mana_predicate(
             ManaSpecialAction::TurnCreatureFaceUp => PlayerManaSpecialAction::TurnCreatureFaceUp,
             ManaSpecialAction::UnlockDoor => PlayerManaSpecialAction::UnlockDoor,
             ManaSpecialAction::CumulativeUpkeep => PlayerManaSpecialAction::CumulativeUpkeep,
-            ManaSpecialAction::TemporaryInstantAction => PlayerManaSpecialAction::Foretell,
+            ManaSpecialAction::TemporaryInstantAction => {
+                PlayerManaSpecialAction::TemporaryInstantAction
+            }
         })
         .collect();
     let spend_rider = pred

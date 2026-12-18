@@ -30,7 +30,7 @@ pub(super) struct VerifiedViewCache {
 
 impl VerifiedViewCache {
     pub(super) fn new() -> Self {
-        let capacity = std::num::NonZeroUsize::new(256).expect("non-zero view cache capacity");
+        let capacity = std::num::NonZeroUsize::new(4096).expect("non-zero view cache capacity");
         Self {
             entries: Mutex::new(lru::LruCache::new(capacity)),
             issuing: Mutex::new(lru::LruCache::new(capacity)),
@@ -269,18 +269,8 @@ impl NativeSourceRepository {
             checkpoint_ref: recovered.checkpoint().reference().clone(),
         })
     }
-    pub(super) fn issue_verified_view<'a>(
-        &self,
-        store: &NativeArtifactStore,
-        frame: ViewFrame<'a>,
-        metadata: &NativeProjectionMetadata,
-        display: &dyn NativeDisplaySource,
-        budget: RecordBudget<'_>,
-    ) -> Result<(Uuid, RestoredNativeView<'a>), NativeSourceError> {
-        self.issue_verified_view_cached(store, frame, metadata, display, budget, None)
-    }
 
-    fn issue_verified_view_cached<'a>(
+    pub(super) fn issue_verified_view_cached<'a>(
         &self,
         store: &NativeArtifactStore,
         frame: ViewFrame<'a>,

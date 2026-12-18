@@ -552,6 +552,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames,
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
+    pub(crate) activated_resolutions_this_turn: BTreeMap<(ObjectId, ActivationOriginPath), u16>,
     pub(crate) ability_resolutions_by_trigger_this_turn:
         BTreeMap<(ObjectId, crate::program::TriggeredAbilityId), u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
@@ -935,7 +936,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
     /// When `ArchenemyState` is present, tracks which ongoing scheme objects are currently
     /// face-up and active in the command zone (CR 904.9). `None` when no `ArchenemyState` is configured.
-    pub(crate) active_ongoing_schemes: Option<BTreeSet<ObjectId>>,
+    pub(crate) active_ongoing_schemes: Option<BTreeMap<ObjectId, CharacteristicTimestamp>>,
     /// CR 123.6b: Name stickers placed on objects as `(word, optional_word_index)`.
     pub(crate) name_stickers: BTreeMap<ObjectId, Vec<(String, Option<usize>)>>,
     /// CR 123.5b: Typed ability stickers placed on objects with CR 613.7 placement timestamps.
@@ -1359,6 +1360,7 @@ impl Default for CharacteristicState {
             nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames::nameless(),
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
+            activated_resolutions_this_turn: BTreeMap::new(),
             ability_resolutions_by_trigger_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_this_turn: BTreeSet::new(),
@@ -3203,6 +3205,23 @@ impl CharacteristicState {
         self.next_timestamp
     }
 
+    /// Command-zone schemes survive a game restart. Rebuild this index
+    /// before evaluating either the initial or restarted game.
+    pub(crate) fn initialize_schemes(&mut self, state: &crate::variants::ArchenemyState) {
+        self.active_ongoing_schemes = Some(BTreeMap::new());
+        for scheme in state.ongoing_schemes() {
+            self.activate_scheme(scheme.object_id);
+        }
+    }
+
+    /// Each ongoing scheme receives a new timestamp as it is turned face up.
+    pub(crate) fn activate_scheme(&mut self, object: ObjectId) {
+        let timestamp = self.allocate_timestamp();
+        if let Some(active) = &mut self.active_ongoing_schemes {
+            active.insert(object, timestamp);
+        }
+    }
+
     pub(crate) fn allocate_timestamp(&mut self) -> CharacteristicTimestamp {
         let ts = CharacteristicTimestamp(self.next_timestamp);
         self.next_timestamp = self.next_timestamp.saturating_add(1);
@@ -4335,7 +4354,8 @@ impl CharacteristicState {
             .retain(|(source, _), _| live.contains(source));
         let active_schemes = self.active_ongoing_schemes.as_ref();
         self.entry_player_choices.retain(|source, _| {
-            live.contains(source) || active_schemes.is_some_and(|schemes| schemes.contains(source))
+            live.contains(source)
+                || active_schemes.is_some_and(|schemes| schemes.contains_key(source))
         });
         self.indestructible_counters
             .retain(|object, _| live.contains(object));

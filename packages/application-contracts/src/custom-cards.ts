@@ -540,6 +540,7 @@ export const saveCustomCardRequestSchema = z
     collectorNote: safeDisplayText(120).nullable().default(null),
     art: z.array(customCardSaveArtItemSchema).max(2).default([]),
     setPlugin: setRulesPluginSchema.optional(),
+    confirmRemoveFromDecks: z.boolean().optional(),
   })
   .refine(
     (card) => matchesLayoutFaceCount(card.layout, card.faces.length),
@@ -620,11 +621,29 @@ export const customCardMutationAckSchema = z.strictObject({
 });
 export type CustomCardMutationAck = z.infer<typeof customCardMutationAckSchema>;
 
+export const customCardDeckUsageItemSchema = z.strictObject({
+  deckId: identifierSchema,
+  name: z.string().min(1).max(200),
+  formatName: z.string().min(1).max(120).optional(),
+});
+export type CustomCardDeckUsageItem = z.infer<
+  typeof customCardDeckUsageItemSchema
+>;
+
+export const customCardDeckUsageResponseSchema = z.strictObject({
+  cardId: identifierSchema,
+  items: z.array(customCardDeckUsageItemSchema).max(500),
+});
+export type CustomCardDeckUsageResponse = z.infer<
+  typeof customCardDeckUsageResponseSchema
+>;
+
 export const savedCustomCardResponseSchema = z.strictObject({
   customCardId: identifierSchema,
   revisionId: identifierSchema,
   revisionNumber: positiveAmountSchema,
   compile: customCardCompileResultSchema,
+  removedFromDecks: z.array(customCardDeckUsageItemSchema).max(500).optional(),
 });
 export type SavedCustomCardResponse = z.infer<
   typeof savedCustomCardResponseSchema

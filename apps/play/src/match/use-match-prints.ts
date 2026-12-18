@@ -11,33 +11,127 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
   const chunks = useMemo(() => {
-    const ids = new Set<string>();
-    for (const { identity } of objects ?? []) {
-      if (identity.kind === "known" && identity.printingId) ids.add(identity.printingId);
+    const printingToDef = new Map<string, string | null>();
+    const defOnly = new Set<string>();
+    for (const object of objects ?? []) {
+      const { identity } = object;
+      if (identity.kind !== "known") continue;
+      if (identity.printingId) {
+        printingToDef.set(identity.printingId, identity.definitionId ?? null);
+      } else if (
+        !identity.customCardRevisionId &&
+        identity.definitionId &&
+        !/^(?:Token|Plane|Phenomenon|Ongoing Scheme|Scheme)\b/i.test(
+          identity.characteristics.typeLine,
+        )
+      ) {
+        defOnly.add(identity.definitionId);
+      }
     }
-    const sorted = [...ids].sort();
-    return Array.from({ length: Math.ceil(sorted.length / 50) }, (_, page) =>
-      sorted.slice(page * 50, page * 50 + 50),
-    );
-  }, [objects]);
-  return useQueries({
-    queries: chunks.map((printingIds) => ({
-      queryKey: ["match-prints", owner?.accountId, owner?.sessionId, printingIds],
-      enabled: !!owner && !!services,
-      staleTime: Infinity,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!owner || !services) return [];
-        // The catalogue includes promoTypes (e.g. galaxyfoil) and border color.
-        // cardMetadata alone only identifies the stock as foil.
-        const res = await services.api.catalogue(
-          await ownerBearer(services, owner),
-          { definitionIds: [], printingIds },
-          signal,
-        );
-        if (res.status !== "success") throw new Error("Could not load match printings.");
-        return res.data.printings.map((p) => [p.id, matchPrint(p)] as const);
+    for (const did of printingToDef.values()) {
+      if (did) defOnly.delete(did);
+    }
+    const sorted = [...printingToDef.keys()].sort();
+    const printingChunks = Array.from(
+      { length: Math.ceil(sorted.length / 50) },
+      (_, page) => {
+        const printingIds = sorted.slice(page * 50, page * 50 + 50);
+        const definitionIds = [
+          ...new Set(
+            printingIds
+              .map((pid) => printingToDef.get(pid))
+              .filter((did): did is string => Boolean(did)),
+          ),
+        ].sort();
+        return { printingIds, definitionIds };
       },
-    })),
-    combine: (results) => new Map(results.flatMap((r) => r.data ?? [])),
+    );
+    const defOnlyIds = [...defOnly].sort();
+    return { printingChunks, defOnlyIds };
+  }, [objects]);
+  const entries = useQueries({
+    queries: [
+      ...chunks.printingChunks.map(({ printingIds, definitionIds }) => ({
+        queryKey: [
+          "match-prints",
+          owner?.accountId,
+          owner?.sessionId,
+          printingIds,
+          definitionIds,
+        ],
+        enabled: !!owner && !!services,
+        staleTime: Infinity,
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          if (!owner || !services) return [];
+          // The catalogue includes promoTypes (e.g. galaxyfoil), border color,
+          // and the full combined definition typeLine (e.g. Battle // Creature).
+          const res = await services.api.catalogue(
+            await ownerBearer(services, owner),
+            { definitionIds, printingIds },
+            signal,
+          );
+          if (res.status !== "success") throw new Error("Could not load match printings.");
+          const cardByDef = new Map(
+            res.data.cards.map((c) => [c.id, c] as const),
+          );
+          const entries: [string, ReturnType<typeof matchPrint>][] = [];
+          for (const p of res.data.printings) {
+            const card = cardByDef.get(p.definitionId);
+            const print = matchPrint({
+              ...p,
+              name: card?.name ?? null,
+              typeLine: card?.typeLine ?? null,
+            });
+            entries.push([p.id, print]);
+            entries.push(["def:" + p.definitionId, print]);
+            const nameKey = card?.name?.trim().toLowerCase();
+            if (nameKey) {
+              entries.push(["name:" + nameKey, print]);
+              // Also index individual face names for DFC/MDFC/Split/Adventure cards so Clones
+              // copying a single face resolve the copied printing cleanly.
+              if (nameKey.includes("//")) {
+                for (const faceName of nameKey.split(/\s*\/\/\s*/)) {
+                  const trimmed = faceName.trim();
+                  if (trimmed) entries.push(["name:" + trimmed, print]);
+                }
+              }
+            }
+          }
+          return entries;
+        },
+      })),
+      // Plain-name imported decks store `printing_id = NULL` on deck entries; resolve a
+      // default printing per definitionId so they render full artwork in-match too.
+      ...chunks.defOnlyIds.map((definitionId) => ({
+        queryKey: [
+          "match-prints-def",
+          owner?.accountId,
+          owner?.sessionId,
+          definitionId,
+        ],
+        enabled: !!owner && !!services,
+        staleTime: Infinity,
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          if (!owner || !services) return [];
+          const res = await services.api.printings(
+            await ownerBearer(services, owner),
+            definitionId,
+            undefined,
+            signal,
+          );
+          if (res.status !== "success" || res.data.items.length === 0) return [];
+          const preferred =
+            res.data.items.find((item) => item.finish === "nonfoil") ??
+            res.data.items[0]!;
+          const print = matchPrint(preferred);
+          return [["def:" + definitionId, print]] as [
+            string,
+            ReturnType<typeof matchPrint>,
+          ][];
+        },
+      })),
+    ],
+    combine: (results) => results.flatMap((r) => r.data ?? []),
   });
+  return useMemo(() => new Map(entries), [entries]);
 }

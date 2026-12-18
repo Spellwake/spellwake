@@ -1,7 +1,7 @@
 //! Host configuration carries exact original terms, never native qualification.
 use crate::{amount::Amount, commands::CommandDisposition};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 /// Match structure remains subject to the canonical qualified profile capacity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,12 +92,6 @@ fn valid_teams(teams: &[TeamAssignment], ordered: bool) -> bool {
 }
 pub use crate::commands::RevisionAck as ConfigurationAck;
 pub type ConfigurationDisposition = CommandDisposition<ConfigurationAck>;
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(crate) enum ConfigurationResponse {
-    Ack(ConfigurationAck),
-    Disposition(ConfigurationDisposition),
-}
 /// Only the original host can read these current team labels.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -128,22 +122,6 @@ impl HostConfiguration {
         }
         Ok(())
     }
-}
-pub(crate) fn failure(errors: &BTreeMap<String, String>) -> bool {
-    errors.len() == 1
-        && matches!(
-            errors.iter().next().map(|(k, v)| (k.as_str(), v.as_str())),
-            Some(
-                ("account", "unavailable")
-                    | ("room", "unavailable")
-                    | ("revision", "conflict")
-                    | ("configuration", "unavailable")
-                    | (
-                        "teams",
-                        "complete slot assignment required" | "foreign slot" | "duplicate slot"
-                    )
-            )
-        )
 }
 
 #[cfg(test)]

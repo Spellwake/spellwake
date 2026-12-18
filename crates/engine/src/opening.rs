@@ -13,6 +13,10 @@ pub enum MulliganChoice {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpeningDecision {
+    Companion {
+        player: SeatId,
+        eligible: Vec<ObjectId>,
+    },
     Declare {
         player: SeatId,
         taken: u8,
@@ -36,7 +40,8 @@ pub enum OpeningDecision {
 impl OpeningDecision {
     pub fn chooser(&self) -> SeatId {
         match self {
-            Self::Declare { player, .. }
+            Self::Companion { player, .. }
+            | Self::Declare { player, .. }
             | Self::Bottom { player, .. }
             | Self::PregameBattlefield { player, .. }
             | Self::PregameExile { player, .. } => *player,
@@ -45,6 +50,9 @@ impl OpeningDecision {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OpeningStage {
+    Companion {
+        cursor: usize,
+    },
     Declare {
         cursor: usize,
         requested: Vec<SeatId>,
@@ -90,10 +98,7 @@ pub struct OpeningState {
 impl OpeningState {
     pub(crate) fn new(multiplayer: bool) -> Self {
         Self {
-            stage: OpeningStage::Declare {
-                cursor: 0,
-                requested: vec![],
-            },
+            stage: OpeningStage::Companion { cursor: 0 },
             kept: BTreeSet::new(),
             taken: BTreeMap::new(),
             free: multiplayer,
@@ -109,6 +114,11 @@ impl OpeningState {
             .position(|seat| *seat == player)
             .ok_or(OpeningError::InvalidSetup)?;
         match &mut self.stage {
+            OpeningStage::Companion { cursor } => {
+                if order_index < *cursor {
+                    *cursor -= 1;
+                }
+            }
             OpeningStage::Declare { cursor, requested } => {
                 if order_index < *cursor {
                     *cursor -= 1;

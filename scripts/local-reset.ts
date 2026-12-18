@@ -415,6 +415,32 @@ async function main(): Promise<number> {
     }
   }
 
+  // Always bootstrap the active current quarterly ranked season & upcoming
+  // quarter so League Ranking, Standings, and Supply ballots work immediately
+  // after a reset (even with --no-reconcile or --fresh-catalog).
+  const seasonBootstrap = await queryScalar(
+    "SELECT app.sweep_quarterly_seasons_and_supply()::text;",
+  );
+  if (seasonBootstrap) {
+    console.log(`[reset] Bootstrapped quarterly seasons & supply: ${seasonBootstrap}`);
+  } else {
+    console.warn("[reset] Warning: failed to bootstrap quarterly seasons & supply.");
+  }
+
+  // Publish Crucible format legality from crucible_active_set whenever card_legality
+  // has zero Crucible rows (prevents starter Crucible decks from flagging all cards illegal).
+  const crucibleLegalCount = await queryScalar(
+    "SELECT count(*)::text FROM app.card_legality cl JOIN app.format f ON f.id = cl.format_id WHERE f.key = 'crucible';",
+  );
+  if (crucibleLegalCount === "0") {
+    const crucibleBootstrap = await queryScalar(
+      "SELECT app.publish_crucible_legality('local:crucible-bootstrap', (SELECT coalesce(array_agg(set_code ORDER BY set_code), ARRAY[]::text[]) FROM app.crucible_active_set), ARRAY[]::text[])::text;",
+    );
+    if (crucibleBootstrap) {
+      console.log(`[reset] Published Crucible legality: ${crucibleBootstrap}`);
+    }
+  }
+
   const keys = await resolveSupabaseKeys({
     baseEnv: process.env,
     appDotEnv,
@@ -455,7 +481,7 @@ async function main(): Promise<number> {
   }
 
   const summary = await queryScalar(
-    "SELECT format('accounts=%s custom_cards=%s card_defs=%s releases=%s ai_pool=%s', (SELECT count(*) FROM app.account), (SELECT count(*) FROM app.custom_card), (SELECT count(*) FROM app.card_definition), (SELECT count(*) FROM app.qualified_release), (SELECT count(*) FROM app.ai_system_pool_entry));",
+    "SELECT format('accounts=%s custom_cards=%s card_defs=%s releases=%s ai_pool=%s seasons=%s', (SELECT count(*) FROM app.account), (SELECT count(*) FROM app.custom_card), (SELECT count(*) FROM app.card_definition), (SELECT count(*) FROM app.qualified_release), (SELECT count(*) FROM app.ai_system_pool_entry), (SELECT count(*) FROM app.season WHERE state = 'active'));",
   );
   if (summary) {
     console.log(`[reset] Local DB ready: ${summary}`);

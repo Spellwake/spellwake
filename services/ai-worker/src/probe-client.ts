@@ -77,7 +77,9 @@ export async function probeCandidateActions(
     [AI_WORKER_GAME_SEAT_HEADER]: `${validated.gameId}:${validated.seatId}`,
   };
 
-  const probeToken = env.SPELLWAKE_AI_PROBE_TOKEN?.trim();
+  const probeToken =
+    env.SPELLWAKE_AI_PROBE_TOKEN?.trim() ||
+    env.SPELLWAKE_AI_WORKER_TOKEN?.trim();
   if (probeToken && probeToken.length > 0) {
     headers.Authorization = `Bearer ${probeToken}`;
   }

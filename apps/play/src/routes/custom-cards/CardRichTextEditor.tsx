@@ -20,7 +20,7 @@ import { Bold, Italic, Redo2, Undo2 } from "lucide-react";
 import {
   manaSymbolUrl,
   normalizeManaSymbolToken,
-} from "@spellwake/ui";
+} from "@spellwake/card-renderer";
 import { List, Plus, Search } from "@spellwake/ui/icons";
 import {
   manaCostToTipTapDoc,

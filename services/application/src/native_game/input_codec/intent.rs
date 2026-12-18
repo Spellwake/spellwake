@@ -484,7 +484,7 @@ pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerH
         }
         #[cfg(debug_assertions)]
         PlayerAction::Developer { .. } => {}
-        PlayerAction::Pass {} | PlayerAction::Concede {} => {}
+        PlayerAction::RollPlanarDie {} | PlayerAction::Pass {} | PlayerAction::Concede {} => {}
     }
     out
 }

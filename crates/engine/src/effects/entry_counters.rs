@@ -1615,7 +1615,8 @@ impl EffectWindow {
                                                     .contains(&controller)
                                             {
                                                 let delta: RulesInteger = i64::from(amount).into();
-                                                self.life
+                                                let changes = self
+                                                    .life
                                                     .apply_adjustments(&BTreeMap::from([(
                                                         controller,
                                                         crate::life::LifeAdjustment::Gain(
@@ -1625,6 +1626,7 @@ impl EffectWindow {
                                                     .map_err(|_| {
                                                         EffectError::InconsistentProgram
                                                     })?;
+                                                self.pending_entry_life_changes.extend(changes);
                                                 let gained = self
                                                     .characteristics
                                                     .life_gained_this_turn
@@ -1643,7 +1645,8 @@ impl EffectWindow {
                                                     .contains(&controller)
                                             {
                                                 let delta: RulesInteger = i64::from(amount).into();
-                                                self.life
+                                                let changes = self
+                                                    .life
                                                     .apply_adjustments(&BTreeMap::from([(
                                                         controller,
                                                         crate::life::LifeAdjustment::Lose(
@@ -1653,6 +1656,7 @@ impl EffectWindow {
                                                     .map_err(|_| {
                                                         EffectError::InconsistentProgram
                                                     })?;
+                                                self.pending_entry_life_changes.extend(changes);
                                                 let lost = self
                                                     .characteristics
                                                     .life_lost_this_turn

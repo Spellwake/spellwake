@@ -276,13 +276,12 @@ impl TurnScheduler {
     }
     /// The root separately establishes ordinary timing and the physical land play.
     #[allow(dead_code)]
-    pub(crate) fn record_land_play(&self, allowance: &RulesInteger) -> Result<Self, TurnError> {
-        if &self.lands_played >= allowance {
-            return Err(TurnError::LandLimitReached);
-        }
-        let mut next = self.clone();
-        next.lands_played = self.lands_played.plus(&1.into());
-        Ok(next)
+    pub(crate) fn record_land_play(
+        &self,
+        actor: SeatId,
+        allowance: &RulesInteger,
+    ) -> Result<Self, TurnError> {
+        self.record_land_play_for(actor, allowance)
     }
     /// Per-seat land-play recording for CR 305.2 and CR 805.4c shared team turns.
     pub(crate) fn record_land_play_for(
