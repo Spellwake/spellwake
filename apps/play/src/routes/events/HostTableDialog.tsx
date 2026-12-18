@@ -486,6 +486,7 @@ export function HostTableDialog({
   const [selectedCubeRevId, setSelectedCubeRevId] = useState(
     matchedInitialCube?.revisionId ?? "",
   );
+  const appliedInitialCubeRef = useRef<string | null>(null);
   const [prizeFee, setPrizeFee] = useState("0");
   const [prizeSlots, setPrizeSlots] = useState<DraftPrizeSlot[]>([]);
   const [commanderBracket, setCommanderBracket] = useState("none");
@@ -511,6 +512,10 @@ export function HostTableDialog({
   } | null>(null);
 
   useEffect(() => {
+    if (!open) {
+      appliedInitialCubeRef.current = null;
+      return;
+    }
     if (!profileId && defaultProfile) {
       setProfileId(defaultProfile.id);
       setSeatsValue(
@@ -522,20 +527,47 @@ export function HostTableDialog({
     if (!formatId && defaultFormat) {
       setFormatId(defaultFormat.id);
     }
-    if (initialCubeId && !selectedCubeRevId && matchedInitialCube) {
+    if (
+      initialCubeId &&
+      matchedInitialCube &&
+      appliedInitialCubeRef.current !== initialCubeId
+    ) {
+      appliedInitialCubeRef.current = initialCubeId;
       setTopMode("limited");
       setLimitedType("cube_draft");
       setSelectedCubeRevId(matchedInitialCube.revisionId);
+      const cardsPerSeat = matchedInitialCube.isCommanderCube ? 60 : 45;
       const maxSeats = Math.max(
         2,
-        Math.floor(
-          matchedInitialCube.cardCount /
-            (matchedInitialCube.isCommanderCube ? 60 : 45),
-        ),
+        Math.floor(matchedInitialCube.cardCount / cardsPerSeat),
       );
-      if ((Number(seatsValue) || 4) > maxSeats) {
-        setSeatsValue(String(Math.min(8, maxSeats)));
+      const targetProfileKey = matchedInitialCube.isCommanderCube
+        ? "free_for_all"
+        : "duel_1v1";
+      const targetProfile = profiles.find((p) => p.key === targetProfileKey);
+      if (targetProfile) {
+        setProfileId(targetProfile.id);
       }
+      const targetStructure: StructureChoice =
+        !matchedInitialCube.isCommanderCube && maxSeats >= 4
+          ? "swiss"
+          : "single_game";
+      const targetOptions = seatOptionsFor(targetProfileKey, targetStructure);
+      const eligibleOptions = targetOptions.filter(
+        (o) => Number(o.value) <= maxSeats,
+      );
+      const preferredDefault = defaultSeatValueFor(
+        targetProfileKey,
+        targetStructure,
+        targetOptions,
+      );
+      const bestSeat =
+        eligibleOptions.find((o) => o.value === preferredDefault)?.value ??
+        eligibleOptions[eligibleOptions.length - 1]?.value ??
+        targetOptions[0]?.value ??
+        "4";
+      setStructure(targetStructure);
+      setSeatsValue(bestSeat);
     }
   }, [
     defaultFormat,
@@ -543,9 +575,8 @@ export function HostTableDialog({
     formatId,
     initialCubeId,
     matchedInitialCube,
+    open,
     profileId,
-    seatsValue,
-    selectedCubeRevId,
   ]);
 
   const selectedProfile =
@@ -720,14 +751,18 @@ export function HostTableDialog({
   // Default Booster Draft and non-Commander Cube Draft to Swiss (8 seats); Sealed and Constructed to Single Game.
   useEffect(() => {
     if (topMode === "limited") {
+      const cubeSupportsSwiss =
+        !selectedCube ||
+        (!selectedCube.isCommanderCube &&
+          Math.floor(selectedCube.cardCount / 45) >= 4);
       const isStandardDraft =
         limitedType === "booster_draft" ||
-        (limitedType === "cube_draft" && !selectedCube?.isCommanderCube);
+        (limitedType === "cube_draft" && cubeSupportsSwiss);
       setStructure(isStandardDraft ? "swiss" : "single_game");
     } else {
       setStructure("single_game");
     }
-  }, [limitedType, selectedCube?.isCommanderCube, topMode]);
+  }, [limitedType, selectedCube?.cardCount, selectedCube?.isCommanderCube, topMode]);
 
   // Clamp pack tray total (and drop Sealed-only kits if switching to Booster Draft).
   useEffect(() => {
@@ -1121,11 +1156,35 @@ export function HostTableDialog({
 
   useEffect(() => {
     if (!seatOptions.some((o) => o.value === seatsValue) && seatOptions[0]) {
-      setSeatsValue(
-        defaultSeatValueFor(selectedProfile?.key, effectiveStructure, seatOptions),
+      const preferred = defaultSeatValueFor(
+        selectedProfile?.key,
+        effectiveStructure,
+        seatOptions,
       );
+      if (topMode === "limited" && limitedType === "cube_draft" && selectedCube) {
+        const maxCubeSeats = Math.floor(
+          selectedCube.cardCount / (selectedCube.isCommanderCube ? 60 : 45),
+        );
+        const fitting = seatOptions.filter((o) => Number(o.value) <= maxCubeSeats);
+        const cubeBest =
+          fitting.find((o) => o.value === preferred)?.value ??
+          fitting[fitting.length - 1]?.value;
+        if (cubeBest) {
+          setSeatsValue(cubeBest);
+          return;
+        }
+      }
+      setSeatsValue(preferred);
     }
-  }, [effectiveStructure, seatOptions, seatsValue, selectedProfile?.key]);
+  }, [
+    effectiveStructure,
+    limitedType,
+    seatOptions,
+    seatsValue,
+    selectedCube,
+    selectedProfile?.key,
+    topMode,
+  ]);
 
   function handleSubmit() {
     const resolvedProfileId = selectedProfile?.id ?? "";

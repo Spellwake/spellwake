@@ -279,3 +279,15 @@ describe("18-shader card foil treatment mapper", () => {
     );
   });
 });
+
+test("sparse previews keep the same orientation as the full card", () => {
+  expect(inspectionLayout("split", undefined, "Cut // Ribbons")).toBe("aftermath");
+  const layout = inspectionLayout("transform", undefined, "Invasion of Alara // Awaken the Maelstrom");
+  expect(layout).toBe("transform-battle");
+  expect(zoomAutoRotation({ layout })).toBe(90);
+  expect(zoomAutoRotation({ layout, flipped: true })).toBe(0);
+  for (const kind of ["plane", "phenomenon"]) {
+    expect(zoomAutoRotation({ layout: kind })).toBe(90);
+    expect(zoomRotationStep(kind)).toBeNull();
+  }
+});

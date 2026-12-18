@@ -32,14 +32,10 @@ export const inspectBackdrop = style({
 });
 
 // Keep the face centered even when its controls share the scroll surface.
-export const stackDetails = "(max-width: 699px), (max-width: 960px) and (max-height: 520px)";
 export const inspectBelow = style({
-  position: "absolute",
-  left: "50%",
-  transform: "translateX(-50%)",
   display: "grid",
   gap: t.space.sm,
-  width: "min(100% - 24PX, 560PX)",
+  width: "100%",
   paddingBottom: "max(12PX, env(safe-area-inset-bottom))",
   "@media": { "(max-height: 520px)": { gap: t.space.xs } },
 });

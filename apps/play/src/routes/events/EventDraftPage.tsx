@@ -191,7 +191,14 @@ export function EventDraftPage(): ReactElement {
       if (!services || !session || !eventId) return null;
       const bearer = await ownerBearer(services, session);
       const res = await services.api.readEventDetail(bearer, eventId, signal);
-      return res.status === "success" ? res.data : null;
+      if (res.status !== "success") {
+        throw new Error(
+          res.status === "error"
+            ? res.message
+            : "Could not reach the draft table.",
+        );
+      }
+      return res.data;
     },
   });
 
@@ -227,9 +234,6 @@ export function EventDraftPage(): ReactElement {
     activeSeats.length > 0
       ? activeSeats.length
       : (liveTable?.targetSeats ?? null);
-  const readySeats = activeSeats.filter(
-    (p) => p.isReady === true || p.deckSubmitted === true,
-  ).length;
 
   const [packNumber, setPackNumber] = useState<number | null>(null);
   const [pickNumber, setPickNumber] = useState<number | null>(null);
@@ -455,6 +459,7 @@ export function EventDraftPage(): ReactElement {
 
     setIsConfirming(true);
     try {
+      const isLiveServerDraft = Boolean(eventId && services && session);
       if (phantom) {
         if (!services || !session || !eventId || isConfirming) return false;
         try {
@@ -473,6 +478,11 @@ export function EventDraftPage(): ReactElement {
         } finally {
           await eventDetailQuery.refetch();
         }
+      }
+      if (isLiveServerDraft) {
+        toast.error("Reconnecting to the draft table. Please try again.");
+        void eventDetailQuery.refetch();
+        return false;
       }
       const pickedCards = packCards.filter((c) => picks.includes(c.id));
       const removedIds = new Set<string>([...picks, ...(burn ? [burn] : [])]);
@@ -674,15 +684,13 @@ export function EventDraftPage(): ReactElement {
         <>
           {totalSeats !== null && (
             <Tooltip
-              text={`${readySeats} of ${totalSeats} seats have picked`}
+              text={`${totalSeats} seats in this draft pod`}
               placement="bottom"
               className={s.pointsPill}
               data-over="false"
-              aria-label={`${readySeats} of ${totalSeats} seats have picked`}
+              aria-label={`${totalSeats} seats in this draft pod`}
             >
-              <span>
-                {readySeats}/{totalSeats} ready
-              </span>
+              <span>{totalSeats}-seat pod</span>
             </Tooltip>
           )}
           {secondsLeft !== null && (
@@ -803,7 +811,12 @@ export function EventDraftPage(): ReactElement {
       {/* Center: Active Pack Stage (same obsidian glass pane as Deck/Limited) */}
       <section className={`${s.pane} ${s.deckPane}`} aria-label="Active pack">
         <div className={s.draftPackHead}>
-          {phantom && !packCards.length && <span>Waiting for the next pack…</span>}
+          {eventDetailQuery.isError && Boolean(eventId && services && session) && (
+            <span role="status">Reconnecting to the draft table…</span>
+          )}
+          {!eventDetailQuery.isError && phantom && !packCards.length && (
+            <span>Waiting for the next pack…</span>
+          )}
           {packNumber !== null && pickNumber !== null && packCards.length > 0 && (
             <div className={s.draftPackMeta}>
               <span>

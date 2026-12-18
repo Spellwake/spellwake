@@ -120,7 +120,20 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
         {
             exact
         } else {
-            self.description(definition)?
+            match self.description(definition) {
+                Ok(characteristics) => characteristics,
+                // Allow physical cards with modified copiable values (e.g. Clones) AND named
+                // token copies with modified stats/subtypes (e.g. Offspring 1/1 copies, Embalm,
+                // Eternalize, Squad) to synthesize display characteristics instead of bricking
+                // projection with MissingDisplay (nameless foreign tokens still fail closed).
+                Err(NativeProjectionError::MissingDisplay)
+                    if physical.is_some() || !definition.names.is_empty() =>
+                {
+                    token_display::describe_copy_program(definition, &self.programs.vocabulary)
+                        .map_err(|_| NativeProjectionError::MissingDisplay)?
+                }
+                Err(err) => return Err(err),
+            }
         };
         Ok(NativeObjectDisplay {
             definition_id: physical

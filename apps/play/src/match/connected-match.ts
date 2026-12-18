@@ -42,7 +42,7 @@ import {
   createDefaultPrintingFromRevision,
 } from "../routes/custom-cards/custom-sets-store";
 import type { StudioDraftFace } from "../custom-cards/studio-draft";
-import type { CastOffer } from "./cast-draft";
+import { mapCastOffers } from "./cast-draft";
 import {
   gameResult,
   gameRow,
@@ -779,6 +779,7 @@ export function useConnectedMatch(
     ReadonlyMap<string, string>
   >(() => new Map());
   const customFaceBlobsRef = useRef<Map<string, string>>(new Map());
+  const customMetadata = useRef(new Map<string, { layout: string; typeLine: string }>());
   const customFinishes = useRef(new Map<string, string>());
   const prints = useMemo(() => {
     if (!customFaceByRevisionId.size) return cataloguePrints;
@@ -787,10 +788,10 @@ export function useConnectedMatch(
       if (id.endsWith(":1")) continue;
       const finish = customFinishes.current.get(id);
       const backUrl = customFaceByRevisionId.get(`${id}:1`) ?? null;
-      if (finish || backUrl) {
+      if (finish || backUrl || customMetadata.current.has(id)) {
         combined.set(
           "custom:" + id,
-          customMatchPrint(finish ?? "nonfoil", url, backUrl),
+          customMatchPrint(finish ?? "nonfoil", url, backUrl, customMetadata.current.get(id)),
         );
       }
     }
@@ -809,6 +810,7 @@ export function useConnectedMatch(
       // drop match-local references without revoking shared cached URLs.
       customFaceBlobsRef.current.clear();
       customFinishes.current.clear();
+      customMetadata.current.clear();
       customFaceLoadingRef.current.clear();
     };
   }, [target?.gameId, target?.contextId]);
@@ -844,6 +846,10 @@ export function useConnectedMatch(
           const rev: CustomCardRevisionView = metaRes.data;
           const frontFace = rev.faces[0];
           if (!frontFace) return;
+          customMetadata.current.set(revId, {
+            layout: rev.layout,
+            typeLine: rev.faces.map(face => face.typeLine).join(" // "),
+          });
           const backFace = rev.faces[1] ?? null;
           const hasFlippableBack = Boolean(
             backFace && isFlippableTwoFaceLayout(rev.layout),
@@ -1082,52 +1088,8 @@ export function useConnectedMatch(
   );
 
   const autoTap = readPreferences(useAtomValue(matchPreferences)).autoTap;
-  const castOffers = useMemo((): readonly CastOffer[] | undefined => {
-    if (!snapshot || snapshot.castOffers === undefined) return undefined;
-    return snapshot.castOffers.map((offer) => ({
-      source: offer.source,
-      targets: offer.targets ?? null,
-      ...(offer.modes
-        ? {
-            modes: offer.modes.map((m) => ({
-              mode: m.mode,
-              label: m.label,
-              targets: m.targets,
-              ...(m.ask !== undefined ? { ask: m.ask } : {}),
-              ...(m.unavailableReason !== undefined
-                ? { unavailableReason: m.unavailableReason }
-                : {}),
-            })),
-          }
-        : {}),
-      ...(offer.choose !== undefined ? { choose: offer.choose } : {}),
-      ...(offer.kickerOptions?.length
-        ? {
-            kickerOptions: offer.kickerOptions.map((opt) => ({
-              index: opt.index,
-              times: opt.times,
-              label: opt.label,
-              cost: opt.cost,
-              targets: opt.targets ?? null,
-              paySources: opt.paySources ?? [],
-            })),
-          }
-        : {}),
-      ...(offer.xChoices?.length
-        ? {
-            xChoices: offer.xChoices.map((choice) => ({
-              x: choice.x,
-              cost: choice.cost,
-              targets: choice.targets ?? null,
-              paySources: choice.paySources ?? [],
-            })),
-          }
-        : {}),
-      cost: offer.cost,
-      payment: autoTap ? "automatic" : "paused",
-      paySources: offer.paySources ?? [],
-    }));
-  }, [snapshot, autoTap]);
+  const castOffers = useMemo(() => snapshot?.castOffers
+    ? mapCastOffers(snapshot.castOffers, autoTap) : undefined, [snapshot, autoTap]);
 
   const searchChoices = useCallback(
     async (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => {
@@ -1223,6 +1185,27 @@ export function useConnectedMatch(
         };
         let finalAction: MatchActionCommand = action;
 
+        const extra = current.actionOffers?.find(o => o.action === action);
+        if (extra?.taps?.length) {
+          if (!autoTap || extra.taps.some(t => t.chosenColor)) {
+            setCommandError("Choose your mana sources before paying.");
+            return;
+          }
+          const batch: import("@spellwake/application-contracts").PlayerCommand[] = extra.taps.map(({ source, ability }) => ({
+            requestId: crypto.randomUUID(), basis: current.basis,
+            action: { kind: "activate-mana", source, ability },
+          }));
+          batch.push({ requestId: crypto.randomUUID(), basis: current.basis, action });
+          const result = await services.api.gameCastBatch(bearer, target.gameId, batch);
+          if (result.status === "success") {
+            onAccepted?.();
+            await refreshTable(result.data.basis, result.data.snapshot);
+          } else {
+            setCommandError("The action changed. Check the table before trying again.");
+            await refreshTable();
+          }
+          return;
+        }
         // Accepted taps are real commands. Never replay a tap after a lost response.
         if (
           (action.kind === "cast-untargeted" ||
@@ -1240,6 +1223,10 @@ export function useConnectedMatch(
           action.payment === null
         ) {
           const offer = paymentOffer(current, action);
+          if (!offer && action.kind === "cast-with-resources" && current.castOffers !== undefined) {
+            setCommandError("The casting choices changed. Choose how to cast again.");
+            return;
+          }
           if (offer) {
             const taps = paymentTaps(current, offer);
             if (!taps || (taps.length && !autoTap && "ability" in action)) {
@@ -1469,16 +1456,23 @@ export function useConnectedMatch(
   if (reservation && sessionMatch) {
     const viewer = seatsQuery.data?.find(s => s["accountId"] === state.session.accountId);
     const seatId = viewer?.["seatId"] ?? viewer?.["id"];
+    const baseOpening = lineup ? lobbyOpening(reservation, lineup.seats) : reservation;
     return {
       status: "opening",
       structure: matchMetaQuery.data?.structure,
       formatName,
       matchId: sessionMatch,
+      seatNames,
       seatBadges,
       viewerSeatId: typeof seatId === "string" ? seatId : reservation.seats.find(seat =>
         !seat.aiTier && !!viewerName && seat.name === viewerName
       )?.seatId,
-      opening: lineup ? lobbyOpening(reservation, lineup.seats) : reservation,
+      opening: {
+        ...baseOpening,
+        seats: baseOpening.seats.map((seat) => seat.aiTier
+          ? { ...seat, name: seatNames.get(seat.seatId) ?? seat.name }
+          : seat),
+      },
       refresh: () => {
         void activeSessionQuery.refetch();
         if (target) void standingQuery.refetch();

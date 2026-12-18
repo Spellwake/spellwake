@@ -25,6 +25,7 @@ export function OpeningHand({
   decision,
   cards,
   kingdomFace,
+  inspectRole,
   prints,
   pending,
   faceOf,
@@ -42,6 +43,7 @@ export function OpeningHand({
   decision: PlayerDecision | null;
   cards: readonly PlayerObject[];
   kingdomFace?: KingdomFace;
+  inspectRole?: (rect: DOMRect) => void;
   prints: MatchPrints;
   pending: boolean;
   faceOf: (card: PlayerObject) => string | undefined;
@@ -148,12 +150,13 @@ export function OpeningHand({
         </h2>
         <div ref={hand} className={s.hand}>
           {kingdomFace && (
-            <div className={s.face} style={handPosition(0, slots)} tabIndex={0}
-              role="img" aria-label={`${kingdomFace.name}, Kingdoms role. ${kingdomFace.oracleText}`}>
+            <button type="button" className={s.face} style={handPosition(0, slots)}
+              onClick={e => inspectRole?.(e.currentTarget.getBoundingClientRect())}
+              aria-label={`${kingdomFace.name}, Kingdoms role. ${kingdomFace.oracleText}`}>
               {kingdomFace.url
                 ? <img className={s.image} src={kingdomFace.url} alt="" draggable={false} />
                 : kingdomFace.name}
-            </div>
+            </button>
           )}
           {cards.map((card, slot) => {
             const id = card.handle;

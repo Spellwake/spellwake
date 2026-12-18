@@ -18,6 +18,10 @@ import {
 } from "./player-primitives.ts";
 import {
   PLAYER_ITEMS,
+  playerCastResourceSchema,
+  playerTargetKey,
+  playerCastFaceSchema,
+  offeredActionSchema,
   playerManaColorSchema,
   playerManaSpendSchema,
   playerPaymentSchema,
@@ -108,6 +112,7 @@ const playerManaTapSchema = z.strictObject({
   chosenColor: playerManaColorSchema.optional(),
 });
 export const playerCastKickerOfferSchema = z.strictObject({
+  hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   index: z.number().int().min(0).max(65535),
   times: z.number().int().min(1).max(255),
   label: playerDisplayTextSchema(128),
@@ -122,6 +127,7 @@ export const playerCastKickerOfferSchema = z.strictObject({
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
 });
 export const playerCastXOfferSchema = z.strictObject({
+  hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   x: z.number().int().min(0).max(1_000_000),
   cost: playerDisplayTextSchema(256).default(""),
   taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
@@ -133,13 +139,45 @@ export const playerCastXOfferSchema = z.strictObject({
   payment: playerPaymentSchema.optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
 });
+export const playerCastSlotOfferSchema = z.strictObject({
+  tuples: z.array(z.array(playerTargetSchema).min(1).max(8)).max(PLAYER_ITEMS).optional(),
+  ask: playerDisplayTextSchema(128).refine((v) => v.length > 0),
+  targets: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS),
+});
+export const playerCastCostOptionSchema = z.strictObject({
+  face: playerCastFaceSchema.optional(),
+  adventure: z.boolean().optional(),
+  useAlternative: z.boolean().optional(),
+  hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
+  candidates: z.array(playerHandleSchema).max(PLAYER_ITEMS)
+    .refine(xs => uniquePlayerValues(xs, x => x)).optional(),
+  id: playerDisplayTextSchema(128).refine((v) => v.length > 0),
+  label: playerDisplayTextSchema(256).refine((v) => v.length > 0),
+  cost: playerDisplayTextSchema(256).default(""),
+  taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
+  paySources: z
+    .array(playerHandleSchema)
+    .max(PLAYER_ITEMS)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x))
+    .optional(),
+  payment: playerPaymentSchema.optional(),
+  resources: z.array(playerCastResourceSchema).max(PLAYER_ITEMS).optional(),
+  targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+  slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
+  useSlotTargets: z.boolean().optional(),
+});
 export const playerCastOfferSchema = z.strictObject({
+  hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   source: playerHandleSchema,
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+  slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
+  useSlotTargets: z.boolean().optional(),
   modes: z.array(playerCastModeOfferSchema).max(16).optional(),
   choose: z.number().int().min(1).max(8).optional(),
   kickerOptions: z.array(playerCastKickerOfferSchema).max(16).optional(),
   xChoices: z.array(playerCastXOfferSchema).max(32).optional(),
+  costOptions: z.array(playerCastCostOptionSchema).min(1).max(PLAYER_ITEMS).optional(),
+  resources: z.array(playerCastResourceSchema).max(PLAYER_ITEMS).optional(),
   cost: playerDisplayTextSchema(256).default(""),
   paySources: z
     .array(playerHandleSchema)
@@ -149,6 +187,8 @@ export const playerCastOfferSchema = z.strictObject({
   taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
   payment: playerPaymentSchema.optional(),
 });
+export type PlayerCastSlotOffer = z.infer<typeof playerCastSlotOfferSchema>;
+export type PlayerCastCostOption = z.infer<typeof playerCastCostOptionSchema>;
 export type PlayerCastKickerOffer = z.infer<typeof playerCastKickerOfferSchema>;
 export type PlayerCastXOffer = z.infer<typeof playerCastXOfferSchema>;
 export type PlayerCastOffer = z.infer<typeof playerCastOfferSchema>;
@@ -166,6 +206,10 @@ export const playerAbilityViewSchema = z.strictObject({
   }).optional(),
   activation: playerCastOfferSchema.optional(),
   manaColor: playerManaColorSchema.optional(),
+  castMana: z.array(z.strictObject({
+    chosenColor: playerManaColorSchema.optional(),
+    produces: z.array(z.strictObject({ color: playerManaColorSchema, amount: rulesCountSchema })).min(1).max(6),
+  })).max(PLAYER_ITEMS).optional(),
   powerUpCost: z.strictObject({
     generic: rulesCountSchema,
     required: z.array(playerManaSpendSchema).max(6).refine((rows) =>
@@ -273,6 +317,19 @@ export const playerKeywordSchema = z.enum([
   "flanking",
   "frenzy",
   "rampage",
+  "damage-cannot-be-prevented",
+  "protection-from-creature-subtype",
+  "flashback",
+  "escape",
+  "foretell",
+  "hexproof-from",
+  "umbra-armor",
+  "myriad",
+  "undaunted",
+  "sunburst",
+  "bloodthirst",
+  "any-protection",
+  "any-landwalk",
 ]);
 export const playerPhaseSchema = z.enum([
   "beginning",
@@ -540,6 +597,32 @@ export const playerStackEntrySchema = z.strictObject({
   modes: z.array(z.number().int().min(0).max(255)).max(255).optional(),
   visibleContributors: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
 });
+export const playerCombatSchema = z.strictObject({
+  attackers: z
+    .array(
+      z.strictObject({
+        attacker: playerHandleSchema,
+        defender: playerVisibleSubjectSchema,
+      }),
+    )
+    .max(PLAYER_ITEMS)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x.attacker))
+    .optional(),
+  blockers: z
+    .array(
+      z.strictObject({
+        blocker: playerHandleSchema,
+        attackers: z
+          .array(playerHandleSchema)
+          .max(PLAYER_ITEMS)
+          .refine((xs) => uniquePlayerValues(xs, (x) => x)),
+      }),
+    )
+    .max(PLAYER_ITEMS)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x.blocker))
+    .optional(),
+});
+export type PlayerCombat = z.infer<typeof playerCombatSchema>;
 export const playerSnapshotSchema = z.strictObject({
   basis: playerBasisSchema,
   viewerSeatId: identifierSchema,
@@ -549,7 +632,12 @@ export const playerSnapshotSchema = z.strictObject({
   zones: z.array(playerZoneSchema).max(30),
   stack: z.array(playerStackEntrySchema).max(PLAYER_ITEMS),
   decisions: z.array(playerDecisionSchema).max(PLAYER_ITEMS),
+  combat: playerCombatSchema.optional(),
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
+  actionOffers: z.array(z.strictObject({
+    action: offeredActionSchema,
+    taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
+  })).max(PLAYER_ITEMS).optional(),
   landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
   hasPriorityAction: z.boolean().optional(),
   archenemy: z.strictObject({
@@ -823,6 +911,21 @@ export function validPlayerSnapshot(
       !entry.targets.every((t) => playerTargetIn(t, objects, stack, f.roster))
     )
       return false;
+  if (v.combat !== undefined) {
+    if (
+      (v.combat.attackers ?? []).some(
+        (entry) =>
+          !objects.has(entry.attacker) ||
+          !playerTargetIn(entry.defender, objects, stack, f.roster),
+      ) ||
+      (v.combat.blockers ?? []).some(
+        (entry) =>
+          !objects.has(entry.blocker) ||
+          entry.attackers.some((attacker) => !objects.has(attacker)),
+      )
+    )
+      return false;
+  }
   if (
     v.landPlayOffers !== undefined &&
     (!uniquePlayerValues(v.landPlayOffers, (handle) => handle) ||
@@ -844,9 +947,28 @@ export function validPlayerSnapshot(
         return false;
     }
   }
+  for (const { action, taps } of v.actionOffers ?? []) {
+    const source = "card" in action ? action.card : action.source;
+    if (!objects.has(source) || !validTaps({ source, cost: "", taps, paySources: taps?.map(t => t.source) }) ||
+        !uniquePlayerValues(taps ?? [], t => t.source)) return false;
+    if (action.kind === "augment" && !objects.has(action.host)) return false;
+    if (action.kind === "activate-modal-ability" &&
+        (!v.visibleObjects.some(o => o.handle === source && o.abilities.some(a => a.handle === action.ability)) ||
+          action.modes.some(mode => [mode.target, ...(mode.targets ?? [])].some(t =>
+            t && !playerTargetIn(t, objects, stack, f.roster))))) return false;
+  }
   if (v.castOffers !== undefined) {
     if (!uniquePlayerValues(v.castOffers, (offer) => offer.source))
       return false;
+    const validSlots = (slots: readonly PlayerCastSlotOffer[] | undefined) =>
+      slots === undefined ||
+      slots.every((slot, index) =>
+        slot.targets.every((t) => playerTargetIn(t, objects, stack, f.roster)) &&
+        (!slot.tuples?.length || (index === 0 && slot.tuples.every(row =>
+          row.length === slots.length && row.every((t, i) =>
+            slots[i]!.targets.some(candidate => playerTargetKey(candidate) === playerTargetKey(t)))))),
+
+      );
     for (const offer of v.castOffers) {
       if (
         !objects.has(offer.source) ||
@@ -854,6 +976,18 @@ export function validPlayerSnapshot(
         !(offer.paySources ?? []).every((handle) => objects.has(handle)) ||
         !(offer.targets ?? []).every((t) =>
           playerTargetIn(t, objects, stack, f.roster),
+        ) ||
+        !validSlots(offer.slots) ||
+        !(offer.resources ?? []).every((r) => objects.has(r.source)) ||
+        !(offer.costOptions ?? []).every(
+          (opt) =>
+            (opt.paySources ?? []).every((handle) => objects.has(handle)) &&
+            (opt.resources ?? []).every((r) => objects.has(r.source)) &&
+            (opt.candidates ?? []).every(h => objects.has(h)) &&
+            (opt.targets ?? []).every((t) =>
+              playerTargetIn(t, objects, stack, f.roster),
+            ) &&
+            validSlots(opt.slots),
         )
       )
         return false;

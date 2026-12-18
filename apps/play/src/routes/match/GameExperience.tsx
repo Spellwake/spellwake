@@ -85,8 +85,7 @@ export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
     snapshot.players.some((p) => p.seatId === view.seatId)
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId });
-  const [inspection, setInspection] = useState<{
-    handle: string;
+  const [inspection, setInspection] = useState<({ handle: string; role?: never } | { role: true; handle?: never }) & {
     rect?: DOMRect | undefined;
   } | null>(null);
   const [pile, setPile] = useState<BrowsedPile | null>(null);
@@ -334,6 +333,7 @@ export function GameExperience({
           onReadyChange={setReady}
           onLoadProgress={onProgress}
           onCardInspect={handleCardInspect}
+          onInspectRole={rect => view.setInspection({ role: true, rect })}
           onPile={(zone, seatId, back) => openPile({ zone, seatId, back })}
           {...(play?.table ?? {
             onCard: (obj: PlayerObject, _zone: string, rect: DOMRect) =>
@@ -377,6 +377,7 @@ export function GameExperience({
       </ImmersiveFrame>
       <CardInspectOverlay
         object={inspected}
+        roleCard={inspection?.role ? play?.table.kingdomFace : undefined}
         onBattlefield={!!inspected && resolveObjectZoneType(snapshot, inspected) === "battlefield"}
         sourceRect={inspection?.rect}
         prints={prints}
@@ -399,7 +400,7 @@ export function GameExperience({
             openPile({ zone, seatId: pileView.shared.seatId });
         }}
         faceOf={faceOf}
-        inspecting={Boolean(inspected)}
+        inspecting={Boolean(inspection)}
         prints={prints}
         appearances={seatAppearances}
         appearance={

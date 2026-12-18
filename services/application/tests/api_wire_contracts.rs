@@ -26,7 +26,6 @@ struct Artifact {
 struct Case {
     #[serde(rename = "targetId")]
     target_id: Option<Uuid>,
-    operation: Option<String>,
     name: String,
     kind: String,
     wire: String,

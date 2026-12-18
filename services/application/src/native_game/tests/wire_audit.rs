@@ -405,79 +405,25 @@ fn gate2_wire_reachability_audit_all_current_bound_programs() {
         audit_program_wire_static(name, program, &mut static_failures);
     }
 
-    // 2. Full-corpus snapshot projection audit in 4-player games (batches of 64 cards)
+    // Dense boards also exercise cross-card interactions. Allow smaller
+    // batches for reachability runs without filtering any cards or viewers.
+    let batch_size = std::env::var("SPELLWAKE_WIRE_AUDIT_BATCH_SIZE")
+        .map(|s| s.parse::<usize>().expect("numeric audit batch size"))
+        .unwrap_or(64);
+    assert!((1..=64).contains(&batch_size));
+    let mut projected_cards = 0;
     let mut projection_failures = Vec::new();
-    let mut projected_cards = 0usize;
-    for chunk in bound.chunks(64) {
-        let mut cards = Vec::with_capacity(chunk.len() + 4);
-        for (idx, seat) in [A, B, C, D].into_iter().enumerate() {
-            cards.push(SeedCard {
-                card: CardId(10_000 + idx as u64),
-                owner: seat,
-                destination: ObjectDestination::LibraryTop,
-                program: Program::land(BTreeSet::from([LandType::Forest]), vec![]),
-            });
-        }
-        for (i, (_name, prog)) in chunk.iter().enumerate() {
-            let dest = if can_seed_directly_on_battlefield(prog) {
-                ObjectDestination::Battlefield { controller: A }
-            } else {
-                ObjectDestination::Hand
-            };
-            cards.push(SeedCard {
-                card: CardId(1 + i as u64),
-                owner: A,
-                destination: dest,
-                program: prog.clone(),
-            });
-        }
-        let state = four_player_state(cards, Arc::clone(&vocab));
-        for viewer in [viewer_a(), viewer_b()] {
-            let mut sc = NativeScope::new(&state, four_player_binding(&state, viewer))
-                .expect("4-player scope");
-            if let Err(err) = super::projection::project_test(&mut sc) {
-                for (name, prog) in chunk {
-                    let single_dest = if can_seed_directly_on_battlefield(prog) {
-                        ObjectDestination::Battlefield { controller: A }
-                    } else {
-                        ObjectDestination::Hand
-                    };
-                    let single_state = four_player_state(
-                        vec![SeedCard {
-                            card: CardId(1),
-                            owner: A,
-                            destination: single_dest,
-                            program: prog.clone(),
-                        }],
-                        Arc::clone(&vocab),
-                    );
-                    let mut single_scope =
-                        NativeScope::new(&single_state, four_player_binding(&single_state, viewer))
-                            .expect("single scope");
-                    if let Err(single_err) = super::projection::project_test(&mut single_scope) {
-                        projection_failures.push(format!("{name}: {single_err:?}"));
-                    }
-                }
-                if projection_failures.is_empty() {
-                    let detail = match &err {
-                        NativeProjectionError::Bridge(bridge) => {
-                            format!(
-                                "Bridge({bridge}, native={:?}, pending={:?})",
-                                bridge.native_error(),
-                                state.pending_decision().map(|d| d.frame())
-                            )
-                        }
-                        other => format!("{other:?}"),
-                    };
-                    let sample_names: Vec<&str> =
-                        chunk.iter().take(6).map(|(n, _)| n.as_str()).collect();
-                    projection_failures
-                        .push(format!("batch error ({sample_names:?}...): {detail}"));
-                }
-            }
-        }
+    for chunk in bound.chunks(batch_size) {
+        projection_failures.extend(audit_projection_batch(chunk, &vocab));
         projected_cards += chunk.len();
+        if projected_cards % 1024 < chunk.len() || projected_cards == total_bound {
+            eprintln!(
+                "Projected {projected_cards}/{total_bound} cards, {} errors",
+                projection_failures.len()
+            );
+        }
     }
+    assert_eq!(projected_cards, total_bound);
 
     eprintln!("=== GATE 2: ENGINE <-> APPLICATION WIRE REACHABILITY AUDIT ===");
     eprintln!(
@@ -506,6 +452,81 @@ fn gate2_wire_reachability_audit_all_current_bound_programs() {
         projection_failures.len(),
         &projection_failures[..projection_failures.len().min(10)]
     );
+}
+
+fn audit_projection_batch(
+    chunk: &[(String, Program)],
+    vocab: &Arc<CreatureTypeVocabulary>,
+) -> Vec<String> {
+    let mut projection_failures = Vec::new();
+    let mut cards = Vec::with_capacity(chunk.len() + 4);
+    for (idx, seat) in [A, B, C, D].into_iter().enumerate() {
+        cards.push(SeedCard {
+            card: CardId(10_000 + idx as u64),
+            owner: seat,
+            destination: ObjectDestination::LibraryTop,
+            program: Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        });
+    }
+    for (i, (_name, prog)) in chunk.iter().enumerate() {
+        let dest = if can_seed_directly_on_battlefield(prog) {
+            ObjectDestination::Battlefield { controller: A }
+        } else {
+            ObjectDestination::Hand
+        };
+        cards.push(SeedCard {
+            card: CardId(1 + i as u64),
+            owner: A,
+            destination: dest,
+            program: prog.clone(),
+        });
+    }
+    let state = four_player_state(cards, Arc::clone(vocab));
+    for viewer in [viewer_a(), viewer_b()] {
+        let mut sc =
+            NativeScope::new(&state, four_player_binding(&state, viewer)).expect("4-player scope");
+        if let Err(err) = super::projection::project_test(&mut sc) {
+            let before = projection_failures.len();
+            for (name, prog) in chunk {
+                let single_dest = if can_seed_directly_on_battlefield(prog) {
+                    ObjectDestination::Battlefield { controller: A }
+                } else {
+                    ObjectDestination::Hand
+                };
+                let single_state = four_player_state(
+                    vec![SeedCard {
+                        card: CardId(1),
+                        owner: A,
+                        destination: single_dest,
+                        program: prog.clone(),
+                    }],
+                    Arc::clone(vocab),
+                );
+                let mut single_scope =
+                    NativeScope::new(&single_state, four_player_binding(&single_state, viewer))
+                        .expect("single scope");
+                if let Err(single_err) = super::projection::project_test(&mut single_scope) {
+                    projection_failures.push(format!("{name}: {single_err:?}"));
+                }
+            }
+            if projection_failures.len() == before {
+                let detail = match &err {
+                    NativeProjectionError::Bridge(bridge) => {
+                        format!(
+                            "Bridge({bridge}, native={:?}, pending={:?})",
+                            bridge.native_error(),
+                            state.pending_decision().map(|d| d.frame())
+                        )
+                    }
+                    other => format!("{other:?}"),
+                };
+                let sample_names: Vec<&str> =
+                    chunk.iter().take(6).map(|(n, _)| n.as_str()).collect();
+                projection_failures.push(format!("batch error ({sample_names:?}...): {detail}"));
+            }
+        }
+    }
+    projection_failures
 }
 
 fn auto_reply_for_decision(dec: &crate::player_wire::PlayerDecision) -> Option<PlayerChoice> {

@@ -176,6 +176,7 @@ impl AdmissionManifest {
             .as_str()
             .to_owned();
         let mut updated = Vec::with_capacity(self.cards.len());
+        let mut seen = BTreeSet::new();
         let mut programs_changed = false;
         for card in &self.cards {
             let oracle =
@@ -186,12 +187,67 @@ impl AdmissionManifest {
             if refs.program_ref != card.program {
                 programs_changed = true;
             }
+            seen.insert(card.oracle_id);
             updated.push(ApprovedCard {
                 oracle_id: card.oracle_id,
                 definition_revision_id: card.definition_revision_id,
                 program: refs.program_ref.clone(),
                 behavior_evidence: refs.program_ref,
             });
+        }
+        // Pull newly compiled DynamicCatalog cards (including newly restored paper-legal cards)
+        // into the dynamic Constructed/Limited release, mirroring `CommanderRelease::refresh_dynamic`.
+        if let Some(inventory) = source.commander_inventory.as_ref() {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Addition {
+                definition_revision_id: Uuid,
+                #[serde(rename = "printingId")]
+                _printing_id: Uuid,
+            }
+            let mut additions: Vec<(Uuid, EvidenceHash)> = Vec::new();
+            for card in &inventory.cards {
+                let Some(raw) = card.oracle_id.as_ref() else {
+                    continue;
+                };
+                let Ok(oracle) = OracleId::try_from(raw.clone()) else {
+                    continue;
+                };
+                let Ok(id) = Uuid::parse_str(raw) else {
+                    continue;
+                };
+                if seen.contains(&id) {
+                    continue;
+                }
+                if let Ok(refs) = source.card_source_refs(&oracle) {
+                    additions.push((id, refs.program_ref));
+                }
+            }
+            let mut program_by_id: std::collections::BTreeMap<Uuid, EvidenceHash> =
+                additions.into_iter().collect();
+            let addition_ids: Vec<Uuid> = program_by_id.keys().copied().collect();
+            for chunk in addition_ids.chunks(500) {
+                let matches: std::collections::BTreeMap<Uuid, Addition> = backend
+                    .rpc(
+                        "dynamic_commander_additions",
+                        &json!({ "p_oracles": chunk }),
+                    )
+                    .map_err(|_| "constructed_additions_unavailable")?;
+                for id in chunk {
+                    if let (Some(binding), Some(prog)) = (matches.get(id), program_by_id.remove(id))
+                        && updated.len() < 50_000
+                    {
+                        programs_changed = true;
+                        updated.push(ApprovedCard {
+                            oracle_id: *id,
+                            definition_revision_id: binding.definition_revision_id,
+                            program: prog.clone(),
+                            behavior_evidence: prog,
+                        });
+                    }
+                }
+            }
+            updated.sort_by_key(|c| c.oracle_id);
         }
         let kernel = format!("sha256:{}", native_runtime_identity());
         let rules = hash_text(source.vocabulary.rules_sha256());

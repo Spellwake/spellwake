@@ -981,23 +981,6 @@ impl ActorClient {
             },
         )
     }
-    /// Read a caller-owned original intent without private normalized qualification fields.
-    pub(crate) fn queue_intent(
-        &self,
-        bearer: &str,
-        intent: Uuid,
-    ) -> Result<ApiResponse<crate::matchmaking::QueueIntent>, ActorError> {
-        if intent.is_nil() {
-            return Err(ActorError::Configuration);
-        }
-        self.account_projection(
-            bearer,
-            "read_my_queue_intent",
-            &json!({"p_intent":intent}),
-            &["intent"],
-            |value: &crate::matchmaking::QueueIntent, owner| value.validate(owner, intent),
-        )
-    }
     /// Published profile metadata does not establish native coverage or current game availability.
     pub(crate) fn table_profiles(
         &self,
@@ -1036,98 +1019,6 @@ impl ActorClient {
             |page: &crate::matchmaking::ProfileConfigurationPage, owner| {
                 page.validate(owner, profile, after, limit)
             },
-        )
-    }
-    /// Read only the caller's issuer-owned safe invitation metadata.
-    pub(crate) fn invitations(
-        &self,
-        bearer: &str,
-        room: Option<Uuid>,
-        after: Option<Uuid>,
-        limit: usize,
-    ) -> Result<ApiResponse<crate::rooms::invitations::InvitationPage>, ActorError> {
-        if [room, after].into_iter().flatten().any(|id| id.is_nil()) || !(1..=100).contains(&limit)
-        {
-            return Err(ActorError::Configuration);
-        }
-        let Some(owner) = self.resolve(bearer)?.account() else {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("account".into(), "unavailable".into())]),
-            });
-        };
-        self.owner_projection(
-            bearer,
-            "read_my_room_invitations",
-            &json!({"p_room":room,"p_after":after,"p_limit":limit}),
-            |page: &crate::rooms::invitations::InvitationPage| {
-                page.validate(owner, room, after, limit)
-            },
-        )
-    }
-    /// Read current host-only configuration through its self-authorizing projection.
-    pub(crate) fn room_configuration(
-        &self,
-        bearer: &str,
-        room: Uuid,
-    ) -> Result<ApiResponse<crate::rooms::configuration::HostConfiguration>, ActorError> {
-        if room.is_nil() {
-            return Err(ActorError::Configuration);
-        }
-        let Some(owner) = self.resolve(bearer)?.account() else {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("account".into(), "unavailable".into())]),
-            });
-        };
-        self.scoped_projection_keys(
-            bearer,
-            "read_host_room_configuration",
-            &json!({"p_room":room}),
-            &["room", "configuration"],
-            |value: &crate::rooms::configuration::HostConfiguration| value.validate(owner, room),
-        )
-    }
-    /// Read visible room summaries through original-bearer RLS.
-    pub(crate) fn rooms(
-        &self,
-        bearer: &str,
-        after: Option<Uuid>,
-        limit: usize,
-    ) -> Result<ApiResponse<crate::rooms::reads::RoomPage>, ActorError> {
-        let Some(owner) = self.resolve(bearer)?.account() else {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("account".into(), "unavailable".into())]),
-            });
-        };
-        self.store_page(
-            bearer,
-            "read_visible_rooms",
-            after,
-            limit,
-            |page: &crate::rooms::reads::RoomPage| page.validate(owner, after, limit),
-        )
-    }
-    /// Read one authorized room and a bounded current-slot snapshot.
-    pub(crate) fn room(
-        &self,
-        bearer: &str,
-        room: Uuid,
-        after: Option<Uuid>,
-        limit: usize,
-    ) -> Result<ApiResponse<crate::rooms::reads::RoomDetail>, ActorError> {
-        if room.is_nil() || after.is_some_and(|id| id.is_nil()) || !(1..=100).contains(&limit) {
-            return Err(ActorError::Configuration);
-        }
-        let Some(owner) = self.resolve(bearer)?.account() else {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("account".into(), "unavailable".into())]),
-            });
-        };
-        self.scoped_projection(
-            bearer,
-            "read_visible_room",
-            &json!({"p_room":room,"p_after":after,"p_limit":limit}),
-            Some("room"),
-            |detail: &crate::rooms::reads::RoomDetail| detail.validate(owner, room, after, limit),
         )
     }
     /// Read stored owner progression through original-bearer RLS.
@@ -1321,27 +1212,6 @@ impl ActorClient {
             },
         )
     }
-    /// Original-bearer safe projection; no worker/source authority is carried by the caller.
-    pub(crate) fn room_ai_status(
-        &self,
-        bearer: &str,
-        room: Uuid,
-        after: Option<Uuid>,
-        limit: usize,
-    ) -> Result<ApiResponse<crate::room_controls::AiStatusPage>, ActorError> {
-        if !(1..=100).contains(&limit) || after.is_some_and(|id| id.is_nil()) || room.is_nil() {
-            return Err(ActorError::Configuration);
-        }
-        self.account_projection(
-            bearer,
-            "read_room_ai_status",
-            &json!({"p_room":room,"p_after":after,"p_limit":limit}),
-            &["room"],
-            |page: &crate::room_controls::AiStatusPage, owner| {
-                page.validate(owner, room, after, limit)
-            },
-        )
-    }
     pub(crate) fn match_detail(
         &self,
         bearer: &str,
@@ -1356,22 +1226,6 @@ impl ActorClient {
             &json!({"p_match":matched}),
             &["match"],
             |detail: &crate::match_history::MatchDetail, owner| detail.validate(owner, matched),
-        )
-    }
-    pub(crate) fn match_ante(
-        &self,
-        bearer: &str,
-        matched: Uuid,
-    ) -> Result<ApiResponse<crate::ante::AnteDetail>, ActorError> {
-        if matched.is_nil() {
-            return Err(ActorError::Configuration);
-        }
-        self.account_projection(
-            bearer,
-            "read_match_ante",
-            &json!({"p_match":matched}),
-            &["match"],
-            |detail: &crate::ante::AnteDetail, owner| detail.validate(owner, matched),
         )
     }
     pub(crate) fn competitive_results(

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   Cards,
   Fire,
@@ -29,6 +30,8 @@ import * as s from "./quest-strip.css";
 
 const CELEBRATED_STORAGE_KEY = "spellwake:celebrated-quests:v1";
 const CELEBRATE_DURATION_MS = 1900;
+/** Shared across simultaneous responsive `<QuestStrip>` mounts (`list` + `edge`) so each completed quest toasts once. */
+const toastedQuestIds = new Set<string>();
 
 function readCelebratedIds(): Set<string> {
   try {
@@ -299,14 +302,23 @@ export function QuestStrip({
     }
   }, [phoenixSlot, slots, swappingId]);
 
+  const queryClient = useContext(QueryClientContext);
+
   useEffect(() => {
     const newlyDone = quests.filter(
       (q) => q.done && !celebratedIds.has(q.id),
     );
     if (newlyDone.length === 0) return;
 
+    let toastedAny = false;
     for (const q of newlyDone) {
+      if (toastedQuestIds.has(q.id)) continue;
+      toastedQuestIds.add(q.id);
+      toastedAny = true;
       toast.success(formatCoinText(`Quest complete · + ${q.rewardCoins} ¤`));
+    }
+    if (toastedAny) {
+      void queryClient?.invalidateQueries({ queryKey: ["account-summary"] });
     }
 
     const timer = window.setTimeout(() => {
@@ -319,7 +331,7 @@ export function QuestStrip({
     }, CELEBRATE_DURATION_MS);
 
     return () => window.clearTimeout(timer);
-  }, [quests, celebratedIds]);
+  }, [quests, celebratedIds, queryClient]);
 
   useToastFeedback(
     source.status === "ready" && source.notice

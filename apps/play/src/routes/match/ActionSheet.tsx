@@ -136,7 +136,7 @@ export function ActionSheet({
   onSubmit: (action: MatchActionCommand) => void;
   onClose: () => void;
 }): ReactElement | null {
-  const [chosenX, setChosenX] = useState(0);
+  const [xIndex, setXIndex] = useState(0);
   const [selectedTargets, setSelectedTargets] = useState<PlayerTarget[]>([]);
   const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
   const [selectedColor, setSelectedColor] = useState<EntryManaColor | null>(
@@ -145,7 +145,7 @@ export function ActionSheet({
   const [normal, setNormal] = useState(false);
 
   useEffect(() => {
-    setChosenX(0);
+    setXIndex(0);
     setSelectedTargets([]);
     setSelectedHandles([]);
     setSelectedColor(null);
@@ -253,6 +253,10 @@ export function ActionSheet({
     onClose();
   };
 
+  const choices = "ability" in request ? request.ability.activation?.xChoices : undefined;
+  const chosen = choices?.[xIndex];
+  const chosenX = chosen?.x ?? xIndex;
+  const validX = !choices || chosen !== undefined;
   let title = "Choose action";
   let subtitle = "ability" in request ? abilityRulesText(request.ability) : "";
   let canConfirm = false;
@@ -284,7 +288,7 @@ export function ActionSheet({
     };
   } else if (request.kind === "cycle-x") {
     title = cardTitle(request.object);
-    canConfirm = chosenX >= 0;
+    canConfirm = validX;
     onConfirm = () =>
       submitAndClose(
         buildCycleAction(
@@ -295,7 +299,7 @@ export function ActionSheet({
       );
   } else if (request.kind === "untargeted-x") {
     title = cardTitle(request.object);
-    canConfirm = chosenX >= 0;
+    canConfirm = validX;
     onConfirm = () =>
       submitAndClose(
         buildActivateUntargetedXAction(
@@ -306,7 +310,9 @@ export function ActionSheet({
       );
   } else if (request.kind === "loyalty-x") {
     title = cardTitle(request.object);
-    canConfirm = chosenX >= 0 && selectedTargets.length > 0;
+    canConfirm = validX && selectedTargets.length > 0 &&
+      (!chosen?.targets || chosen.targets.some(t =>
+        playerTargetKey(t) === playerTargetKey(selectedTargets[0]!)));
     onConfirm = () => {
       if (selectedTargets.length === 0) return;
       submitAndClose(
@@ -444,12 +450,12 @@ export function ActionSheet({
     ]);
   })();
 
-  const targetCandidates =
+  const targetCandidates = chosen?.targets ?? (
     "ability" in request &&
     request.ability.activation?.targets &&
     request.ability.activation.targets.length > 0
       ? request.ability.activation.targets
-      : allTargets;
+      : allTargets);
 
   const revealCandidates =
     request.kind === "land-entry-reveal"
@@ -482,10 +488,14 @@ export function ActionSheet({
         <Stepper
           label="Value of X"
           value={chosenX}
-          most={Number.MAX_SAFE_INTEGER}
-          canAdd
+          least={choices?.[0]?.x ?? 0}
+          most={choices?.at(-1)?.x ?? Number.MAX_SAFE_INTEGER}
+          canAdd={!choices || xIndex + 1 < choices.length}
           disabled={pending}
-          onStep={(delta) => setChosenX((value) => value + delta)}
+          onStep={(delta) => {
+            setXIndex((value) => value + delta);
+            setSelectedTargets([]);
+          }}
         />
       )}
       {(request.kind === "creatures" ||

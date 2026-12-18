@@ -27,7 +27,6 @@ use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 mod admission_receipt_routes;
-mod ante_routes;
 mod automation_routes;
 mod ballot_routes;
 mod bug_report_routes;
@@ -48,7 +47,6 @@ mod event_routes;
 mod feature_routes;
 mod history_routes;
 mod import_routes;
-mod invitation_routes;
 mod kofi_routes;
 mod matchmaking_routes;
 mod moderation_routes;
@@ -56,7 +54,6 @@ mod native_ai_probe_routes;
 mod native_command_routes;
 mod native_delivery_routes;
 mod native_history_routes;
-mod native_receipt_routes;
 mod native_reconnect_routes;
 mod native_replay_routes;
 mod native_stream_routes;
@@ -69,9 +66,7 @@ mod profile_routes;
 mod progression_routes;
 mod quest_reroll_routes;
 mod reconcile_routes;
-mod room_configuration_routes;
 mod room_control_routes;
-mod room_routes;
 mod social_routes;
 mod ui_surface_routes;
 
@@ -103,7 +98,6 @@ pub struct ApiConfig {
     temporal: Option<crate::temporal_runtime::TemporalConfig>,
     patreon: Option<Arc<crate::patreon::oauth::OAuthConfig>>,
     patreon_intake: Option<Arc<crate::patreon::intake::IntakeConfig>>,
-    invitation_key: Option<Arc<crate::rooms::invitations::InvitationKey>>,
     commander_admission: Option<Arc<crate::native_game::CommanderRelease>>,
     admission: Option<Arc<crate::native_game::AdmissionManifest>>,
     native_views: Option<Arc<crate::native_game::NativeGameRuntime>>,
@@ -167,7 +161,6 @@ impl ApiConfig {
             temporal: None,
             patreon: None,
             patreon_intake: None,
-            invitation_key: None,
             commander_admission: None,
             admission: None,
             native_views: None,
@@ -251,14 +244,6 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             ));
         }
-        if std::env::var_os("SPELLWAKE_ROOM_INVITATION_KEY").is_some() {
-            config.invitation_key = Some(Arc::new(
-                crate::rooms::invitations::InvitationKey::new(&required(
-                    "SPELLWAKE_ROOM_INVITATION_KEY",
-                )?)
-                .map_err(|_| ActorError::Configuration)?,
-            ));
-        }
         if let Some(secret) = std::env::var_os("SPELLWAKE_RECONCILE_SECRET") {
             let secret = secret
                 .into_string()
@@ -331,12 +316,6 @@ impl ApiConfig {
             ));
         }
         Ok(config)
-    }
-
-    /// Install a dedicated server-only invitation key; retain it across restarts and promotions.
-    pub fn with_invitation_key(mut self, key: crate::rooms::invitations::InvitationKey) -> Self {
-        self.invitation_key = Some(Arc::new(key));
-        self
     }
 
     /// Install immutable server-only native view dependencies, without gameplay admission.
@@ -847,10 +826,6 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/matches/{match}/games", get(history_routes::games))
         .route("/v1/matches/{match}/seats", get(history_routes::seats))
         .route(
-            "/v1/games/{game}/receipts",
-            post(native_receipt_routes::read),
-        )
-        .route(
             "/v1/games/{game}/opening-choice",
             post(opening_choice_routes::handle),
         )
@@ -885,65 +860,11 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/matches/{match}/decisions",
             get(history_routes::decisions),
         )
-        .route(
-            "/v1/matches/{match}/ante",
-            get(history_routes::ante).post(ante_routes::offer),
-        )
         .route("/v1/competitive-results", get(history_routes::competitive))
         .route("/v1/daily-wins", get(history_routes::daily_wins))
         .route(
             "/v1/seasons/{season}/ballot",
             get(history_routes::ballot).post(ballot_routes::replace),
-        )
-        .route(
-            "/v1/rooms/{room}/ai",
-            get(history_routes::ai_status).post(room_control_routes::add),
-        )
-        .route(
-            "/v1/matches/{match}/ante/disposition",
-            post(ante_routes::offer_disposition),
-        )
-        .route("/v1/ante/{commitment}/accept", post(ante_routes::accept))
-        .route(
-            "/v1/ante/{commitment}/accept/disposition",
-            post(ante_routes::accept_disposition),
-        )
-        .route("/v1/ante/{commitment}/cancel", post(ante_routes::cancel))
-        .route(
-            "/v1/ante/{commitment}/cancel/disposition",
-            post(ante_routes::cancel_disposition),
-        )
-        .route(
-            "/v1/seasons/{season}/ballot/disposition",
-            post(ballot_routes::disposition),
-        )
-        .route(
-            "/v1/rooms/{room}/ai/disposition",
-            post(room_control_routes::add_disposition),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/bootstrap",
-            post(room_control_routes::bootstrap),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/bootstrap/disposition",
-            post(room_control_routes::bootstrap_disposition),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/remove",
-            post(room_control_routes::remove),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/remove/disposition",
-            post(room_control_routes::remove_disposition),
-        )
-        .route(
-            "/v1/rooms/{room}/unready",
-            post(room_control_routes::unready),
-        )
-        .route(
-            "/v1/rooms/{room}/unready/disposition",
-            post(room_control_routes::unready_disposition),
         )
         .route("/v1/session", get(session))
         .route("/v1/onboarding", get(onboarding_routes::read))
@@ -958,10 +879,6 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/quests", get(progression_routes::quests))
         .route("/v1/quests/sync", post(onboarding_routes::sync_quests))
         .route("/v1/quests/reroll", post(quest_reroll_routes::execute))
-        .route(
-            "/v1/quests/reroll/disposition",
-            post(quest_reroll_routes::disposition),
-        )
         .route("/v1/ranks", get(progression_routes::ranks))
         .route("/v1/seasons", get(progression_routes::seasons))
         .route("/v1/account", post(register).get(account))
@@ -980,52 +897,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(command_routes::economy_disposition),
         )
         .route(
-            "/v1/rooms/{room}/configuration",
-            get(room_configuration_routes::read).post(room_configuration_routes::execute),
-        )
-        .route(
-            "/v1/rooms/{room}/configuration/disposition",
-            post(room_configuration_routes::disposition),
-        )
-        .route(
-            "/v1/rooms/{room}/invitations",
-            post(invitation_routes::issue),
-        )
-        .route(
-            "/v1/rooms/{room}/invitations/disposition",
-            post(invitation_routes::issue_disposition),
-        )
-        .route("/v1/rooms/{room}/join", post(invitation_routes::join))
-        .route(
-            "/v1/rooms/{room}/join/disposition",
-            post(invitation_routes::join_disposition),
-        )
-        .route("/v1/invitations", get(invitation_routes::list))
-        .route(
-            "/v1/invitations/{invitation}/revoke",
-            post(invitation_routes::revoke),
-        )
-        .route(
-            "/v1/invitations/{invitation}/revoke/disposition",
-            post(invitation_routes::revoke_disposition),
-        )
-        .route(
             "/v1/queue",
             get(matchmaking_routes::queue).post(matchmaking_routes::enqueue),
         )
-        .route(
-            "/v1/queue/disposition",
-            post(matchmaking_routes::enqueue_disposition),
-        )
         .route("/v1/queue/{entry}/cancel", post(matchmaking_routes::cancel))
-        .route(
-            "/v1/queue/{entry}/cancel/disposition",
-            post(matchmaking_routes::cancel_disposition),
-        )
-        .route(
-            "/v1/queue/intents/{intent}",
-            get(matchmaking_routes::intent),
-        )
         .route(
             "/v1/matches/{match}/chat",
             get(chat_notification_routes::chat),
@@ -1035,20 +910,12 @@ fn router_with_state(state: ApiState) -> Router {
             post(chat_notification_routes::send),
         )
         .route(
-            "/v1/matches/{match}/chat/messages/disposition",
-            post(chat_notification_routes::send_disposition),
-        )
-        .route(
             "/v1/notifications",
             get(chat_notification_routes::notifications),
         )
         .route(
             "/v1/notifications/read",
             post(chat_notification_routes::mark_read),
-        )
-        .route(
-            "/v1/notifications/read/disposition",
-            post(chat_notification_routes::read_disposition),
         )
         .route("/v1/table-profiles", get(matchmaking_routes::profiles))
         .route(
@@ -1060,31 +927,8 @@ fn router_with_state(state: ApiState) -> Router {
             post(admission_receipt_routes::execute_between),
         )
         .route(
-            "/v1/between-game/replies/disposition",
-            post(admission_receipt_routes::between),
-        )
-        .route(
             "/v1/rooms/{room}/ready",
             post(commander_admission_routes::execute_ready),
-        )
-        .route(
-            "/v1/rooms/{room}/ready/disposition",
-            post(commander_admission_routes::ready),
-        )
-        .route(
-            "/v1/rooms/{room}/force-start",
-            post(commander_admission_routes::execute_force_start),
-        )
-        .route(
-            "/v1/rooms/{room}/force-start/disposition",
-            post(commander_admission_routes::force_start),
-        )
-        .route("/v1/rooms", get(room_routes::list))
-        .route("/v1/rooms/{room}", get(room_routes::detail))
-        .route("/v1/rooms/commands", post(command_routes::room_execute))
-        .route(
-            "/v1/rooms/commands/disposition",
-            post(command_routes::room_disposition),
         )
         .route("/v1/social/commands", post(command_routes::social_execute))
         .route("/v1/social/read", post(command_routes::mark_read))
@@ -1124,10 +968,6 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/account/profile",
             get(profile_routes::art_own).post(command_routes::profile_art_execute),
-        )
-        .route(
-            "/v1/account/profile/disposition",
-            post(command_routes::profile_art_disposition),
         )
         .route(
             "/v1/players/{player}/profile",
@@ -1244,23 +1084,7 @@ fn router_with_state(state: ApiState) -> Router {
             get(ui_surface_routes::patreon_account_status),
         )
         .route("/v1/account/ai-quota", get(room_control_routes::ai_quota))
-        .route(
-            "/v1/ai-slots/{slot}/tier",
-            post(room_control_routes::set_tier),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/tier/disposition",
-            post(room_control_routes::set_tier_disposition),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/deck",
-            post(room_control_routes::set_deck),
-        )
-        .route(
-            "/v1/ai-slots/{slot}/deck/disposition",
-            post(room_control_routes::set_deck_disposition),
-        )
-        // Open Play Custom Card Studio, binary art delivery, Vision OCR & Quick Test
+        // Open Play Custom Card Studio, binary art delivery & Vision OCR
         .route(
             "/v1/custom-cards",
             get(custom_card_routes::list).post(custom_card_routes::create),
@@ -1280,6 +1104,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/custom-cards/{card}",
             patch(custom_card_routes::patch).delete(custom_card_routes::delete),
+        )
+        .route(
+            "/v1/custom-cards/{card}/decks",
+            get(custom_card_routes::card_decks),
         )
         .route(
             "/v1/custom-cards/{card}/revisions",
@@ -1305,10 +1133,6 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/games/{game}/custom-cards/{revision}/art/{face}",
             get(custom_card_routes::match_revealed_art),
         )
-        .route(
-            "/v1/open-play/quick-test",
-            post(custom_card_routes::quick_test),
-        )
         // First-Class Cubes
         .route(
             "/v1/cubes",
@@ -1318,14 +1142,6 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/cubes/import-cubecobra",
             post(cube_routes::import_cubecobra),
-        )
-        .route(
-            "/v1/cubes/export-cubecobra",
-            post(cube_routes::export_cubecobra),
-        )
-        .route(
-            "/v1/cubes/revisions/{revision}/custom-cards",
-            get(cube_routes::revision_custom_cards),
         )
         .route(
             "/v1/cubes/{cube}",
@@ -1365,10 +1181,6 @@ fn router_with_state(state: ApiState) -> Router {
             post(event_routes::submit_phantom),
         )
         .route("/v1/events/{event}/ready", post(event_routes::set_ready))
-        .route(
-            "/v1/events/{event}/countdown",
-            post(event_routes::countdown),
-        )
         .route("/v1/events/{event}/kick", post(event_routes::kick))
         .route("/v1/events/{event}/team", post(event_routes::switch_team))
         .route(
@@ -1400,7 +1212,6 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/players/{player}/summary",
             get(ui_surface_routes::player_public_summary),
         )
-        .route("/v1/market/search", get(ui_surface_routes::market_search))
         .route(
             "/v1/trades/sessions",
             get(ui_surface_routes::trade_sessions_list)
@@ -1427,10 +1238,6 @@ fn router_with_state(state: ApiState) -> Router {
             post(ui_surface_routes::trade_session_cancel),
         )
         .route(
-            "/v1/predictions/markets/search",
-            get(ui_surface_routes::predictions_search),
-        )
-        .route(
             "/v1/predictions/markets/{market}/bet",
             post(ui_surface_routes::prediction_bet),
         )
@@ -1440,7 +1247,6 @@ fn router_with_state(state: ApiState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
         .route("/v1/reports", post(moderation_routes::submit_report))
-        .route("/v1/reports/mine", get(moderation_routes::my_reports))
         .route(
             "/v1/account/restrictions",
             get(moderation_routes::my_restrictions),
@@ -1488,41 +1294,9 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/rooms/{room}/detail",
             get(ui_surface_routes::room_enriched),
         )
-        .route(
-            "/v1/rooms/{room}/options",
-            patch(ui_surface_routes::update_room_options),
-        )
-        .route(
-            "/v1/rooms/{room}/invitations/by-username",
-            post(ui_surface_routes::invite_room_by_username),
-        )
-        .route(
-            "/v1/rooms/{room}/draft",
-            get(ui_surface_routes::limited_draft_read),
-        )
-        .route(
-            "/v1/rooms/{room}/draft/start",
-            post(ui_surface_routes::limited_draft_start),
-        )
-        .route(
-            "/v1/rooms/{room}/draft/pick",
-            post(ui_surface_routes::limited_draft_pick),
-        )
-        .route(
-            "/v1/rooms/{room}/draft/seal",
-            post(ui_surface_routes::limited_draft_seal),
-        )
-        .route(
-            "/v1/social/conversations/{conversation}/attachments",
-            post(ui_surface_routes::dm_send_attachment),
-        )
-        // Phase 6 feature systems: sealed catalog, commander brackets, commit-reveal entropy,
-        // collection event calendar, blind limited pods, swiss tournaments, trophies,
-        // delayed spectator window, partial-lot fills & buy orders.
-        .route(
-            "/v1/sealed/catalog",
-            get(feature_routes::sealed_product_catalog),
-        )
+        // Phase 6 feature systems: sealed stills, supply shop, commander brackets,
+        // entropy reveal, limited/swiss enrollment, delayed spectator window,
+        // partial-lot fills & buy orders.
         .route(
             "/v1/sealed/stills/{still_key}",
             get(feature_routes::sealed_product_still_get)
@@ -1546,16 +1320,8 @@ fn router_with_state(state: ApiState) -> Router {
             get(feature_routes::deck_bracket_badge),
         )
         .route(
-            "/v1/games/{game}/entropy/commitment",
-            get(feature_routes::game_entropy_commitment),
-        )
-        .route(
             "/v1/games/{game}/entropy/reveal",
             get(feature_routes::game_entropy_reveal),
-        )
-        .route(
-            "/v1/events/limited/{event}/roster",
-            get(feature_routes::limited_pod_roster),
         )
         .route(
             "/v1/events/limited/{event}/enroll",
@@ -1566,16 +1332,8 @@ fn router_with_state(state: ApiState) -> Router {
             post(feature_routes::register_swiss_tournament),
         )
         .route(
-            "/v1/events/holds/cancel",
-            post(feature_routes::cancel_event_entry_hold),
-        )
-        .route(
             "/v1/matches/{match}/spectator-window",
             get(feature_routes::spectator_stream_window),
-        )
-        .route(
-            "/v1/players/{player}/trophies",
-            get(feature_routes::account_trophies),
         )
         .route(
             "/v1/market/listings/{listing}/buy-partial",

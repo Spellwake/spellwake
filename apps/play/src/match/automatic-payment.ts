@@ -126,7 +126,6 @@ export function canFollowPayment(
   const source = currentObject(view, view, action.source, true);
   if (
     !source ||
-    action.kind === "cast-with-resources" ||
     action.kind === "activate-with-cost-objects" ||
     action.kind === "activate-permanent-targets" ||
     action.kind === "activate-untargeted-x" ||
@@ -136,6 +135,15 @@ export function canFollowPayment(
     action.kind === "ninjutsu"
   )
     return false;
+  if (action.kind === "cast-with-resources") {
+    return !!refreshCastReferences(action, h => currentObject(view, view, h, true)?.handle,
+      target => {
+        if (target.kind === "seat") return target;
+        const h = target.kind === "object" ? target.handle
+          : view.stack.find(s => s.handle === target.handle)?.sourceObject;
+        return h && currentObject(view, view, h, true) ? target : null;
+      });
+  }
   if ("ability" in action) {
     const selected = source.abilities.find(
       (ab) => ab.handle === action.ability,
@@ -156,6 +164,40 @@ export function canFollowPayment(
       : view.stack.find((entry) => entry.handle === target.handle)
           ?.sourceObject;
   return !!handle && !!currentObject(view, view, handle, true);
+}
+
+/** Rebind every object after a color choice. Fail closed on any ambiguous identity. */
+function refreshCastReferences(
+  action: Extract<PaidAction, {kind: "cast-with-resources"}>,
+  object: (handle: string) => string | undefined,
+  target: (t: PlayerTarget) => PlayerTarget | null,
+) {
+  let valid = true;
+  const rebind = (t: PlayerTarget) => {
+    const next = target(t);
+    if (!next) valid = false;
+    return next ?? t;
+  };
+  const source = object(action.source);
+  if (!source) return null;
+  const next = {
+    ...action, source,
+    target: action.target && rebind(action.target),
+    resources: action.resources.map(r => {
+      const mapped = object(r.source);
+      if (!mapped) valid = false;
+      return { ...r, source: mapped ?? r.source,
+        ...(r.kind === "splice" && r.target ? {target: rebind(r.target)} : {}) };
+    }),
+    ...(action.fixedTargets && { fixedTargets: action.fixedTargets.map(rebind) }),
+    ...(action.permanentTargets && { permanentTargets: action.permanentTargets.map(rebind) }),
+    ...(action.slotTargets && { slotTargets: action.slotTargets.map(row => row.map(rebind)) }),
+    ...(action.modes && { modes: action.modes.map(m => ({
+      ...m, target: m.target && rebind(m.target),
+      ...(m.targets && { targets: m.targets.map(rebind) }),
+    })) }),
+  };
+  return valid ? next : null;
 }
 
 export function continuePayment(
@@ -193,7 +235,13 @@ export function continuePayment(
       : null;
   };
   let next: PaidAction;
-  if (action.kind === "cast-targeted") {
+  if (action.kind === "cast-with-resources") {
+    const refreshed = refreshCastReferences(
+      action, h => currentObject(before, now, h, true)?.handle, refresh,
+    );
+    if (!refreshed) return null;
+    next = refreshed;
+  } else if (action.kind === "cast-targeted") {
     const target = refresh(action.target);
     if (!target) return null;
     next = { ...action, source, target };
@@ -221,8 +269,7 @@ export function continuePayment(
   } else {
     // Complex resource commands may contain opaque references in many fields.
     if (
-      (action.kind === "cast-with-resources" ||
-        action.kind === "activate-with-cost-objects" ||
+      (action.kind === "activate-with-cost-objects" ||
         action.kind === "activate-permanent-targets" ||
         action.kind === "activate-untargeted-x" ||
         action.kind === "activate-loyalty-x" ||
@@ -248,6 +295,16 @@ export function continuePayment(
   return next;
 }
 
+// Wire objects can arrive in a different property order after a snapshot refresh.
+function samePaymentValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  return Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([key, value]) =>
+      Object.hasOwn(b, key) && samePaymentValue(value, (b as Record<string, unknown>)[key]));
+}
+
 export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
   switch (action.kind) {
     case "cast-untargeted":
@@ -256,10 +313,11 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
     case "cast-with-resources": {
       const base = view.castOffers?.find((row) => row.source === action.source);
       if (!base) return undefined;
-      if (action.chosenX !== undefined && base.xChoices?.length) {
-        const chosen = base.xChoices.find(
+      if (action.chosenX !== undefined) {
+        const chosen = base.xChoices?.find(
           (choice) => String(choice.x) === action.chosenX,
         );
+        if (!chosen) return undefined;
         if (chosen) {
           return {
             ...base,
@@ -276,10 +334,11 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
         }
       }
       const add = action.additional?.[0];
-      if (add && base.kickerOptions?.length) {
-        const kicker = base.kickerOptions.find(
+      if (add) {
+        const kicker = base.kickerOptions?.find(
           (opt) => opt.index === add.index && String(opt.times) === add.times,
         );
+        if (!kicker) return undefined;
         if (kicker) {
           return {
             ...base,
@@ -295,6 +354,44 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
           };
         }
       }
+      if (base.costOptions?.length) {
+        const chosen = action.resources;
+        const matched = base.costOptions.find(opt => {
+          if (!samePaymentValue(opt.face, action.face) ||
+            Boolean(opt.adventure) !== Boolean(action.adventure) ||
+            Boolean(opt.useAlternative) !== Boolean(action.useAlternative) ||
+            !samePaymentValue(opt.hybridChoices ?? [], action.hybridChoices ?? []))
+            return false;
+          const resources = opt.resources ?? [];
+          if (resources.length !== chosen.length) return false;
+          if (!opt.candidates?.length) return samePaymentValue(resources, chosen);
+          return new Set(chosen.map(r => r.source)).size === chosen.length &&
+            chosen.every((r, i) => opt.candidates?.includes(r.source) &&
+              samePaymentValue(r, { ...resources[i], source: r.source }));
+        });
+        if (!matched) return undefined;
+        if (matched) {
+          return {
+            ...base,
+            cost: matched.cost,
+            ...(matched.taps ? { taps: matched.taps } : { taps: [] }),
+            ...(matched.paySources
+              ? { paySources: matched.paySources }
+              : { paySources: [] }),
+            ...(matched.payment !== undefined
+              ? { payment: matched.payment }
+              : { payment: undefined }),
+            ...(matched.targets !== undefined ? { targets: matched.targets } : {}),
+            ...(matched.slots !== undefined ? { slots: matched.slots } : {}),
+            ...(matched.useSlotTargets !== undefined
+              ? { useSlotTargets: matched.useSlotTargets }
+              : {}),
+          };
+        }
+      }
+      if (action.face || action.adventure || action.useAlternative ||
+          (action.resources.length && !samePaymentValue(action.resources, base.resources)))
+        return undefined;
       return base;
     }
     case "activate-untargeted-ability":
@@ -305,11 +402,17 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
     case "activate-loyalty-x":
     case "cycle":
     case "transmute":
-    case "ninjutsu":
-      return view.visibleObjects
+    case "ninjutsu": {
+      const base = view.visibleObjects
         .find((object) => object.handle === action.source)
         ?.abilities.find((ability) => ability.handle === action.ability)
         ?.activation;
+      if (!base?.xChoices?.length) return base;
+      if (!("chosenX" in action)) return undefined;
+      const choice = base.xChoices.find(x => String(x.x) === action.chosenX);
+      return choice && { ...base, ...choice, taps: choice.taps ?? [],
+        paySources: choice.paySources ?? [], payment: choice.payment, targets: choice.targets };
+    }
     default:
       return undefined;
   }

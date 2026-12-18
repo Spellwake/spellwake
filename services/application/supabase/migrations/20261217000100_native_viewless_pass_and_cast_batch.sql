@@ -284,7 +284,10 @@ BEGIN
       IF p_original->'basis'->>'revision' = '18446744073709551615' THEN
         RAISE EXCEPTION USING ERRCODE = '22003', MESSAGE = 'native revision exhausted';
       END IF;
-      IF p_prepared->'candidate'->>'eventSchemaRevision' = 'native-transition-land-play-v1' THEN
+      IF p_prepared->'candidate'->>'eventSchemaRevision' IN (
+        'native-transition-land-play-v1',
+        'native-transition-activity-v1'
+      ) THEN
         UPDATE app.command_receipt SET normalized_source = normalized WHERE id = parent.id;
       END IF;
       canonical := app.apply_accept_host_candidate(
@@ -815,7 +818,7 @@ BEGIN
               CASE
                 WHEN mc.id IS NOT NULL THEN
                   c_elem || jsonb_build_object(
-                    'clockRevision', mc.revision::text,
+                    'clockRevision', mc.clock_revision::text,
                     'remainingMs', mc.remaining_ms::text
                   )
                 ELSE c_elem

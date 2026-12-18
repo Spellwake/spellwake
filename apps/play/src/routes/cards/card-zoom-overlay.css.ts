@@ -147,3 +147,14 @@ export const keyHint = style({
   fontSize: t.type.xs,
   lineHeight: 1,
 });
+
+export const sidePanel = style({ display: "contents" });
+export const panel = style({
+  position: "absolute",
+  left: "50%",
+  transform: "translateX(-50%)",
+  width: "min(100% - 24PX, 560PX)",
+  display: "grid",
+  justifyItems: "center",
+  paddingBottom: "max(12PX, env(safe-area-inset-bottom))",
+});

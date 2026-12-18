@@ -2167,6 +2167,7 @@ pub struct EffectWindow {
     resolution_aura_choices: BTreeMap<ObjectId, TargetRef>,
     settled_entry_destinations: BTreeMap<ObjectId, crate::program::PublicZoneDestination>,
     pending_entry_reveals: Vec<GameObject>,
+    pending_entry_life_changes: Vec<crate::life::LifeChange>,
     independent_exile_links:
         BTreeMap<(ObjectId, crate::program::LinkedExileGroup), BTreeSet<ObjectId>>,
     linked_search_results: BTreeMap<ObjectId, Vec<ObjectId>>,
@@ -2215,6 +2216,8 @@ pub struct EffectWindow {
     shared_team_turn: Option<crate::variants::SharedTeamTurnState>,
     warped: BTreeMap<ObjectId, u64>,
     plotted: BTreeMap<ObjectId, u64>,
+    /// Eligibility is fixed at setup, before cards can leave the starting deck.
+    eligible_companions: BTreeSet<ObjectId>,
     /// Revealed companions per player (CR 103.2b / 702.139a), cleared on game restart.
     revealed_companions: BTreeMap<SeatId, ObjectId>,
     /// Players who have already taken the CR 116.2g / 702.139a companion special action this game.
@@ -4133,6 +4136,7 @@ impl EffectWindow {
             resolution_aura_choices: BTreeMap::new(),
             settled_entry_destinations: BTreeMap::new(),
             pending_entry_reveals: Vec::new(),
+            pending_entry_life_changes: Vec::new(),
             independent_exile_links: BTreeMap::new(),
             linked_search_results:BTreeMap::new(),
             monarch_linked_exiles: Vec::new(),
@@ -4313,6 +4317,7 @@ impl EffectWindow {
             damage_state: Box::new(DamageState::default()),
             warped:BTreeMap::new(),
             plotted: BTreeMap::new(),
+            eligible_companions: BTreeSet::new(),
             revealed_companions: BTreeMap::new(),
             used_companion_action: BTreeSet::new(),
             free_exiled_cards:BTreeSet::new(),
@@ -4369,6 +4374,7 @@ impl EffectWindow {
         result.reconcile_day_night(None, &evaluated)?;
         let evaluated = result.evaluated_characteristics()?;
         result.update_city_blessing(&evaluated);
+        result.qualify_companions();
         Ok(result)
     }
     /// Query legal opponents of `seat` within `participants`, excluding teammates (CR 102.2 / CR 805.2)
@@ -7664,6 +7670,14 @@ impl EffectWindow {
         Ok(self
             .current_characteristics(object)?
             .and_then(|value| value.power_toughness))
+    }
+    /// Current class level of a Class permanent on the battlefield (defaults to 1, CR 716.2b).
+    pub fn class_level(&self, source: ObjectId) -> u8 {
+        self.characteristics
+            .class_levels
+            .get(&source)
+            .copied()
+            .unwrap_or(1)
     }
     /// Whether this exact printed or copied ability instance spent its exhaust activation.
     pub fn ability_exhausted(&self, source: ObjectId, ability: ActivatedAbilityId) -> bool {
@@ -13653,6 +13667,36 @@ impl EffectWindow {
             ManaActivationResult::PendingRule { .. } => Err(EffectError::SelectionRequired),
         }
     }
+    /// Preview an untargeted mana ability for a spell offered during resolution.
+    /// The returned simulation never advances the game. The actual activation
+    /// belongs to the cast reply, so declining cannot keep mana or other effects.
+    ///
+    /// # Errors
+    /// Rejects a different chooser, an unrelated decision or an illegal activation.
+    pub fn preview_cast_mana(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        ability: crate::mana::ManaAbilityRef,
+    ) -> Result<ManaActivationProgress, EffectError> {
+        let Some(PendingWork::OptionalEffect(work)) = &self.pending_work else {
+            return Err(EffectError::WrongPhase);
+        };
+        if work.cast.is_none() || work.chooser != actor {
+            return Err(EffectError::WrongChooser);
+        }
+        let mut preview = self.clone();
+        preview.pending_work = None;
+        preview.begin_mana_with_parent(
+            self.revision,
+            actor,
+            source,
+            ability,
+            Some(ManaParent::Casting(work.cursor.entry)),
+            ManaActivationChoices::default(),
+        )
+    }
+
     /// Pay the tap cost, then resolve immediately or suspend for an effect-time color.
     /// No stack object, priority, checks or pool credit occurs during the choice.
     ///

@@ -12,8 +12,7 @@ import type {
   PlayerDecision,
   PlayerObject,
 } from "@spellwake/application-contracts";
-import type { MatchAction } from "@spellwake/ui";
-import { combatActions } from "../../match/combat-actions";
+import { combatActions, type MatchAction } from "../../match/combat-actions";
 import {
   attackTarget,
   attackTargets,
@@ -112,8 +111,34 @@ export function useCombat(
     view: ReadyMatch["snapshot"]; lines: CombatLine[];
   } | null>(null);
   const fighting = source.snapshot.turn?.phase === "combat";
-  const confirmed = useMemo(() => {
-    if (!declaration || !fighting) return [];
+  const confirmed = useMemo((): CombatLine[] => {
+    if (!fighting) return [];
+    const serverCombat = source.snapshot.combat;
+    if (serverCombat) {
+      const lines: CombatLine[] = [];
+      for (const { attacker, defender } of serverCombat.attackers ?? []) {
+        lines.push({
+          from: "card:" + attacker,
+          to:
+            defender.kind === "seat"
+              ? "seat:" + defender.seatId
+              : "card:" + defender.handle,
+          directional: defender.kind === "seat",
+          tone: "copper",
+        });
+      }
+      for (const { blocker, attackers } of serverCombat.blockers ?? []) {
+        for (const attacker of attackers) {
+          lines.push({
+            from: "card:" + blocker,
+            to: "card:" + attacker,
+            tone: "gold",
+          });
+        }
+      }
+      if (lines.length > 0) return lines;
+    }
+    if (!declaration) return [];
     const current = (key: string) => {
       if (!key.startsWith("card:")) return key;
       const obj = currentObject(declaration.view, source.snapshot, key.slice(5)) ??

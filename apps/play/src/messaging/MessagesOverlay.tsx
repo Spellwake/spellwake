@@ -175,11 +175,7 @@ function Host({
         );
         return;
       }
-      void navigate(
-        target?.roomId
-          ? `/open-play/lobby?room=${encodeURIComponent(target.roomId)}`
-          : "/open-play/lobby",
-      );
+      void navigate("/open-play/tables");
     },
     [navigate],
   );

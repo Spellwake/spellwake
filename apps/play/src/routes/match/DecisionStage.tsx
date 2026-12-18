@@ -83,7 +83,20 @@ export function DecisionWorkspace({
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
+    if (peeking) {
+      if (node.open) node.close();
+      node.show();
+      return;
+    }
+    if (node.open) node.close();
     node.showModal();
+    if (
+      lastControl.current?.isConnected &&
+      !lastControl.current.disabled
+    ) {
+      lastControl.current.focus({ preventScroll: true });
+      return;
+    }
     const buttons = node.querySelectorAll<HTMLButtonElement>(
       "button[data-choice]:enabled",
     );
@@ -93,17 +106,14 @@ export function DecisionWorkspace({
     if (initial) initial.focus();
     else if (!(document.activeElement instanceof HTMLInputElement))
       buttons[0]?.focus();
-    return () => node.close();
-  }, []);
+  }, [peeking]);
 
   useLayoutEffect(() => {
-    if (
-      !peeking &&
-      lastControl.current?.isConnected &&
-      !lastControl.current.disabled
-    )
-      lastControl.current.focus({ preventScroll: true });
-  }, [peeking]);
+    const node = dialog.current;
+    return () => {
+      if (node?.open) node.close();
+    };
+  }, []);
 
   const cancel = () => {
     if (peeking) setPeeking(false);

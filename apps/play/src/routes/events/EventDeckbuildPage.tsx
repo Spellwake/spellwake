@@ -429,7 +429,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         BASIC_LANDS.map(async (land) => {
           const res = await services.api.searchCardsRich(
             bearer,
-            { query: land.name, limit: 8 },
+            { query: land.name, limit: 8, uniqueCards: true },
             signal,
           );
           if (res.status !== "success") return;
@@ -1466,12 +1466,27 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         ariaLabel="Card search"
         emptyTitle="No matching cards"
         headerExtra={
-          <ActionButton
-            treatment="compact-form"
-            onClick={handleAutoFillBasics}
-          >
-            Auto-suggest lands
-          </ActionButton>
+          <>
+            {mainboard.length > 0 && (
+              <ActionButton
+                treatment="compact-form"
+                onClick={() => {
+                  setSideboard((prev) => [...prev, ...mainboard]);
+                  setMainboard([]);
+                  setBasics({ W: 0, U: 0, B: 0, R: 0, G: 0 });
+                  toast("Moved all cards to Sideboard");
+                }}
+              >
+                Move all to sideboard
+              </ActionButton>
+            )}
+            <ActionButton
+              treatment="compact-form"
+              onClick={handleAutoFillBasics}
+            >
+              Auto-suggest lands
+            </ActionButton>
+          </>
         }
         query={basicQuery}
         onQueryChange={setBasicQuery}

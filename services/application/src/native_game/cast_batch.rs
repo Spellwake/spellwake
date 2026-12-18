@@ -146,6 +146,17 @@ impl NativeScope<'_> {
                         | PlayerAction::CastFaceDown { .. }
                         | PlayerAction::ActivateAbility { .. }
                         | PlayerAction::ActivateUntargetedAbility { .. }
+                        | PlayerAction::ActivateModalAbility { .. }
+                        | PlayerAction::PayToIgnoreStatic { .. }
+                        | PlayerAction::CompanionPutIntoHand { .. }
+                        | PlayerAction::Augment { .. }
+                        | PlayerAction::ActivateWithCostObjects { .. }
+                        | PlayerAction::ActivatePermanentTargets { .. }
+                        | PlayerAction::ActivateUntargetedX { .. }
+                        | PlayerAction::ActivateLoyaltyX { .. }
+                        | PlayerAction::Cycle { .. }
+                        | PlayerAction::Transmute { .. }
+                        | PlayerAction::Ninjutsu { .. }
                 )
             } else {
                 matches!(original.action, PlayerAction::ActivateMana { .. })
@@ -271,41 +282,7 @@ impl NativeScope<'_> {
 
         let mut accepted = Vec::new();
         for (idx, candidate) in candidates.iter().enumerate() {
-            let mut handles = Vec::new();
-            match candidate {
-                PlayerAction::CastUntargeted { source, .. } => handles.push(source),
-                PlayerAction::CastTargeted { source, target, .. } => {
-                    handles.push(source);
-                    match target {
-                        crate::player_wire::PlayerTarget::Object { handle }
-                        | crate::player_wire::PlayerTarget::Stack { handle } => {
-                            handles.push(handle);
-                        }
-                        crate::player_wire::PlayerTarget::Seat { .. } => {}
-                    }
-                }
-                PlayerAction::ActivateUntargetedAbility {
-                    source, ability, ..
-                } => {
-                    handles.extend([source, ability]);
-                }
-                PlayerAction::ActivateAbility {
-                    source,
-                    ability,
-                    target,
-                    ..
-                } => {
-                    handles.extend([source, ability]);
-                    match target {
-                        crate::player_wire::PlayerTarget::Object { handle }
-                        | crate::player_wire::PlayerTarget::Stack { handle } => {
-                            handles.push(handle);
-                        }
-                        crate::player_wire::PlayerTarget::Seat { .. } => {}
-                    }
-                }
-                _ => continue,
-            }
+            let handles = super::input_codec::action_handles(candidate);
             let mut refs_ok = true;
             for handle in handles {
                 let Ok(reference) = self.reference(handle) else {

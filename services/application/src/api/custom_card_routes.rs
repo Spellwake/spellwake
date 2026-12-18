@@ -5,10 +5,10 @@ use super::*;
 use crate::{
     ai_runtime::{VisionImportError, merge_set_rules_plugin},
     custom_cards::{
-        CreateCustomCardRequest, PatchCustomCardRequest, PutBakedFaceRequest, QuickTestRequest,
-        SaveCustomCardRevisionRequest, SavedCustomCardResponse, StandardizeRequest,
-        VisionImportRequest, validate_and_decode_baked_face_bytes, validate_card_presentation,
-        validate_set_rules_plugin,
+        CreateCustomCardRequest, CustomCardDeckUsageItem, PatchCustomCardRequest,
+        PutBakedFaceRequest, SaveCustomCardRevisionRequest, SavedCustomCardResponse,
+        StandardizeRequest, VisionImportRequest, validate_and_decode_baked_face_bytes,
+        validate_card_presentation, validate_set_rules_plugin,
     },
 };
 use base64::Engine as _;
@@ -86,6 +86,8 @@ struct SavedRevisionAck {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     revision_id: Uuid,
     revision_number: String,
+    #[serde(default)]
+    removed_from_decks: Vec<CustomCardDeckUsageItem>,
 }
 
 /// `POST /v1/custom-cards/compile`: live Stage 1 AST + Stage 2 engine lowering check.
@@ -784,6 +786,7 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
                             revision_id: data.revision_id,
                             revision_number: data.revision_number,
                             compile: compiled.report,
+                            removed_from_decks: Vec::new(),
                         },
                     }),
                 )
@@ -882,6 +885,7 @@ pub(super) async fn save_revision(
                 "collectorNote": validated.collector_note,
                 "stage1Parsed": compiled.report.stage1_parsed,
                 "stage2Playable": compiled.report.stage2_playable,
+                "confirmRemoveFromDecks": input.confirm_remove_from_decks,
                 "art": validated.arts,
             });
             let backend = match config.backend("spellwake-custom-card-save") {
@@ -905,10 +909,42 @@ pub(super) async fn save_revision(
                     revision_id: data.revision_id,
                     revision_number: data.revision_number,
                     compile: compiled.report,
+                    removed_from_decks: data.removed_from_decks,
                 }),
                 Ok(ApiResponse::Fail { data }) => map_custom_card_fail(data),
                 _ => unavailable(),
             }
+        })
+        .await
+}
+
+/// `GET /v1/custom-cards/{card}/decks`: list the owner's Open Play decks using this custom card.
+pub(super) async fn card_decks(
+    State(state): State<ApiState>,
+    card_path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let card_id = match identifier(card_path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "card", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "read_custom_card_decks",
+                    &json!({ "p_card_id": card_id }),
+                )
+            });
+            relay_custom_rpc(result, StatusCode::OK)
         })
         .await
 }
@@ -1363,79 +1399,6 @@ pub(super) async fn match_revealed_art(
         .await
 }
 
-/// `POST /v1/open-play/quick-test`: Patron-only 1v1 60-card Open Play Quick Test vs. Normal Bot.
-pub(super) async fn quick_test(State(state): State<ApiState>, request: Request) -> Response {
-    if request.uri().query().is_some() {
-        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
-    }
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    if !is_json_content_type(request.headers()) {
-        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
-    }
-    let bytes = match to_bytes(request.into_body(), 4096).await {
-        Ok(b) => b,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
-    };
-    let input: QuickTestRequest = match parse_object(&bytes) {
-        Ok(v) => v,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
-    };
-    if input.request_id.is_nil() || input.custom_card_revision_id.is_nil() {
-        return fail(StatusCode::BAD_REQUEST, "request", "invalid");
-    }
-    state
-        .blocking(move |config| {
-            let client = match config.actor() {
-                Ok(c) => c,
-                Err(e) => return actor_error(e),
-            };
-            let actor = match client.resolve(&token) {
-                Ok(a) => a,
-                Err(e) => return actor_error(e),
-            };
-            if actor.account().is_none() {
-                return fail(StatusCode::CONFLICT, "account", "unavailable");
-            }
-            // Verify Adept+ Patron custom-cards entitlement (rank >= 2, matching SQL account_has_custom_cards_access).
-            let patreon =
-                match client.authenticated_rpc(&token, "read_my_patreon_status", &json!({})) {
-                    Ok(ApiResponse::Success { data }) => data,
-                    Ok(ApiResponse::Fail { data }) => return map_custom_card_fail(data),
-                    Ok(ApiResponse::Error { .. }) => return unavailable(),
-                    Err(e) => return actor_error(e),
-                };
-            if !patreon_status_has_custom_cards_access(&patreon) {
-                return fail(StatusCode::FORBIDDEN, "supporter", "supporter_required");
-            }
-            // Delegate room/deck quick-test orchestration to SQL if present, else report unavailable.
-            let backend = match config.backend("spellwake-open-play-quick-test") {
-                Ok(b) => b,
-                Err(_) => return unavailable(),
-            };
-            let result: Result<ApiResponse<Value>, _> = backend.rpc(
-                "create_open_play_quick_test_room_command",
-                &json!({
-                    "p_subject": actor.subject(),
-                    "p_session": actor.session(),
-                    "p_request": input.request_id,
-                    "p_custom_card_revision_id": input.custom_card_revision_id,
-                    "p_ai_plays_custom_card": input.ai_plays_custom_card,
-                }),
-            );
-            match result {
-                Ok(ApiResponse::Success { data }) => {
-                    (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
-                }
-                Ok(ApiResponse::Fail { data }) => map_custom_card_fail(data),
-                _ => unavailable(),
-            }
-        })
-        .await
-}
-
 fn parse_vision_data_url(data_url: &str) -> Option<(&str, &str)> {
     let rest = data_url.strip_prefix("data:")?;
     let (mime, payload) = rest.split_once(";base64,")?;
@@ -1574,37 +1537,6 @@ fn normalize_archive_custom_card_ack(mut data: Value) -> Response {
     success(data)
 }
 
-/// Mirrors `app.account_has_custom_cards_access`: requires an active supporter
-/// membership at Rank 2+ (Adept, Mage, Archmage, Benefactor). Rank 1 (Initiate)
-/// does not unlock custom-card play.
-fn patreon_status_has_custom_cards_access(patreon: &Value) -> bool {
-    let is_supporter = patreon
-        .get("supporter")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if !is_supporter {
-        return false;
-    }
-    let rank = patreon
-        .get("tier")
-        .and_then(|t| t.get("rank"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    if rank >= 2 {
-        return true;
-    }
-    patreon
-        .get("tier")
-        .and_then(|t| t.get("name"))
-        .and_then(Value::as_str)
-        .is_some_and(|name| {
-            matches!(
-                name.trim().to_ascii_lowercase().as_str(),
-                "adept" | "mage" | "archmage" | "benefactor"
-            )
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1640,29 +1572,6 @@ mod tests {
         ] {
             let resp = normalize_archive_custom_card_ack(bad);
             assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
-        }
-    }
-
-    #[test]
-    fn custom_cards_quick_test_requires_adept_rank_2_or_higher() {
-        assert!(!patreon_status_has_custom_cards_access(&json!({
-            "supporter": false,
-            "tier": null
-        })));
-        assert!(!patreon_status_has_custom_cards_access(&json!({
-            "supporter": true,
-            "tier": {"name": "Initiate", "rank": 1}
-        })));
-        for (name, rank) in [
-            ("Adept", 2),
-            ("Mage", 3),
-            ("Archmage", 4),
-            ("Benefactor", 5),
-        ] {
-            assert!(patreon_status_has_custom_cards_access(&json!({
-                "supporter": true,
-                "tier": {"name": name, "rank": rank}
-            })));
         }
     }
 }

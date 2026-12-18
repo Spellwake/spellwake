@@ -62,7 +62,8 @@ pub use view_runtime::{
     probe_candidates_on_scope,
 };
 pub(crate) use view_runtime::{
-    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead,
+    ControllerStepPreview, NativeHistoryRead, NativeReadOutcome, NativeReadRefusal,
+    NativeReplayRead,
 };
 pub(crate) use view_runtime::{
     OpenGameOutcome, open_commander_game_with_runtime, open_qualified_game_with_runtime,
@@ -102,6 +103,18 @@ impl fmt::Debug for NativeSourceError {
             }
             Failure::View(NativeViewError::Projection(NativeProjectionError::MissingDisplay)) => {
                 "view-missing-display"
+            }
+            Failure::View(NativeViewError::Projection(NativeProjectionError::HiddenReference)) => {
+                "view-projection-hidden-reference"
+            }
+            Failure::View(NativeViewError::Projection(NativeProjectionError::InvalidSnapshot)) => {
+                "view-projection-invalid-snapshot"
+            }
+            Failure::View(NativeViewError::Projection(
+                NativeProjectionError::MissingNativeValue,
+            )) => "view-projection-missing-value",
+            Failure::View(NativeViewError::Projection(NativeProjectionError::Bridge(_))) => {
+                "view-projection-bridge"
             }
             Failure::View(NativeViewError::Projection(_)) => "view-projection",
             Failure::View(NativeViewError::Artifact(_)) => "view-artifact",

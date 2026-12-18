@@ -8,7 +8,6 @@ import {
 import { useAccount } from "../auth/AccountProvider";
 import { useInventoryGap } from "../collection/connected-inventory";
 import { ownerBearer } from "../data/account";
-import { lobbyLocation } from "../data/room-invite";
 import { tableInviteLocation } from "../data/table-invite";
 import { tradePath } from "../trade/trade-sources";
 import type { UpdatesSource } from "./updates-source";
@@ -148,7 +147,7 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
         : [],
     [enrichDetails, sent],
   );
-  const names = useQueries({
+  const nameEntries = useQueries({
     queries: hosts.map((accountId) => ({
       queryKey: ["player-name", owner?.accountId, accountId],
       enabled: enrichDetails && !!owner && !!services,
@@ -166,8 +165,9 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
       },
     })),
     combine: (results) =>
-      new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
+      results.flatMap((result) => (result.data ? [result.data] : [])),
   });
+  const names = useMemo(() => new Map(nameEntries), [nameEntries]);
   const soldListingIds = useMemo(
     () =>
       enrichDetails
@@ -186,7 +186,7 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
         : [],
     [enrichDetails, sent],
   );
-  const soldDetails = useQueries({
+  const soldDetailEntries = useQueries({
     queries: soldListingIds.map((listingId) => ({
       queryKey: ["sold-listing-update", owner?.accountId, listingId],
       enabled: enrichDetails && !!owner && !!services,
@@ -263,8 +263,12 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
       },
     })),
     combine: (results) =>
-      new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
+      results.flatMap((result) => (result.data ? [result.data] : [])),
   });
+  const soldDetails = useMemo(
+    () => new Map(soldDetailEntries),
+    [soldDetailEntries],
+  );
   const inviteEventIds = useMemo(
     () =>
       enrichDetails
@@ -281,7 +285,7 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
         : [],
     [enrichDetails, sent],
   );
-  const inviteDetails = useQueries({
+  const inviteDetailEntries = useQueries({
     queries: inviteEventIds.map((eventId) => ({
       queryKey: ["update-event-invite", owner?.accountId, eventId],
       enabled: enrichDetails && !!owner && !!services,
@@ -313,8 +317,12 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
       },
     })),
     combine: (results) =>
-      new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
+      results.flatMap((result) => (result.data ? [result.data] : [])),
   });
+  const inviteDetails = useMemo(
+    () => new Map(inviteDetailEntries),
+    [inviteDetailEntries],
+  );
   const list = useMemo(
     () =>
       sent.map((update) => {
@@ -416,42 +424,8 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
         return;
       }
       if (target.to === "game") {
-        // The invitation is this account's own: joining needs no link. Only a
-        // member may read the room, which says whose decks its lobby plays with.
-        void (async () => {
-          const bearer = await ownerBearer(services, owner);
-          const joined = await services.api
-            .joinRoom(bearer, target.roomId, {
-              requestId: crypto.randomUUID(),
-              token: null,
-            })
-            .catch(() => null);
-          if (joined?.status !== "success") {
-            setNotice(
-              !joined || joined.status === "error"
-                ? "Couldn’t open that game right now. Try again."
-                : "capacity" in joined.data
-                  ? "That game is full."
-                  : "session" in joined.data || "account" in joined.data
-                    ? "Couldn’t join that game right now."
-                    : "That game is no longer open.",
-            );
-            return;
-          }
-          const room = await services.api
-            .roomDetail(bearer, owner.accountId, target.roomId)
-            .catch(() => null);
-          if (room?.status === "success") {
-            dismissIds([update.id]);
-            void navigate(lobbyLocation(room.data.room.mode, target.roomId));
-          } else {
-            setNotice(
-              !room || room.status === "error"
-                ? "Couldn’t load that game right now. Try again."
-                : "That game is no longer open.",
-            );
-          }
-        })();
+        dismissIds([update.id]);
+        void navigate("/open-play/tables");
         return;
       }
       void (async () => {

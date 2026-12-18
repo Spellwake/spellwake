@@ -26,6 +26,9 @@ import {
   castSteps,
   castTargetKey,
   castTargets,
+  chooseCastCostOption,
+  chooseCastResource,
+  confirmCastResources,
   chooseCastKicker,
   chooseCastMode,
   chooseCastTarget,
@@ -344,8 +347,12 @@ export function useCasting(
   }, [sent, snapshot]);
   const choosingMode = draft?.stage === "mode" && !sending;
   const choosingKicker = draft?.stage === "kicker" && !sending;
+  const resourceChoice = draft?.selectedResources
+    ? offer?.costOptions?.find(opt => opt.id === draft.costOptionId)
+    : undefined;
+  const choosingCostOption = draft?.stage === "cost-option" && !sending;
   const choosingX = draft?.stage === "choose-x" && !sending;
-  const choosingDialog = choosingMode || choosingKicker || choosingX;
+  const choosingDialog = choosingMode || choosingKicker || choosingCostOption || choosingX;
   const shown = draft && offer && !sending && !choosingDialog;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
@@ -368,6 +375,7 @@ export function useCasting(
         !draftRef.current ||
         draftRef.current.stage === "mode" ||
         draftRef.current.stage === "kicker" ||
+        draftRef.current.stage === "cost-option" ||
         draftRef.current.stage === "choose-x" ||
         sendingRef.current ||
         escapeBlockedRef.current
@@ -712,7 +720,44 @@ export function useCasting(
               next: null,
               onCancel: cancelDraft,
             }
-          : null,
+          : choosingCostOption && draft && resourceChoice?.candidates
+            ? {
+                title: resourceChoice.label,
+                face,
+                modes: resourceChoice.candidates.map((id, i) => {
+                  const card = snapshot.visibleObjects.find(o => o.handle === id);
+                  const name = card?.identity.kind === "known" ? card.identity.characteristics.name : "Card";
+                  return { id, label: `${i + 1}. ${name}`, cost: undefined };
+                }),
+                count: resourceChoice.resources.length,
+                selected: [...(draft.selectedResources ?? [])],
+                focusId: undefined,
+                onChoose: (id) => apply(chooseCastResource(offers, draft, id), draft),
+                next: {
+                  enabled: draft.selectedResources?.length === resourceChoice.resources.length,
+                  onActivate: () => apply(confirmCastResources(offers, draft), draft),
+                },
+                onCancel: cancelDraft,
+              }
+          : choosingCostOption && draft && offer?.costOptions?.length
+            ? {
+                title: "Choose how to cast",
+                face,
+                modes: offer.costOptions.map((opt) => ({
+                  id: opt.id,
+                  label: opt.label,
+                  cost: opt.cost || undefined,
+                })),
+                count: 1,
+                selected: [],
+                focusId: undefined,
+                onChoose: (id) => {
+                  apply(chooseCastCostOption(offers, draft, id), draft);
+                },
+                next: null,
+                onCancel: cancelDraft,
+              }
+            : null,
     xChoice:
       choosingX && draft && offer?.xChoices?.length
         ? {

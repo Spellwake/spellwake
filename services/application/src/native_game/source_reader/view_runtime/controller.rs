@@ -16,6 +16,15 @@ pub struct NativeControllerSnapshot {
     pub knowledge: Box<SeatKnowledgeView>,
 }
 
+/// Outcome of Stage-1 lightweight AI preview and optional in-memory legal-surface fast-pass gate.
+pub(crate) enum ControllerStepPreview {
+    /// Acting seat has no pending decisions and zero verified legal non-pass plays;
+    /// safe to commit `Pass` viewlessly without uploading or publishing a View.
+    FastPass(Box<PlayerSnapshot>),
+    /// Acting seat needs model wake-up, opening hand choice, bot-only concede, or delegated pass.
+    Active(Box<PlayerSnapshot>, ActingViewSource),
+}
+
 /// Outcome of a controller view read that also returns verified basic affordances.
 pub enum NativeControllerViewOutcome {
     Snapshot(NativeControllerSnapshot),
@@ -242,8 +251,17 @@ impl NativeGameRuntime {
 
     /// Lightweight in-memory snapshot preview for AI scheduler evaluation before any
     /// legal-surface probing, Storage View upload, or `publish_native_view_source` RPC.
-    /// Returns the snapshot together with the same `ActingViewSource` cut so a wake-up
-    /// immediately proceeds to `controller_view_for_step` without re-recovering.
+    /// Stage-1 lightweight preview for AI scheduler & zero-play fast-pass gating.
+    ///
+    /// Projects an in-memory `PlayerSnapshot` (ZERO View Storage upload, ZERO
+    /// `publish_native_view_source` DB RPC). If the seat holds priority with no
+    /// pending decisions and `should_skip_probe(&snapshot)` is `false`, probes
+    /// `legal_surface::probe_legal_surface` directly in RAM on the same `NativeScope`:
+    /// - Zero legal non-pass plays -> returns `ControllerStepPreview::FastPass` so the
+    ///   driver commits `Pass` viewlessly without ever uploading or publishing a View.
+    /// - At least one legal non-pass play (or skipped probe) -> returns
+    ///   `ControllerStepPreview::Active` with the exact `ActingViewSource` cut so Stage 2
+    ///   proceeds to `controller_view_for_step` without re-recovering.
     pub(crate) fn controller_step_preview(
         &self,
         repository: &NativeSourceRepository,
@@ -251,7 +269,8 @@ impl NativeGameRuntime {
         proof: &PossessedController,
         request: &PlayerViewRequest,
         observed: Option<ActingViewSource>,
-    ) -> Result<Option<(Box<PlayerSnapshot>, ActingViewSource)>, NativeSourceError> {
+        should_skip_probe: impl FnOnce(&PlayerSnapshot) -> bool,
+    ) -> Result<Option<ControllerStepPreview>, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let access = match repository.controller_access(
             secrets,
@@ -299,7 +318,21 @@ impl NativeGameRuntime {
         let snapshot = scope
             .project_lightweight(&metadata, &display)
             .map_err(|_| invalid())?;
-        Ok(Some((Box::new(snapshot), cut)))
+        let acting = !snapshot.decisions.is_empty()
+            || snapshot
+                .turn
+                .as_ref()
+                .is_some_and(|t| t.priority_seat_ids.contains(&snapshot.viewer_seat_id));
+        if !acting {
+            return Ok(None);
+        }
+        if snapshot.decisions.is_empty() && !should_skip_probe(&snapshot) {
+            let surface = crate::native_game::legal_surface::probe_legal_surface(&scope, &snapshot);
+            if !surface.has_any_legal_non_pass {
+                return Ok(Some(ControllerStepPreview::FastPass(Box::new(snapshot))));
+            }
+        }
+        Ok(Some(ControllerStepPreview::Active(Box::new(snapshot), cut)))
     }
 
     /// Consume the acting-seat observation once. Possession and SQL authority

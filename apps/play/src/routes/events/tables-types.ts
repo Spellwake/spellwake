@@ -914,13 +914,3 @@ export function lobbyExpiryMs(table: TableSummary): number | null {
   }
   return null;
 }
-
-export function initialsOf(name: string): string {
-  const cleaned = name.trim();
-  if (!cleaned) return "SW";
-  const parts = cleaned.split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
-  }
-  return cleaned.slice(0, 2).toUpperCase();
-}

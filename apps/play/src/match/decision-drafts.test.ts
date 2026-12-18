@@ -11,6 +11,7 @@ import {
 } from "@spellwake/application-contracts";
 import {
   attackCostPayment,
+  castFacePrice,
   castFaceReady,
   castFaceReply,
   counterLeft,
@@ -664,6 +665,78 @@ describe("cast-on-resolution domains", () => {
     expect(castFaceReady(domain, draft)).toBe(true);
     const reply = castFaceReply(domain, draft, []);
     expect(allowsChoice("optional-effect", domain, reply)).toBe(true);
+  });
+
+  test("Street Spasm overload pays twice the chosen X", () => {
+    const face: Domain<"impulse-cast"> = {
+      kind: "impulse-cast", spell: "spell", targetRequired: true, targets: [],
+      allowsX: true, xManaSymbols: 1, generic: "0", required: [{ color: "red", amount: "1" }],
+      allowsAlternative: true, alternativeTargetless: true,
+      alternativePrice: { generic: "0", required: [{ color: "red", amount: "2" }], xManaSymbols: 2 },
+    };
+    const draft = { ...initialCastDraft(face), chosenX: "2" };
+    expect(castFacePrice(face, draft)).toEqual({ generic: 2, required: [["red", 1]] });
+    draft.useAlternative = true;
+    const reply = castFaceReply(face, draft, [{ color: "red", amount: 6 }]);
+    expect(reply).toMatchObject({ payment: { spend: [{ color: "red", amount: "6" }] } });
+    expect(allowsChoice("optional-effect", face, reply)).toBe(true);
+  });
+
+  test("optional casts replace hybrid pips and only pay mana X symbols", () => {
+    const face: Domain<"impulse-cast"> = {
+      kind: "impulse-cast", spell: "spell", targetRequired: false, targets: [],
+      allowsX: true, xManaSymbols: 2, generic: "0", required: [{ color: "white", amount: "1" }],
+      hybridSymbols: [{ first: "white", alternateColor: "blue", phyrexian: true }],
+    };
+    const draft = { ...initialCastDraft(face), chosenX: "2" };
+    expect(castFacePrice(face, draft)).toEqual({ generic: 4, required: [["white", 1]] });
+    draft.hybridChoices[0] = "second";
+    const reply = castFaceReply(face, draft, [{ color: "blue", amount: 5 }]);
+    expect(reply).toMatchObject({ payment: { spend: [{ color: "blue", amount: "5" }] } });
+    expect(allowsChoice("optional-effect", face, reply)).toBe(true);
+    const lifeX = { ...face, xManaSymbols: 0 };
+    draft.hybridChoices[0] = "third";
+    expect(castFacePrice(lifeX, draft)).toBeNull();
+    expect(allowsChoice("optional-effect", lifeX, castFaceReply(lifeX, draft, []))).toBe(true);
+    draft.hybridChoices[0] = "second";
+    const alternate = { first: "white", alternateColor: null } as const;
+    expect(castFacePrice({ ...lifeX, hybridSymbols: [alternate] }, draft))
+      .toEqual({ generic: 2, required: [] });
+    expect(castFacePrice({ ...lifeX, hybridSymbols: [{ ...alternate, secondIsLife: true }] }, draft))
+      .toBeNull();
+    expect(castFacePrice({ kind: "madness-cast", spell: "spell", targetRequired: false,
+      targets: [], generic: "1", required: [], allowsX: true, xManaSymbols: 0 }, draft))
+      .toEqual({ generic: 1, required: [] });
+  });
+
+  test("a free cast omits previously selected mana activations", () => {
+    const face: Domain<"impulse-cast"> = {
+      kind: "impulse-cast", spell: "spell", targetRequired: false, targets: [],
+      allowsX: true, generic: "0", required: [],
+    };
+    const reply = castFaceReply(face, { ...initialCastDraft(face), chosenX: "0" }, [], undefined, [{
+      source: "land", ability: "tap", output: { produces: [{ color: "blue", amount: "1" }] },
+    }]);
+    expect(reply).not.toHaveProperty("manaAbilities");
+    expect(reply).toMatchObject({ payment: null, chosenX: "0" });
+  });
+
+  test("Madness pays with a color choice in the same reply as the spell", () => {
+    const face: Domain<"madness-cast"> = {
+      kind: "madness-cast", spell: "spell", targetRequired: false, targets: [],
+      generic: "0", required: [{ color: "green", amount: "1" }],
+    };
+    const reply = castFaceReply(face, initialCastDraft(face), [], undefined, [{
+      source: "land", ability: "tap", output: {
+        chosenColor: "green", produces: [{ color: "green", amount: "1" }],
+      },
+    }]);
+    expect(reply).toMatchObject({
+      kind: "madness-cast",
+      payment: { spend: [{ color: "green", amount: "1" }] },
+      manaAbilities: [{ source: "land", ability: "tap", color: "green" }],
+    });
+    expect(allowsChoice("optional-effect", face, reply)).toBe(true);
   });
 
   test("madness-cast, suspended-cast, rebound-cast, cascade-cast pass allows()", () => {

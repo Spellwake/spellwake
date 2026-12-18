@@ -273,6 +273,14 @@ pub fn decide_draft_pick(
             burn_item_id: None,
         };
     }
+    // 100% lossless fast-path: when the pack contains exactly as many cards as must be
+    // picked and no burn choice exists (e.g. Pick 15), skip the LLM roundtrip.
+    if !needs_burn && work.pack.len() == picks_needed {
+        return ValidatedDraftPick {
+            pick_item_ids: work.pack.iter().map(|c| c.item_id).collect(),
+            burn_item_id: None,
+        };
+    }
     let available: HashSet<Uuid> = work.pack.iter().map(|c| c.item_id).collect();
     let req = build_draft_pick_request(work);
 

@@ -368,8 +368,15 @@ impl Registry {
                         );
                     }
                     if let Err(reason) = program.validate(vocabulary) {
-                        invalid_definitions.push((id, reason));
-                        continue;
+                        if profile == Profile::Current
+                            && let Some(replacement) =
+                                validated_v2_program(card, inventory, vocabulary)
+                        {
+                            program = replacement;
+                        } else {
+                            invalid_definitions.push((id, reason));
+                            continue;
+                        }
                     }
                     let semantic_sha256 = signature(card, &id)?;
                     let (key, scope) = match profile {
@@ -499,30 +506,38 @@ pub(crate) fn compile_current_card_program(
         );
     }
     if let Err(err) = program.validate(vocabulary) {
-        if let Ok(mut v2_program) =
-            crate::v2_lowering::compile_v2_with_inventory(card, Some(inventory), vocabulary, true)
-        {
-            if v2_program.split.is_none() {
-                let primary_name = if v2_program.back_face().is_some()
-                    || v2_program.adventure.is_some()
-                    || v2_program.prepare_spell.is_some()
-                {
-                    card.faces[0].name.clone()
-                } else {
-                    card.name.clone()
-                };
-                v2_program.names = ObjectNames::single(
-                    EnglishCardName::new(primary_name)
-                        .map_err(|_| "invalid-english-name".to_owned())?,
-                );
-            }
-            if v2_program.validate(vocabulary).is_ok() {
-                return Ok(Box::new(v2_program));
-            }
+        if let Some(replacement) = validated_v2_program(card, inventory, vocabulary) {
+            return Ok(Box::new(replacement));
         }
         return Err(format!("validation:{err:?}"));
     }
     Ok(program)
+}
+
+// Both current registries retry the original printed faces when the legacy
+// compiler produced an invalid definition. Never bind an unvalidated fallback.
+#[inline(never)]
+fn validated_v2_program(
+    card: &InventoryCard,
+    inventory: &Inventory,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Option<Program> {
+    let mut program =
+        crate::v2_lowering::compile_v2_with_inventory(card, Some(inventory), vocabulary, true)
+            .ok()?;
+    if program.split.is_none() {
+        let name = if program.back_face().is_some()
+            || program.adventure.is_some()
+            || program.prepare_spell.is_some()
+        {
+            &card.faces.first()?.name
+        } else {
+            &card.name
+        };
+        program.names = ObjectNames::single(EnglishCardName::new(name.clone()).ok()?);
+    }
+    program.validate(vocabulary).ok()?;
+    Some(program)
 }
 
 #[inline(never)]

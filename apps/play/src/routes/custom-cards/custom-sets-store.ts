@@ -828,15 +828,3 @@ export function useBakedCustomCardState(params: {
   if (state.url) return { url: state.url, isPending: false };
   return { url: null, isPending: !state.failed };
 }
-
-export function useBakedCustomCardUrl(params: {
-  card: VaultCard;
-  printing: CustomCardPrinting;
-  customSet: CustomSet | null;
-  faceIndex: 0 | 1;
-  apiOrigin: string;
-  bearer: string | null;
-  enabled?: boolean;
-}): string | null {
-  return useBakedCustomCardState(params).url;
-}

@@ -88,7 +88,7 @@ export function useConnectedFindMatch(
     () => (profiles.data ?? []).filter((profile) => profile.hasMatchmaking),
     [profiles.data],
   );
-  const configurations = useQueries({
+  const configurationsState = useQueries({
     queries: matchmaking.map((profile) =>
       queryOptions({
         queryKey: ["profile-configurations", owner?.accountId, profile.id],
@@ -125,11 +125,17 @@ export function useConnectedFindMatch(
     combine: (results) => ({
       failed: results.some((result) => result.isError),
       settled: results.every((result) => !result.isPending),
-      byProfile: new Map(
-        results.flatMap((result) => (result.data ? [result.data] : [])),
-      ),
+      entries: results.flatMap((result) => (result.data ? [result.data] : [])),
     }),
   });
+  const configurations = useMemo(
+    () => ({
+      failed: configurationsState.failed,
+      settled: configurationsState.settled,
+      byProfile: new Map(configurationsState.entries),
+    }),
+    [configurationsState],
+  );
   const hasCustomCards = saved?.hasCustomCards === true;
   const choices = useMemo(
     () =>

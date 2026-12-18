@@ -172,6 +172,14 @@ pub struct PlayerAbilityInput {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastManaOption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_color: Option<ManaColor>,
+    pub produces: Vec<ManaSpend>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerAbilityView {
     /// Original Oracle wording for this handle. Synthetic actions have no printed paragraph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,6 +192,8 @@ pub struct PlayerAbilityView {
     /// Direct mana production when the current source has exactly one fixed output color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_color: Option<ManaColor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cast_mana: Vec<PlayerCastManaOption>,
     /// Present on currently available Power-up ability definitions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_up_cost: Option<PlayerPowerUpCost>,
@@ -797,6 +807,8 @@ pub struct PlayerCastModeOffer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastKickerOffer {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
     pub index: u16,
     pub times: u8,
     pub label: String,
@@ -819,6 +831,8 @@ pub struct PlayerCastKickerOffer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastXOffer {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
     pub x: u32,
     #[serde(default)]
     pub cost: String,
@@ -835,11 +849,61 @@ pub struct PlayerCastXOffer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<Vec<PlayerTarget>>,
 }
+/// One verified target slot of a multi-target spell (e.g. Bite Down, Searing Blaze).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastSlotOffer {
+    /// Jointly verified assignments on the first slot preserve cross-slot restrictions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tuples: Vec<Vec<PlayerTarget>>,
+    pub ask: String,
+    pub targets: Vec<PlayerTarget>,
+}
+/// One verified additional-cost / resource-payment cast variant (e.g. sacrifice, discard, Delve).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastCostOption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<super::actions::PlayerCastFace>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adventure: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_alternative: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
+    /// Interchangeable payments. The player chooses the exact handles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<PlayerHandle>,
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub cost: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taps: Vec<PlayerManaTap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pay_sources: Vec<PlayerHandle>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub payment: Option<PlayerPayment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<super::actions::PlayerCastResource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<PlayerTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<Vec<PlayerCastSlotOffer>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_slot_targets: bool,
+}
 /// Server-authored payment and targets for a spell or ordinary activation.
 /// Never inferred client-side from card text or mana counting.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastOffer {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
     /// Opaque object handle of the source.
     pub source: PlayerHandle,
     /// Exact source abilities in payment order, before the final command.
@@ -848,6 +912,12 @@ pub struct PlayerCastOffer {
     /// Verified legal targets for a targeted cast, or `None` for an untargeted cast.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<Vec<PlayerTarget>>,
+    /// Ordered target slots for a multi-target spell (e.g. Bite Down, Searing Blaze).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<Vec<PlayerCastSlotOffer>>,
+    /// When true, `slots` submits `slotTargets: [[t0], [t1], ...]`; otherwise `fixedTargets`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_slot_targets: bool,
     /// Printed modes for a modal spell, each carrying its own verified targets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modes: Option<Vec<PlayerCastModeOffer>>,
@@ -860,6 +930,12 @@ pub struct PlayerCastOffer {
     /// Verified legal X values for an X-cost spell, ordered ascending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x_choices: Option<Vec<PlayerCastXOffer>>,
+    /// Verified legal additional-cost / resource-backed cast variants (sacrifice, discard, Delve).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_options: Option<Vec<PlayerCastCostOption>>,
+    /// Verified default cast resources when casting directly without choosing a cost option.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<super::actions::PlayerCastResource>,
     /// Printed mana cost string (such as `"{1}{R}"`), empty when free.
     #[serde(default)]
     pub cost: String,
@@ -901,10 +977,45 @@ pub struct PlayerPlanechase {
     pub deck_size: u32,
 }
 
-/// Complete bounded seat-safe snapshot, never a private checkpoint or replay archive.
+/// One declared attacking creature and the seat or planeswalker/battle it attacks.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCombatAttacker {
+    pub attacker: PlayerHandle,
+    #[serde(deserialize_with = "crate::provider_json::object")]
+    pub defender: VisibleSubject,
+}
+/// One declared blocking creature and the ordered attackers it blocks.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCombatBlocker {
+    pub blocker: PlayerHandle,
+    pub attackers: Vec<PlayerHandle>,
+}
+/// Authoritative public combat assignments (declared attackers and blockers).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCombat {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attackers: Vec<PlayerCombatAttacker>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blockers: Vec<PlayerCombatBlocker>,
+}
+/// An engine-validated non-spell action and its mana plan.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerActionOffer {
+    pub action: super::actions::PlayerAction,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taps: Vec<PlayerManaTap>,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerSnapshot {
+    /// Verified actions that do not use a regular spell or activation draft.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_offers: Vec<PlayerActionOffer>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub basis: PlayerBasis,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
@@ -921,6 +1032,13 @@ pub struct PlayerSnapshot {
     pub stack: Vec<PlayerStackEntry>,
     #[serde(deserialize_with = "crate::provider_json::objects")]
     pub decisions: Vec<PlayerDecision>,
+    /// Authoritative combat attackers and blockers during combat steps.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub combat: Option<PlayerCombat>,
     /// Server-authored legal cast offers for the viewer while holding priority.
     /// `Some(offers)` means the server authoritatively probed legal casts for this
     /// priority window (possibly empty); `None` means no priority cast probe applies.
@@ -1315,6 +1433,24 @@ impl PlayerSnapshot {
                 return false;
             }
         }
+        if let Some(combat) = &self.combat
+            && (!list(&combat.attackers)
+                || !unique(combat.attackers.iter().map(|entry| &entry.attacker))
+                || combat.attackers.iter().any(|entry| {
+                    !objects.contains(&entry.attacker)
+                        || !target_in(entry.defender.target(), &objects, &stack, f.roster)
+                })
+                || !list(&combat.blockers)
+                || !unique(combat.blockers.iter().map(|entry| &entry.blocker))
+                || combat.blockers.iter().any(|entry| {
+                    !objects.contains(&entry.blocker)
+                        || !list(&entry.attackers)
+                        || !unique(entry.attackers.iter())
+                        || entry.attackers.iter().any(|a| !objects.contains(a))
+                }))
+        {
+            return false;
+        }
         if let Some(lands) = &self.land_play_offers
             && (!list(lands)
                 || !unique(lands.iter())
@@ -1335,6 +1471,62 @@ impl PlayerSnapshot {
                         })
                     }))
         };
+        let valid_slots = |slots: &Vec<PlayerCastSlotOffer>| {
+            !slots.is_empty()
+                && slots.len() <= 8
+                && slots.iter().enumerate().all(|(i, slot)| {
+                    !slot.ask.is_empty()
+                        && display_text(&slot.ask, 128)
+                        && !slot.targets.is_empty()
+                        && list(&slot.targets)
+                        && slot
+                            .targets
+                            .iter()
+                            .all(|t| target_in(t, &objects, &stack, f.roster))
+                        && (i == 0 || slot.tuples.is_empty())
+                        && list(&slot.tuples)
+                        && slot.tuples.iter().all(|row| {
+                            row.len() == slots.len()
+                                && row.iter().zip(slots).all(|(t, s)| s.targets.contains(t))
+                        })
+                })
+        };
+        if !list(&self.action_offers)
+            || !self.action_offers.iter().all(|offer| {
+                use super::actions::PlayerAction;
+                let sources: Vec<_> = offer.taps.iter().map(|t| t.source.clone()).collect();
+                offer.action.valid()
+                    && unique(sources.iter())
+                    && valid_tap_list(&offer.taps, &sources)
+                    && match &offer.action {
+                        PlayerAction::RevealCompanion { card }
+                        | PlayerAction::CompanionPutIntoHand { card, .. } => objects.contains(card),
+                        PlayerAction::PayToIgnoreStatic { source, .. } => objects.contains(source),
+                        PlayerAction::Augment { source, host, .. } => {
+                            objects.contains(source) && objects.contains(host)
+                        }
+                        PlayerAction::ActivateModalAbility {
+                            source,
+                            ability,
+                            modes,
+                            ..
+                        } => {
+                            self.visible_objects.iter().any(|o| {
+                                &o.handle == source
+                                    && o.abilities.iter().any(|a| &a.handle == ability)
+                            }) && modes.iter().all(|m| {
+                                m.target
+                                    .iter()
+                                    .chain(&m.targets)
+                                    .all(|t| target_in(t, &objects, &stack, f.roster))
+                            })
+                        }
+                        _ => false,
+                    }
+            })
+        {
+            return false;
+        }
         let valid_taps = |offer: &PlayerCastOffer| valid_tap_list(&offer.taps, &offer.pay_sources);
         for obj in &self.visible_objects {
             for ability in &obj.abilities {
@@ -1436,6 +1628,38 @@ impl PlayerSnapshot {
                                                 .iter()
                                                 .all(|t| target_in(t, &objects, &stack, f.roster))
                                     })
+                            })
+                    })
+                    || !offer.slots.as_ref().is_none_or(valid_slots)
+                    || !list(&offer.resources)
+                    || !offer.resources.iter().all(|r| objects.contains(r.source()))
+                    || !offer.cost_options.as_ref().is_none_or(|opts| {
+                        !opts.is_empty()
+                            && list(opts)
+                            && unique(opts.iter().map(|opt| opt.id.as_str()))
+                            && opts.iter().all(|opt| {
+                                !opt.id.is_empty()
+                                    && display_text(&opt.id, 128)
+                                    && !opt.label.is_empty()
+                                    && display_text(&opt.label, 256)
+                                    && display_text(&opt.cost, 256)
+                                    && list(&opt.pay_sources)
+                                    && unique(opt.pay_sources.iter())
+                                    && opt.pay_sources.iter().all(|h| objects.contains(h))
+                                    && valid_tap_list(&opt.taps, &opt.pay_sources)
+                                    && opt.payment.as_ref().is_none_or(PlayerPayment::valid)
+                                    && list(&opt.candidates)
+                                    && unique(opt.candidates.iter())
+                                    && opt.candidates.iter().all(|h| objects.contains(h))
+                                    && list(&opt.resources)
+                                    && opt.resources.iter().all(|r| objects.contains(r.source()))
+                                    && opt.targets.as_ref().is_none_or(|targets| {
+                                        list(targets)
+                                            && targets
+                                                .iter()
+                                                .all(|t| target_in(t, &objects, &stack, f.roster))
+                                    })
+                                    && opt.slots.as_ref().is_none_or(valid_slots)
                             })
                     })
                 {

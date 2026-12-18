@@ -1,6 +1,7 @@
 import type {
   CustomCardCompileInput,
   CustomCardCompileResult,
+  CustomCardDeckUsageItem,
   CustomCardFaceRules,
   CustomCardFrameAccent,
   CustomCardFrameStyle,
@@ -29,6 +30,7 @@ export interface CustomCardsStudioSource {
   ) => Promise<
     { ok: true; data: StandardizeResult } | { ok: false; message: string }
   >;
+  listCardDecks: (cardId: string) => Promise<CustomCardDeckUsageItem[]>;
   saveCard: (input: {
     cardId: string | null;
     expectedRevisionId: string | null;
@@ -41,14 +43,16 @@ export interface CustomCardsStudioSource {
     collectorNote: string | null;
     art: CustomCardSaveArtItem[];
     setPlugin?: SetRulesPlugin;
+    confirmRemoveFromDecks?: boolean;
   }) => Promise<
     | {
         ok: true;
         cardId: string;
         revisionId: string;
         compile: CustomCardCompileResult;
+        removedFromDecks?: CustomCardDeckUsageItem[];
       }
-    | { ok: false; message: string }
+    | { ok: false; message: string; unplayableInDecks?: boolean }
   >;
   archiveCard: (cardId: string, archived: boolean) => Promise<boolean>;
   deleteCard: (cardId: string) => Promise<"deleted" | "archived" | null>;

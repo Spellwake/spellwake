@@ -862,28 +862,79 @@ impl EffectWindow {
         Ok(RulesTransition::new(next, (), append))
     }
 
-    /// CR 103.2b / 702.139a / 727.5: Reveal a companion card from outside the game / command zone
-    /// if the actor's starting deck (library + hand + commanders, excluding Karn-exempted exiled or
-    /// battlefield permanents under CR 727.5) satisfies its companion constraint.
-    pub(crate) fn reveal_companion(
-        &self,
-        expected: u64,
-        actor: SeatId,
-        card: ObjectId,
-    ) -> Result<RulesTransition<Self, ()>, EffectError> {
-        let revision = self.next_revision(expected)?;
-        self.ensure_resolution_or_idle()?;
-        let obj = self
+    /// Public identity of a companion revealed for this game.
+    pub fn revealed_companion(&self, seat: SeatId) -> Option<ObjectId> {
+        self.revealed_companions.get(&seat).copied()
+    }
+
+    pub(crate) fn seed_revealed_companion(&mut self, card: CardId) -> Result<(), EffectError> {
+        let id = self
             .window
             .cards()
-            .get(card)
+            .current_identity(card)
             .ok_or(EffectError::UnknownObject)?;
-        if obj.owner() != actor
-            || !(obj.zone() == ObjectZone::Command
-                || matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if owner == actor))
+        let evaluated = self.evaluated_characteristics()?;
+        let obj = evaluated.get(id).ok_or(EffectError::UnknownObject)?;
+        if obj.zone != ObjectZone::Command
+            || obj.commander_owner.is_some()
+            || self.revealed_companions.contains_key(&obj.owner)
+            || !obj
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&obj.printed_text.additional_battlefield_abilities)
+                .any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Companion { .. }
+                    )
+                })
         {
             return Err(EffectError::InvalidCastResource);
         }
+        self.revealed_companions.insert(obj.owner, id);
+        Ok(())
+    }
+
+    pub(crate) fn has_companion_choices(&self) -> bool {
+        !self.eligible_companions.is_empty()
+    }
+
+    pub(crate) fn close_initial_companion_choices(&mut self) {
+        self.eligible_companions.clear();
+    }
+
+    pub(crate) fn close_companion_choice(&mut self, seat: SeatId) {
+        if !self.eligible_companions.is_empty() {
+            self.eligible_companions.retain(|&id| {
+                self.window
+                    .cards()
+                    .get(id)
+                    .is_some_and(|o| o.owner() != seat)
+            });
+        }
+    }
+
+    pub(super) fn qualify_companions(&mut self) {
+        self.eligible_companions = self
+            .window
+            .cards()
+            .physical_objects()
+            .filter(|object| {
+                matches!(
+                    object.zone(),
+                    ObjectZone::Command | ObjectZone::OutsideTheGame(_)
+                )
+            })
+            .filter(|object| {
+                self.check_companion_deck(object.owner(), object.id())
+                    .is_ok()
+            })
+            .map(|object| object.id())
+            .collect();
+    }
+
+    fn check_companion_deck(&self, actor: SeatId, card: ObjectId) -> Result<(), EffectError> {
         let prog = self
             .copiable_program(card)
             .ok_or(EffectError::InvalidCastResource)?;
@@ -900,6 +951,12 @@ impl EffectWindow {
             .ok_or(EffectError::InvalidCastResource)?;
 
         let evaluated = self.evaluated_characteristics()?;
+        if evaluated
+            .get(card)
+            .is_some_and(|object| object.commander_owner.is_some())
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         // Build actor's starting deck summary: cards in Library(actor), Hand(actor), and
         // designated commanders in Command (never counting the companion itself or cards exempted
         // in Exile / Battlefield after a CR 727.5 Karn Liberated restart).
@@ -966,6 +1023,41 @@ impl EffectWindow {
         if !constraint.satisfies_starting_deck(&deck, 0) {
             return Err(EffectError::InvalidCastResource);
         }
+        Ok(())
+    }
+
+    /// CR 103.2b / 702.139a / 727.5: Reveal a companion card from outside the game / command zone
+    /// if the actor's starting deck (library + hand + commanders, excluding Karn-exempted exiled or
+    /// battlefield permanents under CR 727.5) satisfies its companion constraint.
+    pub(crate) fn reveal_companion(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        card: ObjectId,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        self.ensure_resolution_or_idle()?;
+        let obj = self
+            .window
+            .cards()
+            .get(card)
+            .ok_or(EffectError::UnknownObject)?;
+        if obj.owner() != actor
+            || !(obj.zone() == ObjectZone::Command
+                || matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if owner == actor))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if self
+            .evaluated_characteristics()?
+            .get(card)
+            .is_some_and(|object| object.commander_owner.is_some())
+            || !self.eligible_companions.contains(&card)
+            || self.revealed_companions.contains_key(&actor)
+            || self.used_companion_action.contains(&actor)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         let mut next = Self {
             revision,
             ..self.clone()
@@ -998,9 +1090,7 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        if let Some(&revealed) = self.revealed_companions.get(&actor)
-            && revealed != card
-        {
+        if self.revealed_companion(actor) != Some(card) || comp.commander_owner.is_some() {
             return Err(EffectError::InvalidCastResource);
         }
         let has_companion = comp

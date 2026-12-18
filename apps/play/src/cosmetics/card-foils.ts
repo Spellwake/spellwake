@@ -1,3 +1,4 @@
+import inspectionLayouts from "../data/inspection-layouts.json";
 import type {
   CardBorderColor,
   FoilFinishId,
@@ -456,6 +457,7 @@ export function visibleFinishLabel(
 
 const DOUBLE_FACED_LAYOUTS = new Set([
   "transform",
+  "transform-battle",
   "modal_dfc",
   "reversible_card",
   "double_faced_token",
@@ -510,10 +512,17 @@ export function splitFaceNames(name: string): {
 }
 
 /** Scryfall groups Aftermath with split cards. Its second half reads in the opposite direction. */
-export function inspectionLayout(layout: string | null | undefined, rules?: string | null) {
-  return layout?.trim().toLowerCase() === "split" && /(?:^|\n|\/\/)\s*Aftermath\b/i.test(rules ?? "")
-    ? "aftermath"
-    : layout;
+// Compact Oracle name index for screens that have only a printed name and scan.
+// Explicit layout and rules always take precedence over fallback catalogue data.
+const knownLayouts: Readonly<Record<string, string>> = inspectionLayouts;
+export function inspectionLayout(layout: string | null | undefined, rules?: string | null, name?: string) {
+  const kind = layout?.trim().toLowerCase();
+  const key = name?.trim().toLowerCase() ?? "";
+  const known = Object.hasOwn(knownLayouts, key) ? knownLayouts[key] : undefined;
+  if (kind === "transform" && known === "transform-battle") return known;
+  if ((kind === "split" || !kind) && (/(?:^|\n|\/\/)\s*Aftermath\b/i.test(rules ?? "") ||
+      (!rules && known === "aftermath"))) return "aftermath";
+  return kind || known;
 }
 
 /** Planes, phenomena and Battles have one reading orientation per face. */
@@ -524,7 +533,7 @@ export function zoomRotationStep(
 ): 90 | 180 | 270 | null {
   const kind = layout?.trim().toLowerCase();
   const face = typeLine?.split("//")[flipped ? 1 : 0]?.trim() ?? "";
-  if (kind === "planar" || kind === "battle" || /\b(?:battle|plane|phenomenon)\b/i.test(face)) {
+  if (["planar", "plane", "phenomenon", "battle", "transform-battle"].includes(kind ?? "") || /\b(?:battle|plane|phenomenon)\b/i.test(face)) {
     return null;
   }
   return layoutRotationStep(layout, typeLine, flipped);
@@ -587,13 +596,13 @@ export function zoomAutoRotation(card: {
   const normLayout = card.layout?.trim().toLowerCase() ?? "";
   if (normLayout === "flip" || normLayout === "aftermath") return 0;
   if (
-    normLayout === "planar" ||
+    normLayout === "planar" || normLayout === "plane" || normLayout === "phenomenon" ||
     normLayout === "split" ||
     normLayout === "room"
   ) {
     return 90;
   }
-  if (normLayout === "battle") {
+  if (normLayout === "battle" || normLayout === "transform-battle") {
     return card.flipped ? 0 : 90;
   }
   const rawType = card.typeLine?.trim() ?? "";

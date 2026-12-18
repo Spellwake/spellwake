@@ -122,11 +122,3 @@ export function destinationFor(pathname: string): Destination | undefined {
 }
 
 export { formatPageTitle, pageTitleFor } from "./page-title";
-
-/** Signed distance between two destinations in reading order. */
-export function travelDirection(from: string, to: string): -1 | 0 | 1 {
-  const start = destinations.findIndex((d) => d === destinationFor(from));
-  const end = destinations.findIndex((d) => d === destinationFor(to));
-  if (start < 0 || end < 0 || start === end) return 0;
-  return end > start ? 1 : -1;
-}

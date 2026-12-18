@@ -35,8 +35,9 @@ mod results;
 pub use results::{NativeTerminal, PreparedNativeResults};
 mod source_reader;
 pub(crate) use source_reader::{
-    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead, OpenGameOutcome,
-    open_commander_game_with_runtime, open_qualified_game_with_runtime,
+    ControllerStepPreview, NativeHistoryRead, NativeReadOutcome, NativeReadRefusal,
+    NativeReplayRead, OpenGameOutcome, open_commander_game_with_runtime,
+    open_qualified_game_with_runtime,
 };
 mod translate;
 

@@ -1789,6 +1789,13 @@ impl GameState {
             }
         }
         setup(&mut next)?;
+        if next
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.position().number > 1)
+        {
+            next.execution.close_initial_companion_choices();
+        }
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
@@ -1957,6 +1964,19 @@ impl GameState {
     pub fn conclusion(&self) -> Option<&GameConclusion> {
         self.conclusion.as_ref()
     }
+    /// Restore an already revealed companion in a midgame seed. A partial deck
+    /// cannot establish what was in the starting deck at the time of reveal.
+    ///
+    /// # Errors
+    /// Rejects a missing or ineligible card or a second companion for a seat.
+    pub fn seed_revealed_companion(
+        &mut self,
+        card: crate::object_identity::CardId,
+    ) -> Result<(), GameError> {
+        self.execution.seed_revealed_companion(card)?;
+        Ok(())
+    }
+
     /// Designate physical cards as commanders in a seeded game state.
     pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
         self.execution.designate_commanders(designated);
@@ -2296,6 +2316,9 @@ impl GameState {
                 next.mandatory_event_loop.reset();
             }
         }
+        let close_companion_choice = self.pending.is_none()
+            && self.execution.has_companion_choices()
+            && !matches!(&input.command, GameCommand::RevealCompanion { .. });
         let mut facts = TransitionFacts::default();
         let mut mana_progress = None;
         let mut planar_choice = None;
@@ -3693,6 +3716,10 @@ impl GameState {
         }
         if let Some(progress) = mana_progress {
             next.accept_mana_progress(progress, &mut facts)?;
+        }
+        // A seat cannot defer its choice after using or passing its first priority.
+        if close_companion_choice {
+            next.execution.close_companion_choice(input.actor);
         }
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);

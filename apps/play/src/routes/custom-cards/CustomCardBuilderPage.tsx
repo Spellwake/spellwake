@@ -51,6 +51,7 @@ import {
   setRulesPluginSchema,
   type CustomCardColor,
   type CustomCardCompileResult,
+  type CustomCardDeckUsageItem,
   type CustomCardFileV1,
   type CustomCardFrameAccent,
   type CustomCardLayout,
@@ -362,6 +363,11 @@ export function CustomCardBuilderPage({
   const [newSetEngineHooks, setNewSetEngineHooks] = useState<EngineHookRule[]>(
     [],
   );
+  const [unplayableDeckRemoval, setUnplayableDeckRemoval] = useState<{
+    decks: CustomCardDeckUsageItem[];
+    skipRedirect: boolean;
+    navigateAfter: boolean;
+  } | null>(null);
 
   const lastFocusedFieldRef = useRef<"mana" | "rules">("rules");
   const artUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -1056,25 +1062,54 @@ export function CustomCardBuilderPage({
 
   const handleSave = async (options?: {
     skipRedirect?: boolean;
+    confirmRemoveFromDecks?: boolean;
+    navigateAfter?: boolean;
   }): Promise<string | null> => {
     setIsSaving(true);
     const primaryPrinting = printings[0]!;
+    const preparedFaces = faces.map((f) => ({
+      name: f.name.trim() || "Untitled Card",
+      manaCost: f.manaCost,
+      typeLine: normalizeTypeLine(f.typeLine) || "Card",
+      oracleText: normalizeOracleDashes(f.oracleText),
+      power: f.power,
+      toughness: f.toughness,
+      loyalty: f.loyalty,
+      defense: f.defense,
+      colorIndicator: f.colorIndicator,
+    }));
+
+    if (cardId && !options?.confirmRemoveFromDecks) {
+      const checked = await source.compile({
+        layout,
+        rarity,
+        faces: preparedFaces,
+        ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
+      });
+      if (checked) {
+        setCompileReport(checked);
+      }
+      if (checked && !checked.stage2Playable) {
+        const affectedDecks = await source.listCardDecks(cardId);
+        if (affectedDecks.length > 0) {
+          setIsSaving(false);
+          setLeaveConfirmOpen(false);
+          setUnplayableDeckRemoval({
+            decks: affectedDecks,
+            skipRedirect: Boolean(options?.skipRedirect),
+            navigateAfter: Boolean(options?.navigateAfter),
+          });
+          return null;
+        }
+      }
+    }
+
     const res = await source.saveCard({
       cardId,
       expectedRevisionId: revisionId,
       layout,
       rarity,
-      faces: faces.map((f) => ({
-        name: f.name.trim() || "Untitled Card",
-        manaCost: f.manaCost,
-        typeLine: normalizeTypeLine(f.typeLine) || "Card",
-        oracleText: normalizeOracleDashes(f.oracleText),
-        power: f.power,
-        toughness: f.toughness,
-        loyalty: f.loyalty,
-        defense: f.defense,
-        colorIndicator: f.colorIndicator,
-      })),
+      faces: preparedFaces,
       primaryPrinting: { finish: primaryPrinting.finish, frameStyle: primaryPrinting.frameStyle ?? "modern" },
       visualFrameAccents: faces.map((f, idx) =>
         resolvePrintingFaceAccent(
@@ -1118,10 +1153,25 @@ export function CustomCardBuilderPage({
         })
         .filter((item): item is NonNullable<typeof item> => item !== null),
       ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
+      ...(options?.confirmRemoveFromDecks
+        ? { confirmRemoveFromDecks: true }
+        : {}),
     });
     setIsSaving(false);
 
     if (!res.ok) {
+      if (res.unplayableInDecks && cardId && !options?.confirmRemoveFromDecks) {
+        const affectedDecks = await source.listCardDecks(cardId);
+        if (affectedDecks.length > 0) {
+          setLeaveConfirmOpen(false);
+          setUnplayableDeckRemoval({
+            decks: affectedDecks,
+            skipRedirect: Boolean(options?.skipRedirect),
+            navigateAfter: Boolean(options?.navigateAfter),
+          });
+          return null;
+        }
+      }
       toast.error(res.message);
       return null;
     }
@@ -1189,8 +1239,17 @@ export function CustomCardBuilderPage({
       bearer: source.bearer,
     });
     setIsDirty(false);
-    toast.success("Custom card saved.");
-    if (!existingCard && !options?.skipRedirect) {
+    const removedCount = res.removedFromDecks?.length ?? 0;
+    if (removedCount > 0) {
+      toast.success(
+        `Custom card saved and removed from ${removedCount} ${removedCount === 1 ? "deck" : "decks"}.`,
+      );
+    } else {
+      toast.success("Custom card saved.");
+    }
+    if (options?.navigateAfter) {
+      void navigate("/open-play/custom-cards");
+    } else if (!existingCard && !options?.skipRedirect) {
       void navigate(`/open-play/custom-cards/${res.cardId}`, { replace: true });
     }
     return res.revisionId;
@@ -2727,6 +2786,37 @@ export function CustomCardBuilderPage({
       />
 
       <ConfirmationDialog
+        open={unplayableDeckRemoval !== null}
+        appearance="lobby"
+        tone="danger"
+        title="Remove unplayable card from decks?"
+        description={
+          unplayableDeckRemoval
+            ? `${faces[0]?.name.trim() || "This card"} is no longer playable. Saving these changes will remove it from ${
+                unplayableDeckRemoval.decks.length === 1
+                  ? `your Open Play deck "${unplayableDeckRemoval.decks[0]!.name}".`
+                  : `${unplayableDeckRemoval.decks.length} of your Open Play decks: ${unplayableDeckRemoval.decks
+                      .map((d) => d.name)
+                      .join(", ")}.`
+              }`
+            : ""
+        }
+        cancelLabel="Keep editing"
+        confirmLabel="Save & remove from decks"
+        onCancel={() => setUnplayableDeckRemoval(null)}
+        onConfirm={() => {
+          const pending = unplayableDeckRemoval;
+          setUnplayableDeckRemoval(null);
+          if (!pending) return;
+          void handleSave({
+            skipRedirect: pending.skipRedirect,
+            confirmRemoveFromDecks: true,
+            navigateAfter: pending.navigateAfter,
+          });
+        }}
+      />
+
+      <ConfirmationDialog
         open={deleteConfirmOpen}
         appearance="lobby"
         tone="danger"
@@ -2745,10 +2835,10 @@ export function CustomCardBuilderPage({
         onClose={() => setLeaveConfirmOpen(false)}
         onDiscard={() => void navigate("/open-play/custom-cards")}
         onSave={() =>
-          void handleSave({ skipRedirect: true }).then((revId) =>
-            revId
-              ? void navigate("/open-play/custom-cards")
-              : setLeaveConfirmOpen(false),
+          void handleSave({ skipRedirect: true, navigateAfter: true }).then(
+            (revId) => {
+              if (!revId) setLeaveConfirmOpen(false);
+            },
           )
         }
       />

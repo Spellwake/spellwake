@@ -3840,6 +3840,13 @@ impl EffectWindow {
             reveals.append(&mut values);
             values = reveals;
         }
+        if !self.pending_entry_life_changes.is_empty() {
+            values.extend(
+                std::mem::take(&mut self.pending_entry_life_changes)
+                    .into_iter()
+                    .map(RulesOccurrence::LifeChanged),
+            );
+        }
         if old_clock != clock || !flipped.is_empty() {
             values.extend(Self::day_change_occurrences(
                 old_clock,

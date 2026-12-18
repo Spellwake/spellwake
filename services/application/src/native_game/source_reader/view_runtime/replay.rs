@@ -76,11 +76,12 @@ impl NativeGameRuntime {
         let manifest = match access.replay().0 {
             Some(manifest) => manifest,
             None => {
-                let published = match repository.publish_portable_replay(
+                let published = match repository.publish_portable_replay_cached(
                     &self.store,
                     &self.programs,
                     &access,
                     &self.recovery,
+                    Some((&self.views, self.programs.identity().hex())),
                 ) {
                     Ok(Some(manifest)) => manifest,
                     Ok(None) => return refused(NativeReadRefusal::Unavailable),
@@ -170,11 +171,12 @@ impl NativeGameRuntime {
         request: &PlayerReplayRequest,
         account: Uuid,
     ) -> Result<NativeReadOutcome<NativeReplayRead>, NativeSourceError> {
-        let history = match repository.project_human_history(
+        let history = match repository.project_human_history_cached(
             &self.store,
             &self.programs,
             access,
             self.recovery.clone(),
+            Some((&self.views, self.programs.identity().hex())),
         ) {
             Ok(Some(history)) => history,
             Ok(None) => return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable)),

@@ -534,6 +534,14 @@ pub struct CastableSpell {
     pub kicker_options: Option<Vec<crate::player_wire::PlayerCastKickerOffer>>,
     /// Verified legal X values for an X-cost spell, ordered ascending.
     pub x_choices: Option<Vec<crate::player_wire::PlayerCastXOffer>>,
+    /// Ordered target slots for a multi-target spell (e.g. Bite Down, Searing Blaze).
+    pub slots: Option<Vec<crate::player_wire::PlayerCastSlotOffer>>,
+    /// True when `slots` submits `slotTargets`; false submits `fixedTargets`.
+    pub use_slot_targets: bool,
+    /// Verified legal additional-cost / resource-backed cast variants (sacrifice, discard, Delve).
+    pub cost_options: Option<Vec<crate::player_wire::PlayerCastCostOption>>,
+    /// Verified default cast resources for single-variant resource casts.
+    pub resources: Vec<PlayerCastResource>,
     /// Representative verified legal `PlayerAction` (useful for complex casts like X/modal/split/face-down).
     pub sample_action: Option<PlayerAction>,
 }
@@ -561,6 +569,7 @@ pub struct LegalActionSurface {
     /// Verified legal special actions & complex activations (Foretell, Plot, Suspend, Cycle,
     /// Ninjutsu, Transmute, TurnFaceUp, CastFaceDown, Crew/Saddle/Station, CostObjects, Emblems).
     pub special_actions: Vec<PlayerAction>,
+    pub action_offers: Vec<crate::player_wire::PlayerActionOffer>,
 }
 
 impl LegalActionSurface {
@@ -643,7 +652,7 @@ pub const fn mana_color_name(color: ManaColor) -> &'static str {
     }
 }
 
-fn wire_mana_color(color: ManaType) -> ManaColor {
+pub(super) fn wire_mana_color(color: ManaType) -> ManaColor {
     match color {
         ManaType::White => ManaColor::White,
         ManaType::Blue => ManaColor::Blue,
@@ -665,7 +674,7 @@ fn native_mana_color(color: ManaColor) -> ManaType {
     }
 }
 
-fn rules_int_to_u32(val: &spellwake_contracts::RulesInteger) -> u32 {
+pub(super) fn rules_int_to_u32(val: &spellwake_contracts::RulesInteger) -> u32 {
     String::from(val.clone()).parse::<u32>().unwrap_or(0)
 }
 
@@ -1236,7 +1245,11 @@ pub fn probe_legal_surface(
 
         // CR 305.3 applies even to flash lands and lands played from other zones.
         // Leave the separate mana and spell probes available on opponents' turns.
-        if scope.source.execution().window().active_player() == scope.binding.actor
+        if scope
+            .source
+            .execution()
+            .window()
+            .is_active(scope.binding.actor)
             && zone != PlayerZoneKind::Battlefield
             && zone != PlayerZoneKind::Stack
             && is_potential_land(object, native_char, native_prog)
@@ -1394,12 +1407,14 @@ pub fn probe_legal_surface(
         let native_char = native_characteristics(scope, evaluated.as_deref(), &object.handle);
 
         for ability in &object.abilities {
-            if matches!(
-                ability.kind,
-                PlayerAbilityKind::Mana
-                    | PlayerAbilityKind::Triggered
-                    | PlayerAbilityKind::Continuous
-            ) {
+            if ability.exhausted
+                || matches!(
+                    ability.kind,
+                    PlayerAbilityKind::Mana
+                        | PlayerAbilityKind::Triggered
+                        | PlayerAbilityKind::Continuous
+                )
+            {
                 continue;
             }
             probe_activated_ability(
@@ -1417,6 +1432,7 @@ pub fn probe_legal_surface(
                 &own_graveyard_handles,
                 &mut out.activatable_abilities,
                 &mut out.activation_offers,
+                &mut out.action_offers,
                 &mut out.special_actions,
             );
         }
@@ -1441,6 +1457,7 @@ pub fn probe_legal_surface(
                 native_prog,
                 &own_battlefield_creatures,
                 &out.mana_sources,
+                &mut out.action_offers,
                 &mut out.special_actions,
             );
         }
@@ -1457,6 +1474,7 @@ pub fn probe_legal_surface(
                 object,
                 native_prog,
                 &out.mana_sources,
+                &mut out.action_offers,
                 &mut out.special_actions,
             );
         }
@@ -1469,6 +1487,7 @@ pub fn probe_legal_surface(
                 object,
                 native_char,
                 &out.mana_sources,
+                &mut out.action_offers,
                 &mut out.special_actions,
             );
         }
@@ -1855,8 +1874,11 @@ fn commander_tax_generic(object: &PlayerObject, zone: PlayerZoneKind) -> u32 {
     casts.saturating_mul(2)
 }
 
+mod cast_variants;
+use cast_variants::probe_spell_object;
+
 #[allow(clippy::too_many_arguments)]
-fn probe_spell_object(
+fn probe_primary_cast(
     scope: &NativeScope<'_>,
     snapshot: &PlayerSnapshot,
     object: &PlayerObject,
@@ -1960,7 +1982,21 @@ fn probe_spell_object(
                     candidate_targets,
                     &mut variant_payment_error,
                 )
-            };
+            }
+            .or_else(|| {
+                probe_multi_target_cast(
+                    scope,
+                    snapshot,
+                    object,
+                    zone,
+                    native_prog,
+                    &cost_text,
+                    &plan,
+                    &[],
+                    candidate_targets,
+                    &mut variant_payment_error,
+                )
+            });
             if is_base_variant {
                 stage1_ran_for_base = true;
                 stage1_saw_payment_error |= variant_payment_error;
@@ -1976,6 +2012,36 @@ fn probe_spell_object(
                         mana_sources,
                         candidate_targets,
                     );
+                }
+                if is_base_variant
+                    && spell.kicker_options.is_none()
+                    && spell.modes.is_none()
+                    && has_delve_ability(object)
+                    && base_cost.generic > 0
+                    && !own_graveyard_handles.is_empty()
+                {
+                    let delve_opts = probe_delve_cost_options(
+                        scope,
+                        snapshot,
+                        object,
+                        zone,
+                        native_prog,
+                        &base_cost,
+                        mana_sources,
+                        own_graveyard_handles,
+                        candidate_targets,
+                    );
+                    if !delve_opts.is_empty() {
+                        let mut options = Vec::with_capacity(1 + delve_opts.len());
+                        options.push(spell_to_cost_option(
+                            "normal".to_owned(),
+                            "Cast without Delve".to_owned(),
+                            &spell,
+                            Vec::new(),
+                        ));
+                        options.extend(delve_opts);
+                        spell.cost_options = Some(options);
+                    }
                 }
                 return Some(spell);
             }
@@ -2005,6 +2071,7 @@ fn probe_spell_object(
                 )
             {
                 choices.push(crate::player_wire::PlayerCastXOffer {
+                    hybrid_choices: plan.hybrid_choices.clone(),
                     x,
                     cost: concrete.format_mana_text(),
                     taps: spell.taps.clone(),
@@ -2026,209 +2093,12 @@ fn probe_spell_object(
         }
     }
 
-    // 3. Adventure face (`adventure: true`).
-    if let Some(adv_prog) = native_prog.and_then(|p| p.adventure.as_deref()) {
-        let adv_cost = program_mana_cost(adv_prog);
-        if let Some(plan) = solve_mana_plan(&adv_cost, snapshot, mana_sources)
-            && let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                None,
-                true,
-                None,
-                false,
-                &[],
-                candidate_targets,
-            )
-        {
-            return Some(spell);
-        }
-    }
-
-    // 4. Split cards (`SplitLeft`, `SplitRight`, `SplitBoth`).
-    if let Some(split) = native_prog.and_then(|p| p.split.as_deref()) {
-        let left_cost = program_mana_cost(&split.left);
-        if let Some(plan) = solve_mana_plan(&left_cost, snapshot, mana_sources)
-            && let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                Some(PlayerCastFace::SplitLeft),
-                false,
-                None,
-                false,
-                &[],
-                candidate_targets,
-            )
-        {
-            return Some(spell);
-        }
-        let right_cost = program_mana_cost(&split.right);
-        if let Some(plan) = solve_mana_plan(&right_cost, snapshot, mana_sources)
-            && let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                Some(PlayerCastFace::SplitRight),
-                false,
-                None,
-                false,
-                &[],
-                candidate_targets,
-            )
-        {
-            return Some(spell);
-        }
-        for (idx, extra) in split.extra_faces.iter().enumerate() {
-            if let Ok(index) = u8::try_from(idx) {
-                let extra_cost = program_mana_cost(extra);
-                if let Some(plan) = solve_mana_plan(&extra_cost, snapshot, mana_sources)
-                    && let Some(spell) = probe_cast_with_resources_simple(
-                        scope,
-                        object,
-                        zone,
-                        &cost_text,
-                        &plan,
-                        Some(PlayerCastFace::SplitExtra { index }),
-                        false,
-                        None,
-                        false,
-                        &[],
-                        candidate_targets,
-                    )
-                {
-                    return Some(spell);
-                }
-            }
-        }
-    }
-
-    // 5. Modal DFC back face (`ModalBack`), Disturb (`Disturb`), Prototype (`Prototype`).
-    if let Some(back) = native_prog.and_then(|p| p.modal_back.as_deref())
-        && !back.card_types.contains(&CardType::Land)
-    {
-        let back_cost = program_mana_cost(back);
-        if let Some(plan) = solve_mana_plan(&back_cost, snapshot, mana_sources)
-            && let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                Some(PlayerCastFace::ModalBack),
-                false,
-                None,
-                false,
-                &[],
-                candidate_targets,
-            )
-        {
-            return Some(spell);
-        }
-    }
-    if zone == PlayerZoneKind::Graveyard
-        && let Some(disturb) = native_prog.and_then(|p| p.disturb.as_deref())
-    {
-        let d_cost = ParsedManaCost::from_native(&disturb.cost, &[], 0);
-        if let Some(plan) = solve_mana_plan(&d_cost, snapshot, mana_sources)
-            && let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                Some(PlayerCastFace::Disturb),
-                false,
-                None,
-                false,
-                &[],
-                candidate_targets,
-            )
-        {
-            return Some(spell);
-        }
-    }
-    if let Some(proto) = native_prog.and_then(|p| p.prototype.as_deref()) {
-        let p_cost = program_mana_cost(proto);
-        if let Some(plan) = solve_mana_plan(&p_cost, snapshot, mana_sources)
-            && let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                &plan,
-                Some(PlayerCastFace::Prototype),
-                false,
-                None,
-                false,
-                &[],
-                candidate_targets,
-            )
-        {
-            return Some(spell);
-        }
-    }
-
     // 6. Modal spells (`modes: [0..N]`).
     if let Some(plan) = solve_mana_plan(&base_cost, snapshot, mana_sources)
         && let Some(spell) =
             probe_modal_spell(scope, object, zone, &cost_text, &plan, candidate_targets)
     {
         return Some(spell);
-    }
-
-    // 7. Alternative cost (`use_alternative: true`) - free, reduced, and paid conditional costs
-    // (including `MutateHybrid` / `MayhemHybrid` expanded hybrid mana options).
-    if let Some(prog) = native_prog {
-        let mut alt_plans: Vec<ManaPlan> = Vec::new();
-        if prog.conditional_cost.is_some() || prog.madness.is_some() || prog.miracle.is_some() {
-            alt_plans.push(ManaPlan::free());
-        }
-        if let Some(cc) = &prog.conditional_cost {
-            use spellwake_engine::program::ConditionalCastCost;
-            let alt_costs: Vec<&spellwake_engine::mana::ManaCost> = match cc {
-                ConditionalCastCost::MutateHybrid(costs)
-                | ConditionalCastCost::MayhemHybrid(costs) => costs.iter().collect(),
-                ConditionalCastCost::Mutate(mc)
-                | ConditionalCastCost::Mayhem(mc)
-                | ConditionalCastCost::ControlsCommander(mc)
-                | ConditionalCastCost::Prowl(mc)
-                | ConditionalCastCost::WebSlinging(mc) => vec![mc],
-                _ => Vec::new(),
-            };
-            for mc in alt_costs {
-                let parsed = ParsedManaCost::from_native(mc, &[], 0);
-                if parsed.total() > 0
-                    && let Some(p) = solve_mana_plan(&parsed, snapshot, mana_sources)
-                {
-                    alt_plans.push(p);
-                }
-            }
-        }
-        for plan in &alt_plans {
-            if let Some(spell) = probe_cast_with_resources_simple(
-                scope,
-                object,
-                zone,
-                &cost_text,
-                plan,
-                None,
-                false,
-                None,
-                true,
-                &[],
-                candidate_targets,
-            ) {
-                return Some(spell);
-            }
-        }
     }
 
     // 8. Resource-backed casts: Escape, Jump-start, Retrace, DiscardForSpell, SacrificeForSpell.
@@ -2316,6 +2186,7 @@ fn probe_spell_object(
         for reduced_generic in (0..base_cost.generic).rev() {
             let mut reduced = base_cost.clone();
             reduced.generic = reduced_generic;
+            let mut ignored = false;
             if let Some(plan) = solve_mana_plan(&reduced, snapshot, mana_sources)
                 && let Some(spell) = probe_standard_cast_with_plan(
                     scope,
@@ -2325,12 +2196,27 @@ fn probe_spell_object(
                     &plan,
                     candidate_targets,
                 )
+                .or_else(|| {
+                    probe_multi_target_cast(
+                        scope,
+                        snapshot,
+                        object,
+                        zone,
+                        native_prog,
+                        &cost_text,
+                        &plan,
+                        &[],
+                        candidate_targets,
+                        &mut ignored,
+                    )
+                })
             {
                 return Some(spell);
             }
         }
         if base_cost.total() > 0 {
             let free_plan = ManaPlan::free();
+            let mut ignored = false;
             if let Some(spell) = probe_standard_cast_with_plan(
                 scope,
                 object,
@@ -2338,13 +2224,28 @@ fn probe_spell_object(
                 &cost_text,
                 &free_plan,
                 candidate_targets,
-            ) {
+            )
+            .or_else(|| {
+                probe_multi_target_cast(
+                    scope,
+                    snapshot,
+                    object,
+                    zone,
+                    native_prog,
+                    &cost_text,
+                    &free_plan,
+                    &[],
+                    candidate_targets,
+                    &mut ignored,
+                )
+            }) {
                 return Some(spell);
             }
         }
         if stage1_saw_payment_error {
             for tax in [1u32, 2u32] {
                 let taxed = base_cost.with_extra_generic(tax);
+                let mut ignored = false;
                 if let Some(plan) = solve_mana_plan(&taxed, snapshot, mana_sources)
                     && let Some(spell) = probe_standard_cast_with_plan(
                         scope,
@@ -2354,6 +2255,20 @@ fn probe_spell_object(
                         &plan,
                         candidate_targets,
                     )
+                    .or_else(|| {
+                        probe_multi_target_cast(
+                            scope,
+                            snapshot,
+                            object,
+                            zone,
+                            native_prog,
+                            &cost_text,
+                            &plan,
+                            &[],
+                            candidate_targets,
+                            &mut ignored,
+                        )
+                    })
                 {
                     return Some(spell);
                 }
@@ -2391,7 +2306,9 @@ fn probe_resource_backed_cast(
         && (rules_text.contains("Jump-start") || rules_text.contains("Retrace"))
         && let Some(plan) = solve_mana_plan(base_cost, snapshot, mana_sources)
     {
-        for hand_card in own_hand_handles.iter().take(6) {
+        let mut options = Vec::new();
+        let mut first_spell: Option<CastableSpell> = None;
+        for (idx, hand_card) in own_hand_handles.iter().enumerate() {
             let res = if rules_text.contains("Jump-start") {
                 PlayerCastResource::JumpStart {
                     source: hand_card.clone(),
@@ -2401,21 +2318,34 @@ fn probe_resource_backed_cast(
                     source: hand_card.clone(),
                 }
             };
-            if let Some(spell) = probe_cast_with_resources_simple(
+            if let Some(spell) = probe_cast_with_resources_or_multi(
                 scope,
+                snapshot,
                 object,
                 zone,
+                native_prog,
                 cost_text,
                 &plan,
-                None,
-                false,
-                None,
-                false,
-                &[res],
+                std::slice::from_ref(&res),
                 candidate_targets,
             ) {
-                return Some(spell);
+                let name = object_display_name(snapshot, hand_card);
+                options.push(spell_to_cost_option(
+                    format!("discard-{idx}"),
+                    format!("Discard {name}"),
+                    &spell,
+                    vec![res],
+                ));
+                if first_spell.is_none() {
+                    first_spell = Some(spell);
+                }
             }
+        }
+        if let Some(mut spell) = first_spell {
+            if !options.is_empty() {
+                spell.cost_options = Some(options);
+            }
+            return Some(spell);
         }
     }
 
@@ -2432,56 +2362,97 @@ fn probe_resource_backed_cast(
             .and_then(|rest| rest.split(',').next())
             .map(ParsedManaCost::parse)
             .unwrap_or_else(|| base_cost.clone());
+        let escape_cost_text = escape_cost.format_mana_text();
         if let Some(plan) = solve_mana_plan(&escape_cost, snapshot, mana_sources) {
-            for count in 1..=other_gy.len().min(6) {
+            for count in 1..=other_gy.len().min(8) {
                 let resources: Vec<PlayerCastResource> = other_gy[..count]
                     .iter()
                     .map(|h| PlayerCastResource::Escape { source: h.clone() })
                     .collect();
-                if let Some(spell) = probe_cast_with_resources_simple(
+                if let Some(mut spell) = probe_cast_with_resources_or_multi(
                     scope,
+                    snapshot,
                     object,
                     zone,
-                    cost_text,
+                    native_prog,
+                    &escape_cost_text,
                     &plan,
-                    None,
-                    false,
-                    None,
-                    false,
                     &resources,
                     candidate_targets,
                 ) {
+                    let mut option = spell_to_cost_option(
+                        format!("escape-{count}"),
+                        format!("Escape — exile {count}"),
+                        &spell,
+                        resources,
+                    );
+                    option.candidates.clone_from(&other_gy);
+                    spell.cost_options = Some(vec![option]);
                     return Some(spell);
                 }
             }
         }
     }
 
-    // Mandatory discard cast cost (`discard_cast_cost`).
+    // Delve (CR 702.66: exile cards from own graveyard to pay {1} each toward generic cost).
+    if base_cost.generic > 0 && !own_graveyard_handles.is_empty() && has_delve_ability(object) {
+        let delve_opts = probe_delve_cost_options(
+            scope,
+            snapshot,
+            object,
+            zone,
+            native_prog,
+            base_cost,
+            mana_sources,
+            own_graveyard_handles,
+            candidate_targets,
+        );
+        if let Some(first) = delve_opts.first().cloned() {
+            return Some(spell_from_cost_options(object, zone, &first, delve_opts));
+        }
+    }
+
+    // Mandatory discard cast cost (`discard_cast_cost`, e.g. Thrill of Possibility).
     if native_prog.is_some_and(|p| p.discard_cast_cost)
         && let Some(plan) = solve_mana_plan(base_cost, snapshot, mana_sources)
     {
-        for hand_card in own_hand_handles.iter().take(6) {
+        let mut options = Vec::new();
+        let mut first_spell: Option<CastableSpell> = None;
+        for (idx, hand_card) in own_hand_handles.iter().enumerate() {
             if hand_card == &object.handle {
                 continue;
             }
-            if let Some(spell) = probe_cast_with_resources_simple(
+            let res = PlayerCastResource::DiscardForSpell {
+                source: hand_card.clone(),
+            };
+            if let Some(spell) = probe_cast_with_resources_or_multi(
                 scope,
+                snapshot,
                 object,
                 zone,
+                native_prog,
                 cost_text,
                 &plan,
-                None,
-                false,
-                None,
-                false,
-                &[PlayerCastResource::DiscardForSpell {
-                    source: hand_card.clone(),
-                }],
+                std::slice::from_ref(&res),
                 candidate_targets,
             ) {
-                return Some(spell);
+                let name = object_display_name(snapshot, hand_card);
+                options.push(spell_to_cost_option(
+                    format!("discard-{idx}"),
+                    format!("Discard {name}"),
+                    &spell,
+                    vec![res],
+                ));
+                if first_spell.is_none() {
+                    first_spell = Some(spell);
+                }
             }
+        }
+        if let Some(mut spell) = first_spell {
+            if !options.is_empty() {
+                spell.cost_options = Some(options);
+            }
+            return Some(spell);
         }
     }
 
@@ -2489,28 +2460,961 @@ fn probe_resource_backed_cast(
     if native_prog.is_some_and(|p| p.sacrifice_creature_cast_cost)
         && let Some(plan) = solve_mana_plan(base_cost, snapshot, mana_sources)
     {
-        for perm in own_battlefield_objects.iter().take(8) {
-            if let Some(spell) = probe_cast_with_resources_simple(
+        let mut options = Vec::new();
+        let mut first_spell: Option<CastableSpell> = None;
+        for (idx, perm) in own_battlefield_objects.iter().enumerate() {
+            let res = PlayerCastResource::SacrificeForSpell {
+                source: perm.handle.clone(),
+            };
+            if let Some(spell) = probe_cast_with_resources_or_multi(
                 scope,
+                snapshot,
                 object,
                 zone,
+                native_prog,
                 cost_text,
                 &plan,
-                None,
-                false,
-                None,
-                false,
-                &[PlayerCastResource::SacrificeForSpell {
-                    source: perm.handle.clone(),
-                }],
+                std::slice::from_ref(&res),
                 candidate_targets,
             ) {
+                let name = object_display_name(snapshot, &perm.handle);
+                options.push(spell_to_cost_option(
+                    format!("sac-{idx}"),
+                    format!("Sacrifice {name}"),
+                    &spell,
+                    vec![res],
+                ));
+                if first_spell.is_none() {
+                    first_spell = Some(spell);
+                }
+            }
+        }
+        if let Some(mut spell) = first_spell {
+            if !options.is_empty() {
+                spell.cost_options = Some(options);
+            }
+            return Some(spell);
+        }
+    }
+
+    // Extra cast costs (`prog.extra_cast_costs`), including `Either(Sacrifice, PayMana)`
+    // such as Eaten Alive, or `DiscardCards` / `SacrificePermanent` / `ExileObjects` /
+    // `TapPermanent` / `BouncePermanent`.
+    if !base_cost.has_x
+        && let Some(prog) = native_prog
+        && !prog.extra_cast_costs.is_empty()
+    {
+        let mut object_branches: Vec<(&'static str, Vec<PlayerHandle>)> = Vec::new();
+        let mut extra_mana_branches: Vec<&ManaCost> = Vec::new();
+        collect_extra_cast_branches(
+            &prog.extra_cast_costs,
+            &object.handle,
+            own_hand_handles,
+            own_graveyard_handles,
+            own_battlefield_objects,
+            &mut object_branches,
+            &mut extra_mana_branches,
+        );
+        if !object_branches.is_empty() {
+            let mut options = Vec::new();
+            let mut first_spell: Option<CastableSpell> = None;
+            if let Some(plan) = solve_mana_plan(base_cost, snapshot, mana_sources) {
+                let mut seen_handles = BTreeSet::new();
+                for (branch_idx, (verb, handles)) in object_branches.into_iter().enumerate() {
+                    for (obj_idx, handle) in handles.into_iter().enumerate() {
+                        if !seen_handles.insert((verb, handle.clone())) {
+                            continue;
+                        }
+                        let res = PlayerCastResource::ExtraCost {
+                            source: handle.clone(),
+                        };
+                        if let Some(spell) = probe_cast_with_resources_or_multi(
+                            scope,
+                            snapshot,
+                            object,
+                            zone,
+                            native_prog,
+                            cost_text,
+                            &plan,
+                            std::slice::from_ref(&res),
+                            candidate_targets,
+                        ) {
+                            let name = object_display_name(snapshot, &handle);
+                            options.push(spell_to_cost_option(
+                                format!("extra-{branch_idx}-{obj_idx}"),
+                                format!("{verb} {name}"),
+                                &spell,
+                                vec![res],
+                            ));
+                            if first_spell.is_none() {
+                                first_spell = Some(spell);
+                            }
+                        }
+                    }
+                }
+            }
+            for (mana_idx, extra_mc) in extra_mana_branches.into_iter().enumerate() {
+                let extra_parsed = ParsedManaCost::from_native(extra_mc, &[], 0);
+                let combined_cost = base_cost.with_extra_cost(&extra_parsed);
+                let extra_text = extra_parsed.format_mana_text();
+                let combined_text = combined_cost.format_mana_text();
+                if let Some(full_plan) = solve_mana_plan(&combined_cost, snapshot, mana_sources)
+                    && let Some(base_payment) =
+                        carve_base_payment(base_cost, &full_plan.payment.spend)
+                {
+                    let combined_plan = ManaPlan {
+                        taps: full_plan.taps,
+                        payment: base_payment,
+                        hybrid_choices: full_plan.hybrid_choices,
+                        requires_color_choice: full_plan.requires_color_choice,
+                    };
+                    let mut ignored = false;
+                    if let Some(spell) = probe_standard_cast_with_plan(
+                        scope,
+                        object,
+                        zone,
+                        &combined_text,
+                        &combined_plan,
+                        candidate_targets,
+                    )
+                    .or_else(|| {
+                        probe_multi_target_cast(
+                            scope,
+                            snapshot,
+                            object,
+                            zone,
+                            native_prog,
+                            &combined_text,
+                            &combined_plan,
+                            &[],
+                            candidate_targets,
+                            &mut ignored,
+                        )
+                    }) {
+                        options.push(spell_to_cost_option(
+                            format!("pay-extra-{mana_idx}"),
+                            format!("Pay {extra_text} instead"),
+                            &spell,
+                            Vec::new(),
+                        ));
+                        if first_spell.is_none() {
+                            first_spell = Some(spell);
+                        }
+                    }
+                }
+            }
+            if let Some(mut spell) = first_spell {
+                if !options.is_empty() {
+                    spell.cost_options = Some(options);
+                }
                 return Some(spell);
             }
         }
     }
 
     None
+}
+
+fn has_delve_ability(object: &PlayerObject) -> bool {
+    let rules_text = match &object.identity {
+        PlayerObjectIdentity::Known {
+            characteristics, ..
+        } => characteristics.rules_text.as_str(),
+        PlayerObjectIdentity::Concealed {} => "",
+    };
+    object.public_properties.as_ref().is_some_and(|p| {
+        p.keywords
+            .contains(&crate::player_wire::PlayerKeyword::Delve)
+    }) || rules_text.contains("Delve")
+}
+
+fn object_display_name(snapshot: &PlayerSnapshot, handle: &PlayerHandle) -> String {
+    snapshot
+        .visible_objects
+        .iter()
+        .find(|o| &o.handle == handle)
+        .and_then(|o| match &o.identity {
+            PlayerObjectIdentity::Known {
+                characteristics, ..
+            } => Some(characteristics.name.clone()),
+            PlayerObjectIdentity::Concealed {} => None,
+        })
+        .unwrap_or_else(|| "card".to_owned())
+}
+
+fn spell_to_cost_option(
+    id: String,
+    label: String,
+    spell: &CastableSpell,
+    resources: Vec<PlayerCastResource>,
+) -> crate::player_wire::PlayerCastCostOption {
+    let mut seen_pay = BTreeSet::new();
+    let pay_sources: Vec<PlayerHandle> = spell
+        .pay_sources
+        .iter()
+        .filter(|h| seen_pay.insert((*h).clone()))
+        .cloned()
+        .collect();
+    let (face, adventure, use_alternative, hybrid_choices) = match &spell.sample_action {
+        Some(PlayerAction::CastWithResources {
+            face,
+            adventure,
+            use_alternative,
+            hybrid_choices,
+            ..
+        }) => (*face, *adventure, *use_alternative, hybrid_choices.clone()),
+        _ => (None, false, false, Vec::new()),
+    };
+    crate::player_wire::PlayerCastCostOption {
+        face,
+        adventure,
+        use_alternative,
+        hybrid_choices,
+        candidates: Vec::new(),
+        id,
+        label: label.chars().take(256).collect(),
+        cost: spell.cost_text.clone(),
+        taps: spell.taps.clone(),
+        pay_sources,
+        payment: spell.payment.clone(),
+        resources,
+        targets: if spell.untargeted || spell.slots.is_some() {
+            None
+        } else {
+            Some(spell.legal_targets.clone())
+        },
+        slots: spell.slots.clone(),
+        use_slot_targets: spell.use_slot_targets,
+    }
+}
+
+fn spell_from_cost_options(
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    first: &crate::player_wire::PlayerCastCostOption,
+    options: Vec<crate::player_wire::PlayerCastCostOption>,
+) -> CastableSpell {
+    let slots = first.slots.as_deref().unwrap_or_default();
+    let targets = slots
+        .first()
+        .and_then(|slot| slot.tuples.first())
+        .cloned()
+        .unwrap_or_else(|| {
+            slots
+                .iter()
+                .filter_map(|slot| slot.targets.first().cloned())
+                .collect()
+        });
+    let (fixed_targets, slot_targets) = if first.use_slot_targets {
+        (Vec::new(), targets.into_iter().map(|t| vec![t]).collect())
+    } else {
+        (targets, Vec::new())
+    };
+    CastableSpell {
+        source: object.handle.clone(),
+        zone,
+        untargeted: first.targets.is_none() && first.slots.is_none(),
+        legal_targets: first.targets.clone().unwrap_or_default(),
+        cost_text: first.cost.clone(),
+        pay_sources: first.pay_sources.clone(),
+        taps: first.taps.clone(),
+        payment: first.payment.clone(),
+        modes: None,
+        choose: None,
+        kicker_options: None,
+        x_choices: None,
+        slots: first.slots.clone(),
+        use_slot_targets: first.use_slot_targets,
+        resources: first.resources.clone(),
+        cost_options: Some(options),
+        sample_action: Some(PlayerAction::CastWithResources {
+            adventure: first.adventure,
+            face: first.face,
+            hybrid_choices: first.hybrid_choices.clone(),
+            fixed_targets,
+            permanent_targets: Vec::new(),
+            slot_targets,
+            target_division: Vec::new(),
+            chosen_x: None,
+            modes: Vec::new(),
+            use_alternative: first.use_alternative,
+            additional: Vec::new(),
+            gift_recipient_seat_id: None,
+            sticker_kicker: false,
+            source: object.handle.clone(),
+            target: first.targets.as_ref().and_then(|t| t.first().cloned()),
+            payment: first.payment.clone(),
+            resources: first.resources.clone(),
+        }),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_delve_cost_options(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    native_prog: Option<&Program>,
+    base_cost: &ParsedManaCost,
+    mana_sources: &[ManaSourceInfo],
+    own_graveyard_handles: &[PlayerHandle],
+    candidate_targets: &[PlayerTarget],
+) -> Vec<crate::player_wire::PlayerCastCostOption> {
+    let other_gy: Vec<PlayerHandle> = own_graveyard_handles
+        .iter()
+        .filter(|h| *h != &object.handle)
+        .cloned()
+        .collect();
+    let max_delve = other_gy.len().min(base_cost.generic as usize);
+    let mut out = Vec::new();
+    for count in (1..=max_delve).rev() {
+        let mut reduced = base_cost.clone();
+        reduced.generic -= count as u32;
+        let reduced_text = reduced.format_mana_text();
+        let Some(plan) = solve_mana_plan(&reduced, snapshot, mana_sources) else {
+            continue;
+        };
+        if count == 1 && other_gy.len() == 1 {
+            for (idx, card) in other_gy.iter().enumerate() {
+                let res = vec![PlayerCastResource::Delve {
+                    source: card.clone(),
+                }];
+                if let Some(spell) = probe_cast_with_resources_or_multi(
+                    scope,
+                    snapshot,
+                    object,
+                    zone,
+                    native_prog,
+                    &reduced_text,
+                    &plan,
+                    &res,
+                    candidate_targets,
+                ) {
+                    let name = object_display_name(snapshot, card);
+                    out.push(spell_to_cost_option(
+                        format!("delve-1-{idx}"),
+                        format!("Delve 1 — Exile {name}"),
+                        &spell,
+                        res,
+                    ));
+                }
+            }
+        } else {
+            let chosen = &other_gy[..count];
+            let resources: Vec<PlayerCastResource> = chosen
+                .iter()
+                .map(|h| PlayerCastResource::Delve { source: h.clone() })
+                .collect();
+            if let Some(spell) = probe_cast_with_resources_or_multi(
+                scope,
+                snapshot,
+                object,
+                zone,
+                native_prog,
+                &reduced_text,
+                &plan,
+                &resources,
+                candidate_targets,
+            ) {
+                let mut option = spell_to_cost_option(
+                    format!("delve-{count}"),
+                    format!("Delve — exile {count}"),
+                    &spell,
+                    resources,
+                );
+                option.candidates.clone_from(&other_gy);
+                out.push(option);
+            }
+        }
+    }
+    out
+}
+
+fn collect_extra_cast_branches<'a>(
+    costs: &'a [spellwake_engine::activated::ExtraActivationCost],
+    source_handle: &PlayerHandle,
+    own_hand_handles: &[PlayerHandle],
+    own_graveyard_handles: &[PlayerHandle],
+    own_battlefield_objects: &[&PlayerObject],
+    object_branches: &mut Vec<(&'static str, Vec<PlayerHandle>)>,
+    extra_mana_branches: &mut Vec<&'a ManaCost>,
+) {
+    use spellwake_engine::activated::{CostExileZone, ExtraActivationCost};
+    for extra in costs {
+        match extra {
+            ExtraActivationCost::SacrificePermanent { count, .. }
+                if count.is_none_or(|c| c.get() == 1) =>
+            {
+                let handles: Vec<PlayerHandle> = own_battlefield_objects
+                    .iter()
+                    .map(|o| o.handle.clone())
+                    .collect();
+                if !handles.is_empty() {
+                    object_branches.push(("Sacrifice", handles));
+                }
+            }
+            ExtraActivationCost::DiscardCards {
+                count,
+                whole_hand: false,
+                random: false,
+                ..
+            } if count.is_none_or(|c| c.get() == 1) => {
+                let handles: Vec<PlayerHandle> = own_hand_handles
+                    .iter()
+                    .filter(|h| *h != source_handle)
+                    .cloned()
+                    .collect();
+                if !handles.is_empty() {
+                    object_branches.push(("Discard", handles));
+                }
+            }
+            ExtraActivationCost::ExileObjects { zone, count, .. }
+                if count.is_none_or(|c| c.get() == 1) =>
+            {
+                let handles: Vec<PlayerHandle> = match zone {
+                    CostExileZone::Graveyard => own_graveyard_handles
+                        .iter()
+                        .filter(|h| *h != source_handle)
+                        .cloned()
+                        .collect(),
+                    CostExileZone::Hand => own_hand_handles
+                        .iter()
+                        .filter(|h| *h != source_handle)
+                        .cloned()
+                        .collect(),
+                    CostExileZone::Battlefield => own_battlefield_objects
+                        .iter()
+                        .map(|o| o.handle.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if !handles.is_empty() {
+                    object_branches.push(("Exile", handles));
+                }
+            }
+            ExtraActivationCost::TapPermanent { count, .. }
+                if count.is_none_or(|c| c.get() == 1) =>
+            {
+                let handles: Vec<PlayerHandle> = own_battlefield_objects
+                    .iter()
+                    .filter(|o| !o.tapped)
+                    .map(|o| o.handle.clone())
+                    .collect();
+                if !handles.is_empty() {
+                    object_branches.push(("Tap", handles));
+                }
+            }
+            ExtraActivationCost::BouncePermanent { count, .. }
+                if count.is_none_or(|c| c.get() == 1) =>
+            {
+                let handles: Vec<PlayerHandle> = own_battlefield_objects
+                    .iter()
+                    .map(|o| o.handle.clone())
+                    .collect();
+                if !handles.is_empty() {
+                    object_branches.push(("Return", handles));
+                }
+            }
+            ExtraActivationCost::PayMana(mc) => {
+                extra_mana_branches.push(mc);
+            }
+            ExtraActivationCost::Either(a, b) => {
+                collect_extra_cast_branches(
+                    std::slice::from_ref(a.as_ref()),
+                    source_handle,
+                    own_hand_handles,
+                    own_graveyard_handles,
+                    own_battlefield_objects,
+                    object_branches,
+                    extra_mana_branches,
+                );
+                collect_extra_cast_branches(
+                    std::slice::from_ref(b.as_ref()),
+                    source_handle,
+                    own_hand_handles,
+                    own_graveyard_handles,
+                    own_battlefield_objects,
+                    object_branches,
+                    extra_mana_branches,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_cast_with_resources_or_multi(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    native_prog: Option<&Program>,
+    cost_text: &str,
+    plan: &ManaPlan,
+    resources: &[PlayerCastResource],
+    candidate_targets: &[PlayerTarget],
+) -> Option<CastableSpell> {
+    let mut ignored = false;
+    probe_cast_with_resources_simple(
+        scope,
+        object,
+        zone,
+        cost_text,
+        plan,
+        None,
+        false,
+        None,
+        false,
+        resources,
+        candidate_targets,
+    )
+    .or_else(|| {
+        probe_multi_target_cast(
+            scope,
+            snapshot,
+            object,
+            zone,
+            native_prog,
+            cost_text,
+            plan,
+            resources,
+            candidate_targets,
+            &mut ignored,
+        )
+    })
+}
+
+fn filter_targets_for_single_kind(
+    kind: &spellwake_engine::program::SingleTargetKind,
+    snapshot: &PlayerSnapshot,
+    candidate_targets: &[PlayerTarget],
+) -> Vec<PlayerTarget> {
+    use spellwake_engine::program::SingleTargetKind;
+    let zone_by_handle: HashMap<&str, PlayerZoneKind> = snapshot
+        .zones
+        .iter()
+        .map(|z| (z.handle().as_str(), z.zone_type()))
+        .collect();
+    let object_zone = |handle: &PlayerHandle| -> Option<PlayerZoneKind> {
+        snapshot
+            .visible_objects
+            .iter()
+            .find(|o| &o.handle == handle)
+            .and_then(|o| zone_by_handle.get(o.zone.as_str()).copied())
+    };
+    let filtered: Vec<PlayerTarget> = candidate_targets
+        .iter()
+        .filter(|t| match kind {
+            SingleTargetKind::Player { opponents_only } => match t {
+                PlayerTarget::Seat { seat_id } => {
+                    !*opponents_only || *seat_id != snapshot.viewer_seat_id
+                }
+                _ => false,
+            },
+            SingleTargetKind::PlayerFiltered(_) => matches!(t, PlayerTarget::Seat { .. }),
+            SingleTargetKind::Spell { .. } | SingleTargetKind::StackEntry(_) => {
+                matches!(t, PlayerTarget::Stack { .. })
+            }
+            SingleTargetKind::Object { zone, .. } => match t {
+                PlayerTarget::Object { handle } => {
+                    let obj_z = object_zone(handle);
+                    match zone {
+                        spellwake_engine::program::TargetZone::Battlefield => {
+                            obj_z == Some(PlayerZoneKind::Battlefield)
+                        }
+                        spellwake_engine::program::TargetZone::OwnGraveyard
+                        | spellwake_engine::program::TargetZone::AnyGraveyard { .. } => {
+                            obj_z == Some(PlayerZoneKind::Graveyard)
+                        }
+                        spellwake_engine::program::TargetZone::Exile { .. } => {
+                            obj_z == Some(PlayerZoneKind::Exile)
+                        }
+                        _ => true,
+                    }
+                }
+                _ => false,
+            },
+            SingleTargetKind::AnyTarget(_) | SingleTargetKind::PermanentOrPlayer { .. } => {
+                matches!(t, PlayerTarget::Seat { .. } | PlayerTarget::Object { .. })
+            }
+            SingleTargetKind::SpellOrPermanent { .. } => {
+                matches!(t, PlayerTarget::Stack { .. } | PlayerTarget::Object { .. })
+            }
+        })
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        candidate_targets.iter().take(24).cloned().collect()
+    } else {
+        filtered.into_iter().take(24).collect()
+    }
+}
+
+fn describe_verified_slot_targets(
+    snapshot: &PlayerSnapshot,
+    targets: &[PlayerTarget],
+    slot_index: usize,
+) -> String {
+    if targets.is_empty() {
+        return format!("Choose target {}", slot_index + 1);
+    }
+    if targets
+        .iter()
+        .all(|t| matches!(t, PlayerTarget::Seat { .. }))
+    {
+        if targets.iter().all(
+            |t| matches!(t, PlayerTarget::Seat { seat_id } if *seat_id != snapshot.viewer_seat_id),
+        ) {
+            return "Choose an opponent".to_owned();
+        }
+        return "Choose a player".to_owned();
+    }
+    if targets
+        .iter()
+        .all(|t| matches!(t, PlayerTarget::Stack { .. }))
+    {
+        return "Choose a spell".to_owned();
+    }
+    if targets
+        .iter()
+        .all(|t| matches!(t, PlayerTarget::Object { .. }))
+    {
+        let mut all_creatures = true;
+        let mut all_creatures_or_pw = true;
+        let mut all_yours = true;
+        let mut all_opponents = true;
+        for t in targets {
+            if let PlayerTarget::Object { handle } = t
+                && let Some(obj) = snapshot
+                    .visible_objects
+                    .iter()
+                    .find(|o| &o.handle == handle)
+            {
+                let is_creature = obj
+                    .public_properties
+                    .as_ref()
+                    .is_some_and(|p| p.card_types.contains(&PlayerCardType::Creature));
+                let is_pw = obj
+                    .public_properties
+                    .as_ref()
+                    .is_some_and(|p| p.card_types.contains(&PlayerCardType::Planeswalker));
+                all_creatures &= is_creature;
+                all_creatures_or_pw &= is_creature || is_pw;
+                all_yours &= obj.controller_seat_id == Some(snapshot.viewer_seat_id);
+                all_opponents &= obj.controller_seat_id.is_some()
+                    && obj.controller_seat_id != Some(snapshot.viewer_seat_id);
+            } else {
+                all_creatures = false;
+                all_creatures_or_pw = false;
+                all_yours = false;
+                all_opponents = false;
+            }
+        }
+        if all_creatures && all_yours {
+            return "Choose a creature you control".to_owned();
+        }
+        if all_creatures && all_opponents {
+            return "Choose a creature an opponent controls".to_owned();
+        }
+        if all_creatures {
+            return "Choose a creature".to_owned();
+        }
+        if all_creatures_or_pw && all_opponents {
+            return "Choose a creature or planeswalker an opponent controls".to_owned();
+        }
+        if all_yours {
+            return "Choose a permanent you control".to_owned();
+        }
+        if all_opponents {
+            return "Choose a permanent an opponent controls".to_owned();
+        }
+        return "Choose a permanent".to_owned();
+    }
+    "Choose a target".to_owned()
+}
+
+/// Probe multi-target spells (`BodyTarget::MultiTarget` using `slot_targets`, or
+/// multiple `Instruction::FixedTargetClause` instructions using `fixed_targets`).
+#[allow(clippy::too_many_arguments)]
+fn probe_multi_target_cast(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    native_prog: Option<&Program>,
+    cost_text: &str,
+    plan: &ManaPlan,
+    resources: &[PlayerCastResource],
+    candidate_targets: &[PlayerTarget],
+    saw_payment_error: &mut bool,
+) -> Option<CastableSpell> {
+    use spellwake_engine::program::{BodyTarget, Instruction, ProgramKind};
+    let prog = native_prog?;
+    let ProgramKind::Spell(def) = &prog.kind else {
+        return None;
+    };
+    let (use_slot_targets, per_slot_candidates): (bool, Vec<Vec<PlayerTarget>>) = match &def
+        .body
+        .target
+    {
+        BodyTarget::MultiTarget(multi_spec)
+            if multi_spec.slots.len() >= 2
+                && multi_spec.slots.len() <= 8
+                && multi_spec.division_slot.is_none() =>
+        {
+            let per_slot = multi_spec
+                .slots
+                .iter()
+                .map(|slot| filter_targets_for_single_kind(&slot.kind, snapshot, candidate_targets))
+                .collect();
+            (true, per_slot)
+        }
+        _ => {
+            let fixed_clauses: Vec<&spellwake_engine::program::ExecutableBody> = def
+                .body
+                .instructions
+                .iter()
+                .filter_map(|op| match op {
+                    Instruction::FixedTargetClause(body) => Some(body.as_ref()),
+                    _ => None,
+                })
+                .collect();
+            if fixed_clauses.len() < 2 || fixed_clauses.len() > 8 {
+                return None;
+            }
+            let per_slot = fixed_clauses
+                .iter()
+                .map(|clause| match &clause.target {
+                    BodyTarget::Player { opponents_only } => candidate_targets
+                        .iter()
+                        .filter(|t| {
+                            matches!(
+                                t,
+                                PlayerTarget::Seat { seat_id }
+                                    if !*opponents_only || *seat_id != snapshot.viewer_seat_id
+                            )
+                        })
+                        .take(24)
+                        .cloned()
+                        .collect(),
+                    BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => candidate_targets
+                        .iter()
+                        .filter(|t| matches!(t, PlayerTarget::Stack { .. }))
+                        .take(24)
+                        .cloned()
+                        .collect(),
+                    _ => candidate_targets.iter().take(24).cloned().collect(),
+                })
+                .collect();
+            (false, per_slot)
+        }
+    };
+
+    probe_target_groups(
+        scope,
+        snapshot,
+        object,
+        zone,
+        cost_text,
+        plan,
+        resources,
+        candidate_targets,
+        saw_payment_error,
+        use_slot_targets,
+        per_slot_candidates,
+        None,
+        false,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_target_groups(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    zone: PlayerZoneKind,
+    cost_text: &str,
+    plan: &ManaPlan,
+    resources: &[PlayerCastResource],
+    _candidate_targets: &[PlayerTarget],
+    saw_payment_error: &mut bool,
+    use_slot_targets: bool,
+    per_slot_candidates: Vec<Vec<PlayerTarget>>,
+    face: Option<PlayerCastFace>,
+    adventure: bool,
+    use_alternative: bool,
+) -> Option<CastableSpell> {
+    if per_slot_candidates.iter().any(|cands| cands.is_empty()) {
+        return None;
+    }
+
+    let payment_opt = if plan.payment.spend.is_empty() && !plan.payment.use_granted_flashback {
+        None
+    } else {
+        Some(plan.payment.clone())
+    };
+    let make_action = |chosen: &[PlayerTarget]| -> PlayerAction {
+        PlayerAction::CastWithResources {
+            adventure,
+            face,
+            hybrid_choices: plan.hybrid_choices.clone(),
+            fixed_targets: if use_slot_targets {
+                Vec::new()
+            } else {
+                chosen.to_vec()
+            },
+            permanent_targets: Vec::new(),
+            slot_targets: if use_slot_targets {
+                chosen.iter().map(|t| vec![t.clone()]).collect()
+            } else {
+                Vec::new()
+            },
+            target_division: Vec::new(),
+            chosen_x: None,
+            modes: Vec::new(),
+            use_alternative,
+            additional: Vec::new(),
+            gift_recipient_seat_id: None,
+            sticker_kicker: false,
+            source: object.handle.clone(),
+            target: None,
+            payment: payment_opt.clone(),
+            resources: resources.to_vec(),
+        }
+    };
+
+    // Step 1: Find one verified witness tuple across all slots.
+    let mut combos: Vec<Vec<PlayerTarget>> = Vec::new();
+    if per_slot_candidates.len() == 2 {
+        for a in per_slot_candidates[0].iter().take(12) {
+            for b in per_slot_candidates[1].iter().take(12) {
+                combos.push(vec![a.clone(), b.clone()]);
+                if combos.len() >= 144 {
+                    break;
+                }
+            }
+            if combos.len() >= 144 {
+                break;
+            }
+        }
+    } else {
+        // Bounded Cartesian search for 3..=8 slots.
+        fn build_combos(
+            slots: &[Vec<PlayerTarget>],
+            idx: usize,
+            cur: &mut Vec<PlayerTarget>,
+            out: &mut Vec<Vec<PlayerTarget>>,
+        ) {
+            if out.len() >= 64 {
+                return;
+            }
+            if idx == slots.len() {
+                out.push(cur.clone());
+                return;
+            }
+            for t in slots[idx].iter().take(4) {
+                cur.push(t.clone());
+                build_combos(slots, idx + 1, cur, out);
+                cur.pop();
+                if out.len() >= 64 {
+                    return;
+                }
+            }
+        }
+        let mut cur = Vec::with_capacity(per_slot_candidates.len());
+        build_combos(&per_slot_candidates, 0, &mut cur, &mut combos);
+    }
+
+    let combo_actions: Vec<PlayerAction> = combos.iter().map(|c| make_action(c)).collect();
+    let accepted = probe_cast_targets_observing(scope, plan, &combo_actions, saw_payment_error);
+    let first_idx = *accepted.first()?;
+    let witness = combos[first_idx].clone();
+    let sample_action = Some(combo_actions[first_idx].clone());
+
+    // Collect an alternate witness value per slot (from other accepted tuples) so
+    // distinct-target spells can verify every candidate in both slots.
+    let mut alt_witness: Vec<Option<PlayerTarget>> = vec![None; per_slot_candidates.len()];
+    for &idx in &accepted {
+        for (s, target) in combos[idx].iter().enumerate() {
+            if alt_witness[s].is_none() && target != &witness[s] {
+                alt_witness[s] = Some(target.clone());
+            }
+        }
+    }
+
+    // Step 2: For each slot, probe all candidate targets to collect its complete legal set.
+    let mut slot_offers = Vec::with_capacity(per_slot_candidates.len());
+    let mut tuples = accepted
+        .iter()
+        .map(|&idx| combos[idx].clone())
+        .collect::<Vec<_>>();
+    for (slot_idx, slot_cands) in per_slot_candidates.iter().enumerate() {
+        let mut test_actions = Vec::with_capacity(slot_cands.len());
+        let mut test_tuples = Vec::with_capacity(slot_cands.len());
+        for cand in slot_cands {
+            let mut tuple = witness.clone();
+            tuple[slot_idx] = cand.clone();
+            // If substituting `cand` collides with another slot's witness, swap that
+            // other slot to an alternate witness value when available.
+            for other in 0..tuple.len() {
+                if other != slot_idx
+                    && tuple[other] == *cand
+                    && let Some(alt) = &alt_witness[other]
+                    && alt != cand
+                {
+                    tuple[other] = alt.clone();
+                }
+            }
+            test_actions.push(make_action(&tuple));
+            test_tuples.push(tuple);
+        }
+        let ok = probe_cast_targets(scope, plan, &test_actions);
+        for idx in ok {
+            if !tuples.contains(&test_tuples[idx])
+                && tuples.len() < crate::player_wire::MAX_PLAYER_ITEMS
+            {
+                tuples.push(test_tuples[idx].clone());
+            }
+        }
+    }
+    for slot_idx in 0..per_slot_candidates.len() {
+        let mut verified = vec![witness[slot_idx].clone()];
+        for tuple in &tuples {
+            if !verified.contains(&tuple[slot_idx]) {
+                verified.push(tuple[slot_idx].clone());
+            }
+        }
+        let ask = describe_verified_slot_targets(snapshot, &verified, slot_idx);
+        slot_offers.push(crate::player_wire::PlayerCastSlotOffer {
+            ask,
+            targets: verified,
+            tuples: Vec::new(),
+        });
+    }
+
+    slot_offers.first_mut()?.tuples = tuples;
+    Some(CastableSpell {
+        source: object.handle.clone(),
+        zone,
+        untargeted: false,
+        legal_targets: Vec::new(),
+        cost_text: cost_text.to_owned(),
+        pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
+        payment: payment_opt,
+        modes: None,
+        choose: None,
+        kicker_options: None,
+        x_choices: None,
+        slots: Some(slot_offers),
+        use_slot_targets,
+        cost_options: None,
+        resources: resources.to_vec(),
+        sample_action,
+    })
 }
 
 fn program_mana_cost(prog: &Program) -> ParsedManaCost {
@@ -2597,6 +3501,10 @@ fn probe_standard_cast_with_plan_observing(
         choose: None,
         kicker_options: None,
         x_choices: None,
+        slots: None,
+        use_slot_targets: false,
+        cost_options: None,
+        resources: Vec::new(),
         sample_action,
     })
 }
@@ -2685,6 +3593,7 @@ fn probe_kicker_options(
                 format!("Kicked ×{times}")
             };
             out.push(crate::player_wire::PlayerCastKickerOffer {
+                hybrid_choices: plan.hybrid_choices.clone(),
                 index,
                 times,
                 label,
@@ -2850,6 +3759,10 @@ fn probe_cast_with_resources_observing(
         choose: None,
         kicker_options: None,
         x_choices: None,
+        slots: None,
+        use_slot_targets: false,
+        cost_options: None,
+        resources: resources.to_vec(),
         sample_action,
     })
 }
@@ -3009,6 +3922,10 @@ fn probe_modal_spell(
         choose: None,
         kicker_options: None,
         x_choices: None,
+        slots: None,
+        use_slot_targets: false,
+        cost_options: None,
+        resources: Vec::new(),
         sample_action: Some(candidates[first].clone()),
     })
 }
@@ -3072,6 +3989,7 @@ fn probe_activated_ability(
     own_graveyard_handles: &[PlayerHandle],
     activatable_abilities: &mut Vec<(PlayerHandle, PlayerHandle)>,
     activation_offers: &mut Vec<(PlayerHandle, crate::player_wire::PlayerCastOffer)>,
+    action_offers: &mut Vec<crate::player_wire::PlayerActionOffer>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
     // Resolve native `ActivatedAbility` when available to obtain exact mana cost and flags.
@@ -3122,21 +4040,46 @@ fn probe_activated_ability(
         Some(plan.payment.clone())
     };
 
+    let activation = |x_choices: Vec<crate::player_wire::PlayerCastXOffer>| {
+        (
+            ability.handle.clone(),
+            crate::player_wire::PlayerCastOffer {
+                hybrid_choices: Vec::new(),
+                source: object.handle.clone(),
+                targets: None,
+                slots: None,
+                use_slot_targets: false,
+                modes: None,
+                choose: None,
+                kicker_options: None,
+                x_choices: (!x_choices.is_empty()).then_some(x_choices),
+                cost_options: None,
+                resources: Vec::new(),
+                cost: String::new(),
+                pay_sources: plan.pay_source_handles(),
+                taps: plan.taps.clone(),
+                payment: payment_opt.clone(),
+            },
+        )
+    };
+    let x_syms = native_ability
+        .and_then(|ab| {
+            ab.source_cost.generic_x_symbols().or_else(|| {
+                native_char.and_then(|c| {
+                    c.printed_text
+                        .activation_tables
+                        .x_mana_symbols
+                        .get(&ab.id)
+                        .copied()
+                })
+            })
+        })
+        .unwrap_or_else(|| u8::try_from(ability.label.matches("{X}").count()).unwrap_or(u8::MAX));
     match ability.kind {
         PlayerAbilityKind::Cycling => {
-            let x_syms = native_ability
-                .and_then(|ab| {
-                    native_char.and_then(|c| {
-                        c.printed_text
-                            .activation_tables
-                            .x_mana_symbols
-                            .get(&ab.id)
-                            .copied()
-                    })
-                })
-                .unwrap_or(0);
             if x_syms > 0 {
-                for x in [1u32, 0u32] {
+                let mut choices = Vec::new();
+                for x in 0u32..=24 {
                     let Some(x_rc) = RulesCount::try_from(x.to_string()).ok() else {
                         continue;
                     };
@@ -3158,13 +4101,26 @@ fn probe_activated_ability(
                         source: object.handle.clone(),
                         ability: ability.handle.clone(),
                         chosen_x: Some(x_rc),
-                        payment: x_pay,
+                        payment: x_pay.clone(),
                     }];
                     if !probe_candidates_with_plan(scope, &x_plan, &candidates).is_empty() {
-                        activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
-                        special_actions.push(candidates[0].clone());
-                        return;
+                        if choices.is_empty() {
+                            special_actions.push(candidates[0].clone());
+                        }
+                        choices.push(crate::player_wire::PlayerCastXOffer {
+                            x,
+                            hybrid_choices: Vec::new(),
+                            cost: x_cost.format_mana_text(),
+                            taps: x_plan.taps.clone(),
+                            pay_sources: x_plan.pay_source_handles(),
+                            payment: x_pay,
+                            targets: None,
+                        });
                     }
+                }
+                if !choices.is_empty() {
+                    activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+                    activation_offers.push(activation(choices));
                 }
                 return;
             }
@@ -3172,10 +4128,11 @@ fn probe_activated_ability(
                 source: object.handle.clone(),
                 ability: ability.handle.clone(),
                 chosen_x: None,
-                payment: payment_opt,
+                payment: payment_opt.clone(),
             }];
             if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
                 activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+                activation_offers.push(activation(Vec::new()));
                 special_actions.push(candidates[0].clone());
             }
             return;
@@ -3184,10 +4141,11 @@ fn probe_activated_ability(
             let candidates = [PlayerAction::Transmute {
                 source: object.handle.clone(),
                 ability: ability.handle.clone(),
-                payment: payment_opt,
+                payment: payment_opt.clone(),
             }];
             if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
                 activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+                activation_offers.push(activation(Vec::new()));
                 special_actions.push(candidates[0].clone());
             }
             return;
@@ -3205,6 +4163,7 @@ fn probe_activated_ability(
             let accepted = probe_candidates_with_plan(scope, &plan, &candidates);
             if let Some(&idx) = accepted.first() {
                 activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+                activation_offers.push(activation(Vec::new()));
                 special_actions.push(candidates[idx].clone());
             }
             return;
@@ -3284,12 +4243,17 @@ fn probe_activated_ability(
             activation_offers.push((
                 ability.handle.clone(),
                 crate::player_wire::PlayerCastOffer {
+                    hybrid_choices: plan.hybrid_choices.clone(),
                     source: object.handle.clone(),
                     targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                    slots: None,
+                    use_slot_targets: false,
                     modes: None,
                     choose: None,
                     kicker_options: None,
                     x_choices: None,
+                    cost_options: None,
+                    resources: Vec::new(),
                     cost: String::new(),
                     pay_sources: plan.pay_source_handles(),
                     taps: plan.taps,
@@ -3327,12 +4291,17 @@ fn probe_activated_ability(
         activation_offers.push((
             ability.handle.clone(),
             crate::player_wire::PlayerCastOffer {
+                hybrid_choices: plan.hybrid_choices.clone(),
                 source: object.handle.clone(),
                 targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                slots: None,
+                use_slot_targets: false,
                 modes: None,
                 choose: None,
                 kicker_options: None,
                 x_choices: None,
+                cost_options: None,
+                resources: Vec::new(),
                 cost: String::new(),
                 pay_sources: plan.pay_source_handles(),
                 taps: plan.taps,
@@ -3354,11 +4323,11 @@ fn probe_activated_ability(
             })
         })
         || ability.label.contains("−X:")
-        || ability.label.contains("{X}");
+        || x_syms > 0;
     if uses_x {
-        for x in [1u32, 0u32] {
-            let x_cost =
-                ability_cost.with_extra_generic(if ability.label.contains("{X}") { x } else { 0 });
+        let mut choices = Vec::new();
+        for x in 0u32..=24 {
+            let x_cost = ability_cost.with_extra_generic(x * u32::from(x_syms));
             let Some(x_plan) = solve_mana_plan(&x_cost, snapshot, mana_sources) else {
                 continue;
             };
@@ -3387,34 +4356,102 @@ fn probe_activated_ability(
             }
             let accepted = probe_candidates_with_plan(scope, &x_plan, &x_cands);
             if let Some(&idx) = accepted.first() {
-                activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
-                special_actions.push(x_cands[idx].clone());
-                return;
+                if choices.is_empty() {
+                    special_actions.push(x_cands[idx].clone());
+                }
+                choices.push(crate::player_wire::PlayerCastXOffer {
+                    x,
+                    hybrid_choices: Vec::new(),
+                    cost: x_cost.format_mana_text(),
+                    taps: x_plan.taps.clone(),
+                    pay_sources: x_plan.pay_source_handles(),
+                    payment: x_pay,
+                    targets: (idx != 0).then(|| {
+                        accepted
+                            .iter()
+                            .filter_map(|i| i.checked_sub(1).map(|j| candidate_targets[j].clone()))
+                            .collect()
+                    }),
+                });
             }
+        }
+        if !choices.is_empty() {
+            activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+            activation_offers.push(activation(choices));
+            return;
         }
     }
 
     // Cost-object abilities (sacrifice/exile/discard/tap cost objects).
     if native_extra_costs.iter().any(|c| c.uses_selected_objects()) {
-        let mut cost_objs: Vec<PlayerHandle> = own_battlefield_objects
-            .iter()
-            .filter(|o| o.handle != object.handle)
-            .map(|o| o.handle.clone())
-            .collect();
+        use spellwake_engine::activated::{CostExileZone, ExtraActivationCost};
+        let wants_hand = native_extra_costs.iter().any(|c| {
+            matches!(
+                c,
+                ExtraActivationCost::DiscardCards { .. }
+                    | ExtraActivationCost::RevealHand { .. }
+                    | ExtraActivationCost::ExileObjects {
+                        zone: CostExileZone::Hand,
+                        ..
+                    }
+            )
+        });
+        let wants_gy = native_extra_costs.iter().any(|c| {
+            matches!(
+                c,
+                ExtraActivationCost::ExileObjects {
+                    zone: CostExileZone::Graveyard | CostExileZone::BattlefieldOrGraveyard,
+                    ..
+                } | ExtraActivationCost::CollectEvidence(_)
+                    | ExtraActivationCost::Forage
+            )
+        });
+        let mut cost_objs: Vec<PlayerHandle> = Vec::new();
+        if wants_hand {
+            cost_objs.extend(
+                own_hand_handles
+                    .iter()
+                    .filter(|h| *h != &object.handle)
+                    .take(8)
+                    .cloned(),
+            );
+        }
+        if wants_gy {
+            cost_objs.extend(
+                own_graveyard_handles
+                    .iter()
+                    .filter(|h| *h != &object.handle)
+                    .take(8)
+                    .cloned(),
+            );
+        }
         cost_objs.extend(
-            own_hand_handles
+            own_battlefield_objects
                 .iter()
-                .filter(|h| *h != &object.handle)
-                .cloned(),
+                .filter(|o| o.handle != object.handle)
+                .map(|o| o.handle.clone())
+                .take(8),
         );
-        cost_objs.extend(
-            own_graveyard_handles
-                .iter()
-                .filter(|h| *h != &object.handle)
-                .cloned(),
-        );
+        if !wants_hand {
+            cost_objs.extend(
+                own_hand_handles
+                    .iter()
+                    .filter(|h| *h != &object.handle)
+                    .take(4)
+                    .cloned(),
+            );
+        }
+        if !wants_gy {
+            cost_objs.extend(
+                own_graveyard_handles
+                    .iter()
+                    .filter(|h| *h != &object.handle)
+                    .take(4)
+                    .cloned(),
+            );
+        }
         let mut co_cands = Vec::new();
-        for co in cost_objs.iter().take(12) {
+        for co in cost_objs.iter().take(16) {
             co_cands.push(PlayerAction::ActivateWithCostObjects {
                 source: object.handle.clone(),
                 ability: ability.handle.clone(),
@@ -3422,7 +4459,7 @@ fn probe_activated_ability(
                 objects: vec![co.clone()],
                 payment: payment_opt.clone(),
             });
-            for target in candidate_targets.iter().take(6) {
+            for target in candidate_targets {
                 co_cands.push(PlayerAction::ActivateWithCostObjects {
                     source: object.handle.clone(),
                     ability: ability.handle.clone(),
@@ -3448,12 +4485,17 @@ fn probe_activated_ability(
             activation_offers.push((
                 ability.handle.clone(),
                 crate::player_wire::PlayerCastOffer {
+                    hybrid_choices: plan.hybrid_choices.clone(),
                     source: object.handle.clone(),
                     targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                    slots: None,
+                    use_slot_targets: false,
                     modes: None,
                     choose: None,
                     kicker_options: None,
                     x_choices: None,
+                    cost_options: None,
+                    resources: Vec::new(),
                     cost: String::new(),
                     pay_sources: plan.pay_source_handles(),
                     taps: plan.taps,
@@ -3467,7 +4509,13 @@ fn probe_activated_ability(
     }
 
     // Modal activated abilities.
-    if ability.label.contains("Choose ") || ability.label.contains("• ") {
+    if ability.label.contains("Choose ")
+        || ability.label.contains("• ")
+        || ability
+            .oracle_text
+            .as_deref()
+            .is_some_and(|text| text.contains("Choose "))
+    {
         let mut m_cands = Vec::new();
         for mode_idx in 0u8..4 {
             m_cands.push(PlayerAction::ActivateModalAbility {
@@ -3480,7 +4528,7 @@ fn probe_activated_ability(
                 }],
                 payment: payment_opt.clone(),
             });
-            for target in candidate_targets.iter().take(6) {
+            for target in candidate_targets {
                 m_cands.push(PlayerAction::ActivateModalAbility {
                     source: object.handle.clone(),
                     ability: ability.handle.clone(),
@@ -3494,9 +4542,16 @@ fn probe_activated_ability(
             }
         }
         let accepted = probe_candidates_with_plan(scope, &plan, &m_cands);
-        if let Some(&idx) = accepted.first() {
+        if !accepted.is_empty() {
             activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
-            special_actions.push(m_cands[idx].clone());
+            for idx in accepted {
+                let action = m_cands[idx].clone();
+                action_offers.push(crate::player_wire::PlayerActionOffer {
+                    action: action.clone(),
+                    taps: plan.taps.clone(),
+                });
+                special_actions.push(action);
+            }
         }
     }
 }
@@ -3514,6 +4569,7 @@ fn probe_hand_special_actions(
     native_prog: Option<&Program>,
     own_battlefield_creatures: &[PlayerHandle],
     mana_sources: &[ManaSourceInfo],
+    action_offers: &mut Vec<crate::player_wire::PlayerActionOffer>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
     // Foretell ({2} generic)
@@ -3615,6 +4671,10 @@ fn probe_hand_special_actions(
                 .collect();
             if !candidates.is_empty() {
                 for valid_idx in probe_candidates_with_plan(scope, &plan, &candidates) {
+                    action_offers.push(crate::player_wire::PlayerActionOffer {
+                        action: candidates[valid_idx].clone(),
+                        taps: plan.taps.clone(),
+                    });
                     special_actions.push(candidates[valid_idx].clone());
                 }
             }
@@ -3628,6 +4688,7 @@ fn probe_companion_special_actions(
     object: &PlayerObject,
     native_prog: Option<&Program>,
     mana_sources: &[ManaSourceInfo],
+    action_offers: &mut Vec<crate::player_wire::PlayerActionOffer>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
     let has_companion = native_prog.is_some_and(|p| {
@@ -3648,6 +4709,10 @@ fn probe_companion_special_actions(
         card: object.handle.clone(),
     };
     if propose_single(scope, &reveal).is_ok() {
+        action_offers.push(crate::player_wire::PlayerActionOffer {
+            action: reveal.clone(),
+            taps: Vec::new(),
+        });
         special_actions.push(reveal);
     }
     let cost = ParsedManaCost::from_native(&ManaCost::generic(3.into()), &[], 0);
@@ -3662,6 +4727,10 @@ fn probe_companion_special_actions(
             payment: pay,
         }];
         if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+            action_offers.push(crate::player_wire::PlayerActionOffer {
+                action: candidates[0].clone(),
+                taps: plan.taps.clone(),
+            });
             special_actions.push(candidates[0].clone());
         }
     }
@@ -3673,6 +4742,7 @@ fn probe_pay_to_ignore_static(
     object: &PlayerObject,
     native_char: Option<&ObjectCharacteristics>,
     mana_sources: &[ManaSourceInfo],
+    action_offers: &mut Vec<crate::player_wire::PlayerActionOffer>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
     let Some(ch) = native_char else {
@@ -3715,6 +4785,10 @@ fn probe_pay_to_ignore_static(
                         payment: pay,
                     }];
                     if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+                        action_offers.push(crate::player_wire::PlayerActionOffer {
+                            action: candidates[0].clone(),
+                            taps: plan.taps.clone(),
+                        });
                         special_actions.push(candidates[0].clone());
                     }
                 }
@@ -3727,6 +4801,10 @@ fn probe_pay_to_ignore_static(
                     payment: None,
                 };
                 if propose_single(scope, &cand).is_ok() {
+                    action_offers.push(crate::player_wire::PlayerActionOffer {
+                        action: cand.clone(),
+                        taps: Vec::new(),
+                    });
                     special_actions.push(cand);
                 }
             }

@@ -15,9 +15,11 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import {
-  CompactSpellStack,
   resolveFramePalette,
   type CardFrameAccent,
+} from "@spellwake/card-renderer";
+import {
+  CompactSpellStack,
   type StackEntry,
 } from "@spellwake/ui";
 import {

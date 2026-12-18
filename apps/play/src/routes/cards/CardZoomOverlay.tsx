@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { RefreshCw, RotateCcw, RotateCw } from "@spellwake/ui/icons";
 import {
+  inspectionLayout,
   zoomRotationStep,
   resolveBackFaceUrl,
   splitFaceNames,
@@ -43,6 +44,7 @@ export type CardZoomCard = {
   /** Back face URL for double-faced cards (Transform, MDFC, Battle, Reversible). */
   backUrl?: string | null | undefined;
   name: string;
+  rulesText?: string | null | undefined;
   /** Optional explicit back face display name; derived from `"Front // Back"` when omitted. */
   backName?: string | null | undefined;
   finish?: string | null | undefined;
@@ -401,7 +403,14 @@ export function StageZoomOverlay({
  * other orientation-changing DFCs while flipping.
  */
 export function CardZoomOverlay({
-  card,
+  card: input,
+  fallback,
+  sourceRect,
+  panel,
+  hasDetails = false,
+  hasActions = false,
+  closing = false,
+  onArrive,
   origin,
   sourceRotation = 0,
   onClose,
@@ -413,9 +422,21 @@ export function CardZoomOverlay({
   portalTarget,
 }: {
   card: CardZoomCard | null;
+  fallback?: ReactNode;
+  sourceRect?: DOMRect | null | undefined;
+  closing?: boolean;
+  onArrive?: () => void;
+  hasDetails?: boolean;
+  hasActions?: boolean;
+  panel?: (state: {
+    width: number;
+    top: number;
+    stacked: boolean;
+    tools: ReactNode;
+  }) => ReactNode;
   origin: CardZoomOrigin | null;
   /** Rotation (deg) of the source slot before zooming so FLIP smoothly turns into place. */
-  sourceRotation?: 0 | 90 | 180 | 270;
+  sourceRotation?: number;
   onClose: () => void;
   onExitComplete?: () => void;
   /** Optional Left/Right arrow navigation while zoomed (used by PackOpening). */
@@ -427,6 +448,10 @@ export function CardZoomOverlay({
   portal?: boolean;
   portalTarget?: Element | null | undefined;
 }): ReactElement | null {
+  const card = input && {
+    ...input,
+    layout: inspectionLayout(input.layout, input.rulesText, input.name),
+  };
   const cardIdentity = card ? `${card.url ?? ""}|${card.backUrl ?? ""}|${card.name}` : null;
   const [zoomState, setZoomState] = useState<{
     identity: string | null;
@@ -438,6 +463,9 @@ export function CardZoomOverlay({
     manualRotation: card?.rotation,
   });
   const stateMatches = zoomState.identity === cardIdentity;
+  if (!stateMatches) {
+    setZoomState({ identity: cardIdentity, flipped: Boolean(card?.flipped), manualRotation: card?.rotation });
+  }
   const zoomFlipped = stateMatches ? zoomState.flipped : Boolean(card?.flipped);
   const manualRotation = stateMatches ? zoomState.manualRotation : card?.rotation;
 
@@ -498,7 +526,7 @@ export function CardZoomOverlay({
   };
 
   useEffect(() => {
-    if (!card || !hasControls) return;
+    if (!card || closing || !hasControls) return;
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isEditableEventTarget(event.target)) return;
@@ -506,11 +534,11 @@ export function CardZoomOverlay({
       if (key === "f" && hasBackFace) {
         event.preventDefault();
         event.stopPropagation();
-        toggleFlip();
+        if (!event.repeat) toggleFlip();
       } else if (key === "r" && rotationStep !== null) {
         event.preventDefault();
         event.stopPropagation();
-        toggleRotate();
+        if (!event.repeat) toggleRotate();
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
@@ -520,33 +548,57 @@ export function CardZoomOverlay({
   });
 
   const isSideways = effectiveRotation === 90 || effectiveRotation === 270;
-  const clearance = hasControls ? 156 : 100;
-  let effectiveOrigin = origin;
-  if (card && typeof window !== "undefined") {
-    const targetWidth = isSideways
-      ? maxRotatedStageWidth(0.717, 480, clearance)
-      : maxPortraitStageWidth(0.717, 440, clearance);
-    if (origin) {
-      const sourceWidth = origin.width * origin.scale;
-      effectiveOrigin = {
-        ...origin,
-        width: targetWidth,
-        scale: sourceWidth / Math.max(1, targetWidth),
-      };
-    } else {
-      effectiveOrigin = { dx: 0, dy: 0, scale: 0.5, width: targetWidth };
-    }
-  }
+  const bottom = hasControls || hasActions;
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth, height: window.innerHeight,
+  }));
+  const open = !!card;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const resize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [open]);
+  const stacked = (hasDetails || bottom) && (viewport.width <= 699 ||
+    (viewport.width <= 960 && viewport.height <= 520));
+  const below = useRef<HTMLDivElement>(null);
+  const [panelHeight, setPanelHeight] = useState(0);
+  useLayoutEffect(() => {
+    const node = below.current;
+    if (!open || !stacked || !node) return;
+    const measure = () => setPanelHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [open, stacked, cardIdentity]);
+  const clearance = bottom ? Math.min(184, 124 + viewport.height * 0.085) : 100;
+  const options = {
+    maxWidth: hasDetails && !stacked
+      ? isSideways
+        ? Math.min(480, Math.round((viewport.width - 478) * 0.717))
+        : Math.min(440, viewport.width - 478)
+      : isSideways ? 480 : 440,
+    verticalClearance: stacked && panelHeight > 0
+      ? Math.min(panelHeight * 2 + 36, viewport.height * 0.6)
+      : clearance,
+    rotated: isSideways,
+    sourceRotated: sourceRotation % 180 !== 0,
+  };
+  const measured = computeZoomOrigin(sourceRect ?? new DOMRect(
+    viewport.width / 2 - 40, viewport.height / 2 - 56, 80, 112,
+  ), options);
+  const effectiveOrigin = origin && !sourceRect
+    ? { ...origin, width: measured.width, scale: origin.width * origin.scale / measured.width }
+    : measured;
+  const top = Math.round(measured.width * (isSideways ? 0.56 : 0.775));
   const initialRotateOffset = card
     ? sourceRotation - (effectiveRotation === 270 ? -90 : effectiveRotation)
     : 0;
 
-  const belowCard =
-    card && hasControls ? (
-      <div
-        className={s.controlsBar}
-        onClick={(event) => event.stopPropagation()}
-      >
+  const tools = card && hasControls ? (
+      <>
         {hasBackFace && (
           <button
             type="button"
@@ -575,12 +627,29 @@ export function CardZoomOverlay({
             </kbd>
           </button>
         )}
-      </div>
+      </>
     ) : undefined;
+  // Use the same controls and clearance on every surface unless the match
+  // actually contributes extra details or actions.
+  const contextualPanel = (hasActions || hasDetails) && panel;
+  const panelContent = contextualPanel
+    ? contextualPanel({ width: isSideways ? Math.round(measured.width / 0.717) : measured.width, top, stacked, tools })
+    : tools && <div className={s.controlsBar}>{tools}</div>;
+  const belowCard = (hasDetails || bottom) && (
+    <div
+      ref={below}
+      className={contextualPanel && !stacked ? s.sidePanel : s.panel}
+      style={{ top: contextualPanel && !stacked ? undefined : `calc(50% + ${top}px)` }}
+      onClick={event => event.stopPropagation()}
+    >
+      {panelContent}
+    </div>
+  );
 
   return (
     <StageZoomOverlay
-      isOpen={card !== null}
+      isOpen={card !== null && !closing}
+      {...(onArrive ? {onArrive} : {})}
       ariaLabel={card?.name ?? ""}
       origin={effectiveOrigin}
       initialRotateOffset={initialRotateOffset}
@@ -592,7 +661,7 @@ export function CardZoomOverlay({
       portal={portal}
       portalTarget={portalTarget}
     >
-      {card && (
+      {card && !card.url && fallback ? fallback : card && (
         <ZoomCardFace
           card={{
             ...card,
@@ -634,7 +703,7 @@ export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
   latestRef.current = { activeUrl, activeName };
 
   useEffect(() => {
-    if (!flippingRef.current) {
+    if (!flippingRef.current && prevFlippedRef.current === isFlipped) {
       setDisplayedUrl(activeUrl);
       setDisplayedName(activeName);
     }

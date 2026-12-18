@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { labelsFromMetadata } from "./deck-labels";
 import type {
   CardMetadata,
@@ -6,29 +6,6 @@ import type {
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "./account";
-import { parseDeckIntake } from "./deck-text";
-import { resolveDeckLines } from "./deck-resolution";
-
-/** Text parsing and canonical lookup do not write deck state. */
-export function useDeckImport() {
-  const { state, services, isCurrentSession } = useAccount();
-  const owner = state.status === "ready" ? state.session : null;
-  return useMutation({
-    mutationFn: async (text: string) => {
-      const intake = parseDeckIntake(text);
-      if (intake.status === "fail") return intake;
-      if (!owner || !services) throw new Error("Sign in to resolve cards.");
-      const lines = await resolveDeckLines(
-        services.api,
-        await ownerBearer(services, owner),
-        intake.lines,
-      );
-      if (!isCurrentSession(owner))
-        throw new Error("Your session changed. Reopen the deck.");
-      return { status: "success", lines } as const;
-    },
-  });
-}
 
 /** Search labels without interpreting a typed name as a canonical identity. */
 export function useCardSearch(query: string, exact = false) {
@@ -49,32 +26,6 @@ export function useCardSearch(query: string, exact = false) {
       );
       if (result.status !== "success")
         throw new Error("Cards could not be loaded.");
-      return result.data;
-    },
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
-}
-
-/** Exact-name lookup keeps every distinct finish and definition available for selection. */
-export function usePrintingSearch(name: string | null) {
-  const { state, services } = useAccount();
-  const owner = state.status === "ready" ? state.session : null;
-  return useInfiniteQuery({
-    queryKey: ["printing-search", owner?.accountId, owner?.sessionId, name],
-    enabled: !!owner?.accountId && !!services && name !== null,
-    initialPageParam: null as string | null,
-    queryFn: async ({ signal, pageParam }) => {
-      if (!owner || !services || name === null)
-        throw new Error("Choose a card first.");
-      const result = await services.api.namedPrintings(
-        await ownerBearer(services, owner),
-        name,
-        {},
-        pageParam,
-        signal,
-      );
-      if (result.status !== "success")
-        throw new Error("Printings could not be loaded.");
       return result.data;
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,

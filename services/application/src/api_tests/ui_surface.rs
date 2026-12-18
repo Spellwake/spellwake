@@ -37,47 +37,6 @@ fn json_content_type_accepts_charset_and_rejects_ambiguous_headers() {
 }
 
 #[tokio::test]
-async fn room_detail_accepts_both_camel_case_slot_limit_and_snake_case_alias() {
-    let (token, mut session) = identity();
-    let owner = Uuid::new_v4();
-    let room_id = Uuid::new_v4();
-    session["data"]["state"] = json!("active");
-    session["data"]["accountId"] = json!(owner);
-
-    let backend = Mock::new(vec![
-        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
-        caller_step(
-            "/rest/v1/rpc/read_visible_room",
-            &token,
-            json!({"status": "fail", "data": {"room": "unavailable"}}),
-        ),
-        caller_step("/rest/v1/rpc/read_current_session", &token, session),
-        caller_step(
-            "/rest/v1/rpc/read_visible_room",
-            &token,
-            json!({"status": "fail", "data": {"room": "unavailable"}}),
-        ),
-    ]);
-    let app = router(config(&backend.base));
-    for qs in ["slotLimit=100", "slot_limit=100"] {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri(format!("/v1/rooms/{room_id}?{qs}"))
-                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        // Both query spellings pass validation and reach the room lookup (404, not 400).
-        assert_eq!(response.status(), StatusCode::NOT_FOUND, "qs={qs}");
-    }
-    assert_eq!(backend.finish().len(), 4);
-}
-
-#[tokio::test]
 async fn ui_surface_routes_relay_authenticated_rpc_and_enforce_boundaries() {
     let (token, _) = identity();
     let room_id = Uuid::new_v4();
@@ -118,21 +77,6 @@ async fn ui_surface_routes_relay_authenticated_rpc_and_enforce_boundaries() {
             json!({
                 "status": "success",
                 "data": { "printings": [], "definitions": [] }
-            }),
-        ),
-        caller_step(
-            "/rest/v1/rpc/read_my_limited_draft",
-            &token,
-            json!({
-                "status": "success",
-                "data": {
-                    "draftId": Uuid::new_v4(),
-                    "step": 0,
-                    "complete": false,
-                    "picked": false,
-                    "pack": [],
-                    "pool": []
-                }
             }),
         ),
         caller_step(
@@ -202,19 +146,6 @@ async fn ui_surface_routes_relay_authenticated_rpc_and_enforce_boundaries() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri(format!("/v1/rooms/{room_id}/draft"))
-                .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
                 .uri("/v1/league/leaderboard?limit=25")
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
                 .body(Body::empty())
@@ -224,7 +155,7 @@ async fn ui_surface_routes_relay_authenticated_rpc_and_enforce_boundaries() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 
-    assert_eq!(backend.finish().len(), 5);
+    assert_eq!(backend.finish().len(), 4);
 }
 
 #[tokio::test]
@@ -661,60 +592,4 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
     assert_eq!(other_ip.status(), StatusCode::OK);
     assert_eq!(body(other_ip).await["data"]["upcomingEvents"], json!([]));
     let _ = backend.finish();
-}
-
-#[tokio::test]
-async fn quick_test_requires_current_supporter_before_room_creation() {
-    for (supporter, tier_rank) in [(false, None), (true, Some(1u64)), (true, Some(2u64))] {
-        let allowed = supporter && tier_rank.is_some_and(|rank| rank >= 2);
-        let (token, mut session) = identity();
-        session["data"]["state"] = json!("active");
-        session["data"]["accountId"] = json!(Uuid::new_v4());
-        let room = Uuid::new_v4();
-        let status_data = match tier_rank {
-            Some(rank) => json!({"supporter": supporter, "tier": {"rank": rank}}),
-            None => json!({"supporter": supporter}),
-        };
-        let mut steps = vec![
-            caller_step("/rest/v1/rpc/read_current_session", &token, session),
-            caller_step(
-                "/rest/v1/rpc/read_my_patreon_status",
-                &token,
-                json!({"status":"success","data":status_data}),
-            ),
-        ];
-        if allowed {
-            steps.push(Step::json(
-                "/rest/v1/rpc/create_open_play_quick_test_room_command",
-                json!({"status":"success","data":{"roomId":room}}),
-            ));
-        }
-        let backend = Mock::new(steps);
-        let response = router(config(&backend.base))
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/open-play/quick-test")
-                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(
-                        json!({"requestId":Uuid::new_v4(),"customCardRevisionId":Uuid::new_v4()})
-                            .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        if allowed {
-            assert_eq!(response.status(), StatusCode::ACCEPTED);
-            assert_eq!(body(response).await["data"]["roomId"], json!(room));
-        } else {
-            assert_eq!(response.status(), StatusCode::FORBIDDEN);
-            assert_eq!(
-                body(response).await["data"]["supporter"],
-                "supporter_required"
-            );
-        }
-        assert_eq!(backend.finish().len(), if allowed { 3 } else { 2 });
-    }
 }

@@ -207,5 +207,11 @@ describe("account decks in the builder", () => {
     expect(refusalMessage({ deck: "deck unavailable" })).toBe(
       "This deck is unavailable.",
     );
+    expect(refusalMessage({ supporter: "supporter_required" })).toBe(
+      "Custom cards in decks require an Adept ($5+) Patreon membership.",
+    );
+    expect(
+      refusalMessage({ customEntries: "custom card is not playable" }),
+    ).toBe("Only playable custom cards can be added to a deck.");
   });
 });

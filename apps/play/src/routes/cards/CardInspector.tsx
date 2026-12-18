@@ -13,7 +13,7 @@ import {
 } from "../../collection/card-sources";
 import {
   inspectionLayout,
-  layoutRotationStep,
+  zoomRotationStep,
   parseTreatmentTags,
 } from "../../cosmetics/card-foils";
 import { toArtCropUrl } from "../../data/scryfall-images";
@@ -166,13 +166,13 @@ export function CardInspector({
   const rotated =
     viewState.printingId === printing.id ? viewState.rotated : false;
   const layout = inspectionLayout(printing.layout, card.rules);
-  const rotationStep = layoutRotationStep(layout, card.type, isBack);
+  const rotationStep = zoomRotationStep(layout, card.type, isBack);
   const activeRotation = rotated && rotationStep ? rotationStep : 0;
   const { RotateIcon, rotationLabel } = rotationControl(rotationStep, activeRotation);
   const display = resolveCardDisplayName(card.name, printing.flavorName);
   const handleToggleFlip = (nextBack: boolean): void => {
     const keepRotated =
-      rotated && Boolean(layoutRotationStep(layout, card.type, nextBack));
+      rotated && Boolean(zoomRotationStep(layout, card.type, nextBack));
     setViewState({
       printingId: printing.id,
       isBack: nextBack,

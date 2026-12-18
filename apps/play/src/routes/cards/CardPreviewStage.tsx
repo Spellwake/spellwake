@@ -7,7 +7,8 @@ import {
 } from "react";
 import { RefreshCw } from "@spellwake/ui/icons";
 import {
-  layoutRotationStep,
+  inspectionLayout,
+  zoomRotationStep,
   resolveBackFaceUrl,
   splitFaceNames,
   type CardBorderColor,
@@ -42,7 +43,7 @@ export function CardPreviewStage({
   backName,
   finish,
   setCode,
-  layout,
+  layout: rawLayout,
   typeLine,
   collectorNumber,
   promoTypes,
@@ -100,6 +101,7 @@ export function CardPreviewStage({
   zoomable?: boolean;
   onStateChange?: (state: ArtState) => void;
 }): ReactElement {
+  const layout = inspectionLayout(rawLayout, undefined, name);
   const frameRef = useRef<HTMLDivElement>(null);
   const resolvedBackUrl =
     backUrl ??
@@ -123,8 +125,10 @@ export function CardPreviewStage({
   const effectiveFlipped = isControlledFlip
     ? Boolean(flipped)
     : hasBackFace && localFlipped;
-  const rotationStep = layoutRotationStep(layout, typeLine, effectiveFlipped);
-  const effectiveRotation: 0 | 90 | 180 | 270 = isControlledRotation
+  const rotationStep = zoomRotationStep(layout, typeLine, effectiveFlipped);
+  const effectiveRotation: 0 | 90 | 180 | 270 = rotationStep === null
+    ? resolveZoomCardRotation({ layout, typeLine, flipped: effectiveFlipped })
+    : isControlledRotation
     ? (rotation ?? 0)
     : localRotation;
 
@@ -157,7 +161,7 @@ export function CardPreviewStage({
     Boolean(displayedUrl);
 
   const setFlippedState = (next: boolean): void => {
-    const nextStep = layoutRotationStep(layout, typeLine, next);
+    const nextStep = zoomRotationStep(layout, typeLine, next);
     const shouldClearRotation =
       effectiveRotation !== 0 && nextStep !== effectiveRotation;
     if (!isControlledFlip || (!isControlledRotation && shouldClearRotation)) {
@@ -186,14 +190,14 @@ export function CardPreviewStage({
   };
 
   useEffect(() => {
-    if (!flippingRef.current) {
+    if (!flippingRef.current && prevFlippedRef.current === effectiveFlipped) {
       setDisplayedUrl(activeUrl);
       setDisplayedName(activeName);
     }
   }, [activeUrl, activeName]);
 
   useEffect(() => {
-    if (!flippingRef.current) {
+    if (!flippingRef.current && prevFlippedRef.current === effectiveFlipped) {
       setIsZoomed(false);
       setIsLifted(false);
     }

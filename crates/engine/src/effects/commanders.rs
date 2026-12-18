@@ -35,6 +35,8 @@ impl EffectWindow {
             .into_iter()
             .map(|card| (card, CommanderRecord::default()))
             .collect();
+        // Commanders count toward the starting deck even when designated after seeding.
+        self.qualify_companions();
     }
     pub(crate) fn set_commander_color_identities(
         &mut self,

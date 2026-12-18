@@ -67,6 +67,7 @@ export function customMatchPrint(
   finish: string,
   url: string,
   backUrl: string | null = null,
+  metadata?: { layout: string; typeLine: string },
 ): ReturnType<typeof matchPrint> {
   const treatment = parseCardTreatment(finish);
   return {
@@ -74,8 +75,8 @@ export function customMatchPrint(
     backUrl,
     finish,
     promoTypes: undefined,
-    layout: undefined,
-    typeLine: null,
+    layout: metadata?.layout,
+    typeLine: metadata?.typeLine ?? null,
     setCode: undefined,
     collectorNumber: undefined,
     squareCorners: false,
@@ -136,5 +137,13 @@ export function visiblePrint(
   if (!identity.printingId && /^(?:Ongoing )?Scheme\b/i.test(identity.characteristics.typeLine)) {
     return object.faceDown ? undefined : schemePrint(identity.characteristics.name);
   }
-  return identity.printingId ? prints.get(identity.printingId) : tokenPrint(object);
+  if (identity.printingId) return prints.get(identity.printingId);
+  const token = tokenPrint(object);
+  if (token) return token;
+  if (identity.definitionId) {
+    const defPrint = prints.get("def:" + identity.definitionId);
+    if (defPrint) return defPrint;
+  }
+  const copyName = identity.characteristics.name.trim().toLowerCase();
+  return copyName ? prints.get("name:" + copyName) : undefined;
 }

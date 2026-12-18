@@ -52,6 +52,8 @@ export type PlayProps = {
  * A mode's deck shelf. Collection and Open Play share this body inside
  * different navigation frames, built on the shared ObjectShelfLayout.
  */
+const DECK_QUERY_PARSER = parseAsString.withDefault("");
+
 export function DeckShelfPage({
   mode,
   source,
@@ -66,7 +68,7 @@ export function DeckShelfPage({
   | { mode: "collection"; play: (props: PlayProps) => ReactElement }
 )): ReactElement {
   const navigate = useNavigate();
-  const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
+  const [query, setQuery] = useQueryState("q", DECK_QUERY_PARSER);
   // The address carries the format's name, which reads the same from either source.
   const [formatName, setFormatName] = useQueryState("format", parseAsString);
   const scrollRef = useRef<HTMLDivElement>(null);

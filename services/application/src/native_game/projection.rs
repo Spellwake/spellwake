@@ -559,12 +559,83 @@ impl NativeScope<'_> {
     }
 }
 
+// These outputs describe choices for one atomic cast reply. No proposed
+// activation is installed while the player is still deciding whether to cast.
+fn populate_optional_cast_mana(scope: &NativeScope<'_>, snapshot: &mut PlayerSnapshot) {
+    use legal_surface::{rules_int_to_u32, wire_mana_color};
+    use spellwake_engine::effects::ManaActivationResult;
+    let actor = scope.binding.actor;
+    let game = scope.source.execution();
+    let spend = |color, amount: u32| {
+        Some(ManaSpend {
+            color: wire_mana_color(color),
+            amount: RulesCount::try_from(amount.to_string()).ok()?,
+        })
+    };
+    for object in &mut snapshot.visible_objects {
+        if object.controller_seat_id.unwrap_or(object.owner_seat_id) != snapshot.viewer_seat_id {
+            continue;
+        }
+        for view in &mut object.abilities {
+            if view.kind != PlayerAbilityKind::Mana {
+                continue;
+            }
+            let Ok(NativeReference::ManaAbility { source, ability }) =
+                scope.reference(&view.handle)
+            else {
+                continue;
+            };
+            let Ok(probe) = game.preview_cast_mana(actor, source, ability) else {
+                continue;
+            };
+            match probe.result() {
+                ManaActivationResult::Pending { frame } => {
+                    for &kind in frame.colors() {
+                        if let Some(output) = spend(kind, rules_int_to_u32(frame.amount())) {
+                            view.cast_mana.push(PlayerCastManaOption {
+                                chosen_color: Some(output.color),
+                                produces: vec![output],
+                            });
+                        }
+                    }
+                }
+                ManaActivationResult::Complete { .. } => {
+                    let mut produces = Vec::new();
+                    for kind in ManaType::ALL {
+                        let before = rules_int_to_u32(&game.mana(actor, kind));
+                        let after = rules_int_to_u32(&probe.state().mana(actor, kind));
+                        if after > before
+                            && let Some(output) = spend(kind, after - before)
+                        {
+                            produces.push(output);
+                        }
+                    }
+                    if !produces.is_empty() {
+                        view.cast_mana.push(PlayerCastManaOption {
+                            chosen_color: None,
+                            produces,
+                        });
+                    }
+                }
+                ManaActivationResult::PendingRule { .. } => {}
+            }
+        }
+    }
+}
+
 #[inline(never)]
 fn populate_cast_offers(
     scope: &NativeScope<'_>,
     metadata: &NativeProjectionMetadata,
     projected: &mut NativeProjectedSnapshot,
 ) -> Result<(), NativeProjectionError> {
+    if metadata.disclosure == NativeDisclosure::LiveParticipant && !projected.snapshot.decisions.is_empty()
+        && scope.source.pending_decision().is_some_and(|pending|
+            matches!(pending.frame(), spellwake_engine::game::RuleFrame::OptionalEffect(frame) if frame.exile_cast().is_some()))
+    {
+        populate_optional_cast_mana(scope, &mut projected.snapshot);
+        return Ok(());
+    }
     if metadata.disclosure != NativeDisclosure::LiveParticipant
         || scope.source.outcome().is_some()
         || !projected.snapshot.decisions.is_empty()
@@ -604,17 +675,28 @@ fn populate_cast_offers(
             .cloned()
             .collect();
         offers.push(crate::player_wire::PlayerCastOffer {
+            hybrid_choices: match spell.sample_action.as_ref() {
+                Some(crate::player_wire::PlayerAction::CastWithResources {
+                    hybrid_choices,
+                    ..
+                }) => hybrid_choices.clone(),
+                _ => Vec::new(),
+            },
             source: spell.source.clone(),
             taps: spell.taps.clone(),
-            targets: if spell.untargeted || spell.modes.is_some() {
+            targets: if spell.untargeted || spell.modes.is_some() || spell.slots.is_some() {
                 None
             } else {
                 Some(spell.legal_targets.clone())
             },
+            slots: spell.slots.clone(),
+            use_slot_targets: spell.use_slot_targets,
             modes: spell.modes.clone(),
             choose: spell.choose,
             kicker_options: spell.kicker_options.clone(),
             x_choices: spell.x_choices.clone(),
+            cost_options: spell.cost_options.clone(),
+            resources: spell.resources.clone(),
             cost: spell.cost_text.clone(),
             pay_sources,
             payment: spell.payment.clone(),
@@ -642,6 +724,10 @@ fn populate_cast_offers(
             .iter()
             .any(|a| matches!(a, crate::player_wire::PlayerAction::RollPlanarDie {}));
     }
+    projected
+        .snapshot
+        .action_offers
+        .clone_from(&surface.action_offers);
     projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
@@ -1039,6 +1125,68 @@ impl Projection<'_, '_> {
         } else {
             None
         };
+        let combat = source
+            .execution()
+            .combat()
+            .map(
+                |c| -> Result<Option<crate::player_wire::PlayerCombat>, NativeProjectionError> {
+                    let mut attackers = Vec::new();
+                    for entry in c.attackers() {
+                        let obj = entry.combatant().object();
+                        if !self.visible.contains(&obj) {
+                            continue;
+                        }
+                        let attacker = self.scope.issue(NativeReference::Object(obj))?;
+                        let target = if let Some(pw) = entry
+                            .defending_planeswalker()
+                            .filter(|id| self.visible.contains(id))
+                        {
+                            PlayerTarget::Object {
+                                handle: self.scope.issue(NativeReference::Object(pw))?,
+                            }
+                        } else {
+                            PlayerTarget::Seat {
+                                seat_id: self.app_seat(entry.defender())?,
+                            }
+                        };
+                        let defender = VisibleSubject::try_from(target)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        attackers
+                            .push(crate::player_wire::PlayerCombatAttacker { attacker, defender });
+                    }
+                    let mut blockers = Vec::new();
+                    for entry in c.blockers() {
+                        let obj = entry.combatant().object();
+                        if !self.visible.contains(&obj) {
+                            continue;
+                        }
+                        let blocked: Vec<PlayerHandle> = entry
+                            .attackers()
+                            .iter()
+                            .filter(|id| self.visible.contains(id))
+                            .map(|&id| self.scope.issue(NativeReference::Object(id)))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if blocked.is_empty() {
+                            continue;
+                        }
+                        let blocker = self.scope.issue(NativeReference::Object(obj))?;
+                        blockers.push(crate::player_wire::PlayerCombatBlocker {
+                            blocker,
+                            attackers: blocked,
+                        });
+                    }
+                    if attackers.is_empty() && blockers.is_empty() {
+                        Ok(None)
+                    } else {
+                        Ok(Some(crate::player_wire::PlayerCombat {
+                            attackers,
+                            blockers,
+                        }))
+                    }
+                },
+            )
+            .transpose()?
+            .flatten();
         let snapshot = PlayerSnapshot {
             archenemy,
             basis: self.scope.basis().clone(),
@@ -1049,7 +1197,9 @@ impl Projection<'_, '_> {
             zones,
             stack: self.stack,
             decisions,
+            combat,
             cast_offers: None,
+            action_offers: Vec::new(),
             land_play_offers: None,
             has_priority_action: None,
             planechase: source
@@ -1163,7 +1313,7 @@ impl Projection<'_, '_> {
         // A spectator has a camera seat, never its private knowledge. Do not
         // enter player-only library search, choice or reveal branches.
         if let Some(hands) = self.spectator
-            && (matches!(zone, ObjectZone::Library(_) | ObjectZone::OutsideTheGame(_))
+            && (matches!(zone, ObjectZone::Library(_))
                 || matches!(zone, ObjectZone::Hand(_)) && hands == SpectatorHands::Hidden)
         {
             return Ok(PlayerZone::Hidden {
@@ -1173,32 +1323,33 @@ impl Projection<'_, '_> {
                 hidden_count: count(ids.len())?,
             });
         }
-        let hidden = self.spectator.is_none()
-            && self.metadata.disclosure == NativeDisclosure::LiveParticipant
-            && match zone {
-                ObjectZone::Library(_) => true,
-                ObjectZone::Hand(seat) if source.table_variant().is_open_team_game() => {
-                    let actor = self.scope.binding.actor;
-                    let circle = source.execution().window().participants();
-                    seat != actor
-                        && !(circle.contains(&actor)
-                            && circle.contains(&seat)
-                            && spellwake_engine::variants::are_teammates(
-                                source.seat_teams(),
-                                actor,
-                                seat,
-                            )
-                            && (source.table_variant()
-                                == spellwake_engine::variants::TableVariant::TeamVsTeam
-                                || spellwake_engine::variants::circular_seat_distance(
-                                    circle, actor, seat,
-                                ) == Some(1)))
-                }
-                ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
-                    seat != self.scope.binding.actor
-                }
-                _ => false,
-            };
+        let hidden = (self.spectator.is_some() && matches!(zone, ObjectZone::OutsideTheGame(_)))
+            || self.spectator.is_none()
+                && self.metadata.disclosure == NativeDisclosure::LiveParticipant
+                && match zone {
+                    ObjectZone::Library(_) => true,
+                    ObjectZone::Hand(seat) if source.table_variant().is_open_team_game() => {
+                        let actor = self.scope.binding.actor;
+                        let circle = source.execution().window().participants();
+                        seat != actor
+                            && !(circle.contains(&actor)
+                                && circle.contains(&seat)
+                                && spellwake_engine::variants::are_teammates(
+                                    source.seat_teams(),
+                                    actor,
+                                    seat,
+                                )
+                                && (source.table_variant()
+                                    == spellwake_engine::variants::TableVariant::TeamVsTeam
+                                    || spellwake_engine::variants::circular_seat_distance(
+                                        circle, actor, seat,
+                                    ) == Some(1)))
+                    }
+                    ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
+                        seat != self.scope.binding.actor
+                    }
+                    _ => false,
+                };
         let total = ids.len();
         let ids = if hidden {
             match zone {
@@ -1316,6 +1467,10 @@ impl Projection<'_, '_> {
                         })
                         .collect()
                 }
+                ObjectZone::OutsideTheGame(seat) => ids
+                    .into_iter()
+                    .filter(|&id| source.execution().revealed_companion(seat) == Some(id))
+                    .collect(),
                 _ => Vec::new(),
             }
         } else {
@@ -1332,8 +1487,12 @@ impl Projection<'_, '_> {
         }
         let order_known = matches!(zone, ObjectZone::Library(_) | ObjectZone::Graveyard(_));
         let mut objects = vec![];
+        // Register every object visible in this zone before projecting any of
+        // them so same-zone attachments (e.g. an earlier-ObjectId Equipment or
+        // Aura attached to a later-ObjectId permanent) resolve cleanly instead
+        // of failing with `NativeProjectionError::HiddenReference`.
+        self.visible.extend(ids.iter().copied());
         for id in ids {
-            self.visible.insert(id);
             let object = self.object(id, &handle)?;
             objects.push(object.handle.clone());
             if matches!(object.identity, PlayerObjectIdentity::Known { .. }) {
@@ -1669,13 +1828,39 @@ impl Projection<'_, '_> {
             };
             let (oracle_text, input) =
                 ability_text::printed(&current, ability, face_down.is_none());
+            let class_level_unavailable = matches!(
+                ability,
+                NativeAbilityReference::Activated(number)
+                    if current.zone == ObjectZone::Battlefield
+                        && current.printed_text.activated.iter().any(|ab| {
+                            ab.id == number
+                                && matches!(
+                                    ab.body.instructions.as_slice(),
+                                    [spellwake_engine::program::Instruction::MutateObject(spec)]
+                                        if matches!(
+                                            spec.op,
+                                            spellwake_engine::toolbox::ObjectMutation::StateMarker(
+                                                spellwake_engine::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(target)
+                                            ) if target
+                                                != self
+                                                    .scope
+                                                    .source
+                                                    .execution()
+                                                    .class_level(id)
+                                                    .saturating_add(1)
+                                        )
+                                )
+                        })
+            );
             abilities.push(PlayerAbilityView {
                 oracle_text,
                 input,
                 activation: None,
                 mana_color: None,
+                cast_mana: Vec::new(),
                 power_up_cost,
-                exhausted:matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
+                exhausted: class_level_unavailable
+                    || matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
                 handle: issued,
                 kind,
                 label,
@@ -1797,6 +1982,7 @@ impl Projection<'_, '_> {
                     )),
                     activation: None,
                     mana_color: None,
+                    cast_mana: Vec::new(),
                     power_up_cost,
                     exhausted,
                     handle: issued,
@@ -3118,7 +3304,9 @@ pub(super) fn project_mana_predicate(
             ManaSpecialAction::TurnCreatureFaceUp => PlayerManaSpecialAction::TurnCreatureFaceUp,
             ManaSpecialAction::UnlockDoor => PlayerManaSpecialAction::UnlockDoor,
             ManaSpecialAction::CumulativeUpkeep => PlayerManaSpecialAction::CumulativeUpkeep,
-            ManaSpecialAction::TemporaryInstantAction => PlayerManaSpecialAction::Foretell,
+            ManaSpecialAction::TemporaryInstantAction => {
+                PlayerManaSpecialAction::TemporaryInstantAction
+            }
         })
         .collect();
     let spend_rider = pred

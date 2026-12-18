@@ -98,7 +98,9 @@ fn gate_failure(
         && errors.iter().all(|(key, value)| {
             matches!(
                 (key.as_str(), value.as_str()),
-                ("game", "unavailable") | ("request", "invalid" | "conflict")
+                ("game", "unavailable")
+                    | ("request", "invalid" | "conflict")
+                    | ("batch", "invalid mana-and-cast batch")
             ) || matches!(kind, PlayerAuthorityKind::Human)
                 && key == "session"
                 && value == "unauthorized"

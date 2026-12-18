@@ -11,38 +11,19 @@ import {
 } from "../play/match-admission";
 export { publicOrigin } from "../lib/public-config";
 import {
-  addAiDispositionSchema,
   aiQuotaStatusSchema,
-  aiStatusPageSchema,
   appearanceSchema,
   type AppearanceSelection,
-  bootstrapAckSchema,
-  bootstrapDispositionSchema,
-  bootstrapRequestSchema,
-  configureRoomSchema,
-  forceStartDispositionSchema,
-  hostRoomConfigurationSchema,
   publicProfileArtSchema,
-  readyRoomDispositionSchema,
-  removeAiDispositionSchema,
   revisionRequestSchema,
-  roomCommandDispositionSchema,
-  roomCommandSchema,
   roomConfigurationAckSchema,
-  roomConfigurationDispositionSchema,
-  roomDetailSchema,
-  setAiDeckDispositionSchema,
-  setAiDeckRequestSchema,
-  setAiTierDispositionSchema,
-  setAiTierRequestSchema,
   customCardArchiveRequestSchema,
   customCardCompileInputSchema,
   customCardCompileResultSchema,
+  customCardDeckUsageResponseSchema,
   customCardMutationAckSchema,
   customCardPageSchema,
   customCardRevisionViewSchema,
-  quickTestAckSchema,
-  quickTestCommandSchema,
   saveCustomCardRequestSchema,
   savedCustomCardResponseSchema,
   standardizeResultSchema,
@@ -50,19 +31,10 @@ import {
   visionImportResultSchema,
   type CustomCardArchiveRequest,
   type CustomCardCompileInput,
-  type QuickTestCommand,
   type SaveCustomCardRequest,
-  type SetAiDeckRequest,
   type VisionImportRequest,
   profileConfigurationPageSchema,
   tableProfilePageSchema,
-  unreadyDispositionSchema,
-  validAiStatusPage,
-  validHostRoomConfiguration,
-  validRoomConfigurationAck,
-  validRoomDetail,
-  type ConfigureRoom,
-  type RoomCommand,
   cubeListResponseSchema,
   cubeModeSchema,
   cubeRulesSchema,
@@ -194,20 +166,10 @@ import {
   billingPortalSessionSchema,
   leaderboardPageSchema,
   playerPublicSummarySchema,
-  marketSearchPageSchema,
   tradeSessionEnvelopeSchema,
   tradeSessionListSchema,
-  predictionSearchPageSchema,
   roomGameHandoffSchema,
   roomEnrichedDetailSchema,
-  issueInvitationSchema,
-  issuedInvitationSchema,
-  joinRoomSchema,
-  joinRoomAckSchema,
-  roomInviteNotificationAckSchema,
-  limitedDraftStateSchema,
-  limitedDraftAckSchema,
-  dmAttachmentMessageSchema,
   openingChoiceResponseSchema,
   playerViewSchema,
   playerChoicePageSchema,
@@ -222,17 +184,11 @@ import {
   playerReplayFrameSchema,
   playerReplayRequestSchema,
   playerHistoryQuerySchema,
-  playerReceiptQuerySchema,
-  playerReceiptSchema,
-  sealedProductCatalogResponseSchema,
   deckBracketBadgeSchema,
-  gameEntropyCommitmentSchema,
   matchEntropyRevealSchema,
   collectionEventCalendarResponseSchema,
-  limitedPodRosterSchema,
   limitedEnrollAckSchema,
   eventResourceAckSchema,
-  accountTrophiesResponseSchema,
   spectatorStreamWindowSchema,
   marketFillAckSchema,
   marketBuyOrderAckSchema,
@@ -245,8 +201,6 @@ import {
   type PlayerCommand,
   type PlayerCursor,
   type PlayerHistoryQuery,
-  type PlayerReceipt,
-  type PlayerReceiptQuery,
   type PlayerReconnectRequest,
   type PlayerReplayRequest,
   type PlayerSnapshot,
@@ -297,28 +251,8 @@ async function boundedJson(response: Response): Promise<unknown> {
   }
 }
 
-/** The room actions that name a room and the revision they were decided against. */
-export type RoomControl = "ready" | "unready" | "force-start" | "ai";
-/** What became of a room action: accepted with the new revision, refused, or not known. */
-export type RoomControlDisposition =
-  | z.infer<typeof readyRoomDispositionSchema>
-  | z.infer<typeof unreadyDispositionSchema>
-  | z.infer<typeof forceStartDispositionSchema>
-  | z.infer<typeof addAiDispositionSchema>;
-const ROOM_CONTROL_DISPOSITIONS: Record<
-  RoomControl,
-  z.ZodType<RoomControlDisposition>
-> = {
-  ready: readyRoomDispositionSchema as z.ZodType<RoomControlDisposition>,
-  unready: unreadyDispositionSchema as z.ZodType<RoomControlDisposition>,
-  "force-start":
-    forceStartDispositionSchema as z.ZodType<RoomControlDisposition>,
-  ai: addAiDispositionSchema as z.ZodType<RoomControlDisposition>,
-};
-
-const playerReceiptsResponseSchema = z.strictObject({
-  receipts: z.array(playerReceiptSchema).max(100),
-});
+/** The active room ready-up action used by matchmaking handoff. */
+export type RoomControl = "ready";
 
 export class ApplicationApi {
   private constructor(
@@ -824,63 +758,7 @@ export class ApplicationApi {
           ApiResponse<z.infer<typeof resolveDeckLinkResponseSchema>>
         >({ status: "fail", data: { url: "unsupported" } });
   }
-  /** A room this person is in, with its seats. Read whole: a room holds at most six. */
-  roomDetail(
-    bearer: string,
-    expectedAccountId: string,
-    roomId: string,
-    signal?: AbortSignal,
-  ) {
-    if (
-      !identifierSchema.safeParse(expectedAccountId).success ||
-      !identifierSchema.safeParse(roomId).success
-    )
-      return Promise.resolve<ApiResponse<z.infer<typeof roomDetailSchema>>>({
-        status: "fail",
-        data: { room: "unavailable" },
-      });
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}?slotLimit=100`,
-      bearer,
-      roomDetailSchema.refine((detail) =>
-        validRoomDetail(detail, expectedAccountId, roomId, null, 100),
-      ),
-      undefined,
-      signal,
-    );
-  }
-  /** Creates a room, chooses a deck in one, or leaves one, once per request ID. */
-  roomCommand(bearer: string, input: RoomCommand) {
-    const parsed = roomCommandSchema.safeParse(input);
-    return parsed.success
-      ? this.request(
-          "/v1/rooms/commands",
-          bearer,
-          commandAckSchema,
-          parsed.data,
-        )
-      : Promise.resolve<ApiResponse<z.infer<typeof commandAckSchema>>>({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  roomCommandDisposition(bearer: string, input: RoomCommand) {
-    const parsed = roomCommandSchema.safeParse(input);
-    return parsed.success
-      ? this.request(
-          "/v1/rooms/commands/disposition",
-          bearer,
-          roomCommandDispositionSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof roomCommandDispositionSchema>>
-        >({ status: "fail", data: { request: "invalid" } });
-  }
-  /**
-   * Ready, Not ready, force start or add an AI seat: each names the room and
-   * the revision it was decided against, and answers with the new revision.
-   */
+  /** Confirms seat readiness for a claimed matchmaking room against its observed revision. */
   roomControl(
     bearer: string,
     roomId: string,
@@ -898,206 +776,6 @@ export class ApplicationApi {
       : Promise.resolve<
           ApiResponse<z.infer<typeof roomConfigurationAckSchema>>
         >({ status: "fail", data: { request: "invalid" } });
-  }
-  roomControlDisposition(
-    bearer: string,
-    roomId: string,
-    action: RoomControl,
-    input: { requestId: string; expectedRevision: string },
-  ) {
-    const parsed = revisionRequestSchema.safeParse(input);
-    const schema = ROOM_CONTROL_DISPOSITIONS[action];
-    return parsed.success && identifierSchema.safeParse(roomId).success
-      ? this.request(
-          `/v1/rooms/${encodeURIComponent(roomId)}/${action}/disposition`,
-          bearer,
-          schema,
-          parsed.data,
-        )
-      : Promise.resolve<ApiResponse<RoomControlDisposition>>({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  /** Prepares a new AI seat with a deck, or Random Deck when null. */
-  bootstrapAi(
-    bearer: string,
-    slotId: string,
-    input: z.infer<typeof bootstrapRequestSchema>,
-  ) {
-    const parsed = bootstrapRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/bootstrap`,
-          bearer,
-          bootstrapAckSchema,
-          parsed.data,
-        )
-      : Promise.resolve<ApiResponse<z.infer<typeof bootstrapAckSchema>>>({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  bootstrapAiDisposition(
-    bearer: string,
-    slotId: string,
-    input: z.infer<typeof bootstrapRequestSchema>,
-  ) {
-    const parsed = bootstrapRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/bootstrap/disposition`,
-          bearer,
-          bootstrapDispositionSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof bootstrapDispositionSchema>>
-        >({ status: "fail", data: { request: "invalid" } });
-  }
-  /** Removes an AI seat, leaving its place open for a person. */
-  removeAi(
-    bearer: string,
-    slotId: string,
-    input: { requestId: string; expectedRevision: string },
-  ) {
-    const parsed = revisionRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/remove`,
-          bearer,
-          z.strictObject({ resourceId: identifierSchema }),
-          parsed.data,
-        )
-      : Promise.resolve<ApiResponse<{ resourceId: string }>>({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  removeAiDisposition(
-    bearer: string,
-    slotId: string,
-    input: { requestId: string; expectedRevision: string },
-  ) {
-    const parsed = revisionRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/remove/disposition`,
-          bearer,
-          removeAiDispositionSchema,
-          parsed.data,
-        )
-      : Promise.resolve<ApiResponse<z.infer<typeof removeAiDispositionSchema>>>(
-          { status: "fail", data: { request: "invalid" } },
-        );
-  }
-  /** Sets an AI seat's tier (`normal` unlimited or `advanced` quota-metered). */
-  setAiTier(
-    bearer: string,
-    slotId: string,
-    input: z.infer<typeof setAiTierRequestSchema>,
-  ) {
-    const parsed = setAiTierRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/tier`,
-          bearer,
-          roomConfigurationAckSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof roomConfigurationAckSchema>>
-        >({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  setAiTierDisposition(
-    bearer: string,
-    slotId: string,
-    input: z.infer<typeof setAiTierRequestSchema>,
-  ) {
-    const parsed = setAiTierRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/tier/disposition`,
-          bearer,
-          setAiTierDispositionSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof setAiTierDispositionSchema>>
-        >({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  /** Assigns a specific deck (or null for Random Deck) to an AI seat. */
-  setAiSlotDeck(bearer: string, slotId: string, input: SetAiDeckRequest) {
-    const parsed = setAiDeckRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/deck`,
-          bearer,
-          roomConfigurationAckSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof roomConfigurationAckSchema>>
-        >({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  setAiSlotDeckDisposition(
-    bearer: string,
-    slotId: string,
-    input: SetAiDeckRequest,
-  ) {
-    const parsed = setAiDeckRequestSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(slotId).success
-      ? this.request(
-          `/v1/ai-slots/${encodeURIComponent(slotId)}/deck/disposition`,
-          bearer,
-          setAiDeckDispositionSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof setAiDeckDispositionSchema>>
-        >({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-  /** Reads AI slot statuses (tier, readiness, binding) for a room. */
-  async roomAiStatus(
-    bearer: string,
-    expectedAccountId: string,
-    roomId: string,
-    signal?: AbortSignal,
-  ) {
-    if (!identifierSchema.safeParse(roomId).success) {
-      return { status: "fail", data: { room: "invalid" } } as ApiResponse<
-        z.infer<typeof aiStatusPageSchema>
-      >;
-    }
-    const result = await this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/ai`,
-      bearer,
-      aiStatusPageSchema,
-      undefined,
-      signal,
-    );
-    if (
-      result.status === "success" &&
-      !validAiStatusPage(result.data, expectedAccountId, roomId, null, 100)
-    ) {
-      return {
-        status: "error",
-        message: "Server returned inconsistent bot status.",
-      } as ApiResponse<z.infer<typeof aiStatusPageSchema>>;
-    }
-    return result;
   }
   /** Reads the caller's daily Advanced AI allowance and UTC reset instant. */
   aiQuota(bearer: string, signal?: AbortSignal) {
@@ -1142,55 +820,6 @@ export class ApplicationApi {
       undefined,
       signal,
     );
-  }
-  /** The host's view of a room's table rules, match length and teams. */
-  roomConfiguration(
-    bearer: string,
-    expectedAccountId: string,
-    roomId: string,
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/configuration`,
-      bearer,
-      hostRoomConfigurationSchema.refine((value) =>
-        validHostRoomConfiguration(value, expectedAccountId, roomId),
-      ),
-      undefined,
-      signal,
-    );
-  }
-  configureRoom(bearer: string, roomId: string, input: ConfigureRoom) {
-    const parsed = configureRoomSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(roomId).success
-      ? this.request(
-          `/v1/rooms/${encodeURIComponent(roomId)}/configuration`,
-          bearer,
-          roomConfigurationAckSchema.refine((ack) =>
-            validRoomConfigurationAck(parsed.data, roomId, ack),
-          ),
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof roomConfigurationAckSchema>>
-        >({ status: "fail", data: { request: "invalid" } });
-  }
-  configureRoomDisposition(
-    bearer: string,
-    roomId: string,
-    input: ConfigureRoom,
-  ) {
-    const parsed = configureRoomSchema.safeParse(input);
-    return parsed.success && identifierSchema.safeParse(roomId).success
-      ? this.request(
-          `/v1/rooms/${encodeURIComponent(roomId)}/configuration/disposition`,
-          bearer,
-          roomConfigurationDispositionSchema,
-          parsed.data,
-        )
-      : Promise.resolve<
-          ApiResponse<z.infer<typeof roomConfigurationDispositionSchema>>
-        >({ status: "fail", data: { request: "invalid" } });
   }
   /** Another player's public name, for a lobby seat. */
   playerProfile(
@@ -2392,28 +2021,11 @@ export class ApplicationApi {
           playerReplayFrameSchema,
           parsed.data,
           signal,
+          undefined,
+          // First replay read of a long completed game may publish its portable archive.
+          120_000,
         )
       : Promise.resolve<ApiResponse<z.infer<typeof playerReplayFrameSchema>>>({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-
-  gameReceipts(
-    bearer: string,
-    query: PlayerReceiptQuery,
-    signal?: AbortSignal,
-  ) {
-    const parsed = playerReceiptQuerySchema.safeParse(query);
-    return parsed.success
-      ? this.request(
-          `/v1/games/${encodeURIComponent(parsed.data.gameId)}/receipts`,
-          bearer,
-          playerReceiptsResponseSchema,
-          parsed.data,
-          signal,
-        )
-      : Promise.resolve<ApiResponse<{ receipts: PlayerReceipt[] }>>({
           status: "fail",
           data: { request: "invalid" },
         });
@@ -2446,20 +2058,6 @@ export class ApplicationApi {
   ) {
     return this.request(
       "/v1/between-game/replies",
-      bearer,
-      z.record(z.string(), z.unknown()),
-      input,
-      signal,
-    );
-  }
-
-  betweenGameReplyDisposition(
-    bearer: string,
-    input: Record<string, unknown>,
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      "/v1/between-game/replies/disposition",
       bearer,
       z.record(z.string(), z.unknown()),
       input,
@@ -3064,43 +2662,8 @@ export class ApplicationApi {
   }
 
   // -------------------------------------------------------------------------
-  // Market search, bilateral live trade rooms & predictions search/one-bet
+  // Bilateral live trade rooms & predictions one-bet
   // -------------------------------------------------------------------------
-  marketSearch(
-    bearer: string,
-    opts?: {
-      search?: string;
-      kind?: "card" | "pack" | "coin";
-      rarity?: string;
-      minPrice?: number;
-      maxPrice?: number;
-      owned?: boolean;
-      sort?: "newest" | "price_asc" | "price_desc";
-      offset?: number;
-      limit?: number;
-    },
-    signal?: AbortSignal,
-  ) {
-    const q = new URLSearchParams();
-    if (opts?.search) q.set("search", opts.search);
-    if (opts?.kind) q.set("kind", opts.kind);
-    if (opts?.rarity) q.set("rarity", opts.rarity);
-    if (opts?.minPrice !== undefined) q.set("minPrice", String(opts.minPrice));
-    if (opts?.maxPrice !== undefined) q.set("maxPrice", String(opts.maxPrice));
-    if (opts?.owned !== undefined) q.set("owned", String(opts.owned));
-    if (opts?.sort) q.set("sort", opts.sort);
-    if (opts?.offset !== undefined) q.set("offset", String(opts.offset));
-    if (opts?.limit !== undefined) q.set("limit", String(opts.limit));
-    const qs = q.toString();
-    return this.request(
-      `/v1/market/search${qs ? `?${qs}` : ""}`,
-      bearer,
-      marketSearchPageSchema,
-      undefined,
-      signal,
-    );
-  }
-
   tradeSessions(
     bearer: string,
     opts?: { state?: "active" | "completed" | "canceled"; limit?: number },
@@ -3205,33 +2768,6 @@ export class ApplicationApi {
     );
   }
 
-  predictionsSearch(
-    bearer: string,
-    opts?: {
-      search?: string;
-      state?: string;
-      sort?: "closing_soon" | "newest" | "resolved_recent";
-      offset?: number;
-      limit?: number;
-    },
-    signal?: AbortSignal,
-  ) {
-    const q = new URLSearchParams();
-    if (opts?.search) q.set("search", opts.search);
-    if (opts?.state) q.set("state", opts.state);
-    if (opts?.sort) q.set("sort", opts.sort);
-    if (opts?.offset !== undefined) q.set("offset", String(opts.offset));
-    if (opts?.limit !== undefined) q.set("limit", String(opts.limit));
-    const qs = q.toString();
-    return this.request(
-      `/v1/predictions/markets/search${qs ? `?${qs}` : ""}`,
-      bearer,
-      predictionSearchPageSchema,
-      undefined,
-      signal,
-    );
-  }
-
   predictionBet(
     bearer: string,
     marketId: string,
@@ -3253,25 +2789,8 @@ export class ApplicationApi {
   }
 
   // -------------------------------------------------------------------------
-  // Lobby, invitations, live limited draft, notifications & DM attachments
+  // Matchmaking room handoff & notifications
   // -------------------------------------------------------------------------
-  rooms(
-    bearer: string,
-    after?: string | null,
-    limit = 50,
-    signal?: AbortSignal,
-  ) {
-    const q = new URLSearchParams({ limit: String(limit) });
-    if (after) q.set("after", after);
-    return this.request(
-      `/v1/rooms?${q}`,
-      bearer,
-      z.record(z.string(), z.unknown()),
-      undefined,
-      signal,
-    );
-  }
-
   roomGame(bearer: string, roomId: string, signal?: AbortSignal) {
     return this.request(
       `/v1/rooms/${encodeURIComponent(roomId)}/game`,
@@ -3288,175 +2807,6 @@ export class ApplicationApi {
       bearer,
       roomEnrichedDetailSchema,
       undefined,
-      signal,
-    );
-  }
-
-  updateRoomOptions(
-    bearer: string,
-    roomId: string,
-    options: {
-      formatId?: string | null;
-      aiDifficulty?: "casual" | "standard" | "competitive";
-      planechaseEnabled?: boolean;
-      rangeOfInfluence?: number;
-      allowCustomCards?: boolean;
-      shareHostDecks?: boolean;
-    },
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/options`,
-      bearer,
-      roomEnrichedDetailSchema,
-      options,
-      signal,
-      "PATCH",
-    );
-  }
-
-  /** Issues one invitation to the room. Its token is the capability: never log it. */
-  issueRoomInvitation(
-    bearer: string,
-    roomId: string,
-    input: z.input<typeof issueInvitationSchema>,
-    signal?: AbortSignal,
-  ) {
-    const parsed = issueInvitationSchema.safeParse(input);
-    return parsed.success
-      ? this.request(
-          `/v1/rooms/${encodeURIComponent(roomId)}/invitations`,
-          bearer,
-          issuedInvitationSchema,
-          parsed.data,
-          signal,
-        )
-      : Promise.resolve<ApiResponse<z.infer<typeof issuedInvitationSchema>>>({
-          status: "fail",
-          data: { command: "invalid" },
-        });
-  }
-
-  inviteRoomByUsername(
-    bearer: string,
-    roomId: string,
-    username: string,
-    requestId?: string,
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/invitations/by-username`,
-      bearer,
-      roomInviteNotificationAckSchema,
-      { username, ...(requestId ? { requestId } : {}) },
-      signal,
-    );
-  }
-
-  /**
-   * Takes a seat in a room. A private room admits only the bearer of one of
-   * its invitations; the token is required and null where there is none.
-   */
-  joinRoom(
-    bearer: string,
-    roomId: string,
-    input: z.input<typeof joinRoomSchema>,
-    signal?: AbortSignal,
-  ) {
-    const parsed = joinRoomSchema.safeParse(input);
-    return parsed.success
-      ? this.request(
-          `/v1/rooms/${encodeURIComponent(roomId)}/join`,
-          bearer,
-          joinRoomAckSchema.refine((ack) => ack.resourceId === roomId),
-          parsed.data,
-          signal,
-        )
-      : Promise.resolve<ApiResponse<z.infer<typeof joinRoomAckSchema>>>({
-          status: "fail",
-          data: { command: "invalid" },
-        });
-  }
-
-  invitations(
-    bearer: string,
-    after?: string | null,
-    limit = 50,
-    signal?: AbortSignal,
-  ) {
-    const q = new URLSearchParams({ limit: String(limit) });
-    if (after) q.set("after", after);
-    return this.request(
-      `/v1/invitations?${q}`,
-      bearer,
-      z.record(z.string(), z.unknown()),
-      undefined,
-      signal,
-    );
-  }
-
-  revokeInvitation(
-    bearer: string,
-    invitationId: string,
-    input: { requestId: string },
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/invitations/${encodeURIComponent(invitationId)}/revoke`,
-      bearer,
-      commandAckSchema,
-      input,
-      signal,
-    );
-  }
-
-  limitedDraft(bearer: string, roomId: string, signal?: AbortSignal) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/draft`,
-      bearer,
-      limitedDraftStateSchema,
-      undefined,
-      signal,
-    );
-  }
-
-  startLimitedDraft(
-    bearer: string,
-    roomId: string,
-    sourceId: string,
-    requestId: string,
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/draft/start`,
-      bearer,
-      limitedDraftAckSchema,
-      { sourceId, requestId },
-      signal,
-    );
-  }
-
-  pickLimitedDraftCard(
-    bearer: string,
-    roomId: string,
-    input: { draftId: string; step: number; itemId: string; requestId: string },
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/draft/pick`,
-      bearer,
-      limitedDraftAckSchema,
-      input,
-      signal,
-    );
-  }
-
-  sealLimitedDraftPool(bearer: string, roomId: string, signal?: AbortSignal) {
-    return this.request(
-      `/v1/rooms/${encodeURIComponent(roomId)}/draft/seal`,
-      bearer,
-      limitedDraftAckSchema,
-      {},
       signal,
     );
   }
@@ -3487,28 +2837,6 @@ export class ApplicationApi {
       "/v1/notifications/read",
       bearer,
       commandAckSchema,
-      input,
-      signal,
-    );
-  }
-
-  sendDmAttachment(
-    bearer: string,
-    conversationId: string,
-    input: {
-      requestId: string;
-      body?: string;
-      attachment: {
-        kind: "trade_invite" | "game_invite";
-        [key: string]: unknown;
-      };
-    },
-    signal?: AbortSignal,
-  ) {
-    return this.request(
-      `/v1/social/conversations/${encodeURIComponent(conversationId)}/attachments`,
-      bearer,
-      dmAttachmentMessageSchema,
       input,
       signal,
     );
@@ -3657,6 +2985,24 @@ export class ApplicationApi {
         });
   }
 
+  /** List the owner's Open Play decks currently using any revision of this custom card. */
+  listCustomCardDecks(bearer: string, cardId: string, signal?: AbortSignal) {
+    return identifierSchema.safeParse(cardId).success
+      ? this.request(
+          `/v1/custom-cards/${encodeURIComponent(cardId)}/decks`,
+          bearer,
+          customCardDeckUsageResponseSchema,
+          undefined,
+          signal,
+        )
+      : Promise.resolve<
+          ApiResponse<z.infer<typeof customCardDeckUsageResponseSchema>>
+        >({
+          status: "fail",
+          data: { card: "invalid" },
+        });
+  }
+
   /** Archive or restore a custom card in the owner's vault. */
   archiveCustomCard(
     bearer: string,
@@ -3736,46 +3082,6 @@ export class ApplicationApi {
       `/v1/games/${encodeURIComponent(gameId)}/custom-cards/${encodeURIComponent(revisionId)}?contextId=${encodeURIComponent(contextId)}`,
       bearer,
       customCardRevisionViewSchema,
-      undefined,
-      signal,
-    );
-  }
-
-  /** Patron-only 1v1 60-card Open Play Quick Test vs. Normal Bot. */
-  quickTestCustomCard(
-    bearer: string,
-    input: QuickTestCommand,
-    signal?: AbortSignal,
-  ) {
-    const parsed = quickTestCommandSchema.safeParse(input);
-    return parsed.success
-      ? this.request(
-          "/v1/open-play/quick-test",
-          bearer,
-          quickTestAckSchema,
-          parsed.data,
-          signal,
-        )
-      : Promise.resolve<ApiResponse<z.infer<typeof quickTestAckSchema>>>({
-          status: "fail",
-          data: { request: "invalid" },
-        });
-  }
-
-  /** Read server-published sealed product catalog rows, optionally filtered by set or line. */
-  sealedProductCatalog(
-    bearer: string,
-    query?: { setCode?: string; productLine?: string },
-    signal?: AbortSignal,
-  ) {
-    const params = new URLSearchParams();
-    if (query?.setCode) params.set("setCode", query.setCode);
-    if (query?.productLine) params.set("productLine", query.productLine);
-    const qs = params.size > 0 ? `?${params}` : "";
-    return this.request(
-      `/v1/sealed/catalog${qs}`,
-      bearer,
-      sealedProductCatalogResponseSchema,
       undefined,
       signal,
     );
@@ -3927,22 +3233,6 @@ export class ApplicationApi {
     );
   }
 
-  /** Read pre-game SHA-256 entropy commitment for a match participant. */
-  gameEntropyCommitment(bearer: string, gameId: string, signal?: AbortSignal) {
-    if (!identifierSchema.safeParse(gameId).success) {
-      return Promise.resolve<
-        ApiResponse<z.infer<typeof gameEntropyCommitmentSchema>>
-      >({ status: "fail", data: { game: "invalid" } });
-    }
-    return this.request(
-      `/v1/games/${encodeURIComponent(gameId)}/entropy/commitment`,
-      bearer,
-      gameEntropyCommitmentSchema,
-      undefined,
-      signal,
-    );
-  }
-
   /** Reveal post-match master seed and Game 1 opening d20 rounds for fair-game verification. */
   gameEntropyReveal(bearer: string, gameId: string, signal?: AbortSignal) {
     if (!identifierSchema.safeParse(gameId).success) {
@@ -3973,22 +3263,6 @@ export class ApplicationApi {
       `/v1/events/calendar${qs}`,
       bearer,
       collectionEventCalendarResponseSchema,
-      undefined,
-      signal,
-    );
-  }
-
-  /** Read anonymized Limited pod roster for a scheduled Limited event. */
-  limitedPodRoster(bearer: string, eventId: string, signal?: AbortSignal) {
-    if (!identifierSchema.safeParse(eventId).success) {
-      return Promise.resolve<
-        ApiResponse<z.infer<typeof limitedPodRosterSchema>>
-      >({ status: "fail", data: { event: "invalid" } });
-    }
-    return this.request(
-      `/v1/events/limited/${encodeURIComponent(eventId)}/roster`,
-      bearer,
-      limitedPodRosterSchema,
       undefined,
       signal,
     );
@@ -4043,33 +3317,6 @@ export class ApplicationApi {
     );
   }
 
-  /** Release a pre-start Limited or Swiss event entry hold. */
-  cancelEventEntryHold(
-    bearer: string,
-    input: {
-      kind: "limited_enrollment" | "swiss_registration";
-      targetId: string;
-      requestId: string;
-    },
-    signal?: AbortSignal,
-  ) {
-    if (
-      !identifierSchema.safeParse(input.targetId).success ||
-      !identifierSchema.safeParse(input.requestId).success
-    ) {
-      return Promise.resolve<
-        ApiResponse<z.infer<typeof eventResourceAckSchema>>
-      >({ status: "fail", data: { request: "invalid" } });
-    }
-    return this.request(
-      "/v1/events/holds/cancel",
-      bearer,
-      eventResourceAckSchema,
-      input,
-      signal,
-    );
-  }
-
   /** Read authoritative anti-snipe delayed spectator window for a match. */
   spectatorStreamWindow(bearer: string, matchId: string, signal?: AbortSignal) {
     if (!identifierSchema.safeParse(matchId).success) {
@@ -4081,22 +3328,6 @@ export class ApplicationApi {
       `/v1/matches/${encodeURIComponent(matchId)}/spectator-window`,
       bearer,
       spectatorStreamWindowSchema,
-      undefined,
-      signal,
-    );
-  }
-
-  /** Read earned Limited and Swiss event trophies for a player account. */
-  accountTrophies(bearer: string, playerId: string, signal?: AbortSignal) {
-    if (!identifierSchema.safeParse(playerId).success) {
-      return Promise.resolve<
-        ApiResponse<z.infer<typeof accountTrophiesResponseSchema>>
-      >({ status: "fail", data: { player: "invalid" } });
-    }
-    return this.request(
-      `/v1/players/${encodeURIComponent(playerId)}/trophies`,
-      bearer,
-      accountTrophiesResponseSchema,
       undefined,
       signal,
     );
@@ -4454,53 +3685,6 @@ export class ApplicationApi {
       bearer,
       resSchema,
       input,
-      signal,
-    );
-  }
-
-  /** Export Cube entries into clean CubeCobra plain-text format. */
-  exportCubeCobra(
-    bearer: string,
-    entries: Array<{
-      cardId: string;
-      name: string;
-      quantity: number;
-      tags: string[];
-    }>,
-    signal?: AbortSignal,
-  ) {
-    const resSchema = z.strictObject({ text: z.string() });
-    return this.request(
-      "/v1/cubes/export-cubecobra",
-      bearer,
-      resSchema,
-      { entries },
-      signal,
-    );
-  }
-
-  /** Read custom cards inside a sealed Open Play Cube revision (owner or seated event drafter). */
-  readCubeRevisionCustomCards(
-    bearer: string,
-    revisionId: string,
-    eventId?: string,
-    signal?: AbortSignal,
-  ) {
-    const resSchema = z.strictObject({
-      customCards: z.array(z.record(z.string(), z.unknown())),
-    });
-    if (!identifierSchema.safeParse(revisionId).success) {
-      return Promise.resolve<ApiResponse<z.infer<typeof resSchema>>>({
-        status: "fail",
-        data: { revision: "invalid" },
-      });
-    }
-    const qs = eventId ? `?eventId=${encodeURIComponent(eventId)}` : "";
-    return this.request(
-      `/v1/cubes/revisions/${encodeURIComponent(revisionId)}/custom-cards${qs}`,
-      bearer,
-      resSchema,
-      undefined,
       signal,
     );
   }
@@ -4924,32 +4108,6 @@ export class ApplicationApi {
     );
   }
 
-  /** A seated player can stop the countdown and withdraw their readiness. */
-  triggerEventCountdown(
-    bearer: string,
-    eventId: string,
-    cancel = false,
-    signal?: AbortSignal,
-  ) {
-    const ackSchema = z.strictObject({
-      eventId: identifierSchema,
-      countdownEndsAt: z.string().nullable(),
-    });
-    if (!identifierSchema.safeParse(eventId).success) {
-      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
-        status: "fail",
-        data: { event: "invalid" },
-      });
-    }
-    return this.request(
-      `/v1/events/${encodeURIComponent(eventId)}/countdown`,
-      bearer,
-      ackSchema,
-      { cancel },
-      signal,
-    );
-  }
-
   /** Host removes a seated player or AI bot and releases holds. */
   kickEventParticipant(
     bearer: string,
@@ -5155,23 +4313,6 @@ export class ApplicationApi {
       payload,
       signal,
     );
-  }
-
-  /** Read the caller's own submitted player report receipts. */
-  readMyPlayerReports(bearer: string, signal?: AbortSignal) {
-    const schema = z.object({
-      items: z.array(
-        z.object({
-          id: identifierSchema,
-          referenceCode: z.string(),
-          sourceSurface: z.string(),
-          reason: z.string(),
-          status: z.string(),
-          createdAt: z.string(),
-        }),
-      ),
-    });
-    return this.request("/v1/reports/mine", bearer, schema, undefined, signal);
   }
 
   /** Read active restrictions, warnings, and appeal statuses on the current account. */

@@ -23,7 +23,7 @@ import type { BuilderSection } from "../data/deck-draft";
 import { cardSearchAction } from "./builder/card-search-keyboard";
 import * as s from "../routes/builder/builder.css";
 
-export const CARD_SEARCH_TYPES = [
+const CARD_SEARCH_TYPES = [
   "All",
   "Creature",
   "Artifact",

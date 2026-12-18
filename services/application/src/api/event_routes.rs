@@ -1896,55 +1896,6 @@ pub(super) async fn set_ready(
         .await
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CountdownBody {
-    #[serde(default)]
-    cancel: bool,
-}
-
-/// `POST /v1/events/{event}/countdown`: any seated player can stop the countdown by withdrawing readiness.
-pub(super) async fn countdown(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    request: Request,
-) -> Response {
-    let event_id = match identifier(path) {
-        Ok(id) => id,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
-    };
-    let outdated = client_version::outdated(state.config.min_play_version, request.headers());
-    let (token, input): (String, CountdownBody) = match parse_event_body(request, 1024).await {
-        Ok(v) => v,
-        Err(resp) => return resp,
-    };
-    state
-        .blocking(move |config| {
-            if !input.cancel && outdated && !continuing_tournament(config, &token, event_id) {
-                return client_version::reject();
-            }
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "trigger_event_countdown",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_cancel": input.cancel,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KickBody {

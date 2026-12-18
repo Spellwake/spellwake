@@ -3395,6 +3395,7 @@ impl EffectWindow {
                 self.crank_counters.clear();
                 self.revealed_companions.clear();
                 self.used_companion_action.clear();
+                self.qualify_companions();
                 self.characteristics.turns_started_by_seat.clear();
                 self.characteristics
                     .turns_started_by_seat

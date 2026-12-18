@@ -222,6 +222,7 @@ export function TableChat({
             scrollRef={log}
             ariaLabel="Table messages"
             tabIndex={0}
+            showSenderNames
             onScroll={(event) => {
               const node = event.currentTarget;
               atEnd.current =

@@ -83,10 +83,7 @@ export const SYSTEM_EVENT_OPEN_WINDOW_MS =
  * 00:00 UTC) so the scheduler stamps every Limited slot with a concrete set
  * (or Chaos Draft).
  */
-export const SYSTEM_EVENT_SCHEDULE_HORIZON_DAYS = 7;
-
 export const DEFAULT_LIMITED_SET_CODE = "FDN";
-export const DEFAULT_FLASHBACK_SET_CODE = "MH3";
 
 export const SET_DISPLAY_NAMES: Record<string, string> = {
   FDN: "Foundations",

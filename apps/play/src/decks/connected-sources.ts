@@ -800,6 +800,28 @@ export function useConnectedDeckBuilder(
     },
   });
 
+  const patreonAccount = useQuery({
+    queryKey: ["patreon-account-status", owner?.accountId, owner?.sessionId],
+    enabled: Boolean(isOpenPlayDeck && owner && services),
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const result = await services.api.patreonAccountStatus(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return result.status === "success" ? result.data : null;
+    },
+  });
+
+  const hasCustomCardsAccess = Boolean(
+    patreonAccount.data?.supporter &&
+      ((patreonAccount.data.tier?.rank ?? 0) >= 2 ||
+        ["adept", "mage", "archmage", "benefactor"].includes(
+          (patreonAccount.data.tier?.name ?? "").trim().toLowerCase(),
+        )),
+  );
+
   const customVault = useQuery({
     queryKey: ["open-play-builder-custom-cards", owner?.accountId, owner?.sessionId],
     enabled: Boolean(isOpenPlayDeck && owner && services),
@@ -814,7 +836,7 @@ export function useConnectedDeckBuilder(
     },
   });
 
-  // Resolve authenticated custom card front-face art into ref-counted blob URLs.
+  // Resolve authenticated custom card front-face baked image (falling back to art) into ref-counted blob URLs.
   const [customArtUrls, setCustomArtUrls] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
@@ -828,8 +850,14 @@ export function useConnectedDeckBuilder(
     const targets: Array<{ revisionId: string; path: string }> = [];
     for (const card of cards) {
       const rev = card.currentRevision;
+      const frontBaked = rev.bakedFaces?.find((b) => b.faceIndex === 0);
       const frontArt = rev.art.find((a) => a.faceIndex === 0);
-      if (frontArt?.hasArt) {
+      if (frontBaked) {
+        targets.push({
+          revisionId: rev.revisionId,
+          path: `/v1/custom-cards/revisions/${rev.revisionId}/baked/0`,
+        });
+      } else if (frontArt?.hasArt) {
         targets.push({
           revisionId: rev.revisionId,
           path: `/v1/custom-cards/revisions/${rev.revisionId}/art/0`,
@@ -896,6 +924,9 @@ export function useConnectedDeckBuilder(
           if (upper.includes(color)) derivedColors.add(color);
         }
       }
+      const collectorMatch = rev.collectorNote
+        ?.trim()
+        .match(/^([A-Za-z0-9]{2,8})\s+#(\S+)$/);
       map.set(rev.revisionId, {
         name: rev.name,
         faceUrl: artUrl,
@@ -907,7 +938,9 @@ export function useConnectedDeckBuilder(
         artist: frontArt?.artist ?? null,
         colors: WUBRG_ORDER.filter((color) => derivedColors.has(color)),
         legality: null,
-        printing: null,
+        printing: collectorMatch
+          ? { set: collectorMatch[1]!.toUpperCase(), number: collectorMatch[2]! }
+          : null,
       });
     }
     return map;
@@ -1104,24 +1137,39 @@ export function useConnectedDeckBuilder(
     }
 
     const customMatches =
-      isOpenPlayDeck && q.length > 0
+      isOpenPlayDeck && hasCustomCardsAccess && q.length > 0
         ? (customVault.data ?? [])
-            .filter(
-              (card) =>
-                card.currentRevision.stage2Playable &&
-                card.currentRevision.name.toLowerCase().includes(q),
-            )
-          .map((card) => {
-            const facts = customFactsByRevisionId.get(
-              card.currentRevision.revisionId,
-            );
-            return {
-              name: card.currentRevision.name,
-              customCardRevisionId: card.currentRevision.revisionId,
-              ...(facts ? { facts } : {}),
-            };
-          })
-      : [];
+            .filter((card) => {
+              if (!card.currentRevision.stage2Playable) return false;
+              const nameMatch = card.currentRevision.name
+                .toLowerCase()
+                .includes(q);
+              const setMatch = Boolean(
+                card.currentRevision.collectorNote
+                  ?.toLowerCase()
+                  .includes(q),
+              );
+              if (!nameMatch && !setMatch) return false;
+              const facts = customFactsByRevisionId.get(
+                card.currentRevision.revisionId,
+              );
+              if (!facts) return true;
+              return (
+                matchesBuilderColorFilter(facts, colorFilter) &&
+                matchesBuilderTypeFilter(facts, typeFilter)
+              );
+            })
+            .map((card) => {
+              const facts = customFactsByRevisionId.get(
+                card.currentRevision.revisionId,
+              );
+              return {
+                name: card.currentRevision.name,
+                customCardRevisionId: card.currentRevision.revisionId,
+                ...(facts ? { facts } : {}),
+              };
+            })
+        : [];
     const richItems = richSearch.data ?? [];
     const seenDefinitions = new Set<string>();
     const officialMatches =
@@ -1189,6 +1237,7 @@ export function useConnectedDeckBuilder(
     colorFilter,
     typeFilter,
     isOpenPlayDeck,
+    hasCustomCardsAccess,
     customVault.data,
     customFactsByRevisionId,
     sent,

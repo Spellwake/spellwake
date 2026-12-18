@@ -23,8 +23,6 @@ mod economy;
 
 #[path = "api_tests/native_commands.rs"]
 mod native_commands;
-#[path = "api_tests/native_receipts.rs"]
-mod native_receipts;
 #[path = "api_tests/native_reconnect.rs"]
 mod native_reconnect;
 #[path = "api_tests/native_stream.rs"]
@@ -1695,15 +1693,6 @@ mod import;
 
 #[path = "api_tests/progression.rs"]
 mod progression;
-
-#[path = "api_tests/rooms.rs"]
-mod rooms;
-
-#[path = "api_tests/room_configuration.rs"]
-mod room_configuration;
-
-#[path = "api_tests/invitations.rs"]
-mod invitations;
 
 #[path = "api_tests/matchmaking.rs"]
 mod matchmaking;

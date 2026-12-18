@@ -60,28 +60,6 @@ const commanderManifestResponseSchema = z.object({
   }),
 });
 
-const calendarOccurrenceSchema = z.object({
-  id: z.string(),
-  idempotencyKey: z.string(),
-  eventKind: z.string(),
-  title: z.string(),
-  formatKey: z.string(),
-  setCode: z.string().nullable(),
-  startsAt: z.string(),
-  limitedEventId: z.string().nullable(),
-  swissTournamentId: z.string().nullable(),
-  state: z.string(),
-});
-
-const calendarResponseSchema = z.object({
-  status: z.literal("success"),
-  data: z.object({
-    occurrences: z.array(calendarOccurrenceSchema),
-  }),
-});
-
-export type SyncedCalendarOccurrence = z.infer<typeof calendarOccurrenceSchema>;
-
 async function fetchAuthenticatedJson<T>(
   origin: string,
   path: string,
@@ -167,41 +145,6 @@ export function useSyncedCommanderBracketManifest(): SyncedCommanderBracketManif
         signal,
       );
       return parsed.data.manifest;
-    },
-  });
-
-  return query.data ?? null;
-}
-
-/** Fetches materialized Collection Play calendar occurrences from Postgres. */
-export function useSyncedEventCalendar(): readonly SyncedCalendarOccurrence[] | null {
-  const { state, services } = useAccount();
-  const owner =
-    state.status === "ready" && state.session.state !== "needs_registration"
-      ? state.session
-      : null;
-
-  const query = useQuery({
-    queryKey: [
-      "automation-event-calendar",
-      services?.api.origin,
-      owner?.accountId,
-      owner?.sessionId,
-    ],
-    enabled: Boolean(owner && services),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return null;
-      const token = await ownerBearer(services, owner);
-      const parsed = await fetchAuthenticatedJson(
-        services.api.origin,
-        "/v1/events/calendar",
-        token,
-        calendarResponseSchema,
-        signal,
-      );
-      return parsed.data.occurrences;
     },
   });
 

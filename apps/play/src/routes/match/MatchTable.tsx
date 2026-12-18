@@ -328,6 +328,7 @@ export function MatchTable({
   onRollPlanarDie,
   onHoldingChange,
   onCardInspect,
+  onInspectRole,
   onCancelTargeting,
   onPile,
 }: {
@@ -417,6 +418,7 @@ export function MatchTable({
     releasePos?: CastOrigin,
   ) => void | undefined;
   /** Inspect a visible opponent hand or source card without attempting a play. */
+  onInspectRole?: (rect: DOMRect) => void;
   onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
@@ -1285,7 +1287,7 @@ export function MatchTable({
       : undefined;
 
     const name = cardName(object);
-    const owner = seatNames.get(placement.seatId) ?? "";
+    const owner = (seatNames.get(placement.seatId) ?? "").replace(/\s*·\s*Out$/, "");
     const mine = !spectating && placement.seatId === viewerSeat;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
@@ -1485,7 +1487,8 @@ export function MatchTable({
             }
             if (placement.roleCard) {
               event.preventDefault();
-              setHoveredKey(placement.key);
+              setHoveredKey(null);
+              if (role) onInspectRole?.(sourceRect(event.currentTarget));
               return;
             }
             if (placement.planar || placement.scheme || (object && !pile)) {
@@ -1504,7 +1507,8 @@ export function MatchTable({
               return;
             }
             if (placement.roleCard) {
-              setHoveredKey(placement.key);
+              setHoveredKey(null);
+              if (role) onInspectRole?.(sourceRect(event.currentTarget));
               return;
             }
             if (inFan && skipHandClick.current && event.detail !== 0) {
@@ -1625,7 +1629,7 @@ export function MatchTable({
           : !spectating && view.seatId === viewerSeat
             ? "Your board"
             : seatNames.get(view.seatId)
-              ? `${seatNames.get(view.seatId)}’s board`
+              ? `${(seatNames.get(view.seatId) ?? "").replace(/\s*·\s*Out$/, "")}’s board`
               : "Board"
       }
     >
@@ -1733,7 +1737,7 @@ export function MatchTable({
             if (!proj || !isCrestVisible(proj, stage)) {
               return null;
             }
-            const name = seatNames.get(player.seatId) ?? "";
+            const name = (seatNames.get(player.seatId) ?? "").replace(/\s*·\s*Out$/, "");
             const canTarget = Boolean(
               targetingActive &&
               onTargetSeat &&

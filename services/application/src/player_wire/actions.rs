@@ -776,6 +776,7 @@ pub enum PlayerManaSpecialAction {
     TurnCreatureFaceUp,
     UnlockDoor,
     CumulativeUpkeep,
+    TemporaryInstantAction,
 }
 /// Public wire generalized spending predicate for floating restricted mana.
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1645,6 +1646,16 @@ pub enum PlayerFaceDownKind {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PlayerCastResource {
+    Offering {
+        source: PlayerHandle,
+    },
+    Casualty {
+        source: PlayerHandle,
+    },
+    RemoveCounterForReduction {
+        source: PlayerHandle,
+        count: u32,
+    },
     /// A revealed card with splice and the independent target for its text.
     Splice {
         source: PlayerHandle,
@@ -1723,7 +1734,10 @@ pub enum PlayerCastResource {
 impl PlayerCastResource {
     pub(crate) fn source(&self) -> &PlayerHandle {
         match self {
-            Self::Splice { source, .. }
+            Self::Offering { source }
+            | Self::Casualty { source }
+            | Self::RemoveCounterForReduction { source, .. }
+            | Self::Splice { source, .. }
             | Self::Convoke { source, .. }
             | Self::WebSlinging { source }
             | Self::Emerge { source }

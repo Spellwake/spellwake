@@ -117,6 +117,131 @@ pub fn probe_priority_affordances(
 /// Automatically tap lands/mana sources and populate `PlayerPayment` when the AI emits
 /// a `CastUntargeted` / `CastTargeted` (or a `CastBatch` missing `payment`) without
 /// having pre-tapped enough mana into `mana_pool`.
+///
+/// Uses the authoritative `PriorityAffordances::castable_spells` (which already includes
+/// commander tax, cost reductions, hybrid/Phyrexian, etc.) when available, and gracefully
+/// handles `ChooseColor` lands (duals, Snarls, Command Tower, Exotic Orchard, Birds) by
+/// tapping the color-choice source first and returning the intended `ManaColor` so the
+/// driver can resolve the `ManaColor` decision deterministically without an extra LLM call
+/// or `payment: not permitted` rejection.
+pub fn auto_tap_plan_with_affordances(
+    plan: AiActionPlan,
+    snapshot: &PlayerSnapshot,
+    affordances: &PriorityAffordances,
+    basis: &PlayerBasis,
+) -> (AiActionPlan, Option<ManaColor>) {
+    let AiActionPlan::Single(mut cmd) = plan else {
+        return (
+            auto_tap_plan(plan, snapshot, &affordances.mana_sources, basis),
+            None,
+        );
+    };
+    let (source_handle, existing_empty_payment) = match &cmd.action {
+        PlayerAction::CastUntargeted {
+            source, payment, ..
+        }
+        | PlayerAction::CastTargeted {
+            source, payment, ..
+        } => (
+            Some(source.clone()),
+            payment.as_ref().is_none_or(|p| p.spend.is_empty()),
+        ),
+        _ => (None, false),
+    };
+    let Some(source_handle) = source_handle else {
+        return (AiActionPlan::Single(cmd), None);
+    };
+
+    // First prefer the engine-verified `CastableSpell` tap & payment plan (accounts for
+    // commander tax, cost increases/reductions, hybrid/Phyrexian, etc.).
+    if existing_empty_payment
+        && let Some(spell) = affordances
+            .castable_spells
+            .iter()
+            .find(|s| s.source == source_handle)
+    {
+        if let Some(color_tap) = spell.taps.iter().find(|t| t.chosen_color.is_some()) {
+            let tap_cmd = PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: basis.clone(),
+                action: PlayerAction::ActivateMana {
+                    source: color_tap.source.clone(),
+                    ability: color_tap.ability.clone(),
+                },
+            };
+            return (
+                AiActionPlan::Single(Box::new(tap_cmd)),
+                color_tap.chosen_color,
+            );
+        }
+        if let Some(verified_payment) = spell.payment.clone() {
+            match &mut cmd.action {
+                PlayerAction::CastUntargeted { payment: p, .. }
+                | PlayerAction::CastTargeted { payment: p, .. } => {
+                    *p = Some(verified_payment);
+                }
+                _ => {}
+            }
+            if spell.taps.is_empty() {
+                return (AiActionPlan::Single(cmd), None);
+            }
+            let mut cmds = Vec::with_capacity(spell.taps.len() + 1);
+            for tap in &spell.taps {
+                cmds.push(PlayerCommand {
+                    request_id: Uuid::new_v4(),
+                    basis: basis.clone(),
+                    action: PlayerAction::ActivateMana {
+                        source: tap.source.clone(),
+                        ability: tap.ability.clone(),
+                    },
+                });
+            }
+            cmds.push(*cmd);
+            return (AiActionPlan::CastBatch(cmds), None);
+        }
+    }
+
+    // Fallback to printed-cost solver when no verified `CastableSpell` matched.
+    if let Some(obj) = snapshot
+        .visible_objects
+        .iter()
+        .find(|o| o.handle == source_handle)
+    {
+        let cost = object_mana_cost(&obj.identity);
+        if (cost.total() > 0 || !cost.hybrid.is_empty())
+            && let Some(mana_plan) = solve_mana_plan(&cost, snapshot, &affordances.mana_sources)
+            && mana_plan.requires_color_choice
+            && let Some(color_tap) = mana_plan.taps.iter().find(|t| t.chosen_color.is_some())
+        {
+            let tap_cmd = PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: basis.clone(),
+                action: PlayerAction::ActivateMana {
+                    source: color_tap.source.clone(),
+                    ability: color_tap.ability.clone(),
+                },
+            };
+            return (
+                AiActionPlan::Single(Box::new(tap_cmd)),
+                color_tap.chosen_color,
+            );
+        }
+    }
+
+    (
+        auto_tap_plan(
+            AiActionPlan::Single(cmd),
+            snapshot,
+            &affordances.mana_sources,
+            basis,
+        ),
+        None,
+    )
+}
+
+/// Automatically tap lands/mana sources and populate `PlayerPayment` when the AI emits
+/// a `CastUntargeted` / `CastTargeted` (or a `CastBatch` missing `payment`) without
+/// having pre-tapped enough mana into `mana_pool`.
 pub fn auto_tap_plan(
     plan: AiActionPlan,
     snapshot: &PlayerSnapshot,
@@ -1374,6 +1499,7 @@ mod tests {
                 DecisionKind::OptionalEffect,
                 PlayerDomain::MadnessCast {
                     allows_x: false,
+                    x_mana_symbols: None,
                     spell: h(1101),
                     generic: rc("1"),
                     required: vec![],
@@ -1388,6 +1514,7 @@ mod tests {
                     spell: h(1101),
                     hybrid_symbols: vec![],
                     allows_x: false,
+                    x_mana_symbols: None,
                     allows_alternative: false,
                     alternative_targetless: false,
                     alternative_price: None,
@@ -1945,7 +2072,9 @@ mod tests {
                 visible_objects: vec![],
                 stack: vec![],
                 decisions: vec![decision.clone()],
+                combat: None,
                 cast_offers: None,
+                action_offers: Vec::new(),
                 land_play_offers: None,
                 has_priority_action: None,
                 planechase: None,

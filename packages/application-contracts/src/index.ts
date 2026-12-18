@@ -688,20 +688,6 @@ export type ImportDeckDisposition = z.infer<typeof importDeckDispositionSchema>;
 export * from "./progression.ts";
 
 export * from "./rooms.ts";
-import {
-  roomCommandErrorsSchema,
-  roomConfigurationErrorsSchema,
-  roomConfigurationAckSchema,
-} from "./rooms.ts";
-export const roomCommandDispositionSchema = makeCommandDispositionSchema(
-  roomCommandErrorsSchema,
-  commandAckSchema,
-);
-
-export const roomConfigurationDispositionSchema = makeCommandDispositionSchema(
-  roomConfigurationErrorsSchema,
-  roomConfigurationAckSchema,
-);
 
 export * from "./invitations.ts";
 import {
@@ -790,7 +776,6 @@ export function validProfileArtDisposition(
 export * from "./match-history.ts";
 export * from "./competitive-history.ts";
 export * from "./room-controls.ts";
-export * from "./ante.ts";
 export * from "./supply-ballot.ts";
 
 export * from "./player.ts";

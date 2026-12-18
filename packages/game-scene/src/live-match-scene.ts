@@ -93,6 +93,7 @@ import {
   type SceneResult,
 } from "./room-manifest";
 import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
+import { ISLAND_HORIZON } from "./room-effects";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
 import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
@@ -835,7 +836,8 @@ export function mountLiveMatchScene(
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c0a08);
+  const backdrop = new THREE.Color(0x0c0a08);
+  scene.background = backdrop;
 
   // Generating the studio probe renders an entire scene. Baked rooms have
   // their own probe and never need that first pass behind the loading screen.
@@ -1315,6 +1317,7 @@ export function mountLiveMatchScene(
 
   function syncEnvironmentAndLighting(): void {
     syncAtmosphere();
+    backdrop.setHex(loadedRoom?.roomId === "floating-islands" ? ISLAND_HORIZON : 0x0c0a08);
     keyLight.shadow.needsUpdate = true;
     const hasRoom = loadedRoom !== null;
     const isBaked = activeLightingMode === "baked";
@@ -3582,7 +3585,10 @@ export function mountLiveMatchScene(
         renderer.compile(scene, camera);
       });
     } else {
-      await renderer.compileAsync(scene, camera);
+      // A swap can retire materials during linking. Reflect only live
+      // programs, including culled room meshes that may never get a draw.
+      renderer.compile(scene, camera);
+      await preparePrograms(renderer, signal, renderer.getContext());
     }
     if (lifetime.disposed || signal.aborted) {
       return { status: "fail", reason: "Room load superseded" };

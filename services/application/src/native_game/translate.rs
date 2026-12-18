@@ -774,6 +774,9 @@ pub(super) fn translate_mana_predicate(
             PlayerManaSpecialAction::TurnCreatureFaceUp => ManaSpecialAction::TurnCreatureFaceUp,
             PlayerManaSpecialAction::UnlockDoor => ManaSpecialAction::UnlockDoor,
             PlayerManaSpecialAction::CumulativeUpkeep => ManaSpecialAction::CumulativeUpkeep,
+            PlayerManaSpecialAction::TemporaryInstantAction => {
+                ManaSpecialAction::TemporaryInstantAction
+            }
         })
         .collect();
     let spend_rider = pred
@@ -1812,6 +1815,14 @@ impl NativeScope<'_> {
                 }
                 PlayerCastResource::ExileCreatureForReduction { .. } => {
                     CastResource::ExileCreatureForReduction(id)
+                }
+                PlayerCastResource::Offering { .. } => CastResource::Offering(id),
+                PlayerCastResource::Casualty { .. } => CastResource::Casualty(id),
+                PlayerCastResource::RemoveCounterForReduction { count, .. } => {
+                    CastResource::RemoveCounterForReduction {
+                        permanent: id,
+                        count: *count,
+                    }
                 }
                 PlayerCastResource::Delve { .. } => CastResource::Delve(id),
                 PlayerCastResource::ExtraCost { .. } => CastResource::ExtraCost(id),

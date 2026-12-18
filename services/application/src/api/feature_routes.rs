@@ -130,59 +130,8 @@ fn is_positive_integer_string(value: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Sealed Product Full-Coverage Catalog
+// 1. Sealed Product Supply Shop
 // ---------------------------------------------------------------------------
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct SealedCatalogQuery {
-    set_code: Option<String>,
-    product_line: Option<String>,
-}
-
-pub(super) async fn sealed_product_catalog(
-    State(state): State<ApiState>,
-    query: Result<Query<SealedCatalogQuery>, axum::extract::rejection::QueryRejection>,
-    request: Request,
-) -> Response {
-    let Query(query) = match query {
-        Ok(q) => q,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
-    };
-    if query
-        .set_code
-        .as_ref()
-        .is_some_and(|s| s.len() > 16 || s.contains('\0'))
-        || query
-            .product_line
-            .as_ref()
-            .is_some_and(|s| s.len() > 48 || s.contains('\0'))
-    {
-        return fail(StatusCode::BAD_REQUEST, "query", "invalid");
-    }
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            relay_rpc_value(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_sealed_product_catalog",
-                        &json!({
-                            "p_set_code": query.set_code,
-                            "p_product_line": query.product_line,
-                        }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct SupplyShopQuery {
@@ -408,43 +357,6 @@ pub(super) async fn deck_bracket_badge(
 // ---------------------------------------------------------------------------
 // 3. Commit-Reveal Shuffle & Opening D20 Entropy Proofs
 // ---------------------------------------------------------------------------
-pub(super) async fn game_entropy_commitment(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    request: Request,
-) -> Response {
-    if request.uri().query().is_some() {
-        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
-    }
-    let game = match identifier(path) {
-        Ok(id) => id,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "game", "invalid"),
-    };
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            let actor = match resolve_actor(config, &token) {
-                Ok(a) => a,
-                Err(resp) => return resp,
-            };
-            call_service_rpc(
-                config,
-                "read_game_entropy_commitment",
-                &json!({
-                    "p_subject": actor.subject(),
-                    "p_session": actor.session(),
-                    "p_game": game,
-                }),
-                &["game"],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 pub(super) async fn game_entropy_reveal(
     State(state): State<ApiState>,
     path: IdentifierPath,
@@ -483,41 +395,8 @@ pub(super) async fn game_entropy_reveal(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Blind Limited Pods, Swiss & Trophies
+// 4. Blind Limited Pods & Swiss Registration
 // ---------------------------------------------------------------------------
-pub(super) async fn limited_pod_roster(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    request: Request,
-) -> Response {
-    if request.uri().query().is_some() {
-        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
-    }
-    let event = match identifier(path) {
-        Ok(id) => id,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
-    };
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            relay_rpc_value(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_limited_pod_roster",
-                        &json!({ "p_event": event }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RequestIdOnlyBody {
@@ -610,91 +489,6 @@ pub(super) async fn register_swiss_tournament(
                 }),
                 &["tournament"],
                 StatusCode::CREATED,
-            )
-        })
-        .await
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CancelEventHoldBody {
-    kind: String,
-    #[serde(deserialize_with = "crate::identifiers::uuid")]
-    target_id: Uuid,
-    #[serde(deserialize_with = "crate::identifiers::uuid")]
-    request_id: Uuid,
-}
-
-pub(super) async fn cancel_event_entry_hold(
-    State(state): State<ApiState>,
-    request: Request,
-) -> Response {
-    let (token, input) = match parse_json_body::<CancelEventHoldBody>(request, 1024).await {
-        Ok(v) => v,
-        Err(resp) => return resp,
-    };
-    if input.target_id.is_nil() || input.request_id.is_nil() {
-        return fail(StatusCode::BAD_REQUEST, "request", "invalid");
-    }
-    if !matches!(
-        input.kind.as_str(),
-        "limited_enrollment" | "swiss_registration"
-    ) {
-        return fail(StatusCode::BAD_REQUEST, "kind", "invalid");
-    }
-    state
-        .blocking(move |config| {
-            let actor = match resolve_actor(config, &token) {
-                Ok(a) => a,
-                Err(resp) => return resp,
-            };
-            let Some(account_id) = actor.account() else {
-                return fail(StatusCode::CONFLICT, "account", "unavailable");
-            };
-            call_service_rpc(
-                config,
-                "cancel_event_entry_hold",
-                &json!({
-                    "p_actor": account_id,
-                    "p_kind": input.kind,
-                    "p_target": input.target_id,
-                    "p_request": input.request_id,
-                }),
-                &["enrollment", "registration"],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
-pub(super) async fn account_trophies(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    request: Request,
-) -> Response {
-    if request.uri().query().is_some() {
-        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
-    }
-    let player = match identifier(path) {
-        Ok(id) => id,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "player", "invalid"),
-    };
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            relay_rpc_value(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_account_trophies",
-                        &json!({ "p_account": player }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
             )
         })
         .await

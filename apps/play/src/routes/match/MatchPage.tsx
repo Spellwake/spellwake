@@ -31,15 +31,17 @@ import type {
   PlayerTarget,
 } from "@spellwake/application-contracts";
 import {
+  resolveFramePalette,
+  type CardFrameAccent,
+} from "@spellwake/card-renderer";
+import {
   ActionButton,
   ConfirmationDialog,
   designPixels,
   EmptyState,
   NotificationDot,
-  resolveFramePalette,
   toast,
   useAllowsControlMotion,
-  type CardFrameAccent,
 } from "@spellwake/ui";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
@@ -100,6 +102,8 @@ import { useTableChoice } from "./use-table-choice";
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
+  availableBattlefieldManaSources,
+  buildActivateManaAction,
   buildCastFaceDownAction,
   buildDiscardSpecialAction,
   buildForetellAction,
@@ -107,11 +111,13 @@ import {
   buildPlotAction,
   buildSuspendAction,
   buildTurnFaceUpAction,
+  canActivateManaDuringDecision,
   castPlayLabel,
   classifyAbility,
   detectSpecialActions,
   emblemLabel,
   inspectionAbilities,
+  manaAbilitiesOnPermanent,
   requiresSourceTap,
   singleBattlefieldAbility,
   isActivatableEmblem,
@@ -119,6 +125,7 @@ import {
   canPlayNow,
   priorityWaitLabel,
   resolveObjectZoneType,
+  type DecisionManaSource,
   type SpecialActionItem,
 } from "../../match/action-wiring";
 import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
@@ -172,6 +179,8 @@ function DecisionPanel({
   objects,
   seatNames,
   pool,
+  manaSources,
+  onActivateMana,
   pending,
   onChoose,
 }: {
@@ -186,6 +195,8 @@ function DecisionPanel({
   seatNames: ReadonlyMap<string, string>;
   /** The answering player's unspent mana, for a cost paid from it. */
   pool: readonly { color: string; amount: number }[];
+  manaSources?: readonly DecisionManaSource[] | undefined;
+  onActivateMana?: ((source: string, ability: string) => void) | undefined;
   pending: boolean;
   onChoose: (
     response: Extract<
@@ -303,6 +314,8 @@ function DecisionPanel({
         }}
         triggerFace={triggerFace}
         pool={pool}
+        manaSources={manaSources}
+        onActivateMana={onActivateMana}
         nameOf={(handle) => {
           const object = objects.get(handle);
           return object ? objectName(object) : "";
@@ -898,7 +911,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     };
   });
   const castCancelBlocked =
-    inspectedHandle !== null ||
+    inspection !== null ||
     actionSheet !== null ||
     settingsOpen ||
     conceding !== "closed" ||
@@ -944,8 +957,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     ? (objectByHandle.get(inspectedHandle) ?? null)
     : null;
   useEffect(() => {
-    if (inspectedHandle && !inspected) setInspection(null);
-  }, [inspectedHandle, inspected]);
+    if ((inspectedHandle && !inspected) || (inspection?.role && !kingdomFace)) setInspection(null);
+  }, [inspectedHandle, inspected, inspection, kingdomFace, setInspection]);
   const inspectedZoneType = inspected
     ? resolveObjectZoneType(snapshot, inspected)
     : null;
@@ -955,10 +968,29 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     !source.chooseOpening &&
     !declaring &&
     !casting.activeSource;
-  const activationSource = canStartAction && !castCancelBlocked && activation?.revision === snapshot.throughEventSequence
+  const canActivateManaForDecision =
+    !watching &&
+    !result &&
+    !interrupted &&
+    !source.chooseOpening &&
+    !declaring &&
+    !casting.activeSource &&
+    canActivateManaDuringDecision(activeDecision ?? null);
+  const canActivateMana = canStartAction || canActivateManaForDecision;
+  const manaOnlyActivation = !canStartAction && canActivateManaForDecision;
+  const decisionManaSources = useMemo(
+    () =>
+      canActivateManaForDecision || snapshot.visibleObjects.some(o => o.abilities.some(a => a.castMana?.length))
+        ? availableBattlefieldManaSources(snapshot) : [],
+    [canActivateManaForDecision, snapshot],
+  );
+  const activationSource = canActivateMana && !castCancelBlocked && activation?.revision === snapshot.throughEventSequence
     ? objectByHandle.get(activation.handle) : undefined;
   const activationOptions = activationSource
-    ? inspectionAbilities(activationSource, "battlefield", snapshot.viewerSeatId) : [];
+    ? manaOnlyActivation
+      ? manaAbilitiesOnPermanent(activationSource, snapshot)
+      : inspectionAbilities(activationSource, "battlefield", snapshot.viewerSeatId)
+    : [];
   const manaChoices = manaOrigin ? colorChoices(activeDecision) : null;
   useEffect(() => {
     if (!activationSource && activation) setActivation(null);
@@ -970,9 +1002,44 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     !source.commandPending &&
     canPlayNow(object, snapshot, casting.playable);
   const inspectedCanCastOrPlay = !!inspected && playableNow(inspected);
-  const inspectedSpecialActions = inspected
+  const inspectedSpecialActions: SpecialActionItem[] = inspected
     ? detectSpecialActions(inspected, inspectedZoneType, snapshot.viewerSeatId)
     : [];
+
+  const dualLand = inspected && casting.playable.has(inspected.handle) &&
+    snapshot.landPlayOffers?.includes(inspected.handle);
+  if (dualLand) {
+    inspectedSpecialActions.push({ kind: "land-face", id: "land-face", label: "Play land face" });
+  }
+  if (inspected) {
+    for (const [index, { action }] of (snapshot.actionOffers ?? []).entries()) {
+      if (("card" in action ? action.card : action.source) !== inspected.handle) continue;
+      let label: string;
+      switch (action.kind) {
+        case "reveal-companion": label = "Reveal companion"; break;
+        case "companion-put-into-hand": label = "Put companion into hand · {3}"; break;
+        case "pay-to-ignore-static": label = "Pay to ignore ability"; break;
+        case "augment": {
+          const host = objectByHandle.get(action.host);
+          if (!host) continue;
+          label = `Augment ${objectName(host)}`;
+          break;
+        }
+        case "activate-modal-ability": {
+          const ability = inspected.abilities.find(ab => ab.handle === action.ability);
+          const lines = (ability?.oracleText ?? ability?.label ?? "").split("•").slice(1);
+          label = action.modes.map(mode => {
+            const text = lines[mode.mode]?.trim() || `Mode ${mode.mode + 1}`;
+            return mode.target
+              ? `${text} — ${targetLabel(mode.target, objectByHandle, seatNames, snapshot.stack)}`
+              : text;
+          }).join(" + ");
+          break;
+        }
+      }
+      inspectedSpecialActions.push({ id: `offered-${index}`, kind: "offered", label, action });
+    }
+  }
 
   // Automatic event-driven camera choreography derived from real match state.
   const derivedCameraCue: CameraEventCue = result
@@ -1088,6 +1155,12 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       return;
     }
     switch (item.kind) {
+      case "offered":
+        void source.sendAction(item.action);
+        return;
+      case "land-face":
+        castOrPlayObject(obj, null, true);
+        return;
       case "turn-face-up":
         void source.sendAction(
           buildTurnFaceUpAction(obj.handle, item.abilityIndex),
@@ -1122,9 +1195,10 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   const castOrPlayObject = (
     obj: PlayerObject,
     releasePos: CastOrigin | null,
+    asLand = false,
   ) => {
     if (!playableNow(obj)) return;
-    if (casting.playable.has(obj.handle)) {
+    if (!asLand && casting.playable.has(obj.handle)) {
       setCastOrigin(releasePos);
       casting.begin(obj.handle);
       return;
@@ -1154,10 +1228,23 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
 
   const handleActivatePermanent = (obj: PlayerObject, rect: DOMRect): boolean => {
     if (
-      !canStartAction || source.commandPending || modalBlockingShortcuts ||
+      !canActivateMana || source.commandPending || modalBlockingShortcuts ||
       effectiveFreeLook || previewView || pendingTappedHandles.has(obj.handle)
     ) return false;
     if (obj.faceUpOptions?.length || obj.identity.kind !== "known") return false;
+    if (manaOnlyActivation) {
+      const manaAbilities = manaAbilitiesOnPermanent(obj, snapshot);
+      if (manaAbilities.length === 1) {
+        setManaOrigin({ handle: obj.handle, rect, view: snapshot });
+        activateAbility(obj, manaAbilities[0]!);
+        return true;
+      }
+      if (manaAbilities.length > 1) {
+        setActivation({ handle: obj.handle, rect, revision: snapshot.throughEventSequence });
+        return true;
+      }
+      return false;
+    }
     const ability = singleBattlefieldAbility(obj, snapshot);
     if (ability?.kind === "mana") {
       setManaOrigin({ handle: obj.handle, rect, view: snapshot });
@@ -1220,7 +1307,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     leaveOpen ||
     leavingMatch ||
     Boolean(pileView) ||
-    Boolean(inspectedHandle) ||
+    Boolean(inspection) ||
     Boolean(actionSheet) ||
     Boolean(casting.modeChoice) ||
     Boolean(casting.xChoice) ||
@@ -1346,7 +1433,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
         setLeavingMatch(false);
       } else if (actionSheet) {
         setActionSheet(null);
-      } else if (inspectedHandle) {
+      } else if (inspection) {
         setInspection(null);
       } else if (pile) {
         setPile(null);
@@ -1583,7 +1670,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                 : declaring?.marks,
             castOffers: source.castOffers,
             attackers: attacks,
-            canActivate: canStartAction && !source.commandPending && !activationSource,
+            canActivate: canActivateMana && !source.commandPending && !activationSource,
             isPlayable: playableNow,
             presentingHand: presentingHand,
             handTucked: casting.prompt !== null || declaring !== null,
@@ -1624,13 +1711,15 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                 : undefined,
           },
           inspect: {
-            hasPriority: canStartAction,
+            hasPriority: canActivateMana,
             abilities: inspected
-              ? inspectionAbilities(inspected, inspectedZoneType, snapshot.viewerSeatId)
+              ? manaOnlyActivation
+                ? manaAbilitiesOnPermanent(inspected, snapshot)
+                : inspectionAbilities(inspected, inspectedZoneType, snapshot.viewerSeatId)
               : [],
             commandPending: source.commandPending,
             canCastOrPlay: inspectedCanCastOrPlay,
-            castOrPlayLabel: inspected ? castPlayLabel(inspected, inspectedZoneType) : "Cast",
+            castOrPlayLabel: dualLand ? "Cast spell face" : inspected ? castPlayLabel(inspected, inspectedZoneType) : "Cast",
             onCastOrPlay: (obj) => {
               setPile(null);
               castOrPlayObject(obj, null);
@@ -1781,6 +1870,16 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                     color: mana.color,
                     amount: Number(mana.amount),
                   }))}
+                  manaSources={decisionManaSources}
+                  onActivateMana={(sourceHandle, abilityHandle) => {
+                    if (source.commandPending || interrupted) return;
+                    const rect =
+                      typeof window !== "undefined"
+                        ? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0)
+                        : new DOMRect(0, 0, 0, 0);
+                    setManaOrigin({ handle: sourceHandle, rect, view: snapshot });
+                    void source.sendAction(buildActivateManaAction(sourceHandle, abilityHandle));
+                  }}
                   pending={source.commandPending || interrupted}
                   onChoose={(response) =>
                     void source.sendAction({
@@ -1811,10 +1910,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                   )
                 }
                 watching={watching}
+                onLeave={watching ? handleLeaveTable : undefined}
                 waitingLabel={
-                  !watching && !declaring && !source.chooseOpening && heartbeat.status === "live"
-                    ? priorityWaitLabel(snapshot, seatNames)
-                    : null
+                  watching
+                    ? "Watching"
+                    : !declaring && !source.chooseOpening && heartbeat.status === "live"
+                      ? priorityWaitLabel(snapshot, seatNames)
+                      : null
                 }
                 skipActive={priorityShortcuts.yieldMode !== "none"}
                 skipShortcut={priorityShortcuts.yieldMode !== "none" ? cancelKey : shortcutLabel("toggle_smart_yield_eot")}
@@ -1854,7 +1956,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                       ? { label: "Cancel", onActivate: releaseHeld }
                     : declaring
                       ? declaring.primary
-                      : hasPriority && !autoPass && !activeDecision && !source.chooseOpening
+                      : hasPriority && !(autoPass && pendingPass) && !activeDecision && !source.chooseOpening
                         ? {
                             label: pendingPass
                               ? snapshot.stack.length > 0
@@ -1959,6 +2061,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
               backUrl={deal?.back}
               fastMode={preferences.spikeFastMode}
               kingdomFace={kingdomFace}
+              inspectRole={rect => setInspection({ role: true, rect })}
               cards={objectsIn(zoneByType.viewerHand)}
               pending={!arrived || source.commandPending || interrupted}
               faceOf={artFor}
@@ -2165,9 +2268,11 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
     );
   }
   if (source.status === "loading" || (opening && matchId && (reserved || game))) {
+    const seatNames = reserved?.seatNames ?? game?.seatNames;
     const presentation = {
       title: reserved?.formatName ?? game?.formatName,
       structure: reserved?.structure,
+      ...(seatNames ? { seatNames } : {}),
       seatBadges: reserved?.seatBadges ?? game?.seatBadges,
       viewerSeatId: reserved?.viewerSeatId ?? game?.snapshot.viewerSeatId,
     };

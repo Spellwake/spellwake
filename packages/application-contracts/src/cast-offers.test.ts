@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   playerCastOfferSchema,
+  playerCardTypeSchema,
+  playerKeywordSchema,
   playerSnapshotSchema,
   validPlayerSnapshot,
   type PlayerProjectionFacts,
@@ -291,4 +293,100 @@ describe("playerCastOfferSchema and PlayerSnapshot.castOffers", () => {
     ]);
     expect(validPlayerSnapshot(duplicate.snapshot, duplicate.facts)).toBe(false);
   });
+
+  test("parses and validates multi-target slots, costOptions, resources, and combat state", () => {
+    const offer = playerCastOfferSchema.parse({
+      source: "obj-bolt",
+      cost: "{1}{G}",
+      slots: [
+        { ask: "Choose a creature you control", targets: [{ kind: "object", handle: "obj-mountain" }] },
+        { ask: "Choose a creature an opponent controls", targets: [{ kind: "seat", seatId: SEAT_B }] },
+      ],
+      useSlotTargets: true,
+      resources: [{ kind: "discard-for-spell", source: "obj-mountain" }],
+      costOptions: [
+        {
+          id: "sacrifice:obj-mountain",
+          label: "Sacrifice Mountain",
+          cost: "{B}",
+          resources: [{ kind: "sacrifice-for-spell", source: "obj-mountain" }],
+          targets: [{ kind: "seat", seatId: SEAT_B }],
+          paySources: ["obj-mountain"],
+          taps: [{ source: "obj-mountain", ability: "ab-red" }],
+          payment: { spend: [{ color: "red", amount: "1" }] },
+        },
+        {
+          id: "pay-mana:{3}{B}",
+          label: "Pay {3}{B}",
+          cost: "{3}{B}{B}",
+          resources: [],
+          targets: [{ kind: "seat", seatId: SEAT_B }],
+          paySources: [],
+        },
+      ],
+    });
+    const { snapshot, facts } = baseSnapshot([offer]);
+    const withCombat: PlayerSnapshot = {
+      ...snapshot,
+      combat: {
+        attackers: [
+          {
+            attacker: "obj-mountain",
+            defender: { kind: "seat", seatId: SEAT_B },
+          },
+        ],
+        blockers: [
+          {
+            blocker: "obj-bolt",
+            attackers: ["obj-mountain"],
+          },
+        ],
+      },
+    };
+    const parsed = playerSnapshotSchema.parse(withCombat);
+    expect(parsed.castOffers?.[0]?.useSlotTargets).toBe(true);
+    expect(parsed.castOffers?.[0]?.costOptions).toHaveLength(2);
+    expect(parsed.combat?.attackers).toHaveLength(1);
+    expect(parsed.combat?.blockers).toHaveLength(1);
+    expect(validPlayerSnapshot(parsed, facts)).toBe(true);
+
+    // Invalid resource handle in costOptions must fail validation.
+    const badCostOption = baseSnapshot([
+      {
+        ...offer,
+        costOptions: [
+          {
+            id: "bad",
+            label: "Sacrifice missing",
+            cost: "{B}",
+            resources: [{ kind: "sacrifice-for-spell", source: "obj-missing" }],
+          },
+        ],
+      },
+    ]);
+    expect(validPlayerSnapshot(badCostOption.snapshot, badCostOption.facts)).toBe(
+      false,
+    );
+
+    // Invalid blocker handle in combat must fail validation.
+    const badCombat: PlayerSnapshot = {
+      ...snapshot,
+      combat: {
+        attackers: [{ attacker: "obj-mountain", defender: { kind: "seat", seatId: SEAT_B } }],
+        blockers: [{ blocker: "obj-missing", attackers: ["obj-mountain"] }],
+      },
+    };
+    expect(validPlayerSnapshot(badCombat, facts)).toBe(false);
+  });
+});
+
+test("public card types and casting keywords survive a projected view", () => {
+  const types = ["stickers", "emblem", "plane", "phenomenon", "scheme", "conspiracy", "dungeon", "helper-card"];
+  const keywords = [
+    "damage-cannot-be-prevented", "protection-from-creature-subtype", "flashback", "escape",
+    "foretell", "hexproof-from", "umbra-armor", "myriad", "undaunted", "sunburst",
+    "bloodthirst", "any-protection", "any-landwalk",
+  ];
+  for (const type of types) expect(playerCardTypeSchema.parse(type)).toBe(type);
+  for (const keyword of keywords) expect(playerKeywordSchema.parse(keyword)).toBe(keyword);
 });

@@ -112,6 +112,10 @@ impl Projection<'_, '_> {
                                     spellwake_engine::mana::HybridAlternative::TwoLife
                                     | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
                                 },
+                                second_is_life: matches!(
+                                    symbol.alternative,
+                                    spellwake_engine::mana::HybridAlternative::TwoLife
+                                ),
                                 phyrexian: matches!(
                                     symbol.alternative,
                                     spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(_)
@@ -119,6 +123,7 @@ impl Projection<'_, '_> {
                             })
                             .collect(),
                     allows_x: offer.allows_x,
+                    x_mana_symbols: offer.allows_x.then_some(offer.x_mana_symbols),
                     allows_alternative: offer.allows_alternative,
                     alternative_targetless: offer.alternative_targetless,
                     alternative_price: offer
@@ -127,6 +132,9 @@ impl Projection<'_, '_> {
                         .map(
                             |price| -> Result<PlayerImpulsePrice, NativeProjectionError> {
                                 Ok(PlayerImpulsePrice {
+                                    x_mana_symbols: offer
+                                        .allows_x
+                                        .then_some(offer.alternative_x_mana_symbols),
                                     generic: quantity(&price.generic)?,
                                     required: price
                                         .required
@@ -214,6 +222,7 @@ impl Projection<'_, '_> {
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
                 PlayerDomain::MadnessCast {
                     allows_x: offer.allows_x,
+                    x_mana_symbols: offer.allows_x.then_some(offer.x_mana_symbols),
                     spell: self.visible_object(offer.spell)?,
                     target_required: offer.targets.is_some(),
                     targets,
