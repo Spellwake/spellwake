@@ -30,13 +30,17 @@ impl EffectWindow {
     /// CR 810.9g–h: Under shared team life totals (2HG/3HG), any restriction saying a player can't
     /// gain life, can't lose life, or their life total can't change applies to their entire team.
     fn expand_shared_life_team(&self, mut seats: BTreeSet<SeatId>) -> BTreeSet<SeatId> {
-        if self.table_variant.uses_shared_team_turns()
-            && !self.seat_teams.is_empty()
-            && self
-                .archenemy
-                .as_ref()
-                .is_none_or(crate::variants::ArchenemyState::shared_life)
-        {
+        let uses_shared_life = !self.seat_teams.is_empty()
+            && match self.table_variant {
+                crate::variants::TableVariant::TwoHeadedGiant
+                | crate::variants::TableVariant::ThreeHeadedGiant => true,
+                crate::variants::TableVariant::Archenemy => self
+                    .archenemy
+                    .as_ref()
+                    .is_some_and(crate::variants::ArchenemyState::shared_life),
+                _ => false,
+            };
+        if uses_shared_life {
             let expanded: Vec<SeatId> = seats
                 .iter()
                 .copied()

@@ -1201,23 +1201,13 @@
         {
           "step": 1,
           "action": {
-            "kind": "special-action",
-            "actor": "A",
-            "source": "lurrus",
-            "ability": "pregame-reveal-companion",
-            "description": "Register Lurrus as revealed companion."
-          }
-        },
-        {
-          "step": 2,
-          "action": {
             "kind": "pass-priority",
             "actor": "A",
             "description": "A passes priority."
           }
         },
         {
-          "step": 3,
+          "step": 2,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "B",
@@ -1226,7 +1216,7 @@
           }
         },
         {
-          "step": 4,
+          "step": 3,
           "action": {
             "kind": "cast-spell",
             "actor": "B",
@@ -1235,7 +1225,7 @@
           }
         },
         {
-          "step": 5,
+          "step": 4,
           "action": {
             "kind": "resolve-all",
             "actor": "B",
@@ -1243,7 +1233,7 @@
           }
         },
         {
-          "step": 6,
+          "step": 5,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
@@ -1252,7 +1242,7 @@
           }
         },
         {
-          "step": 7,
+          "step": 6,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
@@ -1261,7 +1251,7 @@
           }
         },
         {
-          "step": 8,
+          "step": 7,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
@@ -1270,7 +1260,7 @@
           }
         },
         {
-          "step": 9,
+          "step": 8,
           "action": {
             "kind": "special-action",
             "actor": "A",
@@ -1293,7 +1283,7 @@
           }
         },
         {
-          "step": 10,
+          "step": 9,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
@@ -1302,7 +1292,7 @@
           }
         },
         {
-          "step": 11,
+          "step": 10,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
@@ -1311,7 +1301,7 @@
           }
         },
         {
-          "step": 12,
+          "step": 11,
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
@@ -1320,7 +1310,7 @@
           }
         },
         {
-          "step": 13,
+          "step": 12,
           "action": {
             "kind": "attempt-illegal-cast",
             "actor": "A",

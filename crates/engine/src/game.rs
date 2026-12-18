@@ -1294,7 +1294,9 @@ impl GameState {
         seed: GameSeed,
         start: TurnStart,
     ) -> Result<NativeCandidate, GameError> {
-        let skip_first_draw = seed.seats.len() == 2 || seed.table_variant.uses_shared_team_turns();
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
         let scheduler = TurnScheduler::new(start, skip_first_draw)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
     }
@@ -1311,7 +1313,9 @@ impl GameState {
     where
         F: FnOnce(&mut Self) -> Result<(), GameError>,
     {
-        let skip_first_draw = seed.seats.len() == 2 || seed.table_variant.uses_shared_team_turns();
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
         let scheduler = TurnScheduler::new(start, skip_first_draw)?;
         Self::initialize_boundary_with_setup(
             game,
@@ -1335,7 +1339,9 @@ impl GameState {
     where
         F: FnOnce(&mut Self) -> Result<(), GameError>,
     {
-        let skip_first_draw = seed.seats.len() == 2 || seed.table_variant.uses_shared_team_turns();
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
         let mut scheduler = TurnScheduler::new(start, skip_first_draw)?;
         scheduler.skip_current_step_work();
         Self::initialize_boundary_with_setup(

@@ -4212,11 +4212,15 @@ impl EffectWindow {
         if let Some(ae) = &archenemy {
             characteristics.initialize_schemes(ae);
         }
-        let shared_life_teams = (table_variant.uses_shared_team_turns()
-            && !seat_teams.is_empty()
-            && archenemy
-                .as_ref()
-                .is_none_or(crate::variants::ArchenemyState::shared_life))
+        let shared_life_teams = (!seat_teams.is_empty()
+            && match table_variant {
+                crate::variants::TableVariant::TwoHeadedGiant
+                | crate::variants::TableVariant::ThreeHeadedGiant => true,
+                crate::variants::TableVariant::Archenemy => archenemy
+                    .as_ref()
+                    .is_some_and(crate::variants::ArchenemyState::shared_life),
+                _ => false,
+            })
         .then(|| seat_teams.clone());
         let life = crate::life::LifeState::new_with_shared_teams(&order, life, shared_life_teams)
             .ok_or(EffectError::InvalidSetup)?;
