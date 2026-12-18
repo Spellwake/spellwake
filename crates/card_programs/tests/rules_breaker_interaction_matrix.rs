@@ -26,9 +26,12 @@
 //!   7. `cluster2_animate_dead_with_rest_in_peace_and_humility_opalescence`: Rest in Peace exiles
 //!   dying creatures so Animate Dead has no graveyard target; Humility + Opalescence leaves
 //!   Animate Dead (an Aura!) as a non-creature whose LTB trigger still sacrifices the reanimated creature.
-//!   8. `cluster2_clone_under_humility_and_token_copy_sba`: Clone copying a creature while Humility
-//!   is out copies Layer 1 values (becomes 2/2 when Humility leaves); token copy ceases to exist
-//!   on bounce while card Clone returns to hand.
+//!   8. `cluster2_clone_under_humility_and_token_copy_sba`: Clone copying Serra Angel before
+//!   Humility enters keeps its Layer 1 copy values (becomes 4/4 when Humility leaves); Clone
+//!   entering while Humility is already out loses its copy replacement per CR 614.12 (enters as a
+//!   blank 1/1 and dies as 0/0 when Humility leaves); Cackling Counterpart token copy created under
+//!   Humility becomes 4/4 when Humility leaves and ceases to exist on bounce while card Clone
+//!   returns to hand.
 //!
 //! - **Cluster 3 — Multi-Replacement & Prohibition Chains (CR 614, 616, 119.8, 121)**:
 //!   9. `cluster3_rest_in_peace_suppresses_undying_and_dies_triggers`: Rest in Peace + Undying +
@@ -2176,7 +2179,7 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             &v,
             "Humility",
             "Enchantment",
-            Some("{2}{W}{W}"),
+            Some("{0}"),
             None,
             None,
             "All creatures lose all abilities and have base power and toughness 1/1.",
@@ -2231,6 +2234,7 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
         let angel_c = CardId(1);
         let hum_c = CardId(2);
         let clone_c = CardId(3);
+        let clone_under_hum_c = CardId(8);
         let tok_spell_c = CardId(4);
         let dis_c = CardId(5);
         let bounce1_c = CardId(6);
@@ -2245,11 +2249,17 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             SeedCard {
                 card: hum_c,
                 owner: P0,
-                destination: ObjectDestination::Battlefield { controller: P0 },
+                destination: ObjectDestination::Hand,
                 program: humility,
             },
             SeedCard {
                 card: clone_c,
+                owner: P0,
+                destination: ObjectDestination::Hand,
+                program: clone_card.clone(),
+            },
+            SeedCard {
+                card: clone_under_hum_c,
                 owner: P0,
                 destination: ObjectDestination::Hand,
                 program: clone_card,
@@ -2287,7 +2297,7 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             vec![P0, P1],
             P0,
             cards,
-            vec![angel_c, hum_c],
+            vec![angel_c],
             20,
             TableVariant::StandardFfa,
             BTreeMap::new(),
@@ -2296,10 +2306,9 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             &v,
         );
         let angel_oid = find_card(&g, angel_c);
-        assert_eq!(pt_of(&g, angel_c), (1.into(), 1.into()));
+        assert_eq!(pt_of(&g, angel_c), (4.into(), 4.into()));
 
-        // Cast Clone while Humility is out -> Clone enters as a copy of Serra Angel (Layer 1!),
-        // which is currently 1/1 under Humility.
+        // Cast Clone #1 BEFORE Humility enters -> enters as a copy of Serra Angel (Layer 1).
         g = g
             .advance(GameInput {
                 basis: g.basis().clone(),
@@ -2309,7 +2318,7 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
                     payment: None,
                 },
             })
-            .expect("cast clone under humility")
+            .expect("cast clone before humility")
             .into_state();
         g = pass_once(g);
         g = pass_once(g);
@@ -2328,9 +2337,51 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             .expect("clone copies angel")
             .into_state();
         g = resolve_stack(g);
+        assert_eq!(pt_of(&g, clone_c), (4.into(), 4.into()));
+
+        // Now cast Humility -> both Serra Angel and Clone #1 become 1/1 with no abilities.
+        g = g
+            .advance(GameInput {
+                basis: g.basis().clone(),
+                actor: P0,
+                command: GameCommand::CastUntargeted {
+                    spell: find_card(&g, hum_c),
+                    payment: None,
+                },
+            })
+            .expect("cast humility")
+            .into_state();
+        g = resolve_stack(g);
+        assert_eq!(pt_of(&g, angel_c), (1.into(), 1.into()));
         assert_eq!(pt_of(&g, clone_c), (1.into(), 1.into()));
 
+        // Cast Clone #2 WHILE Humility is already out -> CR 614.12 lookahead removes Clone's
+        // entry-copy replacement ability, so there is NO copy decision and Clone #2 enters as a
+        // blank 1/1 Shapeshifter under Humility.
+        g = g
+            .advance(GameInput {
+                basis: g.basis().clone(),
+                actor: P0,
+                command: GameCommand::CastUntargeted {
+                    spell: find_card(&g, clone_under_hum_c),
+                    payment: None,
+                },
+            })
+            .expect("cast clone under humility")
+            .into_state();
+        g = resolve_stack(g);
+        assert!(
+            g.pending_decision().is_none(),
+            "CR 614.12: Humility suppresses entering Clone's copy replacement decision"
+        );
+        assert_eq!(
+            zone_of(&g, clone_under_hum_c),
+            Some(ObjectZone::Battlefield)
+        );
+        assert_eq!(pt_of(&g, clone_under_hum_c), (1.into(), 1.into()));
+
         // Create a token copy of Serra Angel while Humility is ALSO out!
+        // Spell-created copy tokens still inherit Serra Angel's Layer 1 copiable values.
         g = g
             .advance(GameInput {
                 basis: g.basis().clone(),
@@ -2353,7 +2404,8 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             .expect("token copy on battlefield")
             .id();
 
-        // Destroy Humility -> ALL THREE (Angel, Clone, Token copy) immediately become 4/4 Flying Vigilance!
+        // Destroy Humility -> Angel, Clone #1, and Token copy all become 4/4 Flying Vigilance,
+        // while Clone #2 (which never copied anything under CR 614.12) reverts to 0/0 and dies to SBA!
         g = g
             .advance(GameInput {
                 basis: g.basis().clone(),
@@ -2367,6 +2419,11 @@ fn cluster2_clone_under_humility_and_token_copy_sba() {
             .expect("destroy humility")
             .into_state();
         g = resolve_stack(g);
+        assert_eq!(
+            zone_of(&g, clone_under_hum_c),
+            Some(ObjectZone::Graveyard(P0)),
+            "CR 614.12 + 704.5f: Clone that entered under Humility without copying must die as 0/0 once Humility leaves"
+        );
 
         let eval = g.execution().evaluated_characteristics().expect("eval");
         for oid in [find_card(&g, angel_c), find_card(&g, clone_c), token_oid] {
