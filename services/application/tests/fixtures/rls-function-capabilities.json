@@ -147,6 +147,13 @@
     ]
   },
   {
+    "name": "available_archenemy_side",
+    "arguments": "event_key uuid, requested text, moving uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "begin_catalogue_publication",
     "arguments": "p_terms jsonb",
     "roles": [
@@ -1744,6 +1751,13 @@
     ]
   },
   {
+    "name": "read_custom_card_decks",
+    "arguments": "p_card_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_deck_bracket_badge",
     "arguments": "p_deck_revision uuid",
     "roles": [
@@ -1999,7 +2013,8 @@
     "name": "read_my_active_session",
     "arguments": "",
     "roles": [
-      "authenticated"
+      "authenticated",
+      "service_role"
     ]
   },
   {
@@ -3339,6 +3354,20 @@
     "arguments": "p_search text, p_state text, p_sort text, p_offset integer, p_limit integer",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "seed_commander_archenemy",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "seed_commander_teams",
+    "arguments": "",
+    "roles": [
+      "service_role"
     ]
   },
   {
