@@ -13,7 +13,10 @@ export interface EventCard {
   powerToughness?: string;
   archetypeHint?: string;
   isLegendaryCreature?: boolean;
+  flavorName?: string | null;
+  layout?: string | null;
   faceUrl?: string | null;
+  backUrl?: string | null;
   artUrl?: string | null;
 }
 

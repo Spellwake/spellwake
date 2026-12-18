@@ -684,7 +684,12 @@ fn strip_trailing_annotations(mut name: &str) -> &str {
             let tail = &name[idx + 2..];
             if let Some(close) = tail.find(')') {
                 let code = &tail[..close];
-                if (2..=6).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric())
+                let after = tail[close + 1..].trim();
+                let valid_after =
+                    after.is_empty() || (!after.contains(char::is_whitespace) && after.len() <= 16);
+                if valid_after
+                    && (2..=6).contains(&code.len())
+                    && code.bytes().all(|b| b.is_ascii_alphanumeric())
                 {
                     name = name[..idx].trim();
                 }

@@ -280,7 +280,6 @@ const answer = (
       path === "/v1/purchases" ||
       path === "/v1/notifications" ||
       path === "/v1/friends" ||
-      path === "/v1/rooms/invitations" ||
       path === `/v1/matches/${MATCH_ID}/chat`)
   ) {
     return apiSuccess({ items: [], nextCursor: null });

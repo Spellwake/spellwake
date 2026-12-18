@@ -858,6 +858,7 @@ fn run_game(
                         tier: tiers[seat_idx],
                         game_id,
                         seat_id: actor,
+                        basis: Some(snap.basis.clone()),
                         prompt,
                         schema: schema.clone(),
                         cache_key: cache_key.clone(),

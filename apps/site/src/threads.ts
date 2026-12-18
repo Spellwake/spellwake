@@ -1,6 +1,9 @@
 import { markPulseCount } from "./trail";
 
-export const MARK_RELEASE = 5.17;
+export const MARK_RELEASE = 5.02;
+const releaseSpread = 0.14;
+const fadeDuration = 0.22;
+export const STRANDS_END = MARK_RELEASE + releaseSpread + fadeDuration;
 
 // Pointer input, strands and the particles they release use the same viewport units.
 export function markLayout(aspect: number, chapter: number) {
@@ -22,8 +25,8 @@ vec2 polar(float a){return vec2(cos(a),sin(a));}
 mat2 spin(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
 float side(){return float(gl_InstanceID%2);}
 vec2 center(){return vec2(0.,mark.y);}
-float releaseTime(){return time-.17*seed.y-.13*seed.w;}
-float handoff(){return smoothstep(${MARK_RELEASE},5.83,releaseTime());}
+float releaseAge(){return time-${MARK_RELEASE}-${releaseSpread}*seed.w;}
+float handoff(){return smoothstep(0.,${fadeDuration},releaseAge());}
 vec3 amber(float v){
  return mix(vec3(.77,.337,.095),vec3(1.,.825,.51),clamp(v,0.,1.));
 }
@@ -78,13 +81,14 @@ vec2 ribbon(float u,out float v,out float width){
  return home+center();
 }
 vec2 launch(vec2 start,float u){
- float f=smoothstep(4.86,6.15,releaseTime()-.11*u);
- float power=1.-(1.-f)*(1.-f);
- float stream=seed.x*tau;
- float a=stream+.056*sin(14.*stream)+f*(.48+.37*seed.z+.11*seed.y)+.17*(u-.5);
- vec2 direction=polar(a);
- vec2 dest=direction*(.14+.87*seed.z)*vec2(max(.58,.68*aspect),.85);
- return mix(start,dest,power)+polar(a+1.57)*.085*sin(f*3.14159);
+ // Each spark leaves its own point on the mark. Uniform angles and a
+ // spread of speeds keep the center populated as the faster sparks escape.
+ float age=clamp(releaseAge(),0.,1.);
+ float power=1.-pow(1.-age,2.6);
+ float a=tau*(seed.x+4.*u*seed.y);
+ float speed=sqrt(-log(max(.002,1.-fract(seed.z+4.*u*seed.w))));
+ vec2 velocity=polar(a)*speed*vec2(max(.34,.39*aspect),.46);
+ return start*(1.-.7*power)+velocity*power;
 }
 vec4 projectPoint(vec2 p){return vec4(p*vec2(2./aspect,-2.),0.,1.);}
 `;
@@ -170,8 +174,7 @@ void main(){
  float v,lane;
  vec2 p=ribbon(u,v,lane);
  bool endMode=chapter>3.;
- if(!endMode)p=launch(p,u);
- // Ease into the particles' gentler pointer field as the logo releases.
+ // Fade ribbons in place. Only detached sparks fly out.
  float response=endMode?finish:1.-smoothstep(4.86,${MARK_RELEASE},time);
  float flash;
  p=interactiveMark(p,u,response,flash);
@@ -239,7 +242,9 @@ void main(){
  float flare=smoothstep(4.70,5.24,time)*(1.-smoothstep(5.24,6.22,time));
  float field=chapter>3.?finish:(1.-smoothstep(5.5,6.23,time))*smoothstep(.54,2.7,time);
  vec3 air=vec3(1.,.58,.27)*exp(-dot(pos,pos)*10.)*(.055+.31*flare)*field;
- vec3 rgb=line*1.04+bloom*.62+air;
+ // Diffuse the flash, then bring the detail back as sparks find the cards.
+ float burst=smoothstep(${MARK_RELEASE},5.37,time)*(1.-smoothstep(5.90,6.57,time));
+ vec3 rgb=line*(1.04-.54*burst)+bloom*(.62+.54*burst)+air;
  // Soft roll-off keeps overlapping fibers warm.
  vec3 knee=vec3(.67,.54,.34),span=vec3(.34,.38,.33);
  rgb=min(knee,rgb)+span*(1.-exp(-max(rgb-knee,0.)/span));

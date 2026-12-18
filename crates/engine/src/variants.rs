@@ -1,4 +1,4 @@
-//! Multiplayer table variants and modifiers (CR 801, 809, 810, 901, 904, and Kingdoms).
+//! Multiplayer table variants and modifiers (CR 801, 808–811, 901, 904, and Kingdoms).
 //!
 //! All state transitions here are pure, deterministic, and owned by the native engine.
 //! No networking, lobby persistence, or wall-clock logic belongs in this module.
@@ -16,6 +16,15 @@ pub const TWO_HEADED_GIANT_STARTING_LIFE: i64 = 30;
 /// Default shared team starting life total in Three-Headed Giant (3v3, 15 per head).
 pub const THREE_HEADED_GIANT_STARTING_LIFE: i64 = 45;
 
+/// Standard poison counter loss threshold (CR 704.5c).
+pub const STANDARD_POISON_LOSS_THRESHOLD: i64 = 10;
+
+/// Shared team poison counter loss threshold in Two-Headed Giant (CR 810.8d).
+pub const TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD: i64 = 15;
+
+/// Shared team poison counter loss threshold in Three-Headed Giant (CR 810.8d scaling).
+pub const THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD: i64 = 20;
+
 /// Default starting life total for the revealed King in Kingdoms (5–6p).
 pub const KINGDOMS_KING_STARTING_LIFE: i64 = 50;
 
@@ -29,6 +38,10 @@ pub enum TableVariant {
     /// Standard 1v1 or free-for-all multiplayer (2–6 seats).
     #[default]
     StandardFfa,
+    /// CR 808: team members sit together and take individual turns.
+    TeamVsTeam,
+    /// CR 811: equally sized teams sit in alternating order.
+    AlternatingTeams,
     /// Two-Headed Giant (2v2): shared team life (30 default), shared team turns, simultaneous combat.
     TwoHeadedGiant,
     /// Three-Headed Giant (3v3): shared team life (45 default), shared team turns, simultaneous combat.
@@ -47,13 +60,76 @@ impl TableVariant {
     pub const fn is_team_based(self) -> bool {
         matches!(
             self,
-            Self::TwoHeadedGiant | Self::ThreeHeadedGiant | Self::Emperor | Self::Archenemy
+            Self::TeamVsTeam
+                | Self::AlternatingTeams
+                | Self::TwoHeadedGiant
+                | Self::ThreeHeadedGiant
+                | Self::Emperor
+                | Self::Archenemy
         )
     }
 
-    /// Whether teams share turns, life totals, and simultaneous combat (2HG / 3HG).
+    /// Teams whose members take individual turns without designated roles.
+    #[must_use]
+    pub const fn is_open_team_game(self) -> bool {
+        matches!(self, Self::TeamVsTeam | Self::AlternatingTeams)
+    }
+
+    /// Build the playing circle in stable team order, preserving join order within each team.
+    ///
+    /// # Errors
+    /// Rejects missing, duplicate, or unopposed seats, and uneven alternating teams.
+    pub fn team_play_order(
+        self,
+        seats: &[SeatId],
+        teams: &BTreeMap<SeatId, TeamId>,
+    ) -> Result<Vec<SeatId>, VariantError> {
+        if !self.is_open_team_game()
+            || seats.len() != teams.len()
+            || seats.iter().collect::<BTreeSet<_>>().len() != seats.len()
+        {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        let mut sides = BTreeMap::<TeamId, Vec<SeatId>>::new();
+        for &seat in seats {
+            sides
+                .entry(
+                    *teams
+                        .get(&seat)
+                        .ok_or(VariantError::InvalidTeamConfiguration)?,
+                )
+                .or_default()
+                .push(seat);
+        }
+        if sides.len() < 2 {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        if self == Self::TeamVsTeam {
+            return Ok(sides.into_values().flatten().collect());
+        }
+        let size = seats.len() / sides.len();
+        if sides.values().any(|side| side.len() != size) {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        let mut order = Vec::with_capacity(seats.len());
+        for index in 0..size {
+            order.extend(sides.values().map(|side| side[index]));
+        }
+        Ok(order)
+    }
+
+    /// Whether teams share turns and simultaneous combat.
     #[must_use]
     pub const fn uses_shared_team_turns(self) -> bool {
+        matches!(
+            self,
+            Self::TwoHeadedGiant | Self::ThreeHeadedGiant | Self::Archenemy
+        )
+    }
+
+    /// Shared turns alone do not pool poison counters (CR 810.10).
+    #[must_use]
+    pub(crate) const fn shares_poison(self) -> bool {
         matches!(self, Self::TwoHeadedGiant | Self::ThreeHeadedGiant)
     }
 
@@ -62,7 +138,9 @@ impl TableVariant {
     pub const fn default_range_of_influence(self) -> Option<u8> {
         match self {
             Self::Emperor => Some(1),
-            Self::StandardFfa
+            Self::AlternatingTeams => Some(2),
+            Self::TeamVsTeam
+            | Self::StandardFfa
             | Self::TwoHeadedGiant
             | Self::ThreeHeadedGiant
             | Self::Kingdoms
@@ -76,7 +154,27 @@ impl TableVariant {
         match self {
             Self::TwoHeadedGiant => Some(TWO_HEADED_GIANT_STARTING_LIFE),
             Self::ThreeHeadedGiant => Some(THREE_HEADED_GIANT_STARTING_LIFE),
-            Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => None,
+            Self::TeamVsTeam
+            | Self::AlternatingTeams
+            | Self::StandardFfa
+            | Self::Emperor
+            | Self::Kingdoms
+            | Self::Archenemy => None,
+        }
+    }
+
+    /// Poison counter loss threshold for this variant (CR 704.5c / CR 810.8d).
+    #[must_use]
+    pub const fn poison_loss_threshold(self) -> i64 {
+        match self {
+            Self::TwoHeadedGiant => TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD,
+            Self::ThreeHeadedGiant => THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD,
+            Self::TeamVsTeam
+            | Self::AlternatingTeams
+            | Self::StandardFfa
+            | Self::Emperor
+            | Self::Kingdoms
+            | Self::Archenemy => STANDARD_POISON_LOSS_THRESHOLD,
         }
     }
 
@@ -86,6 +184,8 @@ impl TableVariant {
         match key {
             "two_headed_giant" | "two-headed-giant" | "2hg" => Self::TwoHeadedGiant,
             "three_headed_giant" | "three-headed-giant" | "3hg" => Self::ThreeHeadedGiant,
+            "teams" => Self::TeamVsTeam,
+            "alternating_teams" => Self::AlternatingTeams,
             "emperor" => Self::Emperor,
             "kingdoms" => Self::Kingdoms,
             "archenemy" => Self::Archenemy,
@@ -401,7 +501,10 @@ pub struct PlanarRollResolution {
 pub struct PlanechaseState {
     planar_deck: VecDeque<PlaneCard>,
     active_planes: Vec<PlaneCard>,
+    departed: Vec<PlaneCard>,
     rolls_this_turn: u32,
+    special_rolls_this_turn: u32,
+    last_roll: Option<PlanarDieOutcome>,
 }
 
 impl PlanechaseState {
@@ -415,8 +518,16 @@ impl PlanechaseState {
         Ok(Self {
             planar_deck: deck,
             active_planes: vec![active_plane],
+            departed: Vec::new(),
             rolls_this_turn: 0,
+            special_rolls_this_turn: 0,
+            last_roll: None,
         })
+    }
+
+    pub(crate) fn encounter_complete(&self) -> bool {
+        self.active_plane().is_some_and(|card| card.is_phenomenon)
+            && self.planar_deck.iter().any(|card| !card.is_phenomenon)
     }
 
     /// Primary currently face-up plane or phenomenon.
@@ -438,6 +549,22 @@ impl PlanechaseState {
         self.active_planes.iter().any(|p| p.object_id == object_id)
     }
 
+    /// Public departures in play order. This never exposes the hidden deck order.
+    #[must_use]
+    pub fn departed_planes(&self) -> &[PlaneCard] {
+        &self.departed
+    }
+
+    fn retire_plane(&mut self, card: PlaneCard) {
+        self.departed.push(card.clone());
+        self.planar_deck.push_back(card);
+    }
+
+    fn activate_plane(&mut self, card: PlaneCard) {
+        self.departed.retain(|old| old.object_id != card.object_id);
+        self.active_planes.push(card);
+    }
+
     /// Remaining cards in the planar deck from top to bottom.
     #[must_use]
     pub fn planar_deck(&self) -> &VecDeque<PlaneCard> {
@@ -450,15 +577,22 @@ impl PlanechaseState {
         self.rolls_this_turn
     }
 
+    #[must_use]
+    pub const fn last_roll(&self) -> Option<PlanarDieOutcome> {
+        self.last_roll
+    }
+
     /// Generic mana cost of the next planar die roll this turn (CR 901.9a).
     #[must_use]
     pub const fn next_roll_generic_cost(&self) -> u32 {
-        self.rolls_this_turn
+        self.special_rolls_this_turn
     }
 
     /// Reset per-turn planar die roll count at the start of a new turn.
     pub fn begin_new_turn(&mut self) {
         self.rolls_this_turn = 0;
+        self.special_rolls_this_turn = 0;
+        self.last_roll = None;
     }
 
     /// Record a planar die roll without resolving the outcome yet (used when a planeswalk
@@ -621,7 +755,7 @@ impl PlanechaseState {
                 plane: previous.object_id,
                 player: actor,
             });
-            self.planar_deck.push_back(previous);
+            self.retire_plane(previous);
         }
         let next = self
             .planar_deck
@@ -637,7 +771,7 @@ impl PlanechaseState {
             plane: next.object_id,
             player: actor,
         });
-        self.active_planes.push(next);
+        self.activate_plane(next);
         Ok(occurrences)
     }
 
@@ -686,7 +820,7 @@ impl PlanechaseState {
                     plane: previous.object_id,
                     player: actor,
                 });
-                self.planar_deck.push_back(previous);
+                self.retire_plane(previous);
             }
         }
         for dest in matched {
@@ -695,7 +829,7 @@ impl PlanechaseState {
                 plane: dest.object_id,
                 player: actor,
             });
-            self.active_planes.push(dest);
+            self.activate_plane(dest);
         }
         for rest in other_revealed {
             self.planar_deck.push_back(rest);
@@ -725,14 +859,14 @@ impl PlanechaseState {
                 plane: previous.object_id,
                 player: actor,
             });
-            self.planar_deck.push_back(previous);
+            self.retire_plane(previous);
         }
         occurrences.push(RulesOccurrence::PlanarEvent {
             event: PlanarTriggerEvent::PlaneswalkToSelf,
             plane: dest.object_id,
             player: actor,
         });
-        self.active_planes.push(dest);
+        self.activate_plane(dest);
         occurrences
     }
 
@@ -775,6 +909,20 @@ impl PlanechaseState {
         blank_is_chaos: bool,
         planeswalk_is_chaos: bool,
     ) -> Result<PlanarRollResolution, VariantError> {
+        let resolution =
+            self.roll_from_effect(roller, entropy_word, blank_is_chaos, planeswalk_is_chaos)?;
+        self.special_rolls_this_turn = self.special_rolls_this_turn.saturating_add(1);
+        Ok(resolution)
+    }
+
+    /// Card effects roll without increasing the cost of the next special action.
+    pub(crate) fn roll_from_effect(
+        &mut self,
+        roller: SeatId,
+        entropy_word: u64,
+        blank_is_chaos: bool,
+        planeswalk_is_chaos: bool,
+    ) -> Result<PlanarRollResolution, VariantError> {
         if self.active_planes.is_empty() {
             return Err(VariantError::NoActivePlane);
         }
@@ -787,6 +935,7 @@ impl PlanechaseState {
             PlanarDieOutcome::Planeswalk if planeswalk_is_chaos => PlanarDieOutcome::Chaos,
             other => other,
         };
+        self.last_roll = Some(outcome);
         let mut occurrences = vec![RulesOccurrence::PlanarDieRolled {
             player: roller,
             outcome,
@@ -830,7 +979,9 @@ pub struct ArchenemyState {
     allies: Vec<SeatId>,
     scheme_deck: VecDeque<SchemeCard>,
     ongoing_schemes: Vec<SchemeCard>,
-    last_set_in_motion: Option<SchemeCard>,
+    revealed: Vec<SchemeCard>,
+    departed: Vec<SchemeCard>,
+    shared_life: bool,
 }
 
 impl ArchenemyState {
@@ -859,8 +1010,31 @@ impl ArchenemyState {
             allies,
             scheme_deck: scheme_deck.into(),
             ongoing_schemes: Vec::new(),
-            last_set_in_motion: None,
+            shared_life: false,
+            revealed: Vec::new(),
+            departed: Vec::new(),
         })
+    }
+
+    /// Commander Archenemy pools the allies' life. Classic Archenemy does not.
+    pub fn set_shared_life(&mut self, shared: bool) {
+        self.shared_life = shared;
+    }
+
+    #[must_use]
+    pub const fn shared_life(&self) -> bool {
+        self.shared_life
+    }
+
+    /// CR 904.10 waits for every scheme trigger, including other schemes
+    /// revealed in the same main phase, before returning cards to the bottom.
+    pub(crate) fn finish_reveal(&mut self) {
+        for card in self.revealed.drain(..) {
+            if !card.ongoing {
+                self.scheme_deck.push_back(card.clone());
+                self.departed.push(card);
+            }
+        }
     }
 
     /// The Archenemy seat.
@@ -890,7 +1064,22 @@ impl ArchenemyState {
     /// Most recently set-in-motion scheme, if any.
     #[must_use]
     pub fn last_set_in_motion(&self) -> Option<&SchemeCard> {
-        self.last_set_in_motion.as_ref()
+        self.revealed.last()
+    }
+
+    /// Public schemes that have cycled out of the display, oldest first.
+    #[must_use]
+    pub fn departed(&self) -> &[SchemeCard] {
+        &self.departed
+    }
+
+    /// Only the current reveal and live ongoing schemes can be inspected.
+    #[must_use]
+    pub fn is_face_up(&self, id: ObjectId) -> bool {
+        self.revealed
+            .iter()
+            .chain(&self.ongoing_schemes)
+            .any(|card| card.object_id == id)
     }
 
     /// Set the top scheme of the scheme deck in motion (CR 701.24 / 904.8).
@@ -909,10 +1098,10 @@ impl ArchenemyState {
             .ok_or(VariantError::EmptySchemeDeck)?;
         if scheme.ongoing {
             self.ongoing_schemes.push(scheme.clone());
-        } else {
-            self.scheme_deck.push_back(scheme.clone());
         }
-        self.last_set_in_motion = Some(scheme.clone());
+        self.departed
+            .retain(|card| card.object_id != scheme.object_id);
+        self.revealed.push(scheme.clone());
         let occurrence = RulesOccurrence::SchemeSetInMotion {
             scheme: scheme.object_id,
             archenemy: self.archenemy,
@@ -934,9 +1123,57 @@ impl ArchenemyState {
             .position(|scheme| scheme.object_id == scheme_id)
             .ok_or(VariantError::UnknownOngoingScheme)?;
         let scheme = self.ongoing_schemes.remove(pos);
+        self.revealed.retain(|card| card.object_id != scheme_id);
+        self.departed.push(scheme.clone());
         self.scheme_deck.push_back(scheme.clone());
         Ok(scheme)
     }
+}
+
+/// Reserved identity of the rules-granted deploy ability (CR 804.2).
+pub const DEPLOY_CREATURE: crate::activated::ActivatedAbilityId =
+    crate::activated::ActivatedAbilityId(u64::MAX - 804);
+
+/// Grant deployment to current creatures, including tokens and animated lands.
+/// The normal activation machinery owns payment, summoning sickness, priority,
+/// target validation, the stack and the resulting layer-two control effect.
+pub(crate) fn grant_deployment(creature: &mut crate::characteristics::ObjectCharacteristics) {
+    use crate::{
+        activated::{ActivatedAbility, ActivationRestriction, SourceCost},
+        characteristics::ResolvedDuration,
+        mana::ManaCost,
+        program::{
+            AffectedPlayers, BodyTarget, ExecutableBody, Instruction, MultiTargetSpec,
+            PlayerTargetFilter, SingleTargetKind, TargetSlotSpec,
+        },
+        toolbox::{
+            BindingId, ControlOp, MutateObjectSpec, ObjectMutation, ObjectQuery, PlayerSelector,
+        },
+    };
+    let recipient = BindingId(1);
+    let target = BodyTarget::multi(MultiTargetSpec::new(vec![TargetSlotSpec::single(
+        SingleTargetKind::PlayerFiltered(PlayerTargetFilter::DeploymentTeammate),
+        recipient,
+    )]));
+    let transfer = Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Source,
+        ObjectMutation::Control(ControlOp::Gain {
+            controller: PlayerSelector::Group(AffectedPlayers::BoundSlot(recipient)),
+            duration: ResolvedDuration::NoStatedDuration,
+        }),
+    )));
+    creature.abilities.activated.push(DEPLOY_CREATURE);
+    creature.printed_text.activated.push(ActivatedAbility {
+        id: DEPLOY_CREATURE,
+        mana_cost: ManaCost::free(),
+        source_cost: SourceCost::Tap,
+        body: ExecutableBody::new(target, vec![transfer]),
+    });
+    creature
+        .printed_text
+        .activation_tables
+        .restrictions
+        .insert(DEPLOY_CREATURE, ActivationRestriction::Sorcery);
 }
 
 /// Role of a seat in an Emperor (3v3) game (CR 809).
@@ -1004,6 +1241,52 @@ impl EmperorState {
         })
     }
 
+    /// Preserve seat order within each team and center the host's chosen emperor.
+    /// Without a designation, the middle player leads.
+    ///
+    /// # Errors
+    /// Reject unbalanced teams, foreign seats and duplicate designations.
+    pub fn from_lineup(
+        seats: &[SeatId],
+        teams: &BTreeMap<SeatId, TeamId>,
+        designated: &[SeatId],
+    ) -> Result<Self, VariantError> {
+        if seats.len() != 6
+            || teams.len() != seats.len()
+            || designated.iter().any(|id| !seats.contains(id))
+        {
+            return Err(VariantError::InvalidSeatCount);
+        }
+        let mut order = Vec::with_capacity(6);
+        for team in [TeamId(0), TeamId(1)] {
+            let mut members: Vec<_> = seats
+                .iter()
+                .copied()
+                .filter(|s| teams.get(s) == Some(&team))
+                .collect();
+            let mut choices = designated.iter().filter(|id| members.contains(id));
+            let chosen = choices.next().copied();
+            if members.len() != 3 || choices.next().is_some() {
+                return Err(VariantError::InvalidSeatCount);
+            }
+            if let Some(id) = chosen {
+                members.retain(|s| *s != id);
+                members.insert(1, id);
+            }
+            order.extend(members);
+        }
+        Self::new(&order)
+    }
+
+    /// Circular seating order, beginning with team A's first general.
+    #[must_use]
+    pub fn play_order(&self) -> Vec<SeatId> {
+        self.teams
+            .iter()
+            .flat_map(|team| [team.lieutenants[0], team.emperor, team.lieutenants[1]])
+            .collect()
+    }
+
     /// Both 3-player Emperor teams.
     #[must_use]
     pub const fn teams(&self) -> &[EmperorTeam; 2] {
@@ -1036,7 +1319,17 @@ impl EmperorState {
         None
     }
 
-    /// Check whether `from` may deploy a creature to `to` (CR 809.5).
+    /// CR 809.3a. Generals have range one and emperors have range two.
+    #[must_use]
+    pub fn influence(&self, seat: SeatId) -> u8 {
+        if self.teams.iter().any(|team| team.emperor == seat) {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Check whether `from` may deploy a creature to `to` (CR 804.2).
     ///
     /// Legal iff `from != to`, both belong to the same team, and their circular seat distance
     /// among active `participants` is exactly `1`.
@@ -1126,6 +1419,9 @@ pub struct KingdomsState {
     roles: BTreeMap<SeatId, KingdomsRole>,
     revealed: BTreeSet<SeatId>,
     usurper_swapped: bool,
+    // A lethal damage batch can be followed by more instructions before the
+    // loss is checked. Never credit the last player to deal nonlethal damage.
+    pub(crate) pending_usurper: Option<SeatId>,
 }
 
 impl KingdomsState {
@@ -1176,6 +1472,7 @@ impl KingdomsState {
             roles,
             revealed,
             usurper_swapped: false,
+            pending_usurper: None,
         })
     }
 
@@ -1203,6 +1500,24 @@ impl KingdomsState {
     #[must_use]
     pub fn is_revealed(&self, seat: SeatId) -> bool {
         self.revealed.contains(&seat)
+    }
+
+    /// A spectator has no private seat, even when following a player's camera.
+    pub fn visible_role(
+        &self,
+        seat: SeatId,
+        viewer: Option<SeatId>,
+        concluded: bool,
+    ) -> Option<KingdomsRole> {
+        if concluded || viewer == Some(seat) || self.is_revealed(seat) {
+            self.role_of(seat)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn reveal_departures(&mut self, departed: &BTreeSet<SeatId>) {
+        self.revealed.extend(departed);
     }
 
     /// Whether the Usurper has already swapped roles with the King.
@@ -1503,6 +1818,11 @@ mod tests {
             ]
         );
 
+        assert_eq!(pc.departed_planes(), std::slice::from_ref(&plane_a));
+        pc.planeswalk(SeatId(0)).unwrap();
+        assert_eq!(pc.active_plane(), Some(&plane_a));
+        assert_eq!(pc.departed_planes(), &[plane_b]);
+
         // New turn resets roll cost to 0.
         pc.begin_new_turn();
         assert_eq!(pc.next_roll_generic_cost(), 0);
@@ -1527,7 +1847,7 @@ mod tests {
         )
         .unwrap();
 
-        // Non-ongoing scheme returns to bottom of scheme deck.
+        // Simultaneous schemes stay face up until all scheme triggers resolve.
         let (card1, occ1) = ae.set_top_scheme_in_motion().unwrap();
         assert_eq!(card1, s1);
         assert_eq!(
@@ -1538,7 +1858,7 @@ mod tests {
             }
         );
         assert!(ae.ongoing_schemes().is_empty());
-        assert_eq!(ae.scheme_deck().len(), 2);
+        assert_eq!(ae.scheme_deck().len(), 1);
 
         // Ongoing scheme moves into ongoing_schemes zone.
         let (card2, occ2) = ae.set_top_scheme_in_motion().unwrap();
@@ -1551,17 +1871,47 @@ mod tests {
             }
         );
         assert_eq!(ae.ongoing_schemes(), std::slice::from_ref(&s2));
+        assert!(ae.scheme_deck().is_empty());
+        assert!(ae.is_face_up(s1.object_id));
+        assert!(ae.is_face_up(s2.object_id));
+        assert!(ae.departed().is_empty());
+        ae.finish_reveal();
         assert_eq!(ae.scheme_deck().len(), 1);
+        assert_eq!(ae.departed(), std::slice::from_ref(&s1));
+        assert!(!ae.is_face_up(s1.object_id));
+        assert!(ae.is_face_up(s2.object_id));
 
         // Abandoning an ongoing scheme puts it on the bottom of the scheme deck.
         let abandoned = ae.abandon_ongoing_scheme(ObjectId::for_test(201)).unwrap();
         assert_eq!(abandoned, s2);
+        assert!(!ae.is_face_up(s2.object_id));
+        assert_eq!(ae.departed().len(), 2);
         assert!(ae.ongoing_schemes().is_empty());
         assert_eq!(ae.scheme_deck().len(), 2);
+        assert_eq!(ae.scheme_deck().back(), Some(&s2));
         assert_eq!(
             ae.abandon_ongoing_scheme(ObjectId::for_test(201)),
             Err(VariantError::UnknownOngoingScheme)
         );
+    }
+
+    #[test]
+    fn emperor_host_lineup_preserves_generals_and_rejects_invalid_teams() {
+        let seats = (0..6).map(SeatId).collect::<Vec<_>>();
+        let mut teams = seats
+            .iter()
+            .map(|&seat| (seat, TeamId(u8::from(seat.0 % 2 != 0))))
+            .collect::<BTreeMap<_, _>>();
+        let chosen = [SeatId(5), SeatId(0)];
+        let lineup = EmperorState::from_lineup(&seats, &teams, &chosen).unwrap();
+        assert_eq!(lineup.play_order(), [2, 0, 4, 1, 5, 3].map(SeatId));
+        assert_eq!(lineup.seat_teams(), teams);
+        let default = EmperorState::from_lineup(&seats, &teams, &[]).unwrap();
+        assert_eq!(default.play_order(), [0, 2, 4, 1, 3, 5].map(SeatId));
+        assert!(EmperorState::from_lineup(&seats, &teams, &[SeatId(8)]).is_err());
+        assert!(EmperorState::from_lineup(&seats, &teams, &[SeatId(2), SeatId(0)]).is_err());
+        teams.insert(SeatId(2), TeamId(1));
+        assert!(EmperorState::from_lineup(&seats, &teams, &chosen).is_err());
     }
 
     #[test]

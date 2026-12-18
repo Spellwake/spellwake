@@ -124,6 +124,7 @@ test("viewing preserves the projected stack and cards without offering game acti
   const frame = previewResponses(previewSnapshot());
   const source = {
     ...frame,
+    planechase: { canRoll: true, lastRoll: "chaos" as const, nextRollCost: 1, deckSize: 39 },
     landPlayOffers: ["land"],
     hasPriorityAction: true,
     turn: { ...frame.turn!, prioritySeatIds: [frame.viewerSeatId] },
@@ -137,6 +138,8 @@ test("viewing preserves the projected stack and cards without offering game acti
   expect(watch.castOffers).toEqual([]);
   expect(watch.landPlayOffers).toEqual([]);
   expect(watch.hasPriorityAction).toBe(false);
+  expect(watch.planechase).toEqual({ ...source.planechase, canRoll: false });
+  expect(source.planechase.canRoll).toBe(true);
   expect(source.turn.prioritySeatIds).toEqual([frame.viewerSeatId]);
 });
 

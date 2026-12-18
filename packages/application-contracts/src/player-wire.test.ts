@@ -428,6 +428,14 @@ describe("shared original player wire", () => {
   }
 });
 
+test("shared planar objects have displayable types", () => {
+  const types = playerPublicPropertiesSchema.shape.cardTypes;
+  expect(types.parse(["plane"])).toEqual(["plane"]);
+  expect(types.parse(["scheme"])).toEqual(["scheme"]);
+  expect(types.parse(["phenomenon"])).toEqual(["phenomenon"]);
+  expect(types.safeParse(["plane", "plane"]).success).toBe(false);
+});
+
 test("current keyword properties admit combined abilities and reject duplicates or unknown labels", () => {
   const keywords = playerPublicPropertiesSchema.shape.keywords;
   expect(
@@ -810,6 +818,12 @@ test("wire parity covers discard-special-action, prompt text/artist/categories, 
     revision: "7",
   };
 
+  const roll = { requestId: viewer, basis, action: { kind: "roll-planar-die" } };
+  expect(playerCommandSchema.parse(roll).action).toEqual(roll.action);
+  expect(playerCommandSchema.safeParse({
+    ...roll, action: { ...roll.action, outcome: "chaos" },
+  }).success).toBe(false);
+
   // 1. DiscardSpecialAction
   const discardSpecial = playerCommandSchema.parse({
     requestId: viewer,
@@ -1018,18 +1032,47 @@ test("wire parity covers discard-special-action, prompt text/artist/categories, 
     },
     decisions: [],
   });
-  expect(
-    validPlayerSnapshot(snapshot, {
-      basis,
-      viewer,
-      roster,
-      throughSequence: "1",
-      visibleObjects: [],
-      knownIdentities: [],
-      orderedZones: ["z-gy-a", "z-gy-b", "z-stack"],
-      authorizedFullDisclosure: false,
-      creatureTypeMembers: [],
-      abilityBindings: [],
-    }),
-  ).toBe(true);
+  const facts = {
+    basis,
+    viewer,
+    roster,
+    throughSequence: "1",
+    visibleObjects: [],
+    knownIdentities: [],
+    orderedZones: ["z-gy-a", "z-gy-b", "z-stack"],
+    authorizedFullDisclosure: false,
+    creatureTypeMembers: [],
+    abilityBindings: [],
+  };
+  expect(validPlayerSnapshot(snapshot, facts)).toBe(true);
+  const archenemy = {
+    sharedLife: true,
+    seatId: viewer, deckSize: 9, current: "Roots of All Evil",
+    ongoing: ["The Very Soil Shall Shake"], departed: ["Look Skyward and Despair"],
+  };
+  expect(playerSnapshotSchema.parse({ ...snapshot, archenemy }).archenemy).toEqual(archenemy);
+  expect(playerSnapshotSchema.safeParse({
+    ...snapshot, archenemy: { ...archenemy, deck: ["hidden"] },
+  }).success).toBe(false);
+  const planechase = {
+    nextRollCost: 2, rollsThisTurn: 3, lastRoll: "planeswalk",
+    deckSize: 39, canRoll: false, departed: ["Gavony"],
+  };
+  expect(playerSnapshotSchema.parse({ ...snapshot, planechase }).planechase).toEqual(planechase);
+  expect(playerSnapshotSchema.safeParse({
+    ...snapshot, planechase: { ...planechase, deck: ["hidden"] },
+  }).success).toBe(false);
+  // The viewer can see an unrevealed personal role but cannot receive someone else's.
+  const privateRoles = playerSnapshotSchema.parse({
+    ...snapshot,
+    players: snapshot.players.map((player) => ({ ...player, kingdomsRole: "bandit" })),
+  });
+  expect(validPlayerSnapshot(privateRoles, facts)).toBe(false);
+  const publicOpponent = playerSnapshotSchema.parse({
+    ...privateRoles,
+    players: privateRoles.players.map((player) => player.seatId === viewer
+      ? player
+      : { ...player, kingdomsRole: "king", kingdomsRevealed: true }),
+  });
+  expect(validPlayerSnapshot(publicOpponent, facts)).toBe(true);
 });

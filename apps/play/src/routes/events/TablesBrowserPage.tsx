@@ -426,7 +426,7 @@ function TableInspectorContent({
           <dd className={s.ledgerVal}>{structureText}</dd>
         </div>
         <div className={s.ledgerRow}>
-          <dt className={s.ledgerKey}>Mode</dt>
+          <dt className={s.ledgerKey}>Game Mode</dt>
           <dd className={s.ledgerVal}>{variantText}</dd>
         </div>
         {showEntryRow && (

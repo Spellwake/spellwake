@@ -60,6 +60,7 @@ export const siteBrandAssets = [
 const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merrowed"] as const;
 
 export const appAssets = [
+  "card-icons.json",
   ...crucibleArtWidths.map(crucibleArtPath),
   ...sleeveAssets,
   ...midnightPrintAssets,

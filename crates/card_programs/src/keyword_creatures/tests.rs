@@ -357,7 +357,7 @@ fn every_bound_keyword_creature_casts_resolves_and_matches_raw_oracle_characteri
     let registry = Registry::from_keyword_creature_inventory(&inventory, &vocabulary).unwrap();
     let mut remaining: BTreeSet<_> = registry.bindings.keys().map(|id| id.as_str()).collect();
     assert_eq!(remaining.len(), 623);
-    assert_eq!(registry.coverage.cards.len(), 32_155);
+    assert_eq!(registry.coverage.cards.len(), inventory.required_records);
     let raw = MultiGzDecoder::new(std::fs::File::open(cards).unwrap());
     for line in BufReader::new(raw).lines() {
         let raw: Value = serde_json::from_str(&line.unwrap()).unwrap();

@@ -121,7 +121,7 @@ export const primary = style({
       width: "100%",
       height: "56px",
       borderRadius: t.radius.pill,
-      font: `600 ${t.type.xl}/1.2 ${t.font.display}`,
+      font: `600 ${t.type.lg}/1.2 ${t.font.face}`,
     },
   },
 });
@@ -136,7 +136,7 @@ export const create = style({
   borderRadius: t.radius.pill,
   minHeight: TOUCH_TARGET,
   padding: "0 18px",
-  font: `500 ${t.type.lg}/1.2 ${t.font.display}`,
+  font: `500 ${t.type.md}/1.2 ${t.font.face}`,
   color: t.ink.primary,
   cursor: "pointer",
   selectors: {

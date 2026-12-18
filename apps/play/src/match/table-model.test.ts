@@ -27,6 +27,21 @@ function battlefield(cards: PlayerObject[]): PlayerSnapshot {
 }
 
 describe("canonical match seats", () => {
+  test("only a revealed companion joins the commander display", () => {
+    const chosen = { ...viewer.hand[0]!, handle: "chosen", revealedCompanion: true };
+    const other = { ...viewer.hand[0]!, handle: "other" };
+    const hand = snapshot.zones.find(z => z.zoneType === "hand" && z.ownerSeatId === seat);
+    if (!hand || hand.visibility === "hidden") throw new Error("Missing viewer hand");
+    const updated: PlayerSnapshot = {
+      ...snapshot,
+      visibleObjects: [...snapshot.visibleObjects, chosen, other],
+      zones: [...snapshot.zones, {
+        ...hand, zoneType: "outside-the-game", handle: "outside", objects: ["chosen", "other"],
+      }],
+    };
+    expect(seatBoard(updated, seat).command).toEqual([...viewer.command, chosen]);
+  });
+
   test("new handles and reversed zone order do not exchange adjacent mana sources", () => {
     const artifact = viewer.others[0]!;
     if (artifact.identity.kind !== "known") throw new Error("Missing artifact face");
@@ -669,6 +684,105 @@ describe("viewer fan", () => {
     ],
   };
   const playableNow = (card: PlayerObject) => card !== blocked;
+
+  test("scheme deck reveals only public schemes and stays separate from commanders and planes", () => {
+    if (commander.identity.kind !== "known") throw Error("Expected commander");
+    const identity = commander.identity;
+    const names = ["Roots of All Evil", "The Very Soil Shall Shake", "Gavony"];
+    const cards = names.map((name, index) => ({
+      ...commander, handle: name, identity: { ...identity, characteristics: {
+        ...identity.characteristics, typeLine: ["Scheme", "Ongoing Scheme", "Plane — Innistrad"][index]!, name,
+      }},
+    }));
+    const game = {
+      ...testSnapshot,
+      archenemy: { sharedLife: true, seatId: seat, current: names[0]!, ongoing: [names[1]!], departed: ["Look Skyward and Despair"], deckSize: 9 },
+      planechase: { canRoll: false, lastRoll: null, nextRollCost: 0, deckSize: 39 },
+      visibleObjects: [...testSnapshot.visibleObjects, ...cards],
+      zones: testSnapshot.zones.map(zone => zone.zoneType === "command" && zone.visibility === "visible"
+        ? { ...zone, objects: [...zone.objects, ...names] } : zone),
+    };
+    expect(seatBoard(game, seat).command).toEqual([commander]);
+    const { placements } = layoutTable(game, view, stage);
+    const schemes = placements.filter(p => p.scheme);
+    expect(schemes.map(p => p.object)).toEqual([null, cards[0]!, cards[1]!]);
+    expect(schemes[0]).toMatchObject({ kind: "exile", scheme: "departed", count: 1 });
+    expect(schemes[1]).toMatchObject({ scheme: "current", count: 9, rotate: 0 });
+    expect(schemes[2]!.x).toBeLessThan(placements.find(p => p.planar === "active")!.x);
+    const extra = { ...cards[0]!, handle: "extra", identity: { ...identity,
+      characteristics: { ...identity.characteristics, name: "The Iron Guardian Stirs", typeLine: "Scheme" },
+    } };
+    const multiple = layoutTable({ ...game, visibleObjects: [...game.visibleObjects, extra],
+      zones: game.zones.map(zone => zone.zoneType === "command" && zone.visibility === "visible"
+        ? { ...zone, objects: [...zone.objects, extra.handle] } : zone),
+    }, view, stage).placements.filter(p => p.scheme === "current");
+    expect(multiple.map(p => p.object)).toEqual([cards[0]!, extra]);
+    const before = layoutTable({ ...testSnapshot, archenemy: {
+      sharedLife: true, seatId: seat, current: null, ongoing: [], departed: [], deckSize: 10,
+    } }, view, stage);
+    expect(before.placements.find(p => p.scheme)).toMatchObject({ scheme: "deck", count: 10, object: null });
+  });
+
+  test("shared planes and phenomena stay out of the commander's fan", () => {
+    if (commander.identity.kind !== "known") throw Error("Expected visible commander");
+    const identity = commander.identity;
+    const planar = ["Plane — Tarkir", "Phenomenon"].map((typeLine) => ({
+      ...commander,
+      handle: typeLine,
+      identity: { ...identity, characteristics: { ...identity.characteristics, typeLine, name: typeLine.startsWith("Plane") ? "Gavony" : "Spatial Merging" } },
+    }));
+    const game = {
+      ...testSnapshot,
+      planechase: { canRoll: true, lastRoll: null, nextRollCost: 0, deckSize: 39, departed: ["Otaria", "Krosa"] },
+      visibleObjects: [...testSnapshot.visibleObjects, ...planar],
+      zones: testSnapshot.zones.map((zone) =>
+        zone.zoneType === "command" && zone.visibility === "visible"
+          ? { ...zone, objects: [...zone.objects, ...planar.map((p) => p.handle)] }
+          : zone),
+    };
+    expect(seatBoard(game, seat).command).toEqual([commander]);
+    const { placements, planarDie } = layoutTable(game, { kind: "overview" }, stage);
+    const piles = placements.filter(p => p.planar);
+    expect(piles.map(p => p.object)).toEqual([null, ...planar]);
+    expect(piles[1]).toMatchObject({ zone: "pile", count: 38, rotate: 90, x: stage.width / 2 });
+    expect(piles[2]).toMatchObject({ zone: "pile", count: 1, rotate: 90 });
+    expect(piles[0]).toMatchObject({ kind: "exile", planar: "departed", count: 2 });
+    expect(piles[0]!.x).toBeLessThan(piles[1]!.x);
+    expect(piles[1]!.x - piles[0]!.x).toBeLessThan(piles[1]!.width);
+    const single = { ...game, visibleObjects: game.visibleObjects.filter(o => o !== planar[1]) };
+    const activeX = (width: number) => layoutTable(single, view,
+      { width, height: stage.height }).placements.find(p => p.planar === "active")!.x;
+    expect(layoutTable(single, { kind: "overview" }, stage).placements
+      .find(p => p.planar === "active")!.x).toBe(stage.width / 2);
+    expect(activeX(stage.width)).toBeGreaterThan(stage.width / 2);
+    expect(activeX(480)).toBe(240);
+    const reversed = layoutTable({ ...game, visibleObjects: [...game.visibleObjects].reverse() }, view, stage);
+    expect(reversed.placements.filter(p => p.planar).map(p => p.object)).toEqual([null, ...planar]);
+    expect(planarDie!.x).toBeGreaterThan(piles[2]!.x + piles[2]!.width);
+    expect(layoutTable(testSnapshot, view, stage).planarDie).toBeUndefined();
+  });
+
+  test("the private role stays beside partners without becoming a commander or a hand card", () => {
+    const partner = { ...commander, handle: "partner" };
+    const withPartners = {
+      ...testSnapshot,
+      visibleObjects: [...testSnapshot.visibleObjects, partner],
+      zones: testSnapshot.zones.map((z) => z.zoneType === "command"
+        ? { ...z, objects: [commander.handle, partner.handle] } : z),
+    };
+    const local = { ...stage, showRoleCard: true };
+    const { placements, handOrder } = layoutTable(withPartners, view, local, 0, playableNow);
+    const shortcuts = placements.filter((p) => p.inHandFan);
+    expect(shortcuts.map((p) => p.object)).toEqual([commander, partner, null, playable]);
+    expect(shortcuts[2]).toMatchObject({ roleCard: true, zone: "command", seatId: seat });
+    expect(placements.filter((p) => p.roleCard)).toHaveLength(1);
+    const observer = layoutTable(withPartners, view, stage);
+    expect(observer.placements.some((p) => p.roleCard)).toBe(false);
+    expect(handOrder).toEqual(observer.handOrder);
+    const afterCast = layoutTable(snapshot, view, local);
+    expect(afterCast.placements.filter((p) => p.roleCard).map((p) => p.key))
+      .toEqual([shortcuts[2]!.key]);
+  });
 
   test("exile peeks out on each player's left inside the mat, away from the library", () => {
     const { placements, playmats } = layoutTable(testSnapshot, view, stage);

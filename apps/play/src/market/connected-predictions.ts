@@ -179,6 +179,7 @@ function useCardSearch(query: string | null) {
           (item): PrintingLabel => ({
             printingId: item.printingId,
             name: item.name,
+            ...(item.flavorName ? { flavorName: item.flavorName } : {}),
             setCode: item.setCode ? item.setCode.toUpperCase() : null,
             collectorNumber: null,
             finish: formatPrintingTreatment({
@@ -415,7 +416,7 @@ export function useConnectedPredictions(): PredictionsSource {
       ].slice(0, 36),
     [allTerms],
   );
-  const bookMap = useQueries({
+  const bookEntries = useQueries({
     queries: openMarketIds.map((marketId) => ({
       queryKey: [
         "predictions",
@@ -439,15 +440,13 @@ export function useConnectedPredictions(): PredictionsSource {
         return res.status === "success" ? res.data.market.book : [];
       },
     })),
-    combine: (results) => {
-      const map = new Map<string, ReturnType<typeof summarizePredictionBook>>();
-      openMarketIds.forEach((marketId, index) => {
+    combine: (results) =>
+      openMarketIds.flatMap((marketId, index) => {
         const book = results[index]?.data;
-        if (book) map.set(marketId, summarizePredictionBook(book));
-      });
-      return map;
-    },
+        return book ? ([[marketId, summarizePredictionBook(book)]] as const) : [];
+      }),
   });
+  const bookMap = useMemo(() => new Map(bookEntries), [bookEntries]);
   const printingPages = useMemo(() => {
     const ids = [...new Set(allTerms.map((terms) => terms.printingId))];
     const pages: string[][] = [];
@@ -503,11 +502,16 @@ export function useConnectedPredictions(): PredictionsSource {
           legality[k.toLowerCase()] = v.toLowerCase();
         }
       }
+      const flavorName =
+        printing.flavorName ??
+        metadataIndex.byPrinting.get(printing.id)?.flavorName ??
+        null;
       return {
         id: terms.id,
         card: {
           printingId: terms.printingId,
           name: cardMeta.name,
+          ...(flavorName ? { flavorName } : {}),
           setCode: printing.set.code?.toUpperCase() ?? null,
           setName: printing.set.name,
           collectorNumber: printing.collectorNumber,
@@ -517,6 +521,7 @@ export function useConnectedPredictions(): PredictionsSource {
             frameEffects: printing.frameEffects ?? null,
             borderColor: printing.borderColor ?? null,
           }),
+          layout: printing.layout ?? richMeta?.layout ?? null,
           ...(promoTypes ? { promoTypes } : {}),
           faceUrl:
             richMeta?.imageUrl ??

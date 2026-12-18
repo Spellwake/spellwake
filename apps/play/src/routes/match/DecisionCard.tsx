@@ -6,6 +6,7 @@ import {
   QuantityControl,
   TextField,
 } from "@spellwake/ui";
+import { CompositedTriggerCard } from "./CompositedTriggerCard";
 import { manaSymbols } from "../../match/seat-counters";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import {
@@ -83,6 +84,7 @@ export function DecisionCardChoice({
   hand?: { slot: number; count: number } | undefined;
 }) {
   const movement = useCardMove(disabled ? undefined : move, onClick);
+  const isCardVisual = Boolean(face.trigger || (!oracleText && face.src));
   return (
     <button
       type="button"
@@ -90,18 +92,21 @@ export function DecisionCardChoice({
       style={hand && handPosition(hand.slot, hand.count, true)}
       data-selectable={hand && !disabled ? true : undefined}
       data-order={index}
-      data-print={!!face.src}
+      data-print={isCardVisual}
+      data-trigger-card={Boolean(face.trigger) || undefined}
       aria-label={label ?? face.name}
       aria-pressed={selected}
       disabled={disabled}
       title={
         move
-          ? [hint ?? oracleText, "Drag to move"].filter(Boolean).join(" · ")
+          ? [hint ?? oracleText ?? face.trigger?.oracleText, "Drag to reorder"].filter(Boolean).join(" · ")
           : (hint ?? face.name)
       }
       {...movement}
     >
-      {oracleText ? (
+      {face.trigger ? (
+        <CompositedTriggerCard spec={face.trigger} />
+      ) : oracleText ? (
         <span className={ui.orderText}><RulesText text={oracleText} /></span>
       ) : face.src ? (
         <OriginalCardFace
@@ -117,25 +122,36 @@ export function DecisionCardChoice({
 
 export function CardZone({
   title,
+  ariaLabel,
   children,
   controls,
   zone,
   hand = false,
+  frameless = false,
 }: {
   title: ReactNode;
+  ariaLabel?: string | undefined;
   children: ReactNode;
   controls?: ReactNode;
   zone?: string;
   hand?: boolean;
+  frameless?: boolean;
 }) {
   return (
     <div
-      className={hand ? ui.handZone : ui.zone}
+      className={hand ? ui.handZone : frameless ? ui.stackZone : ui.zone}
       data-card-zone={zone}
       role="group"
-      aria-label={typeof title === "string" ? title : undefined}
+      aria-label={ariaLabel ?? (typeof title === "string" ? title : undefined)}
     >
-      <div className={ui.zoneTitle}>{title}</div>
+      {frameless ? (
+        <div className={ui.stackHeader}>
+          <div className={ui.stackImprint}>Stack</div>
+          {title && <div className={ui.stackOrderSub}>{title}</div>}
+        </div>
+      ) : (
+        <div className={ui.zoneTitle}>{title}</div>
+      )}
       <div className={hand ? opening.hand : ui.cards}>{children}</div>
       {controls && <div className={ui.controls}>{controls}</div>}
     </div>

@@ -1199,6 +1199,7 @@ impl BenchmarkSession {
         let mut card_names = BTreeMap::new();
         let mut programs = BTreeMap::new();
         let mut seed_cards = Vec::new();
+        let mut revealed_companions = Vec::new();
         let mut commander_cards: BTreeSet<CardId> = BTreeSet::new();
         let mut battlefield_entries: Vec<(i64, usize, CardId)> = Vec::new();
         let mut library_entries: Vec<(SeatId, i64, usize, SeedCard)> = Vec::new();
@@ -1385,6 +1386,26 @@ impl BenchmarkSession {
                     spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }
                 )
             });
+            // Midgame scenarios place the already chosen companion in COMMAND.
+            // Unrevealed sideboard cards remain outside the game.
+            if is_companion
+                && zone_str == "COMMAND"
+                && case
+                    .get("steps")
+                    .and_then(Value::as_array)
+                    .is_some_and(|steps| {
+                        steps.iter().any(|step| {
+                            let action = &step["action"];
+                            action["source"] == obj["alias"]
+                                && matches!(
+                                    action["ability"].as_str(),
+                                    Some("companion-to-hand" | "companion-put-into-hand")
+                                )
+                        })
+                    })
+            {
+                revealed_companions.push(cid);
+            }
             let is_commander = !is_companion
                 && ((zone_str == "COMMAND"
                     && !program.card_types.contains(&CardType::Conspiracy)
@@ -1757,6 +1778,11 @@ impl BenchmarkSession {
                         }
                     }
                     game.set_commander_color_identities(identities);
+                }
+                if turn_number > 1 {
+                    for &cid in &revealed_companions {
+                        game.seed_revealed_companion(cid)?;
+                    }
                 }
                 if case_prose_low.contains("max speed") || case_prose_low.contains("speed 4") {
                     for (pname, &seat) in &players {

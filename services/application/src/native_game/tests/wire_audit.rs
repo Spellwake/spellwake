@@ -1,9 +1,5 @@
-//! Gate 2 (Engine <-> Application Wire Reachability Audit) and
-//! Gate 3 (Headless 4-Player Corpus Execution + Projection Round-Trip Harness).
-//!
-//! These tests verify that every bound `Program` in `Profile::Current` is genuinely
-//! projectable and playable across the public `services/application` player wire
-//! rather than merely passing `Program::validate`.
+//! Dynamic catalogue projection, a four-player smoke sample, and separate
+//! historical regression checks. Projection alone does not prove gameplay behavior.
 
 use super::*;
 use crate::player_wire::{
@@ -51,7 +47,7 @@ fn free_payment() -> PlayerPayment {
     }
 }
 
-fn load_current_registry() -> (Arc<CreatureTypeVocabulary>, Registry) {
+fn load_historical_registry() -> (Arc<CreatureTypeVocabulary>, Registry) {
     let vocab = vocabulary();
     let meta: PathBuf = std::env::var_os("SPELLWAKE_CATALOGUE_METADATA")
         .expect("SPELLWAKE_CATALOGUE_METADATA")
@@ -61,7 +57,7 @@ fn load_current_registry() -> (Arc<CreatureTypeVocabulary>, Registry) {
         .into();
     let inventory = spellwake_content::snapshot::load(&meta, &input).expect("load inventory");
     let registry = Registry::from_current_keyword_inventory(&inventory, &vocab)
-        .expect("build current registry");
+        .expect("build pinned regression registry");
     (vocab, registry)
 }
 
@@ -379,10 +375,141 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
     }
 }
 
+fn dynamic_registry() -> (
+    Arc<CreatureTypeVocabulary>,
+    Registry,
+    spellwake_card_programs::audit::Corpus,
+) {
+    let vocab = vocabulary();
+    let input = PathBuf::from(
+        std::env::var_os("SPELLWAKE_CATALOGUE_INPUT").expect("SPELLWAKE_CATALOGUE_INPUT"),
+    );
+    let corpus =
+        spellwake_card_programs::audit::load(&input).expect("load policy-selected catalogue");
+    let registry = Registry::from_dynamic_inventory(&corpus.inventory, &vocab)
+        .expect("compile dynamic catalogue");
+    assert_eq!(
+        registry.coverage().cards.len(),
+        corpus.inventory.cards.len()
+    );
+    (vocab, registry, corpus)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WireResult {
+    status: String,
+    errors: Vec<String>,
+}
+
+fn project_card(name: &str, program: &Program, vocab: &Arc<CreatureTypeVocabulary>) -> WireResult {
+    let mut errors = Vec::new();
+    audit_program_wire_static(name, program, &mut errors);
+    let mut status = if errors.is_empty() {
+        "projected"
+    } else {
+        "static_failed"
+    };
+    let chunk = [(name.to_owned(), program.clone())];
+    let failures = audit_projection_batch(&chunk, vocab);
+    if !failures.is_empty() {
+        status = "projection_failed";
+        errors.extend(failures);
+    }
+    WireResult {
+        status: status.to_owned(),
+        errors,
+    }
+}
+
 #[test]
-#[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+#[ignore = "full dynamic catalogue, creature vocabulary and report directory"]
 fn gate2_wire_reachability_audit_all_current_bound_programs() {
-    let (vocab, registry) = load_current_registry();
+    use std::io::Write;
+    let (vocab, registry, corpus) = dynamic_registry();
+    let out =
+        PathBuf::from(std::env::var_os("SPELLWAKE_AUDIT_OUTPUT").expect("SPELLWAKE_AUDIT_OUTPUT"));
+    let workers = std::env::var("SPELLWAKE_AUDIT_WORKERS")
+        .map(|v| v.parse::<usize>().expect("positive worker count"))
+        .unwrap_or_else(|_| std::thread::available_parallelism().map_or(1, usize::from));
+    let coverage = registry.coverage();
+    let inventory = &corpus.inventory;
+    let indices: Vec<_> = (0..inventory.cards.len()).collect();
+    eprintln!(
+        "Policy eligible {}, bound {}, blocked or missing {}",
+        indices.len(),
+        coverage.required_partial_bindings,
+        coverage.required_without_binding
+    );
+    let results = spellwake_card_programs::audit::run(
+        &out,
+        &(&inventory.compressed_sha256, vocab.id().to_string()),
+        &indices,
+        workers,
+        || {
+            |idx| {
+                let entry = &coverage.cards[idx];
+                let card = &inventory.cards[idx];
+                assert_eq!(
+                    (&entry.oracle_id, &entry.name),
+                    (&card.oracle_id, &card.name)
+                );
+                let unavailable = |status: &str, reason: &str| WireResult {
+                    status: status.to_owned(),
+                    errors: vec![reason.to_owned()],
+                };
+                match entry.binding {
+                    BindingStatus::Blocked { reason } => return unavailable("blocked", reason),
+                    BindingStatus::Missing => return unavailable("missing", "no binding"),
+                    BindingStatus::Partial { .. } => {}
+                }
+                let Some(bp) = entry
+                    .oracle_id
+                    .clone()
+                    .and_then(|id| OracleId::try_from(id).ok())
+                    .and_then(|id| registry.resolve(&id))
+                else {
+                    return unavailable("missing", "unresolved program");
+                };
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    project_card(&card.name, bp.program(), &vocab)
+                }))
+                .unwrap_or_else(|_| unavailable("panic", "projection or fixture panic"))
+            }
+        },
+    )
+    .expect("run dynamic wire audit");
+    assert_eq!(indices.len(), results.len());
+    let mut file =
+        std::io::BufWriter::new(std::fs::File::create(out.join("wire-cards.jsonl")).unwrap());
+    let mut counts = BTreeMap::new();
+    for (idx, result) in results.iter().enumerate() {
+        let card = &inventory.cards[idx];
+        *counts.entry(&result.status).or_insert(0usize) += 1;
+        writeln!(file,"{}",serde_json::json!({"oracle_id":card.oracle_id,"printing_id":card.scryfall_id,"name":card.name,"layout":card.layout,"subcategory":corpus.subcategories[idx],"status":result.status,"errors":result.errors})).unwrap();
+    }
+    file.flush().unwrap();
+    let projected = results.iter().filter(|r| r.status == "projected").count();
+    let summary = serde_json::json!({"source_sha256":inventory.compressed_sha256,"vocabulary":vocab.id().to_string(),
+        "source_rows":corpus.source_rows,"excluded_identities":corpus.excluded_identities,
+        "eligible":indices.len(),"compiled":coverage.required_partial_bindings,"skipped":indices.len()-results.len(),
+        "outcomes":counts,"all_projected":projected==indices.len()});
+    std::fs::write(
+        out.join("wire-summary.json"),
+        serde_json::to_vec_pretty(&summary).unwrap(),
+    )
+    .unwrap();
+    eprintln!("{summary}");
+    assert_eq!(
+        projected,
+        indices.len(),
+        "see wire-cards.jsonl for every blocked, missing or failed card"
+    );
+}
+
+#[test]
+#[ignore = "historical six-format snapshot and matching vocabulary only"]
+fn historical_six_format_wire_regression() {
+    let (vocab, registry) = load_historical_registry();
     let mut bound: Vec<(String, Program)> = Vec::new();
     for entry in &registry.coverage().cards {
         if matches!(entry.binding, BindingStatus::Partial { .. })
@@ -394,10 +521,7 @@ fn gate2_wire_reachability_audit_all_current_bound_programs() {
         }
     }
     let total_bound = bound.len();
-    assert!(
-        total_bound > 0,
-        "expected bound programs in Profile::Current"
-    );
+    assert_eq!(total_bound, registry.coverage().required_records);
 
     // 1. Static exhaustive wire audit across every single bound Program + subfaces
     let mut static_failures = Vec::new();
@@ -405,84 +529,28 @@ fn gate2_wire_reachability_audit_all_current_bound_programs() {
         audit_program_wire_static(name, program, &mut static_failures);
     }
 
-    // 2. Full-corpus snapshot projection audit in 4-player games (batches of 64 cards)
+    // Dense boards also exercise cross-card interactions. Allow smaller
+    // batches for reachability runs without filtering any cards or viewers.
+    let batch_size = std::env::var("SPELLWAKE_WIRE_AUDIT_BATCH_SIZE")
+        .map(|s| s.parse::<usize>().expect("numeric audit batch size"))
+        .unwrap_or(64);
+    assert!((1..=64).contains(&batch_size));
+    let mut projected_cards = 0;
     let mut projection_failures = Vec::new();
-    let mut projected_cards = 0usize;
-    for chunk in bound.chunks(64) {
-        let mut cards = Vec::with_capacity(chunk.len() + 4);
-        for (idx, seat) in [A, B, C, D].into_iter().enumerate() {
-            cards.push(SeedCard {
-                card: CardId(10_000 + idx as u64),
-                owner: seat,
-                destination: ObjectDestination::LibraryTop,
-                program: Program::land(BTreeSet::from([LandType::Forest]), vec![]),
-            });
-        }
-        for (i, (_name, prog)) in chunk.iter().enumerate() {
-            let dest = if can_seed_directly_on_battlefield(prog) {
-                ObjectDestination::Battlefield { controller: A }
-            } else {
-                ObjectDestination::Hand
-            };
-            cards.push(SeedCard {
-                card: CardId(1 + i as u64),
-                owner: A,
-                destination: dest,
-                program: prog.clone(),
-            });
-        }
-        let state = four_player_state(cards, Arc::clone(&vocab));
-        for viewer in [viewer_a(), viewer_b()] {
-            let mut sc = NativeScope::new(&state, four_player_binding(&state, viewer))
-                .expect("4-player scope");
-            if let Err(err) = super::projection::project_test(&mut sc) {
-                for (name, prog) in chunk {
-                    let single_dest = if can_seed_directly_on_battlefield(prog) {
-                        ObjectDestination::Battlefield { controller: A }
-                    } else {
-                        ObjectDestination::Hand
-                    };
-                    let single_state = four_player_state(
-                        vec![SeedCard {
-                            card: CardId(1),
-                            owner: A,
-                            destination: single_dest,
-                            program: prog.clone(),
-                        }],
-                        Arc::clone(&vocab),
-                    );
-                    let mut single_scope =
-                        NativeScope::new(&single_state, four_player_binding(&single_state, viewer))
-                            .expect("single scope");
-                    if let Err(single_err) = super::projection::project_test(&mut single_scope) {
-                        projection_failures.push(format!("{name}: {single_err:?}"));
-                    }
-                }
-                if projection_failures.is_empty() {
-                    let detail = match &err {
-                        NativeProjectionError::Bridge(bridge) => {
-                            format!(
-                                "Bridge({bridge}, native={:?}, pending={:?})",
-                                bridge.native_error(),
-                                state.pending_decision().map(|d| d.frame())
-                            )
-                        }
-                        other => format!("{other:?}"),
-                    };
-                    let sample_names: Vec<&str> =
-                        chunk.iter().take(6).map(|(n, _)| n.as_str()).collect();
-                    projection_failures
-                        .push(format!("batch error ({sample_names:?}...): {detail}"));
-                }
-            }
-        }
+    for chunk in bound.chunks(batch_size) {
+        projection_failures.extend(audit_projection_batch(chunk, &vocab));
         projected_cards += chunk.len();
+        if projected_cards % 1024 < chunk.len() || projected_cards == total_bound {
+            eprintln!(
+                "Projected {projected_cards}/{total_bound} cards, {} errors",
+                projection_failures.len()
+            );
+        }
     }
+    assert_eq!(projected_cards, total_bound);
 
-    eprintln!("=== GATE 2: ENGINE <-> APPLICATION WIRE REACHABILITY AUDIT ===");
-    eprintln!(
-        "Total Profile::Current bound programs audited: {total_bound} (projected: {projected_cards})"
-    );
+    eprintln!("=== HISTORICAL SIX-FORMAT WIRE REGRESSION ===");
+    eprintln!("Historical bound programs audited: {total_bound} (projected: {projected_cards})");
     eprintln!(
         "Static wire failures: {} | Projection failures: {}",
         static_failures.len(),
@@ -502,10 +570,91 @@ fn gate2_wire_reachability_audit_all_current_bound_programs() {
     );
     assert!(
         projection_failures.is_empty(),
-        "Gate 2 full-corpus projection failures ({}): {:?}",
+        "Historical projection failures ({}): {:?}",
         projection_failures.len(),
         &projection_failures[..projection_failures.len().min(10)]
     );
+}
+
+fn audit_projection_batch(
+    chunk: &[(String, Program)],
+    vocab: &Arc<CreatureTypeVocabulary>,
+) -> Vec<String> {
+    let mut projection_failures = Vec::new();
+    let mut cards = Vec::with_capacity(chunk.len() + 4);
+    for (idx, seat) in [A, B, C, D].into_iter().enumerate() {
+        cards.push(SeedCard {
+            card: CardId(10_000 + idx as u64),
+            owner: seat,
+            destination: ObjectDestination::LibraryTop,
+            program: Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        });
+    }
+    for (i, (_name, prog)) in chunk.iter().enumerate() {
+        let dest = if can_seed_directly_on_battlefield(prog) {
+            ObjectDestination::Battlefield { controller: A }
+        } else {
+            ObjectDestination::Hand
+        };
+        cards.push(SeedCard {
+            card: CardId(1 + i as u64),
+            owner: A,
+            destination: dest,
+            program: prog.clone(),
+        });
+    }
+    let state = four_player_state(cards, Arc::clone(vocab));
+    for viewer in [viewer_a(), viewer_b()] {
+        let mut sc =
+            NativeScope::new(&state, four_player_binding(&state, viewer)).expect("4-player scope");
+        let projection = super::projection::project_test(&mut sc);
+        if let Ok(snapshot) = &projection {
+            assert_eq!(snapshot.viewer_seat_id, sc.viewer_seat_id());
+            assert_eq!(snapshot.basis, *sc.basis());
+            serde_json::to_writer(std::io::sink(), snapshot).expect("serialize player snapshot");
+        }
+        if let Err(err) = projection {
+            let before = projection_failures.len();
+            for (name, prog) in chunk {
+                let single_dest = if can_seed_directly_on_battlefield(prog) {
+                    ObjectDestination::Battlefield { controller: A }
+                } else {
+                    ObjectDestination::Hand
+                };
+                let single_state = four_player_state(
+                    vec![SeedCard {
+                        card: CardId(1),
+                        owner: A,
+                        destination: single_dest,
+                        program: prog.clone(),
+                    }],
+                    Arc::clone(vocab),
+                );
+                let mut single_scope =
+                    NativeScope::new(&single_state, four_player_binding(&single_state, viewer))
+                        .expect("single scope");
+                if let Err(single_err) = super::projection::project_test(&mut single_scope) {
+                    projection_failures.push(format!("{name}: {single_err:?}"));
+                }
+            }
+            if projection_failures.len() == before {
+                let detail = match &err {
+                    NativeProjectionError::Bridge(bridge) => {
+                        format!(
+                            "Bridge({bridge}, native={:?}, pending={:?})",
+                            bridge.native_error(),
+                            state.pending_decision().map(|d| d.frame())
+                        )
+                    }
+                    other => format!("{other:?}"),
+                };
+                let sample_names: Vec<&str> =
+                    chunk.iter().take(6).map(|(n, _)| n.as_str()).collect();
+                projection_failures.push(format!("batch error ({sample_names:?}...): {detail}"));
+            }
+        }
+    }
+    projection_failures
 }
 
 fn auto_reply_for_decision(dec: &crate::player_wire::PlayerDecision) -> Option<PlayerChoice> {
@@ -685,9 +834,9 @@ fn seat_viewer(seat: SeatId) -> Uuid {
 }
 
 #[test]
-#[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+#[ignore = "sample only, requires dynamic catalogue and creature vocabulary"]
 fn gate3_headless_four_player_corpus_execution_smoke() {
-    let (vocab, registry) = load_current_registry();
+    let (vocab, registry, _corpus) = dynamic_registry();
 
     let mut lands = Vec::new();
     let mut creatures = Vec::new();
@@ -880,7 +1029,14 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
         for seat in [A, B, C, D] {
             let mut sc = NativeScope::new(&state, four_player_binding(&state, seat_viewer(seat)))
                 .expect("scope");
-            if let Err(err) = super::projection::project_test(&mut sc) {
+            let projection = super::projection::project_test(&mut sc);
+            if let Ok(snapshot) = &projection {
+                assert_eq!(snapshot.viewer_seat_id, sc.viewer_seat_id());
+                assert_eq!(snapshot.basis, *sc.basis());
+                serde_json::to_writer(std::io::sink(), snapshot)
+                    .expect("serialize player snapshot");
+            }
+            if let Err(err) = projection {
                 hard_failures.push(format!("{name}: initial snapshot seat {seat:?}: {err:?}"));
                 continue;
             }
@@ -1018,7 +1174,14 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
                                 four_player_binding(&state, seat_viewer(seat)),
                             )
                             .expect("scope");
-                            if let Err(err) = super::projection::project_test(&mut sc) {
+                            let projection = super::projection::project_test(&mut sc);
+                            if let Ok(snapshot) = &projection {
+                                assert_eq!(snapshot.viewer_seat_id, sc.viewer_seat_id());
+                                assert_eq!(snapshot.basis, *sc.basis());
+                                serde_json::to_writer(std::io::sink(), snapshot)
+                                    .expect("serialize player snapshot");
+                            }
+                            if let Err(err) = projection {
                                 hard_failures.push(format!(
                                     "{name}: post-resolution snapshot seat {seat:?}: {err:?}"
                                 ));

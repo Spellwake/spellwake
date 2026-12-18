@@ -1,3 +1,4 @@
+import inspectionLayouts from "../data/inspection-layouts.json";
 import type {
   CardBorderColor,
   FoilFinishId,
@@ -6,6 +7,7 @@ import type {
   PatternFoilKind,
 } from "@spellwake/booster-pack";
 import { resolveMtgjsonCardFinish } from "@spellwake/sealed-products";
+import { scryfallImage } from "../data/scryfall-images";
 
 export type {
   CardBorderColor,
@@ -453,22 +455,174 @@ export function visibleFinishLabel(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+const DOUBLE_FACED_LAYOUTS = new Set([
+  "transform",
+  "transform-battle",
+  "modal_dfc",
+  "reversible_card",
+  "double_faced_token",
+  "art_series",
+]);
+
+/** Whether an MTG card layout has a distinct printed back face. */
+export function isDoubleFacedLayout(layout: string | null | undefined): boolean {
+  const norm = layout?.trim().toLowerCase() ?? "";
+  return DOUBLE_FACED_LAYOUTS.has(norm);
+}
+
+/**
+ * Resolve the back-face card image URL for a double-faced card, preferring an
+ * explicit `backImageRef` when present and otherwise deriving the Scryfall back
+ * scan from `externalPrintingRef` or a Scryfall front-face `imageUrl`.
+ */
+export function resolveBackFaceUrl(card: {
+  backImageRef?: string | null | undefined;
+  externalPrintingRef?: string | null | undefined;
+  layout?: string | null | undefined;
+  imageUrl?: string | null | undefined;
+}): string | null {
+  const explicit = card.backImageRef?.trim();
+  if (explicit) return explicit;
+  if (!isDoubleFacedLayout(card.layout)) return null;
+  if (card.externalPrintingRef) {
+    const derived = scryfallImage(card.externalPrintingRef, "normal", "back");
+    if (derived) return derived;
+  }
+  const frontUrl = card.imageUrl?.trim();
+  if (frontUrl && /cards\.scryfall\.io\/[^/]+\/front\//i.test(frontUrl)) {
+    return frontUrl.replace(/(\/cards\.scryfall\.io\/[^/]+\/)front\//i, "$1back/");
+  }
+  return null;
+}
+
+/**
+ * Split a double-faced card name (`"Front // Back"`) into face names.
+ * Returns `{ front, back: null }` for single-faced names.
+ */
+export function splitFaceNames(name: string): {
+  front: string;
+  back: string | null;
+} {
+  const trimmed = name.trim();
+  const sep = trimmed.indexOf(" // ");
+  if (sep < 0) return { front: trimmed, back: null };
+  const front = trimmed.slice(0, sep).trim() || trimmed;
+  const back = trimmed.slice(sep + 4).trim() || null;
+  return { front, back };
+}
+
+/** Scryfall groups Aftermath with split cards. Its second half reads in the opposite direction. */
+// Compact Oracle name index for screens that have only a printed name and scan.
+// Explicit layout and rules always take precedence over fallback catalogue data.
+const knownLayouts: Readonly<Record<string, string>> = inspectionLayouts;
+export function inspectionLayout(layout: string | null | undefined, rules?: string | null, name?: string) {
+  const kind = layout?.trim().toLowerCase();
+  const key = name?.trim().toLowerCase() ?? "";
+  const known = Object.hasOwn(knownLayouts, key) ? knownLayouts[key] : undefined;
+  if (kind === "transform" && known === "transform-battle") return known;
+  if ((kind === "split" || !kind) && (/(?:^|\n|\/\/)\s*Aftermath\b/i.test(rules ?? "") ||
+      (!rules && known === "aftermath"))) return "aftermath";
+  return kind || known;
+}
+
+/** Planes, phenomena and Battles have one reading orientation per face. */
+export function zoomRotationStep(
+  layout: string | null | undefined,
+  typeLine?: string | null,
+  flipped = false,
+): 90 | 180 | 270 | null {
+  const kind = layout?.trim().toLowerCase();
+  const face = typeLine?.split("//")[flipped ? 1 : 0]?.trim() ?? "";
+  if (["planar", "plane", "phenomenon", "battle", "transform-battle"].includes(kind ?? "") || /\b(?:battle|plane|phenomenon)\b/i.test(face)) {
+    return null;
+  }
+  return layoutRotationStep(layout, typeLine, flipped);
+}
+
 /** Return the natural inspection rotation angle supported for an MTG card layout. */
 export function layoutRotationStep(
   layout: string | null | undefined,
   typeLine?: string | null,
-): 90 | 180 | null {
+  flipped = false,
+): 90 | 180 | 270 | null {
   const norm = layout?.trim().toLowerCase() ?? "";
   if (norm === "flip") return 180;
+  if (norm === "aftermath") return 270;
   if (
     norm === "planar" ||
     norm === "split" ||
-    norm === "aftermath" ||
-    norm === "room" ||
-    norm === "battle" ||
-    typeLine?.toLowerCase().includes("battle")
+    norm === "room"
+  ) {
+    return 90;
+  }
+  if (norm === "battle") {
+    return flipped ? null : 90;
+  }
+  const rawType = typeLine?.trim() ?? "";
+  if (!rawType) return null;
+  const faceTypes = rawType.split("//").map((part) => part.trim().toLowerCase());
+  const activeFaceType =
+    faceTypes.length > 1
+      ? (flipped ? faceTypes[1] : faceTypes[0]) ?? ""
+      : flipped
+        ? ""
+        : faceTypes[0] ?? "";
+  if (
+    /\bbattle\b/.test(activeFaceType) ||
+    /\broom\b/.test(activeFaceType) ||
+    activeFaceType === "plane" ||
+    activeFaceType.startsWith("plane —") ||
+    activeFaceType.startsWith("plane -") ||
+    activeFaceType === "phenomenon"
   ) {
     return 90;
   }
   return null;
+}
+
+/**
+ * Return the automatic clockwise rotation (0° or 90°) for click-to-zoom card
+ * inspection so cards printed sideways (Battles, Split cards, Rooms, Planechase
+ * Planes & Phenomena) open immediately upright and readable.
+ *
+ * Flip cards (Kamigawa 180°) and Aftermath cards stay at 0°, and transforming
+ * Battles return to 0° when flipped to their non-Battle back face.
+ */
+export function zoomAutoRotation(card: {
+  layout?: string | null | undefined;
+  typeLine?: string | null | undefined;
+  flipped?: boolean | undefined;
+}): 0 | 90 {
+  const normLayout = card.layout?.trim().toLowerCase() ?? "";
+  if (normLayout === "flip" || normLayout === "aftermath") return 0;
+  if (
+    normLayout === "planar" || normLayout === "plane" || normLayout === "phenomenon" ||
+    normLayout === "split" ||
+    normLayout === "room"
+  ) {
+    return 90;
+  }
+  if (normLayout === "battle" || normLayout === "transform-battle") {
+    return card.flipped ? 0 : 90;
+  }
+  const rawType = card.typeLine?.trim() ?? "";
+  if (!rawType) return 0;
+  const faceTypes = rawType.split("//").map((part) => part.trim().toLowerCase());
+  const activeFaceType =
+    faceTypes.length > 1
+      ? (card.flipped ? faceTypes[1] : faceTypes[0]) ?? ""
+      : card.flipped
+        ? ""
+        : faceTypes[0] ?? "";
+  if (
+    /\bbattle\b/.test(activeFaceType) ||
+    /\broom\b/.test(activeFaceType) ||
+    activeFaceType === "plane" ||
+    activeFaceType.startsWith("plane —") ||
+    activeFaceType.startsWith("plane -") ||
+    activeFaceType === "phenomenon"
+  ) {
+    return 90;
+  }
+  return 0;
 }

@@ -1529,7 +1529,7 @@ impl EffectWindow {
                                 crate::characteristics::CastPermissionRule::GraveyardCreatureCast,
                         } if from_graveyard
                             && is_creature
-                            && self.window.active_player() == actor
+                            && self.window.is_active(actor)
                             && !self.source_cast_uses.contains(&(permanent.object, *id)) =>
                         {
                             cands.push(GraveyardPermissionCandidate {
@@ -1585,7 +1585,7 @@ impl EffectWindow {
                                     ..
                                 },
                         } if from_graveyard
-                            && self.window.active_player() == actor
+                            && self.window.is_active(actor)
                             && (!*once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
                             && spell_view.is_some_and(|sv| {
@@ -1625,7 +1625,7 @@ impl EffectWindow {
                                 spec.alt_cost,
                                 crate::characteristics::CastPermissionAltCost::Sneak(_)
                             ) || payment.use_alternative)
-                            && (!spec.own_turn_only || self.window.active_player() == actor)
+                            && (!spec.own_turn_only || self.window.is_active(actor))
                             && (!spec.once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
                             && self.zone_cast_max_mv_ok(
@@ -1733,7 +1733,7 @@ impl EffectWindow {
                                 ..
                             },
                     } if from_graveyard
-                        && self.window.active_player() == actor
+                        && self.window.is_active(actor)
                         && spell_view.is_some_and(|sv| {
                             self.matches_object_filter(
                                 **filter,
@@ -1766,7 +1766,7 @@ impl EffectWindow {
                             .contains(&crate::characteristics::CastPermissionZone::Graveyard)
                         && (spec.any_zone_owner || from_graveyard)
                         && self.zone_cast_gy_history_ok(spec, spell)
-                        && (!spec.own_turn_only || self.window.active_player() == actor)
+                        && (!spec.own_turn_only || self.window.is_active(actor))
                         && !spec.once_each_turn
                         && self.zone_cast_max_mv_ok(
                             spec.max_mv.as_deref(),
@@ -1923,7 +1923,7 @@ impl EffectWindow {
                         && spec
                             .zones
                             .contains(&crate::characteristics::CastPermissionZone::OutsideTheGame)
-                        && (!spec.own_turn_only || self.window.active_player() == actor)
+                        && (!spec.own_turn_only || self.window.is_active(actor))
                         && (!spec.once_each_turn
                             || !self.source_cast_uses.contains(&(permanent.object, *id)))
                         && self.zone_cast_max_mv_ok(
@@ -2138,7 +2138,7 @@ impl EffectWindow {
             return Err(EffectError::OpponentActionProhibited);
         }
         let step_now = turn.map(|t| t.position().step).or(self.current_step);
-        let actor_has_sorcery_timing = self.window.active_player() == actor
+        let actor_has_sorcery_timing = self.window.is_active(actor)
             && self.window.entries().is_empty()
             && matches!(
                 step_now,
@@ -2176,6 +2176,25 @@ impl EffectWindow {
         let current_spell = current
             .get(eval_spell)
             .ok_or(EffectError::InconsistentProgram)?;
+        // Some divided spells define X from the sacrificed permanent. It
+        // is fixed before targets and shares are checked, even without {X}.
+        let mut payment = payment;
+        let sacrifice_x = program.division_from_sacrificed_mana_value();
+        if sacrifice_x {
+            let mut sacrificed = payment.objects.iter().filter_map(|cost| match cost {
+                CastResource::SacrificeForSpell(id) => Some(*id),
+                _ => None,
+            });
+            let value = sacrificed
+                .next()
+                .and_then(|id| self.permanent_mana_value(id))
+                .ok_or(EffectError::InvalidCastResource)?;
+            if sacrificed.next().is_some() || payment.chosen_x.as_ref().is_some_and(|x| *x != value)
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            payment.chosen_x = Some(value);
+        }
         let aura_or_equipment = ((cast_bestowed
             || matches!(
                 program.permanent().and_then(|p| p.attachment),
@@ -2595,7 +2614,7 @@ impl EffectWindow {
                             crate::characteristics::SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce,
                         ..
                     } if controller_matches
-                        && actor == self.window.active_player()
+                        && self.window.is_active(actor)
                         && current_spell.has_type(CardType::Enchantment) =>
                     {
                         Some((true, true, ManaCost::free()))
@@ -2625,7 +2644,7 @@ impl EffectWindow {
                         ..
                     } if (*each_player || controller_matches)
                         && (*free || *pay_life_mv)
-                        && (!*own_turn_only || actor == self.window.active_player())
+                        && (!*own_turn_only || self.window.is_active(actor))
                         && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
@@ -2656,7 +2675,7 @@ impl EffectWindow {
                             },
                         ..
                     } if (*each_player || controller_matches)
-                        && (!*own_turn_only || actor == self.window.active_player())
+                        && (!*own_turn_only || self.window.is_active(actor))
                         && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
@@ -2711,7 +2730,7 @@ impl EffectWindow {
                     } if (controller_matches || spec.any_player)
                         && !spec.plot_from_zone
                         && !spec.grant_plot_equal_to_mana_cost
-                        && (!spec.own_turn_only || actor == self.window.active_player())
+                        && (!spec.own_turn_only || self.window.is_active(actor))
                         && self.zone_cast_ext_matches_zone(spec, source, actor, Some(source_id))
                         && self.zone_cast_max_mv_ok(
                             spec.max_mv.as_deref(),
@@ -2783,7 +2802,7 @@ impl EffectWindow {
                 Some(crate::program::ConditionalCastCost::Sneak { .. })
             ) || granted_graveyard_sneak.is_some())
         {
-            if self.window.active_player() != actor
+            if !self.window.is_active(actor)
                 || turn.is_none_or(|t| t.position().step != crate::turn::Step::DeclareBlockers)
             {
                 return Err(EffectError::InvalidCastResource);
@@ -3305,6 +3324,31 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
+                        if let Some((cost, min, max)) = body.unpaid_target_bounds {
+                            let paid = match cost {
+                                crate::program::TargetPayment::Gift => {
+                                    payment.gift_recipient.is_some()
+                                }
+                                crate::program::TargetPayment::Kicker(index) => payment
+                                    .additional
+                                    .get(&index)
+                                    .is_some_and(RulesInteger::is_positive),
+                            };
+                            if !paid {
+                                if body.graveyard_target_bounds().is_some() {
+                                    body =
+                                        body.with_graveyard_target_bounds(min.into(), max.into());
+                                } else {
+                                    body = body.with_permanent_target_bounds(min, max);
+                                }
+                            }
+                        }
+                        // Lock X-dependent target predicates at announcement. Resolution
+                        // rechecks the same bound contract after the spell is stacked.
+                        if let Some(x) = payment.chosen_x.as_ref() {
+                            let x = u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
+                            body.target = body.target.with_chosen_x(x);
+                        }
                         if payment.use_alternative
                             && !via_granted_escape
                             && let Some(crate::program::ConditionalCastCost::Awaken {
@@ -3421,6 +3465,11 @@ impl EffectWindow {
                                 &current,
                                 current_spell,
                             )?;
+                            mode_clauses = segments
+                                .iter()
+                                .flat_map(modes::SelectedMode::clauses)
+                                .cloned()
+                                .collect();
                             mode_targets = targets;
                             let mut payload = StackPayload::from_body(
                                 body,
@@ -3502,7 +3551,7 @@ impl EffectWindow {
                     s.left.cast_during_own_combat || s.right.cast_during_own_combat
                 }));
         if requires_own_combat
-            && (actor != self.window.active_player()
+            && (!self.window.is_active(actor)
                 || turn
                     .map(|s| s.position().step)
                     .or(self.current_step)
@@ -4924,7 +4973,9 @@ impl EffectWindow {
             || active_gy_self_extra_uses_x
             || active_flashback_extra_uses_x
             || active_madness_extra_uses_x;
-        let chosen_x = if priced_x_symbols == 0
+        let chosen_x = if sacrifice_x {
+            payment.chosen_x.clone()
+        } else if priced_x_symbols == 0
             && (!cast_for_miracle || program.x_mana_symbols == 0)
             && (!cast_for_madness || program.x_mana_symbols == 0)
             && !program.graveyard_exile_x_cost
@@ -6113,7 +6164,7 @@ impl EffectWindow {
                 } = rule
                     && active_rule(id)
                     && *discount > 0
-                    && (!*own_turn_only || actor == self.window.active_player())
+                    && (!*own_turn_only || self.window.is_active(actor))
                     && self.spell_filter_matches_cast(
                         *filter,
                         current_spell,
@@ -6383,7 +6434,7 @@ impl EffectWindow {
                             },
                     } if active_rule(id)
                         && *discount > 0
-                        && (!*own_turn_only || actor == self.window.active_player())
+                        && (!*own_turn_only || self.window.is_active(actor))
                         && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
@@ -6418,7 +6469,7 @@ impl EffectWindow {
             } = rule
                 && (*each_player || *seat == actor)
                 && *discount > 0
-                && (!*own_turn_only || actor == self.window.active_player())
+                && (!*own_turn_only || self.window.is_active(actor))
                 && self.spell_filter_matches_cast(
                     *filter,
                     current_spell,
@@ -6635,7 +6686,7 @@ impl EffectWindow {
             } = rule
                 && (*each_player || active.controller == actor)
                 && *discount > 0
-                && (!*own_turn_only || actor == self.window.active_player())
+                && (!*own_turn_only || self.window.is_active(actor))
                 && self.spell_filter_matches_cast(
                     *filter,
                     current_spell,
@@ -7123,7 +7174,7 @@ impl EffectWindow {
                 }
             }
         }
-        if actor == self.window.active_player()
+        if self.window.is_active(actor)
             && turn.is_some_and(|turn| {
                 matches!(
                     turn.position().step,
@@ -8170,7 +8221,7 @@ impl EffectWindow {
                 if !spec.any_player && perm_ctrl != Some(actor) {
                     return None;
                 }
-                if spec.own_turn_only && self.window.active_player() != actor {
+                if spec.own_turn_only && !self.window.is_active(actor) {
                     return None;
                 }
                 if spec.once_each_turn

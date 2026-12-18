@@ -40,11 +40,12 @@ impl NativeGameRuntime {
                 return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
             }
         };
-        let history = match repository.project_human_history(
+        let history = match repository.project_human_history_cached(
             &self.store,
             &self.programs,
             &access,
             self.recovery.clone(),
+            Some((&self.views, self.programs.identity().hex())),
         ) {
             Ok(Some(history)) => history,
             Ok(None) => return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable)),

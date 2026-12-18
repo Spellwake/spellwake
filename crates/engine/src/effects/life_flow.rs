@@ -264,7 +264,7 @@ impl EffectWindow {
                             player != active.controller
                                 && crate::variants::seats_within_range_of_influence(
                                     self.window.participants(),
-                                    self.range_of_influence,
+                                    self.influence_for(active.controller),
                                     active.controller,
                                     player,
                                 )
@@ -442,7 +442,7 @@ impl EffectWindow {
                                 player != source_ctrl
                                     && crate::variants::seats_within_range_of_influence(
                                         self.window.participants(),
-                                        self.range_of_influence,
+                                        self.influence_for(source_ctrl),
                                         source_ctrl,
                                         player,
                                     )
@@ -565,6 +565,7 @@ impl EffectWindow {
                     LifeAdjustment::Lose(_) => true,
                 }
         });
+        self.life.coalesce_shared_sets(adjustments);
         // CR 119.5: Setting a player's life total to a specific number means that player
         // gains or loses the necessary amount of life to end up with the new total, so
         // life-gain / life-loss replacement effects (e.g. Sulfuric Vortex, Tainted Remedy,
@@ -698,7 +699,7 @@ impl EffectWindow {
                                         player != active.controller
                                             && crate::variants::seats_within_range_of_influence(
                                                 self.window.participants(),
-                                                self.range_of_influence,
+                                                self.influence_for(active.controller),
                                                 active.controller,
                                                 player,
                                             )
@@ -947,7 +948,7 @@ impl EffectWindow {
                                         player != source_ctrl
                                             && crate::variants::seats_within_range_of_influence(
                                                 self.window.participants(),
-                                                self.range_of_influence,
+                                                self.influence_for(source_ctrl),
                                                 source_ctrl,
                                                 player,
                                             )

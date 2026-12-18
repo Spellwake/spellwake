@@ -35,6 +35,7 @@ export interface DurableObjectState {
   readonly id: DurableObjectId;
   readonly storage: DurableObjectStorage;
   blockConcurrencyWhile?<T>(callback: () => Promise<T>): Promise<T>;
+  waitUntil?(promise: Promise<unknown>): void;
 }
 
 export interface WorkerLoaderCode {

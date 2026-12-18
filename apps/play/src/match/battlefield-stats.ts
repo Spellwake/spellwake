@@ -7,19 +7,52 @@ function tone(current: string, printed: string | null) {
 
 /** Counters and continuous effects are already included. Only the display
  * subtracts marked damage. Combat and inspection keep the rules values. */
-export function battlefieldStats(card: PlayerObject) {
+export function battlefieldStats(
+  card: PlayerObject,
+  bakedPt?: { bakedPower: string | null; bakedToughness: string | null } | null,
+) {
   const props = card.publicProperties;
-  if (!props?.cardTypes.includes("creature") || props.power === null || props.toughness === null ||
-      card.faceDown || card.identity.kind !== "known") return null;
-  const { printedPower, printedToughness } = card.identity.characteristics;
+  if (
+    !props?.cardTypes.includes("creature") ||
+    props.power === null ||
+    props.toughness === null
+  ) {
+    return null;
+  }
   const { power, toughness } = props;
   const damaged = card.damageMarked !== "0";
-  if (!damaged && printedPower === power && printedToughness === toughness) return null;
+  // Face-down creatures (Manifest, Cloak, Morph, Disguise) display 2/2 inside
+  // their translucent card-back overlay; only show the modified corner P/T badge
+  // when buffed, reduced, or damaged relative to 2/2.
+  if (card.faceDown) {
+    if (!damaged && power === "2" && toughness === "2") return null;
+    return {
+      power,
+      toughness: damaged
+        ? String(BigInt(toughness) - BigInt(card.damageMarked))
+        : toughness,
+      powerTone: tone(power, "2"),
+      toughnessTone: damaged ? "reduced" : tone(toughness, "2"),
+      description:
+        `${power}/${toughness}` +
+        (damaged ? `, ${card.damageMarked} damage marked` : ""),
+    };
+  }
+  if (card.identity.kind !== "known") return null;
+  const baselinePower =
+    bakedPt?.bakedPower !== undefined && bakedPt.bakedPower !== null
+      ? bakedPt.bakedPower
+      : card.identity.characteristics.printedPower;
+  const baselineToughness =
+    bakedPt?.bakedToughness !== undefined && bakedPt.bakedToughness !== null
+      ? bakedPt.bakedToughness
+      : card.identity.characteristics.printedToughness;
+  if (!damaged && baselinePower === power && baselineToughness === toughness) return null;
   return {
     power,
     toughness: damaged ? String(BigInt(toughness) - BigInt(card.damageMarked)) : toughness,
-    powerTone: tone(power, printedPower),
-    toughnessTone: damaged ? "reduced" : tone(toughness, printedToughness),
+    powerTone: tone(power, baselinePower),
+    toughnessTone: damaged ? "reduced" : tone(toughness, baselineToughness),
     description: `${power}/${toughness}` + (damaged ? `, ${card.damageMarked} damage marked` : ""),
   };
 }

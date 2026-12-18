@@ -186,29 +186,6 @@ pub(super) async fn submit_report(State(state): State<ApiState>, request: Reques
         .await
 }
 
-/// `GET /v1/reports/mine`: read the caller's own submitted report receipts.
-pub(super) async fn my_reports(State(state): State<ApiState>, request: Request) -> Response {
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            let actor_id = match resolve_actor_account(config, &token) {
-                Ok(id) => id,
-                Err(resp) => return resp,
-            };
-            let Ok(backend) = config.backend("spellwake-player-reports") else {
-                return unavailable();
-            };
-            relay_moderation_rpc(
-                backend.rpc("read_my_player_reports", &json!({ "p_actor": actor_id })),
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 /// `GET /v1/account/restrictions`: read active notices/restrictions & appeal status for self.
 pub(super) async fn my_restrictions(State(state): State<ApiState>, request: Request) -> Response {
     let token = match bearer(request.headers()) {

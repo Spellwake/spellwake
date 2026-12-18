@@ -17,7 +17,9 @@ pub(super) fn player_matches(
     view.window.participants().contains(&player)
         && crate::variants::seats_within_range_of_influence(
             view.window.participants(),
-            view.range_of_influence,
+            view.emperor
+                .map(|emp| emp.influence(controller))
+                .or(view.range_of_influence),
             controller,
             player,
         )
@@ -861,7 +863,10 @@ pub(super) fn matches_evaluated_permanent(
                 seat != controller
                     && crate::variants::seats_within_range_of_influence(
                         after.window.participants(),
-                        after.range_of_influence,
+                        after
+                            .emperor
+                            .map(|emp| emp.influence(controller))
+                            .or(after.range_of_influence),
                         controller,
                         seat,
                     )
@@ -2474,6 +2479,8 @@ fn match_single_trigger_event(
                     | EventCause::TurnFaceUp { actor: seat, .. }
                     | EventCause::Foretell { actor: seat, .. }
                     | EventCause::Suspend { actor: seat, .. }
+                    | EventCause::EncounterEnded { actor: seat }
+                    | EventCause::RollPlanarDie { actor: seat }
                     | EventCause::DiscardSpecialAction { actor: seat, .. }
                     | EventCause::Plot { actor: seat, .. } => *seat,
                     EventCause::ManaAbilityCost { source: src_id, .. }
@@ -7103,11 +7110,16 @@ fn match_single_trigger_event(
                     });
                 }
             }
-            StatusTriggerKind::Explored => {
+            StatusTriggerKind::Explored | StatusTriggerKind::ExploredCard { .. } => {
                 if let RulesOccurrence::Explored {
                     source: exp_src,
                     controller: exp_ctrl,
+                    revealed_land,
                 } = value
+                    && match kind {
+                        StatusTriggerKind::ExploredCard { land } => *revealed_land == Some(*land),
+                        _ => true,
+                    }
                     && after.evaluated.get(exp_src.id()).is_some_and(|v| {
                         matches_evaluated_permanent(*subject, source, controller, v, after)
                     })
@@ -7813,8 +7825,20 @@ fn match_single_trigger_event(
                         });
                     }
                 }
+                PlayerTriggerAction::Discovered => {
+                    if let RulesOccurrence::Discovered { player, value } = value
+                        && player_matches(*relation, controller, *player, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*player),
+                            related: TriggerRelated::ActionAmount(value.clone()),
+                        });
+                    }
+                }
                 PlayerTriggerAction::Explored => {
                     if let RulesOccurrence::Explored {
+                        revealed_land: _,
                         source: exp_src,
                         controller: actor,
                     } = value
@@ -8261,7 +8285,6 @@ fn match_single_trigger_event(
                 | PlayerTriggerAction::RingTemptsYou
                 | PlayerTriggerAction::Expend(_)
                 | PlayerTriggerAction::Populated
-                | PlayerTriggerAction::Discovered
                 | PlayerTriggerAction::Ventured
                 | PlayerTriggerAction::CompletedDungeon
                 | PlayerTriggerAction::ManifestedDread
@@ -8292,7 +8315,11 @@ fn match_single_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(*actor),
-                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                            related: if *seen == PlayerTriggerAction::ScryToBottom {
+                                TriggerRelated::ActionAmount(1.into())
+                            } else {
+                                TriggerRelated::StateTriggerSource(source.object.id())
+                            },
                         });
                     }
                 }
@@ -8370,17 +8397,28 @@ fn match_single_trigger_event(
             if let RulesOccurrence::StepBegan { position, active } = value
                 && position.step == *step
             {
+                // A shared step begins once. "Your" step refers to the
+                // specific controller even if a teammate anchors the calendar.
+                let step_player = if matches!(
+                    player,
+                    TriggerPlayerScope::Relation(PlayerRelation::Controller)
+                ) && after.window.is_active(controller)
+                {
+                    controller
+                } else {
+                    *active
+                };
                 let player_ok = match *player {
                     TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant) => true,
-                    other => player_scope_matches(other, source, controller, *active, after),
+                    other => player_scope_matches(other, source, controller, step_player, after),
                 };
                 if player_ok {
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*active),
+                        related_player: Some(step_player),
                         related: TriggerRelated::Step {
                             position: *position,
-                            active: *active,
+                            active: step_player,
                         },
                     });
                 }

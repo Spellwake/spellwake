@@ -1,4 +1,5 @@
 import type { PlayerObject } from "@spellwake/application-contracts";
+import { LoyaltyBadge } from "../../components/CardIcon";
 import { abilityRulesText } from "../../match/ability-rules";
 import { RulesText, type StageChoice } from "./DecisionStage";
 
@@ -12,6 +13,8 @@ export function abilityChoice(
   return {
     id: ability.handle,
     label: split > 0 ? text.slice(split + 2) : text,
-    cost: cost ? <RulesText text={cost} /> : undefined,
+    cost: cost && /^[+−-]?(?:\d+|X)$/i.test(cost)
+      ? <LoyaltyBadge value={cost} />
+      : cost ? <RulesText text={cost} /> : undefined,
   };
 }

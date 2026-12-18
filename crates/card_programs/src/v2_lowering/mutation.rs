@@ -11145,6 +11145,68 @@ pub(crate) fn expand_hybrid_mana_cost(mc: &v2::ManaCost) -> Option<Vec<v2::ManaC
     (deduped.len() >= 2).then_some(deduped)
 }
 
+fn describe_inline_cost(cost: &v2::Cost) -> Option<String> {
+    fn describe_filter(filter: &v2::ObjectFilter) -> String {
+        if let Some(sub) = filter.subtypes.first() {
+            return sub.clone();
+        }
+        if filter.any_card {
+            return "card".to_owned();
+        }
+        "permanent".to_owned()
+    }
+    match cost {
+        v2::Cost::Exile {
+            count,
+            filter,
+            from,
+        } => {
+            let n = value::lower_value_const(count);
+            let noun = describe_filter(filter);
+            let plural = if n == Some(1) {
+                noun
+            } else {
+                format!("{noun}s")
+            };
+            let from_gy = from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard);
+            let count_str = match n {
+                Some(1) => "a".to_owned(),
+                Some(k) => k.to_string(),
+                None => "cards".to_owned(),
+            };
+            if from_gy {
+                Some(format!("Exile {count_str} {plural} from your graveyard"))
+            } else {
+                Some(format!("Exile {count_str} {plural}"))
+            }
+        }
+        v2::Cost::Sacrifice { count, filter } => {
+            let n = value::lower_value_const(count);
+            let noun = describe_filter(filter);
+            if n == Some(1) {
+                Some(format!("Sacrifice a {noun}"))
+            } else if let Some(k) = n {
+                Some(format!("Sacrifice {k} {noun}s"))
+            } else {
+                Some(format!("Sacrifice {noun}"))
+            }
+        }
+        v2::Cost::Discard { count, .. } => match value::lower_value_const(count) {
+            Some(1) => Some("Discard a card".to_owned()),
+            Some(k) => Some(format!("Discard {k} cards")),
+            None => Some("Discard cards".to_owned()),
+        },
+        v2::Cost::DiscardHand => Some("Discard your hand".to_owned()),
+        v2::Cost::PayLife(amount) => {
+            value::lower_value_const(amount).map(|n| format!("Pay {n} life"))
+        }
+        v2::Cost::SacrificeSelf => Some("Sacrifice this permanent".to_owned()),
+        v2::Cost::ExileSelf => Some("Exile this permanent".to_owned()),
+        v2::Cost::TapSelf => Some("Tap this permanent".to_owned()),
+        _ => None,
+    }
+}
+
 fn lower_inline_pay_cost(
     player: v2::PlayerRef,
     cost: &v2::Cost,
@@ -11482,7 +11544,9 @@ fn lower_inline_pay_cost(
                     });
                 }
                 let body = ExecutableBody::new(BodyTarget::None, branch_acc.instructions);
-                options.push((format!("Option {}", idx + 1), body));
+                let label =
+                    describe_inline_cost(opt_cost).unwrap_or_else(|| format!("Option {}", idx + 1));
+                options.push((label, body));
             }
             acc.push(Instruction::PromptChoice(Box::new(
                 PromptChoiceSpec::choose_option(chooser_rp, options),

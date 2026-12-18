@@ -38,7 +38,7 @@ export function EventsRoute(): ReactElement {
 
 /** The Standings format last viewed, kept for the next visit. */
 const rememberedFormat = atomWithStorage<string | null>(
-  "spellwake:league:standings-format:v1",
+  "spellwake:league:standings-format:v2",
   null,
   undefined,
   { getOnInit: true },
@@ -49,7 +49,7 @@ function useStandingsFormat() {
   const choose = useCallback(
     (formatId: string, replace = false) => {
       void setParam(formatId, { history: replace ? "replace" : "push" });
-      setRemembered(formatId);
+      if (!replace) setRemembered(formatId);
     },
     [setParam, setRemembered],
   );
@@ -65,9 +65,16 @@ function Standings({
   choose: (formatId: string, replace?: boolean) => void;
 }): ReactElement {
   const formats = source.status === "ready" ? source.formats : [];
-  // An unknown or missing format opens the first one.
+  // Prefer Standard, then Crucible, then the first alphabetical format rather than raw DB order.
+  const defaultFormat =
+    formats.find((entry) => entry.name.toLowerCase() === "standard") ??
+    formats.find((entry) => entry.name.toLowerCase() === "crucible") ??
+    [...formats].sort((a, b) => a.name.localeCompare(b.name))[0] ??
+    null;
   const chosen =
-    formats.find((entry) => entry.id === wanted)?.id ?? formats[0]?.id ?? null;
+    formats.find((entry) => entry.id === wanted)?.id ??
+    defaultFormat?.id ??
+    null;
   useEffect(() => {
     if (chosen && chosen !== wanted) choose(chosen, true);
   }, [chosen, wanted, choose]);

@@ -974,6 +974,8 @@ pub enum PlayerStatExpr {
     OpponentsAttackedThisCombat,
     /// Number of active opponents whose life total is strictly less than half their starting life total.
     OpponentsBelowHalfStartingLife,
+    /// Players at or below half of their own starting life.
+    PlayersAtMostHalfStartingLife,
     /// Number of active players who control at least two more lands than the resolving controller.
     PlayersWithAtLeastTwoMoreLandsThanController,
     /// Number of active opponents who control more creatures than the resolving controller.
@@ -2213,6 +2215,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
+                | PlayerStatExpr::PlayersAtMostHalfStartingLife
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
                 | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
                 | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
@@ -2697,6 +2700,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
+                | PlayerStatExpr::PlayersAtMostHalfStartingLife
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
                 | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
                 | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
@@ -4699,6 +4703,7 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayersBeingAttacked(_)
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
+                | PlayerStatExpr::PlayersAtMostHalfStartingLife
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
                 | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
                 | PlayerStatExpr::OpponentsWithMoreCreaturesThanController

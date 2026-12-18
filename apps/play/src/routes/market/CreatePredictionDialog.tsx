@@ -19,6 +19,7 @@ import { Dialog, EmptyState, RadioGroup, TextField } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import type { ListingItem } from "../../market/listing-sources";
@@ -72,6 +73,7 @@ function toShowcaseCard(card: PrintingLabel): ListingItem {
     kind: "card",
     cardId: card.printingId,
     name: card.name,
+    ...(card.flavorName ? { flavorName: card.flavorName } : {}),
     setCode: card.setCode,
     setName: card.setName ?? card.setCode ?? "",
     number: card.collectorNumber ?? null,
@@ -374,12 +376,16 @@ export function CreatePredictionDialog({
 
   const liveQuestion = useMemo(() => {
     if (!card) return "Create prediction";
+    const cardLabel = resolveCardDisplayName(
+      card.name,
+      card.flavorName,
+    ).inlineText;
     const pricePart =
       targetError === null ? usd(canonicalTarget(target)) : "$—";
     const datePart = deadline ? shortDay(deadline) : "…";
     return condition === "reached_by"
-      ? `Will ${card.name} reach ${pricePart} by ${datePart}?`
-      : `Will ${card.name} be at least ${pricePart} on ${datePart}?`;
+      ? `Will ${cardLabel} reach ${pricePart} by ${datePart}?`
+      : `Will ${cardLabel} be at least ${pricePart} on ${datePart}?`;
   }, [card, target, targetError, deadline, condition]);
 
   useToastFeedback(
@@ -511,7 +517,7 @@ export function CreatePredictionDialog({
                         <span className={m.myMarketRowBody}>
                           <span className={m.myMarketRowTitleLine}>
                             <span className={m.myMarketRowName}>
-                              {item.name}
+                              {resolveCardDisplayName(item.name, item.flavorName).inlineText}
                             </span>
                           </span>
                           <span className={m.myMarketRowMeta}>

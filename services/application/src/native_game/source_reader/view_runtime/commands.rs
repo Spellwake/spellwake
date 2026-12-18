@@ -33,7 +33,7 @@ impl NativeGameRuntime {
         original: &PlayerCommand,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
         let authority = NativePlayerAuthority::Human(actor, access);
-        self.command_after_original(repository, authority, owner, original, None)
+        self.command_after_original(repository, authority, owner, original, None, false)
     }
 
     /// Atomically pre-validate a human mana-and-cast batch (0..=32 mana activations
@@ -114,60 +114,331 @@ impl NativeGameRuntime {
             Ok(batch) => batch,
             Err(error) => return Ok(refusal("batch", &error.to_string())),
         };
-        // Each step still needs current authority, the committed predecessor
-        // basis, and a fresh server-side replay of the validated input.
-        let mut basis = first.basis.clone();
-        let mut last_ack = None;
-        for (index, (intent, step)) in originals.iter().zip(batch.steps()).enumerate() {
-            let mut command = intent.clone();
-            command.basis = basis.clone();
-            let human;
-            let controller;
-            let current = match authority {
-                _ if index == 0 => authority,
-                NativePlayerAuthority::Human(actor, _) => {
-                    human = match repository.human_access(actor, basis.game_id, basis.context_id)? {
-                        NativeHumanAccessOutcome::Granted(access) => access,
-                        NativeHumanAccessOutcome::Unauthorized => {
-                            return Ok(refusal("session", "unauthorized"));
-                        }
-                        NativeHumanAccessOutcome::Unavailable => {
-                            return Ok(refusal("game", "unavailable"));
-                        }
-                    };
-                    NativePlayerAuthority::Human(actor, &human)
-                }
-                NativePlayerAuthority::Controller(store, proof, _) => {
-                    controller = match repository.controller_access(
-                        store,
-                        proof,
-                        basis.game_id,
-                        basis.context_id,
-                    )? {
-                        NativeControllerAccessOutcome::Granted(access) => access,
-                        NativeControllerAccessOutcome::Unavailable => {
-                            return Ok(refusal("actor", "unavailable"));
-                        }
-                    };
-                    NativePlayerAuthority::Controller(store, proof, &controller)
-                }
-            };
-            if current.viewer() != authority.viewer() {
-                return Ok(refusal("actor", "unavailable"));
-            }
-            let response =
-                self.command_after_original(repository, current, owner, &command, Some(step))?;
-            match response {
-                ApiResponse::Success { data } => {
-                    basis = data.basis.clone();
-                    last_ack = Some(data);
-                }
-                other => return Ok(other),
-            }
+        if originals.len() == 1 {
+            let step = batch.steps().next().ok_or_else(invalid)?;
+            return self.command_after_original(
+                repository,
+                authority,
+                owner,
+                first,
+                Some(step),
+                matches!(authority, NativePlayerAuthority::Controller(..)),
+            );
         }
-        Ok(ApiResponse::Success {
-            data: last_ack.ok_or_else(invalid)?,
-        })
+
+        // Atomic multi-step cast batch: retain all step artifacts, chain checkpoints &
+        // BO3 clock paused flags, then commit all steps in ONE SQL transaction via
+        // `submit_native_{human,controller}_cast_batch` (zero intermediate View publications).
+        let (op_owner, fence, _, _, _) = recovered.source().operational_basis();
+        let runtime_id = recovered.opening().runtime_id();
+        let program_source_id = recovered.opening().program_source_id();
+        let root_view_receipt_id = issued.receipt_id();
+        let root_revision = first.basis.revision;
+
+        let mut prior_checkpoint = recovered.checkpoint().clone();
+        let mut prior_paused: Option<std::collections::BTreeMap<Uuid, bool>> = None;
+        let mut step_payloads: Vec<serde_json::Value> = Vec::with_capacity(originals.len());
+        let mut final_command: Option<PlayerCommand> = None;
+
+        for (index, (intent, step)) in originals.iter().zip(batch.steps()).enumerate() {
+            let mut step_cmd = intent.clone();
+            step_cmd.basis = prior_checkpoint.basis().clone();
+            let input = self
+                .store
+                .retain_new(
+                    step_cmd.basis.game_id,
+                    step_cmd.basis.context_id,
+                    NativeArtifactRole::Input,
+                    step.record(),
+                )
+                .map_err(|error| NativeSourceError(Failure::Artifact(error)))?;
+            let next = prior_checkpoint
+                .append(
+                    &self.store,
+                    input.clone(),
+                    NativeCheckpointInput::Player,
+                    authority.viewer(),
+                )
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            if next.candidate() != step.candidate() {
+                return Err(invalid());
+            }
+            let event_proof = next
+                .prepare_activity_event()
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            let results_proof = next
+                .prepare_activity_results()
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            let (state_res, event_res, results_res) = std::thread::scope(|scope| {
+                let store = &self.store;
+                let state_handle = scope.spawn(|| next.retain_new(store));
+                let event_handle = scope.spawn(|| event_proof.retain_new(store));
+                let results_res = results_proof.retain_new(store);
+                let state_res = state_handle
+                    .join()
+                    .map_err(|_| NativeCheckpointError::Invalid)
+                    .and_then(|res| res);
+                let event_res = event_handle
+                    .join()
+                    .map_err(|_| NativeCheckpointError::Invalid)
+                    .and_then(|res| res);
+                (state_res, event_res, results_res)
+            });
+            state_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            event_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            results_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+
+            let (candidate, next_paused) = recovered.prepare_activity_candidate_between(
+                &prior_checkpoint,
+                &next,
+                prior_paused.as_ref(),
+            )?;
+            let raw_candidate: &serde_json::value::RawValue =
+                serde_json::from_str(candidate.original_json()).map_err(|error| {
+                    NativeSourceError(Failure::Backend(BackendError::caused("candidate", error)))
+                })?;
+            let prepared = if index == 0 {
+                json!({
+                    "version": "native-player-accept-v1",
+                    "basis": step_cmd.basis,
+                    "actorSeatId": authority.viewer(),
+                    "viewReceiptId": root_view_receipt_id,
+                    "runtimeId": runtime_id,
+                    "programSourceId": program_source_id,
+                    "owner": op_owner,
+                    "fenceEpoch": fence,
+                    "inputRef": input,
+                    "candidate": raw_candidate,
+                })
+            } else {
+                json!({
+                    "version": "native-player-accept-v1",
+                    "basis": step_cmd.basis,
+                    "actorSeatId": authority.viewer(),
+                    "batchRootViewReceiptId": root_view_receipt_id,
+                    "batchRootRevision": root_revision,
+                    "runtimeId": runtime_id,
+                    "programSourceId": program_source_id,
+                    "owner": op_owner,
+                    "fenceEpoch": fence,
+                    "inputRef": input,
+                    "candidate": raw_candidate,
+                })
+            };
+            step_payloads.push(json!({
+                "original": step_cmd,
+                "prepared": prepared,
+            }));
+            final_command = Some(step_cmd);
+            prior_paused = Some(next_paused);
+            prior_checkpoint = next;
+        }
+
+        let final_cmd = final_command.ok_or_else(invalid)?;
+        let steps_json = serde_json::Value::Array(step_payloads);
+        let committed = authority.submit_cast_batch(repository, &final_cmd, &steps_json)?;
+        if matches!(committed, ApiResponse::Success { .. }) {
+            let next_evidence = match recovered.history_evidence() {
+                NativeHistoryEvidence::HistoricalUnqualified => {
+                    NativeHistoryEvidence::HistoricalUnqualified
+                }
+                _ => NativeHistoryEvidence::ActivityTransitionsV1,
+            };
+            let delta = u64::try_from(originals.len()).unwrap_or(1);
+            if let Ok(next_seq) = recovered
+                .source()
+                .last_event_sequence()
+                .checked_add(&crate::amount::Amount::from(delta))
+            {
+                self.checkpoints.record(
+                    first.basis.game_id,
+                    recovered.checkpoint().initial_reference().as_str(),
+                    self.programs.identity().hex(),
+                    prior_checkpoint.clone(),
+                    Some((next_evidence, next_seq)),
+                );
+            }
+            if prior_checkpoint.state().outcome().is_none()
+                && prior_checkpoint
+                    .state()
+                    .entropy()
+                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                && let Err(err) = self.refill_entropy_best_effort(
+                    repository,
+                    owner,
+                    authority.viewer(),
+                    first.basis.game_id,
+                )
+            {
+                tracing::warn!(
+                    game_id = %first.basis.game_id,
+                    error = %err,
+                    "best-effort mid-game entropy refill failed"
+                );
+            }
+            self.notify_game(first.basis.game_id, prior_checkpoint.basis().revision.get());
+        }
+        Ok(committed)
+    }
+
+    /// Viewless commit fast path strictly for handle-free `Pass` and `Concede` commands.
+    /// Skips View projection, legal-surface probing, Storage View upload, and `publish_native_view_source`.
+    pub(super) fn command_viewless_pass_or_concede(
+        &self,
+        repository: &NativeSourceRepository,
+        authority: NativePlayerAuthority<'_>,
+        owner: &NativeHostOwner,
+        original: &PlayerCommand,
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        if !matches!(
+            original.action,
+            crate::player_wire::PlayerAction::Pass {}
+                | crate::player_wire::PlayerAction::Concede {}
+        ) {
+            return Err(invalid());
+        }
+        original.validate().map_err(|_| invalid())?;
+        if !authority.valid()? {
+            return Err(invalid());
+        }
+        let current = authority.basis();
+        if original.basis.game_id != current.game_id
+            || original.basis.context_id != current.context_id
+            || original.basis.epoch != current.epoch
+            || original.basis.revision > current.revision
+        {
+            return Ok(refusal("basis", "invalid"));
+        }
+        if original.basis != current || !authority.active() {
+            return authority.stale(repository, original);
+        }
+        let Some(recovered) = repository.recover_owned_history_cached(
+            original.basis.game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            owner,
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(refusal("game", "unavailable"));
+        };
+        if !authority.matches_source(&recovered) {
+            return authority.stale_after_observation(repository, original);
+        }
+        let binding = recovered
+            .checkpoint()
+            .binding(authority.viewer())
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let scope = NativeScope::new(recovered.checkpoint().state(), binding.clone())
+            .map_err(|error| NativeSourceError(Failure::Bridge(error)))?;
+        let proposal = match scope.propose(original) {
+            Ok(proposal) => proposal,
+            Err(_) => {
+                // Fall back to standard view-backed rejection path if the engine rejects.
+                return self
+                    .command_after_original(repository, authority, owner, original, None, true);
+            }
+        };
+        let encoded = scope
+            .encode_input(&proposal)
+            .map_err(|error| NativeSourceError(Failure::Input(error)))?;
+        let input = self
+            .store
+            .retain_new(
+                original.basis.game_id,
+                original.basis.context_id,
+                NativeArtifactRole::Input,
+                &encoded,
+            )
+            .map_err(|error| NativeSourceError(Failure::Artifact(error)))?;
+        let next = recovered
+            .checkpoint()
+            .append(
+                &self.store,
+                input,
+                NativeCheckpointInput::Player,
+                authority.viewer(),
+            )
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        if next.candidate() != proposal.candidate() {
+            return Err(invalid());
+        }
+        let event_proof = next
+            .prepare_activity_event()
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let results_proof = next
+            .prepare_activity_results()
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let (state_res, event_res, results_res) = std::thread::scope(|scope| {
+            let store = &self.store;
+            let state_handle = scope.spawn(|| next.retain_new(store));
+            let event_handle = scope.spawn(|| event_proof.retain_new(store));
+            let results_res = results_proof.retain_new(store);
+            let state_res = state_handle
+                .join()
+                .map_err(|_| NativeCheckpointError::Invalid)
+                .and_then(|res| res);
+            let event_res = event_handle
+                .join()
+                .map_err(|_| NativeCheckpointError::Invalid)
+                .and_then(|res| res);
+            (state_res, event_res, results_res)
+        });
+        state_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        event_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        results_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let candidate = recovered.prepare_activity_candidate(&next)?;
+        let committed = repository.commit_player_viewless(
+            &self.store,
+            authority,
+            &recovered,
+            &binding,
+            original,
+            &next,
+            &candidate,
+        )?;
+        if matches!(committed, ApiResponse::Success { .. }) {
+            let next_evidence = match recovered.history_evidence() {
+                NativeHistoryEvidence::HistoricalUnqualified => {
+                    NativeHistoryEvidence::HistoricalUnqualified
+                }
+                _ => NativeHistoryEvidence::ActivityTransitionsV1,
+            };
+            if let Ok(next_seq) = recovered
+                .source()
+                .last_event_sequence()
+                .checked_add(&crate::amount::Amount::from(1))
+            {
+                self.checkpoints.record(
+                    original.basis.game_id,
+                    recovered.checkpoint().initial_reference().as_str(),
+                    self.programs.identity().hex(),
+                    next.clone(),
+                    Some((next_evidence, next_seq)),
+                );
+            }
+            if next.state().outcome().is_none()
+                && next
+                    .state()
+                    .entropy()
+                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                && let Err(err) = self.refill_entropy_best_effort(
+                    repository,
+                    owner,
+                    authority.viewer(),
+                    original.basis.game_id,
+                )
+            {
+                tracing::warn!(
+                    game_id = %original.basis.game_id,
+                    error = %err,
+                    "best-effort mid-game entropy refill failed"
+                );
+            }
+            self.notify_game(original.basis.game_id, next.basis().revision.get());
+        }
+        Ok(committed)
     }
     pub(super) fn command_after_original(
         &self,
@@ -176,8 +447,16 @@ impl NativeGameRuntime {
         owner: &NativeHostOwner,
         original: &PlayerCommand,
         step: Option<CastStep<'_>>,
+        skip_original_lookup: bool,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
-        match self.prepare_and_commit(repository, authority, owner, original, step) {
+        match self.prepare_and_commit(
+            repository,
+            authority,
+            owner,
+            original,
+            step,
+            skip_original_lookup,
+        ) {
             Ok(response) => Ok(response),
             Err(error) => {
                 // A competing/uncertain commit must remain recoverable even if
@@ -196,6 +475,7 @@ impl NativeGameRuntime {
         owner: &NativeHostOwner,
         original: &PlayerCommand,
         step: Option<CastStep<'_>>,
+        skip_original_lookup: bool,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
         original.validate().map_err(|_| invalid())?;
         if !authority.valid()? {
@@ -347,6 +627,7 @@ impl NativeGameRuntime {
                 original,
                 next: &next,
                 candidate: &candidate,
+                skip_original_lookup,
             },
         )?;
         if matches!(committed, ApiResponse::Success { .. }) {

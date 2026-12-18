@@ -324,6 +324,7 @@ pub struct StackWindow {
     next_entry: u64,
     order: Vec<SeatId>,
     original_order: Vec<SeatId>,
+    pub(crate) allies: Vec<SeatId>,
     active: SeatId,
     cards: GameObjects,
     stack: Vec<StackEntry>,
@@ -608,6 +609,7 @@ impl StackWindow {
             revision: 0,
             next_entry: 1,
             original_order: order.clone(),
+            allies: Vec::new(),
             order,
             active,
             cards,
@@ -648,6 +650,14 @@ impl StackWindow {
     /// The seat whose turn began, even if it has since left the game.
     pub fn active_player(&self) -> SeatId {
         self.active
+    }
+    /// An Archenemy team has one calendar anchor, but each surviving ally is active.
+    #[must_use]
+    pub fn is_active(&self, seat: SeatId) -> bool {
+        self.active == seat
+            || (self.allies.contains(&self.active)
+                && self.allies.contains(&seat)
+                && self.order.contains(&seat))
     }
     /// The rules-active participant, absent for the rest of a departed player's turn.
     pub fn active_participant(&self) -> Option<SeatId> {
@@ -722,8 +732,15 @@ impl StackWindow {
     pub(crate) fn remove_departed_owners(
         &mut self,
         players: &BTreeSet<SeatId>,
+        shared_deck: Option<&crate::variants::PlanechaseState>,
     ) -> Result<(), StackWindowError> {
-        self.cards.remove_departed_owners(players)?;
+        let survivor = self
+            .order
+            .iter()
+            .copied()
+            .find(|seat| !players.contains(seat));
+        self.cards
+            .remove_departed_owners(players, shared_deck.zip(survivor))?;
         Ok(())
     }
 
@@ -972,6 +989,7 @@ impl StackWindow {
             next_entry: self.next_entry,
             order: self.order.clone(),
             original_order: self.original_order.clone(),
+            allies: self.allies.clone(),
             active: self.active,
             cards,
             stack: self.stack.clone(),
@@ -1081,8 +1099,13 @@ impl StackWindow {
         Ok(Self {
             revision,
             cards: self
-                .cards
-                .record_turn_start(self.cards.revision(), self.active)?,
+                .order
+                .iter()
+                .copied()
+                .filter(|seat| self.is_active(*seat))
+                .try_fold(self.cards.clone(), |cards, seat| {
+                    cards.record_turn_start(cards.revision(), seat)
+                })?,
             ..self.clone()
         })
     }
@@ -1345,7 +1368,8 @@ impl StackWindow {
             .cards
             .iter()
             .filter(|object| {
-                (object.controller() == Some(self.active) || additional.contains(&object.id()))
+                (object.controller().is_some_and(|seat| self.is_active(seat))
+                    || additional.contains(&object.id()))
                     && object.tapped() == Some(true)
                     && !excluded.contains(&object.id())
             })
@@ -1401,7 +1425,9 @@ impl StackWindow {
             if card.zone() != ObjectZone::Battlefield {
                 return Err(ObjectIdentityError::NotPermanent.into());
             }
-            if card.controller() != Some(actor) {
+            if card.controller() != Some(actor)
+                && !(require_active && card.controller().is_some_and(|seat| self.is_active(seat)))
+            {
                 return Err(StackWindowError::WrongController);
             }
             if card.tapped() != Some(false) {
@@ -2538,6 +2564,42 @@ impl StackWindow {
             return Ok((self.clone(), Vec::new()));
         }
         self.apply_recorded_zone_moves(self.next_revision(self.revision)?, &actual)
+    }
+    /// Processing moves an opponent's exiled card to its owner's graveyard.
+    /// The caller checks the team relationship before this movement cut.
+    pub(crate) fn pay_processor_cost(
+        &self,
+        entry: StackEntryId,
+        actor: SeatId,
+        id: ObjectId,
+    ) -> Result<(Self, Vec<ObjectMovement>), StackWindowError> {
+        if !self.stack.last().is_some_and(|top| {
+            top.id() == entry
+                && top.controller() == actor
+                && matches!(
+                    top.kind(),
+                    StackKind::ActivatedAbility { .. }
+                        | StackKind::CardSpell(_)
+                        | StackKind::SpellCopy { .. }
+                        | StackKind::Emblem { .. }
+                )
+        }) {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let object = self
+            .cards
+            .get(id)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        if object.zone() != ObjectZone::Exile
+            || object.owner() == actor
+            || object.card_id().is_none()
+        {
+            return Err(StackWindowError::InvalidResolutionMove);
+        }
+        self.apply_recorded_zone_moves(
+            self.next_revision(self.revision)?,
+            &[(id, ObjectDestination::Graveyard)],
+        )
     }
     /// Commit validated selected activation-cost departures as one movement cut.
     pub(crate) fn pay_selected_activation_costs(
@@ -4383,7 +4445,7 @@ impl StackWindow {
             return Err(StackWindowError::NotInTurnWork);
         }
         self.validate_player(player)?;
-        if player != self.active {
+        if !self.is_active(player) {
             return Err(StackWindowError::WrongController);
         }
         let mut selected = BTreeSet::new();

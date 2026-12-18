@@ -9,9 +9,55 @@ const CARD_ID =
 /** "normal" is the printed card; "art_crop" is its artwork alone. */
 export type ScryfallImage = "normal" | "art_crop";
 
-/** Secret Lair uses the shared star symbol on the SVG CDN. */
+/** Promo/prerelease sets (`pblb`, `pmid`, `pfdn`, ...) reuse their parent set's SVG on Scryfall CDN; only standalone 4-letter promo sets have their own SVG. */
+const STANDALONE_P_SETS = new Set([
+  "palp",
+  "parl",
+  "pcel",
+  "pdrc",
+  "pdtp",
+  "pfnm",
+  "pgpx",
+  "pjas",
+  "pjgp",
+  "pjse",
+  "plgm",
+  "plst",
+  "pmei",
+  "pmps",
+  "pnat",
+  "ppre",
+  "ppro",
+  "pres",
+  "prw2",
+  "psus",
+  "pvan",
+  "pwos",
+  "pwpn",
+]);
+
+/** Secret Lair and undated/year-coded/special promo sets without dedicated Scryfall SVGs use the shared star symbol. */
+const YEAR_PROMO_SET = /^p[a-z]\d{2}$/;
+const STAR_SYMBOL_SETS = new Set([
+  "sld",
+  "slp",
+  "lmar",
+  "rfin",
+  "gdy",
+  "p30h",
+  "p30m",
+  "psvc",
+  "pmda",
+]);
+
 export function setSymbolImage(code: string): string {
-  const symbol = code === "sld" ? "star" : code;
+  const lower = code.trim().toLowerCase();
+  const symbol =
+    STAR_SYMBOL_SETS.has(lower) || YEAR_PROMO_SET.test(lower)
+      ? "star"
+      : lower.length === 4 && lower.startsWith("p") && !STANDALONE_P_SETS.has(lower)
+        ? lower.slice(1)
+        : lower;
   return `https://svgs.scryfall.io/sets/${encodeURIComponent(symbol)}.svg`;
 }
 

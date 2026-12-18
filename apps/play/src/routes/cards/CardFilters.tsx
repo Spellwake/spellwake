@@ -34,6 +34,7 @@ import {
   FormatSelector,
 } from "../../components/FormatSelector";
 import { SetBadge } from "../../components/SetBadge";
+import { cardTypeIcon } from "../../components/CardIcon";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { CONSTRUCTED_FORMAT_NAMES } from "../../data/formats";
 import { useScryfallSets } from "../../data/scryfall-sets";
@@ -303,6 +304,7 @@ export function CardFilters({
           <MultiSelect
             label="Card type"
             options={CARD_TYPES}
+            optionIcon={cardTypeIcon}
             values={query.types}
             placeholder="Any type"
             onValuesChange={(types) => onChange({ types })}

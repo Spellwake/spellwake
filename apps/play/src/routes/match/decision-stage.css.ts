@@ -32,6 +32,7 @@ export const stage = style({
       zIndex: -1,
       background: `linear-gradient(${t.glass.panel}, ${t.glass.control} 45%, ${t.glass.panel} 95%)`,
     },
+    '&[data-peeking="true"]': { pointerEvents: "none", zIndex: 40 },
     '&[data-peeking="true"]::before': { opacity: 0 },
   },
 });
@@ -339,9 +340,10 @@ export const cancel = style({
 export const peek = style({
   selectors: {
     "&&": {
+      pointerEvents: "auto",
       position: "absolute",
-      top: "11.5dvh",
-      right: "max(2vw, env(safe-area-inset-right))",
+      top: "max(16px, env(safe-area-inset-top))",
+      right: "calc(max(2vw, env(safe-area-inset-right)) + 152px)",
       background: t.glass.elevated,
       fontFamily: t.font.display,
       fontSize: t.type.lg,

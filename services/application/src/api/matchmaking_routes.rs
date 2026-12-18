@@ -1,34 +1,18 @@
 //! Original matchmaking consent and owner metadata; no public matcher/roster API.
 use super::*;
 use crate::{
-    commands::{CommandDisposition, CommandResponse},
-    matchmaking::{
-        self, CancelMatchmaking, EnqueueDisposition, EnqueueMatchmaking, EnqueueResponse,
-    },
+    commands::CommandResponse,
+    matchmaking::{self, CancelMatchmaking, EnqueueAck, EnqueueMatchmaking},
 };
 pub(super) async fn enqueue(State(s): State<ApiState>, r: Request) -> Response {
-    write(s, None, r, false).await
-}
-pub(super) async fn enqueue_disposition(State(s): State<ApiState>, r: Request) -> Response {
-    write(s, None, r, true).await
+    write(s, None, r).await
 }
 pub(super) async fn cancel(State(s): State<ApiState>, p: IdentifierPath, r: Request) -> Response {
     let entry = match identifier(p) {
         Ok(id) => id,
         Err(reason) => return fail(StatusCode::BAD_REQUEST, "entry", reason),
     };
-    write(s, Some(entry), r, false).await
-}
-pub(super) async fn cancel_disposition(
-    State(s): State<ApiState>,
-    p: IdentifierPath,
-    r: Request,
-) -> Response {
-    let entry = match identifier(p) {
-        Ok(id) => id,
-        Err(reason) => return fail(StatusCode::BAD_REQUEST, "entry", reason),
-    };
-    write(s, Some(entry), r, true).await
+    write(s, Some(entry), r).await
 }
 enum Intent {
     Enqueue(EnqueueMatchmaking),
@@ -42,7 +26,7 @@ impl Intent {
         }
     }
 }
-async fn write(state: ApiState, entry: Option<Uuid>, request: Request, lookup: bool) -> Response {
+async fn write(state: ApiState, entry: Option<Uuid>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
@@ -80,24 +64,20 @@ async fn write(state: ApiState, entry: Option<Uuid>, request: Request, lookup: b
   let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-matchmaking",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
   match input{
    Intent::Enqueue(i)=>{
-    let (name,params)=if lookup{("read_matchmaking_command",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_kind":"enqueue","p_request":i.request_id,"p_entry":null,"p_mode":i.mode,"p_competitive":i.competitive,"p_alternatives":i.alternatives}))}else{("enqueue_matchmaking_command",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_mode":i.mode,"p_competitive":i.competitive,"p_alternatives":i.alternatives}))};
-    let result:Result<ApiResponse<EnqueueResponse>,_>=backend.rpc(name,&params);
+    let params = json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_mode":i.mode,"p_competitive":i.competitive,"p_alternatives":i.alternatives});
+    let result:Result<ApiResponse<EnqueueAck>,_>=backend.rpc("enqueue_matchmaking_command",&params);
     match result{
-     Ok(ApiResponse::Success{data:EnqueueResponse::Ack(ack)}) if !lookup && ack.valid()=>accepted(ack),
-     Ok(ApiResponse::Success{data:EnqueueResponse::Disposition(d)}) if lookup=>{
-      let valid=match &d{EnqueueDisposition::Accepted{ack}=>ack.valid(),EnqueueDisposition::Rejected{errors}=>matchmaking::enqueue_failure(errors),_=>true};if valid{success(d)}else{unavailable()}
-     },Ok(ApiResponse::Fail{data})=>rejection(data,false),_=>unavailable()
+     Ok(ApiResponse::Success{data:ack}) if ack.valid()=>accepted(ack),
+     Ok(ApiResponse::Fail{data})=>rejection(data,false),_=>unavailable()
     }
    },
    Intent::Cancel(i)=>{
     let Some(entry)=entry else{return unavailable()};
-    let (name,params)=if lookup{("read_matchmaking_command",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_kind":"cancel","p_request":i.request_id,"p_entry":entry,"p_mode":null,"p_competitive":null,"p_alternatives":null}))}else{("cancel_matchmaking_command",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_entry":entry}))};
-    let result:Result<ApiResponse<CommandResponse>,_>=backend.rpc(name,&params);
+    let params = json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_entry":entry});
+    let result:Result<ApiResponse<CommandResponse>,_>=backend.rpc("cancel_matchmaking_command",&params);
     match result{
-     Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)}) if !lookup && ack.resource_id==entry=>accepted(ack),
-     Ok(ApiResponse::Success{data:CommandResponse::Disposition(d)}) if lookup=>{
-      let valid=match &d{CommandDisposition::Accepted{ack}=>ack.resource_id==entry,CommandDisposition::Rejected{errors}=>matchmaking::cancel_failure(errors),_=>true};if valid{success(d)}else{unavailable()}
-     },Ok(ApiResponse::Fail{data})=>rejection(data,true),_=>unavailable()
+     Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)}) if ack.resource_id==entry=>accepted(ack),
+     Ok(ApiResponse::Fail{data})=>rejection(data,true),_=>unavailable()
     }
    }
   }
@@ -176,31 +156,6 @@ pub(super) async fn queue(State(state): State<ApiState>, request: Request) -> Re
                 c.actor()
                     .and_then(|a| a.queue(&token, query.intent_id, query.after, limit)),
                 None,
-            )
-        })
-        .await
-}
-pub(super) async fn intent(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    request: Request,
-) -> Response {
-    let id = match identifier(path) {
-        Ok(id) => id,
-        Err(reason) => return fail(StatusCode::BAD_REQUEST, "intent", reason),
-    };
-    if request.uri().query().is_some() {
-        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
-    }
-    let token = match bearer(request.headers()) {
-        Ok(t) => t,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |c| {
-            economy_routes::projection(
-                c.actor().and_then(|a| a.queue_intent(&token, id)),
-                Some("intent"),
             )
         })
         .await

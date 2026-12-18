@@ -39,12 +39,6 @@ import {
 } from "../../auth/oauth";
 import { endCurrentSession } from "../../auth/services";
 import {
-  holdInvite,
-  inviteLocation,
-  readInvite,
-  takeHeldInvite,
-} from "../../data/room-invite";
-import {
   holdTableInvite,
   readHeldTableInvite,
   readTableInvite,
@@ -196,27 +190,17 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   // while signed out is kept in this tab and taken up once the account is in.
   useEffect(() => {
     if (!needsEntry) return;
-    const invite = readInvite(location);
     const table = readTableInvite(location);
     if (table) {
-      takeHeldInvite();
       holdTableInvite(table);
-    } else if (invite) {
-      takeHeldTableInvite();
-      holdInvite(invite);
     }
   }, [needsEntry, location]);
   useEffect(() => {
     if (!isSettled) return;
     const table = takeHeldTableInvite();
-    if (table) {
-      if (!readTableInvite(location)) {
-        void navigate(tableInviteLocation(table), { replace: true });
-      }
-      return;
+    if (table && !readTableInvite(location)) {
+      void navigate(tableInviteLocation(table), { replace: true });
     }
-    const invite = takeHeldInvite();
-    if (invite) void navigate(inviteLocation(invite), { replace: true });
   }, [isSettled, location, navigate]);
   if (state.status === "unconfigured") return children;
   if (state.status === "signed_out") {

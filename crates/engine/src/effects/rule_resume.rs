@@ -442,8 +442,11 @@ impl EffectWindow {
                     .resolution_cursor()
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 if bound.revision != self.revision
-                    || bound.entry != cursor.entry
-                    || bound.instruction != cursor.instruction
+                    || bound.origin
+                        != (OptionOrigin::Resolution {
+                            entry: cursor.entry,
+                            instruction: cursor.instruction,
+                        })
                     || bound.chooser != actor
                     || chosen >= bound.count
                     || cursor.chosen_option_index.is_some()

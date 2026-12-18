@@ -380,6 +380,19 @@ impl EffectWindow {
                         .sacrifice_cast_cost_filter
                         .or(reduction_filter)
                     {
+                        let filter = if self
+                            .copiable_program(spell.object)
+                            .is_some_and(|p| p.division_from_sacrificed_mana_value())
+                        {
+                            let value = self
+                                .permanent_mana_value(id)
+                                .and_then(|n| n.to_usize())
+                                .and_then(|n| u32::try_from(n).ok())
+                                .ok_or(EffectError::InvalidCastResource)?;
+                            filter.bind_mana_value_at_most_x(value)
+                        } else {
+                            filter
+                        };
                         let excluded = BTreeSet::new();
                         self.matches_object_filter(
                             filter, subject, actor, None, &excluded, evaluated,

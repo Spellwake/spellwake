@@ -577,6 +577,7 @@ pub enum TriggerRelated {
     PlayerLost(SeatId),
     /// A die roll result captured by a die-roll or visit-Attractions trigger (CR 603.4).
     DieRollResult(u16),
+    ActionAmount(RulesInteger),
     LeftGame(ObjectId),
     SagaChapter {
         number: u8,
@@ -759,6 +760,12 @@ pub enum EventCause {
         actor: SeatId,
         source: ObjectId,
         payment: crate::mana::ManaPayment,
+    },
+    EncounterEnded {
+        actor: SeatId,
+    },
+    RollPlanarDie {
+        actor: SeatId,
     },
     DiscardSpecialAction {
         actor: SeatId,
@@ -1121,8 +1128,14 @@ pub enum RulesOccurrence {
     LibraryCardRevealed {
         object: GameObject,
     },
+    /// The discover value, independent of any card found.
+    Discovered {
+        player: SeatId,
+        value: RulesInteger,
+    },
     /// The permanent explored, including when its library was empty.
     Explored {
+        revealed_land: Option<bool>,
         source: GameObject,
         controller: SeatId,
     },
@@ -2082,6 +2095,7 @@ impl<S, R> RulesTransition<S, R> {
 
 /// Complete relevant immutable queries at one actual cut, not a replayed journal world.
 pub(crate) struct RulesView<'a> {
+    pub(crate) active_planes: Vec<ObjectId>,
     pub(crate) previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
     pub(crate) window: &'a StackWindow,
     pub(crate) cards: &'a GameObjects,
@@ -2095,6 +2109,7 @@ pub(crate) struct RulesView<'a> {
     pub(crate) combat: Option<&'a CombatState>,
     pub(crate) step: Option<crate::turn::Step>,
     pub(crate) turn: Option<&'a TurnScheduler>,
+    pub(crate) emperor: Option<&'a crate::variants::EmperorState>,
     pub(crate) range_of_influence: Option<u8>,
     pub(crate) teams: &'a BTreeMap<SeatId, crate::variants::TeamId>,
 }
@@ -3471,6 +3486,20 @@ impl TriggerState {
                 {
                     return Err(TriggerError::InvalidWorld);
                 }
+                // Face-down cards in the shared deck cannot trigger. A departing plane
+                // still observes its own planeswalk-away event.
+                let planar_source = object.zone() == ObjectZone::Command
+                    && (current.has_type(CardType::Plane)
+                        || current.has_type(CardType::Phenomenon));
+                if planar_source
+                    && !view.active_planes.contains(&object.id())
+                    && !event.occurrences.iter().any(|row| {
+                        matches!(row.value,
+                        RulesOccurrence::PlanarEvent { plane, .. } if plane == object.id())
+                    })
+                {
+                    continue;
+                }
                 let suspend = !lookback
                     && object.zone() == ObjectZone::Exile
                     && check_suspended
@@ -3514,7 +3543,7 @@ impl TriggerState {
                         .characteristics
                         .active_ongoing_schemes
                         .as_ref()
-                        .is_some_and(|active| !active.contains(&object.id()));
+                        .is_some_and(|active| !active.contains_key(&object.id()));
                 for (effect, granted) in &current.granted_triggers {
                     for ability in granted {
                         if scheme_inactive
@@ -3607,6 +3636,7 @@ impl TriggerState {
                     .ok_or(TriggerError::InvalidWorld)?;
                 let controller = current
                     .controller
+                    .or_else(|| planar_source.then(|| view.window.active_player()))
                     .or_else(|| {
                         (suspend
                             || cycled.contains(&object.id())

@@ -612,6 +612,7 @@ pub fn input(value: &GameInput) -> Value {
         GameCommand::Suspend { source, payment } => {
             json!({"tag":"Suspend","source":opaque(source),"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::RollPlanarDie => json!({"tag":"RollPlanarDie"}),
         GameCommand::DiscardSpecialAction { source } => {
             json!({"tag":"DiscardSpecialAction","source":opaque(source)})
         }
@@ -2116,6 +2117,7 @@ fn related(value: &TriggerRelated) -> Value {
             json!({"tag":"Step","position":damage_trace::turn_position_view(*position),"active":active.0})
         }
         TriggerRelated::ReflexiveTrigger { .. } => json!({"tag":"ReflexiveTrigger"}),
+        TriggerRelated::ActionAmount(n) => json!({"tag":"ActionAmount","value":format!("{n:?}")}),
         TriggerRelated::DieRollResult(result) => json!({"tag":"DieRollResult","result":result}),
     }
 }
@@ -2757,6 +2759,9 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
                 hand,
             } => {
                 json!({"tag":"Bottom","chooser":player.0,"count":count,"hand":hand.iter().map(opaque).collect::<Vec<_>>()})
+            }
+            OpeningDecision::Companion { player, eligible } => {
+                json!({"tag":"Companion","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
             }
             OpeningDecision::PregameBattlefield { player, eligible } => {
                 json!({"tag":"PregameBattlefield","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
@@ -3833,6 +3838,8 @@ fn cause(value: &EventCause) -> Value {
             tagged!("StepBegan","position":damage_trace::turn_position_view(*position))
         }
         EventCause::MechanismUnit => json!({"tag":"MechanismUnit"}),
+        EventCause::EncounterEnded { actor } => json!({"tag":"EncounterEnded","actor":actor.0}),
+        EventCause::RollPlanarDie { actor } => json!({"tag":"RollPlanarDie","actor":actor.0}),
         EventCause::DiscardSpecialAction { actor, source } => {
             json!({"tag":"DiscardSpecialAction","actor":actor.0,"source":opaque(source)})
         }
@@ -4177,8 +4184,15 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         RulesOccurrence::FaceDownRevealed { object: value } => {
             json!({"tag":"FaceDownRevealed","object":object(value)})
         }
-        RulesOccurrence::Explored { source, controller } => {
-            json!({"tag":"Explored","source":object(source),"controller":controller.0})
+        RulesOccurrence::Discovered { player, value } => {
+            json!({"tag":"Discovered","player":player.0,"value":format!("{value:?}")})
+        }
+        RulesOccurrence::Explored {
+            source,
+            controller,
+            revealed_land,
+        } => {
+            json!({"tag":"Explored","source":object(source),"controller":controller.0,"revealedLand":revealed_land})
         }
         RulesOccurrence::TurnedFaceUpByEffect { before, after } => {
             json!({"tag":"TurnedFaceUpByEffect","before":appearance(before),"after":appearance(after)})

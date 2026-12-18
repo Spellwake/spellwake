@@ -1,5 +1,5 @@
 import { style, styleVariants } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../shell/glass.css";
 import { shellTokens } from "../shell/shell.css";
@@ -14,14 +14,13 @@ const focus = {
   outlineOffset: "-2px",
 } as const;
 
-export const dock = style({
+export const dock = style([dividerTop, {
   containerName: "curve-dock",
   containerType: "inline-size",
   position: "relative",
   flexShrink: 0,
   background: t.glass.panel,
-  borderTop: `1px solid ${t.glass.divider}`,
-});
+}]);
 
 export const summaryRow = style({
   display: "flex",

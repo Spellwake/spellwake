@@ -204,10 +204,10 @@ export const heroAction = style({
     "&&": {
       height: "44px",
       paddingInline: "22px",
-      fontSize: "17px",
-      fontFamily: shellTokens.serif,
+      fontSize: "16px",
+      fontFamily: t.font.face,
       fontWeight: 500,
-      letterSpacing: "0.01em",
+      letterSpacing: "0.005em",
       borderColor: "rgba(248, 234, 204, 0.34)",
       background:
         "linear-gradient(180deg, rgba(16, 22, 34, 0.64) 0%, rgba(9, 13, 21, 0.74) 100%)",
@@ -354,7 +354,7 @@ export const frameSection = style({
 
 export const sectionLabel = style({
   margin: 0,
-  font: `500 20px/1.2 ${shellTokens.serif}`,
+  font: `500 18px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
   letterSpacing: "0.005em",
 });
@@ -502,7 +502,7 @@ export const frameCheck = style({
 });
 
 export const frameLabel = style({
-  font: `500 16px/1.2 ${shellTokens.serif}`,
+  font: `500 15px/1.2 ${t.font.face}`,
   color: quietInk,
   textAlign: "center",
   selectors: {
@@ -616,7 +616,7 @@ export const rowCopy = style({
 
 export const rowTitle = style({
   margin: 0,
-  font: `500 19px/1.2 ${shellTokens.serif}`,
+  font: `500 18px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -635,8 +635,8 @@ export const rowActionButton = style({
     "&&": {
       height: "38px",
       paddingInline: "18px",
-      fontSize: "15.5px",
-      fontFamily: shellTokens.serif,
+      fontSize: "15px",
+      fontFamily: t.font.face,
       fontWeight: 500,
       flexShrink: 0,
     },
@@ -659,7 +659,7 @@ export const linkAction = style({
   borderRadius: "8px",
   background: "transparent",
   color: shellTokens.ink,
-  font: `500 16.5px/1.2 ${shellTokens.serif}`,
+  font: `500 15.5px/1.2 ${t.font.face}`,
   cursor: "pointer",
   flexShrink: 0,
   selectors: {
@@ -872,7 +872,7 @@ export const emptyBox = style({
 
 export const emptyTitle = style({
   margin: 0,
-  font: `500 20px/1.25 ${shellTokens.serif}`,
+  font: `500 19px/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -1142,7 +1142,7 @@ export const dangerCopy = style({
 
 export const dangerTitle = style({
   margin: 0,
-  font: `500 19px/1.25 ${shellTokens.serif}`,
+  font: `500 18px/1.25 ${t.font.face}`,
   color: "#f5c2b9",
 });
 

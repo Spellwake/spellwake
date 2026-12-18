@@ -2,13 +2,19 @@ import {
   isUnlimitedBasicLandPrinting,
   type PrintingSummary,
 } from "@spellwake/application-contracts";
-import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import {
+  formatPrintingTreatment,
+  resolveBackFaceUrl,
+} from "../cosmetics/card-foils";
 import type { DeckLine } from "./deck-draft";
 import { scryfallImage } from "./scryfall-images";
 
 export type PrintingChoice = {
   printingId: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   faceUrl: string | null;
+  backUrl?: string | null;
   finish: string;
   promoTypes: readonly string[] | null;
   setCode: string | null;
@@ -27,9 +33,18 @@ export function printingChoice(
   const promoTypes =
     !isRawNonfoil && printing.promoTypes?.length ? printing.promoTypes : null;
   const setCode = printing.set.code?.toUpperCase() ?? null;
+  const faceUrl = scryfallImage(printing.externalPrintingRef, "normal");
+  const backUrl = resolveBackFaceUrl({
+    backImageRef: printing.backImageRef,
+    externalPrintingRef: printing.externalPrintingRef,
+    layout: printing.layout,
+    imageUrl: faceUrl,
+  });
   return {
     printingId: printing.id,
-    faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+    flavorName: printing.flavorName ?? null,
+    faceUrl,
+    backUrl,
     layout: printing.layout ?? null,
     finish: formatPrintingTreatment({
       finish: printing.finish,

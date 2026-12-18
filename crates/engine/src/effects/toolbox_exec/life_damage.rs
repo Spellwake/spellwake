@@ -1417,8 +1417,27 @@ impl EffectWindow {
                             )
                         }
                     };
-                let first_objs = resolve_side(first)?;
-                let second_objs = resolve_side(second)?;
+                // In a single two-target clause both operands use Targets.
+                // Fight the two distinct legal targets once (CR 701.12).
+                let (first_objs, second_objs) = if matches!(
+                    (&**first, &**second),
+                    (
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ObjectQuery::Targets
+                    )
+                ) {
+                    match self
+                        .legal_permanent_targets()?
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .as_slice()
+                    {
+                        [a, b] => (vec![*a], vec![*b]),
+                        _ => (Vec::new(), Vec::new()),
+                    }
+                } else {
+                    (resolve_side(first)?, resolve_side(second)?)
+                };
                 let mut pairs = Vec::new();
                 if pairwise {
                     for (a, b) in first_objs.into_iter().zip(second_objs) {
@@ -3068,7 +3087,7 @@ impl EffectWindow {
                         .and_then(|pc| pc.active_plane())
                         .is_some_and(|p| !p.is_phenomenon);
                     let outcome = self.planechase.as_mut().and_then(|pc| {
-                        pc.roll_planar_die_with_overrides(
+                        pc.roll_from_effect(
                             seat,
                             chosen_entropy,
                             blank_is_chaos,
@@ -3327,7 +3346,22 @@ impl EffectWindow {
                     .characteristics
                     .nonlegendary_creature_card_names
                     .clone();
-                *self.characteristics = crate::characteristics::CharacteristicState::default();
+                let mut restarted = crate::characteristics::CharacteristicState::default();
+                if let Some(ae) = &self.archenemy {
+                    restarted.initialize_schemes(ae);
+                    for scheme in ae.ongoing_schemes() {
+                        if let Some(&seat) = self
+                            .characteristics
+                            .entry_player_choices
+                            .get(&scheme.object_id)
+                        {
+                            restarted
+                                .entry_player_choices
+                                .insert(scheme.object_id, seat);
+                        }
+                    }
+                }
+                *self.characteristics = restarted;
                 self.characteristics.track_damage_dealt_by = preserve_damage_track;
                 self.characteristics.commander_cards = preserve_commander_cards;
                 self.characteristics.commander_chosen_colors = preserve_commander_colors;
@@ -3380,6 +3414,7 @@ impl EffectWindow {
                 self.crank_counters.clear();
                 self.revealed_companions.clear();
                 self.used_companion_action.clear();
+                self.qualify_companions();
                 self.characteristics.turns_started_by_seat.clear();
                 self.characteristics
                     .turns_started_by_seat
@@ -3571,8 +3606,10 @@ impl EffectWindow {
                                 let frame = crate::effects::EffectDecision::OptionIndex(
                                     crate::effects::OptionIndexFrame {
                                         revision: self.revision,
-                                        entry: entry.id(),
-                                        instruction: index,
+                                        origin: crate::effects::OptionOrigin::Resolution {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
                                         chooser: controller,
                                         count,
                                         labels,
@@ -4518,7 +4555,7 @@ impl EffectWindow {
 
     /// Return true when an active static or temporary rule turns blank planar die rolls
     /// into `{CHAOS}` rolls (Planechase: Chaotic Aether).
-    fn has_planar_die_blank_is_chaos(
+    pub(crate) fn has_planar_die_blank_is_chaos(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
     ) -> bool {
@@ -4535,7 +4572,7 @@ impl EffectWindow {
 
     /// Return true when an active static or temporary rule turns planeswalk rolls of the
     /// planar die into `{CHAOS}` instead (Planechase: Fixed Point in Time).
-    fn has_planar_die_planeswalk_is_chaos(
+    pub(crate) fn has_planar_die_planeswalk_is_chaos(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
     ) -> bool {

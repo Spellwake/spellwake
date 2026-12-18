@@ -11,6 +11,7 @@ import {
   parseAsString,
   parseAsStringLiteral,
   useQueryState,
+  useQueryStates,
 } from "nuqs";
 import { useAccount } from "../auth/AccountProvider";
 import { endCurrentSession, type ApplicationServices } from "../auth/services";
@@ -101,10 +102,22 @@ export function useOpenReportBug(): () => void {
   }, [setReportBug]);
 }
 
+const OVERLAY_MUTUAL_EXCLUSION = {
+  account: section,
+  cosmetics: cosmeticView,
+  policy: policySection,
+  messages: parseAsString,
+  player: parseAsString,
+};
+
 /** Opens Policy & Commitment at Community agreement. `?policy=` names the section. */
 export function useOpenPolicy(): () => void {
-  const [, setSection] = useQueryState("policy", policySection);
-  return () => void setSection(DEFAULT_POLICY_SECTION);
+  const [, setOverlays] = useQueryStates(OVERLAY_MUTUAL_EXCLUSION);
+  return () =>
+    void setOverlays({
+      policy: DEFAULT_POLICY_SECTION,
+      messages: null,
+    });
 }
 
 /** Opens Cosmetics on the Owned view (or pre-switched to All for shop links). */
@@ -112,10 +125,10 @@ export function useOpenCosmetics(): {
   openCosmetics: () => void;
   openShop: () => void;
 } {
-  const [, setView] = useQueryState("cosmetics", cosmeticView);
+  const [, setOverlays] = useQueryStates(OVERLAY_MUTUAL_EXCLUSION);
   return {
-    openCosmetics: () => void setView("owned"),
-    openShop: () => void setView("all"),
+    openCosmetics: () => void setOverlays({ cosmetics: "owned", messages: null }),
+    openShop: () => void setOverlays({ cosmetics: "all", messages: null }),
   };
 }
 
@@ -133,8 +146,8 @@ function AccountCosmetics(props: CosmeticsProps): ReactElement {
 
 /** Opens Account settings at Profile, which is what View profile leads to. */
 export function useOpenAccountSettings(): () => void {
-  const [, setSection] = useQueryState("account", section);
-  return () => void setSection("profile");
+  const [, setOverlays] = useQueryStates(OVERLAY_MUTUAL_EXCLUSION);
+  return () => void setOverlays({ account: "profile", messages: null });
 }
 
 type SettingsProps = {

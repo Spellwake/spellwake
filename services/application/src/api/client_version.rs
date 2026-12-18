@@ -73,14 +73,10 @@ pub(super) fn blocks(minimum: Option<Version>, request: &Request) -> bool {
                 .map(MatchedPath::as_str),
             Some(
                 "/v1/queue"
-                    | "/v1/open-play/quick-test"
                     | "/v1/events"
                     | "/v1/events/{event}/join"
                     | "/v1/events/limited/{event}/enroll"
                     | "/v1/events/swiss/{tournament}/register"
-                    | "/v1/rooms/{room}/join"
-                    | "/v1/rooms/{room}/force-start"
-                    | "/v1/rooms/{room}/draft/start"
             )
         )
         && outdated(minimum, request.headers())
@@ -137,18 +133,12 @@ mod tests {
         let id = "00000000-0000-4000-8000-000000000001";
         for path in [
             "queue",
-            "open-play/quick-test",
             "events",
             "events/a/join",
             "events/a/start",
             "events/limited/a/enroll",
             "events/swiss/a/register",
-            "rooms/a/join",
-            "rooms/a/force-start",
-            "rooms/a/draft/start",
             "events/a/ready",
-            "events/a/countdown",
-            "rooms/commands",
             "events/a/leave",
             "games/a/reconnect",
             "games/a/commands",
@@ -158,11 +148,6 @@ mod tests {
             let url = format!("/v1/{}", path.replace("/a/", &format!("/{id}/")));
             let input = match path {
                 "events/a/ready" => json!({"ready":true}),
-                "events/a/countdown" => json!({"cancel":false}),
-                "rooms/commands" => json!({"kind":"create","command":{
-                    "requestId":id,"formatId":id,"profileId":id,"mode":"open",
-                    "competitive":false,"visibility":"public"
-                }}),
                 _ => json!({}),
             };
             for version in [None, Some("1.9.9"), Some("1.10.0")] {
@@ -171,10 +156,7 @@ mod tests {
                     builder = builder.header(HEADER, value);
                 }
                 // No identity or network is necessary for admission-only routes.
-                if matches!(
-                    path,
-                    "events/a/start" | "events/a/ready" | "events/a/countdown" | "rooms/commands"
-                ) && version != Some("1.10.0")
+                if matches!(path, "events/a/start" | "events/a/ready") && version != Some("1.10.0")
                 {
                     builder = builder.header("authorization", "Bearer fixture");
                 }

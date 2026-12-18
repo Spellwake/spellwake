@@ -168,7 +168,10 @@ pub(super) async fn execute(
                     &actor,
                     &token,
                 ),
-                Err(_) => unavailable(),
+                Err(error) => {
+                    tracing::warn!(game = %game, error = ?error, "command_current_checked failed");
+                    unavailable()
+                }
             }
         })
         .await
@@ -247,7 +250,11 @@ pub(super) async fn execute_batch(
                     }
                 }
                 Ok(ApiResponse::Fail { data }) => return reply(ApiResponse::Fail { data }),
-                Ok(ApiResponse::Error { .. }) | Err(_) => return unavailable(),
+                Ok(ApiResponse::Error { .. }) => return unavailable(),
+                Err(error) => {
+                    tracing::warn!(game = %game, error = ?error, "cast-batch read_human_receipts failed");
+                    return unavailable();
+                }
             }
             let access = match repository.human_access(
                 &actor,
@@ -261,7 +268,10 @@ pub(super) async fn execute_batch(
                 Ok(NativeHumanAccessOutcome::Unavailable) => {
                     return fail(StatusCode::NOT_FOUND, "game", "unavailable");
                 }
-                Err(_) => return unavailable(),
+                Err(error) => {
+                    tracing::warn!(game = %game, error = ?error, "cast-batch human_access failed");
+                    return unavailable();
+                }
             };
             let current = access.basis();
             if first.basis.epoch != current.epoch || first.basis.revision > current.revision {
@@ -284,7 +294,10 @@ pub(super) async fn execute_batch(
                     &actor,
                     &token,
                 ),
-                Err(_) => unavailable(),
+                Err(error) => {
+                    tracing::warn!(game = %game, error = ?error, "cast-batch human_cast_batch_checked failed");
+                    unavailable()
+                }
             }
         })
         .await

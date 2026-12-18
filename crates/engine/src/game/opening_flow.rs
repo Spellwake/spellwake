@@ -71,7 +71,10 @@ impl GameState {
                         crate::program::OpeningHandAction::PutOntoBattlefieldConditional {
                             require_not_starting_player,
                             ..
-                        } => !require_not_starting_player || player != starting_player,
+                        } => {
+                            !require_not_starting_player
+                                || !self.execution.is_on_starting_side(player, starting_player)
+                        }
                     })
             })
             .collect()
@@ -79,6 +82,16 @@ impl GameState {
     fn opening_decision(&self) -> Result<OpeningDecision, GameError> {
         let opening = self.opening.as_ref().ok_or(OpeningError::NotOpening)?;
         match &opening.stage {
+            OpeningStage::Companion { cursor } => {
+                let player = *self
+                    .opening_order()?
+                    .get(*cursor)
+                    .ok_or(OpeningError::WrongStage)?;
+                Ok(OpeningDecision::Companion {
+                    player,
+                    eligible: self.execution.opening_companions(player),
+                })
+            }
             OpeningStage::Declare { cursor, .. } => {
                 let player = *self
                     .opening_order()?
@@ -120,11 +133,35 @@ impl GameState {
         &mut self,
         frame: &OpeningDecision,
         reply: DecisionReply,
+        facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
         if &self.opening_decision()? != frame {
             return Err(OpeningError::WrongStage.into());
         }
         match (frame, reply) {
+            (
+                OpeningDecision::Companion { player, eligible },
+                DecisionReply::OpeningBattlefield(cards),
+            ) => {
+                match cards.as_slice() {
+                    [] => {}
+                    [card] if eligible.contains(card) => {
+                        let transition = self.execution.reveal_companion(
+                            self.execution.revision(),
+                            *player,
+                            *card,
+                        )?;
+                        self.accept_execution(transition, facts);
+                    }
+                    _ => return Err(OpeningError::WrongReply.into()),
+                }
+                self.execution.close_companion_choice(*player);
+                let opening = self.opening.as_mut().ok_or(OpeningError::NotOpening)?;
+                let OpeningStage::Companion { cursor } = &mut opening.stage else {
+                    return Err(OpeningError::WrongStage.into());
+                };
+                *cursor += 1;
+            }
             (
                 OpeningDecision::Declare {
                     player,
@@ -250,6 +287,32 @@ impl GameState {
                 .stage
                 .clone();
             match stage {
+                OpeningStage::Companion { cursor } => {
+                    let order = self.opening_order()?;
+                    if let Some((index, _)) = order
+                        .iter()
+                        .enumerate()
+                        .skip(cursor)
+                        .find(|(_, seat)| !self.execution.opening_companions(**seat).is_empty())
+                    {
+                        self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                            OpeningStage::Companion { cursor: index };
+                        self.bind_decision(RuleFrame::Opening(self.opening_decision()?))?;
+                        return Ok(());
+                    }
+                    self.execution.close_initial_companion_choices();
+                    for &player in &order {
+                        self.shuffle_opening(player, OpeningShufflePhase::Initial, facts)?;
+                    }
+                    for player in order {
+                        self.draw_opening(player, facts)?;
+                    }
+                    self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                        OpeningStage::Declare {
+                            cursor: 0,
+                            requested: vec![],
+                        };
+                }
                 OpeningStage::Declare { cursor, requested } => {
                     let order = self.opening_order()?;
                     if let Some(&player) = order.get(cursor) {
@@ -266,11 +329,23 @@ impl GameState {
                         return Ok(());
                     }
                     if requested.is_empty() {
-                        self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                        let opening = self.opening.as_mut().ok_or(OpeningError::NotOpening)?;
+                        let cohort: Vec<SeatId> = order
+                            .into_iter()
+                            .filter(|&player| opening.charged(player) > 0)
+                            .collect();
+                        opening.stage = if cohort.is_empty() {
                             OpeningStage::PregameBattlefield {
                                 cursor: 0,
                                 pending: None,
-                            };
+                            }
+                        } else {
+                            OpeningStage::Bottom {
+                                cohort,
+                                cursor: 0,
+                                selected: BTreeMap::new(),
+                            }
+                        };
                         continue;
                     }
                     // Bracket the complete simultaneous return cohort with actual receipts.
@@ -299,10 +374,11 @@ impl GameState {
                             .ok_or(OpeningError::IllegalMulligan)?;
                         opening.taken.insert(player, count);
                     }
-                    opening.stage = OpeningStage::Bottom {
-                        cohort: requested,
+                    // Standard London mulligan (CR 103.5): players decide Keep vs Mulligan
+                    // on their newly drawn 7-card hand before putting charged cards on bottom.
+                    opening.stage = OpeningStage::Declare {
                         cursor: 0,
-                        selected: BTreeMap::new(),
+                        requested: vec![],
                     };
                 }
                 OpeningStage::ExileHandDraw {
@@ -383,9 +459,9 @@ impl GameState {
                         self.accept_execution(transition, facts);
                     }
                     self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
-                        OpeningStage::Declare {
+                        OpeningStage::PregameBattlefield {
                             cursor: 0,
-                            requested: vec![],
+                            pending: None,
                         };
                 }
                 OpeningStage::PregameBattlefield { cursor, pending } => {
@@ -504,7 +580,10 @@ impl GameState {
                     }
                     let schedule = TurnScheduler::new(
                         TurnStart::default(),
-                        self.execution.window().original_participants().len() == 2,
+                        self.execution.window().original_participants().len() == 2
+                            || (self.execution.table_variant().uses_shared_team_turns()
+                                && self.execution.table_variant()
+                                    != crate::variants::TableVariant::Archenemy),
                     )?;
                     let active = self.execution.window().active_player();
                     let transition = self.execution.enter_calendar(
@@ -673,11 +752,14 @@ mod tests {
             for _ in 0..2 {
                 state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Mulligan));
             }
+            for _ in 0..2 {
+                state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Keep));
+            }
             let a = state.opening_hand(SeatId(0))[0];
             state = reply(&state, DecisionReply::Bottom(vec![a]));
             let b = state.opening_hand(SeatId(1))[0];
             if token_fault {
-                state.next_decision = u64::MAX;
+                state.basis.revision = u64::MAX;
             } else {
                 state
                     .execution
@@ -704,5 +786,217 @@ mod tests {
             Err(GameError::DecisionIdentityExhausted)
         );
         assert_eq!(state, before);
+    }
+
+    fn two_hg_fixture() -> GameState {
+        let seats = vec![SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+        let mut cards = vec![];
+        for &player in &seats {
+            for index in 0..15 {
+                cards.push(SeedCard {
+                    card: CardId(u64::from(player.0) * 100 + index + 1),
+                    owner: player,
+                    destination: ObjectDestination::LibraryBottom,
+                    program: Program::creature(
+                        None,
+                        1.into(),
+                        1.into(),
+                        std::collections::BTreeSet::new(),
+                    ),
+                });
+            }
+        }
+        let mut seed = GameSeed::with_uniform_life(
+            seats,
+            SeatId(0),
+            cards,
+            vec![],
+            vec![],
+            crate::variants::TWO_HEADED_GIANT_STARTING_LIFE.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            crate::test_support::creature_types::synthetic_vocabulary_for_rules("cr"),
+            std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+        );
+        seed.table_variant = crate::variants::TableVariant::TwoHeadedGiant;
+        seed.seat_teams = std::collections::BTreeMap::from([
+            (SeatId(0), crate::variants::TeamId(0)),
+            (SeatId(1), crate::variants::TeamId(0)),
+            (SeatId(2), crate::variants::TeamId(1)),
+            (SeatId(3), crate::variants::TeamId(1)),
+        ]);
+        GameState::initialize_opening(
+            GameId(1201),
+            GameContext::new(
+                "r".into(),
+                "cr".into(),
+                "c".into(),
+                "p".into(),
+                "two_headed_giant".into(),
+                crate::test_support::creature_types::synthetic_vocabulary_for_rules("cr").id(),
+                spellwake_contracts::names::NameRules::literal_names().id(),
+            )
+            .unwrap(),
+            OpeningSetup {
+                seed,
+                entropy: EntropyTape::new(vec![0; 1024]),
+            },
+        )
+        .unwrap()
+        .into_state()
+    }
+
+    #[test]
+    fn two_headed_giant_concession_eliminates_entire_team_and_ends_game() {
+        let mut state = two_hg_fixture();
+        // Everyone keeps opening 7 (with 30 shared life per team).
+        for _ in 0..4 {
+            state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Keep));
+        }
+        assert_eq!(state.execution().life_total(SeatId(0)), Some(&30.into()));
+        assert_eq!(state.execution().life_total(SeatId(2)), Some(&30.into()));
+        // CR 810.8a / 810.8b: Seat 0 conceding causes Team 0 (Seats 0 and 1) to lose immediately.
+        let concluded = state
+            .advance(GameInput {
+                basis: state.basis().clone(),
+                actor: SeatId(0),
+                command: GameCommand::Concede,
+            })
+            .unwrap()
+            .into_state();
+        let conclusion = concluded.conclusion().expect("2HG team concede ends game");
+        assert_eq!(
+            conclusion.outcome(),
+            crate::draw::GameOutcome::Winner(SeatId(2))
+        );
+        let losers: std::collections::BTreeSet<SeatId> = conclusion.losing_players().collect();
+        assert_eq!(
+            losers,
+            std::collections::BTreeSet::from([SeatId(0), SeatId(1)])
+        );
+    }
+
+    #[test]
+    fn two_headed_giant_starting_team_skips_first_draw_and_opposing_team_draws() {
+        let mut state = two_hg_fixture();
+        for _ in 0..4 {
+            state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Keep));
+        }
+        // Advance through Turn 1 (Seat 0), Turn 2 (Seat 1), Turn 3 (Seat 2), Turn 4 (Seat 3)
+        // by passing priority (and discarding to hand size 7 during cleanup if needed).
+        let mut seen_main_hands: std::collections::BTreeMap<SeatId, usize> =
+            std::collections::BTreeMap::new();
+        let priority_holder = |s: &GameState| -> SeatId {
+            match s.execution().window().phase() {
+                crate::stack_window::WindowPhase::Priority(
+                    crate::priority::PriorityPhase::Ready { holder },
+                ) => holder,
+                other => panic!("expected priority ready, got {other:?}"),
+            }
+        };
+        for _ in 0..400 {
+            if seen_main_hands.len() == 4 {
+                break;
+            }
+            if let Some(pos) = state.turn.as_ref().map(|t| t.position())
+                && pos.step == crate::turn::Step::PrecombatMain
+            {
+                let active = state.execution().window().active_player();
+                seen_main_hands
+                    .entry(active)
+                    .or_insert_with(|| state.opening_hand(active).len());
+            }
+            if let Some(decision) = state.pending_decision() {
+                let chooser = decision.chooser();
+                let choice = match decision.frame() {
+                    RuleFrame::Checks(crate::checks::CheckDecision::CleanupDiscard(frame)) => {
+                        DecisionReply::Discard(vec![frame.domain()[0]])
+                    }
+                    _ => panic!(
+                        "unexpected decision during pass-through: {:?}",
+                        decision.frame()
+                    ),
+                };
+                state = state
+                    .advance(GameInput {
+                        basis: state.basis().clone(),
+                        actor: chooser,
+                        command: GameCommand::Reply {
+                            decision: decision.id(),
+                            choice,
+                        },
+                    })
+                    .unwrap()
+                    .into_state();
+            } else {
+                let holder = priority_holder(&state);
+                state = state
+                    .advance(GameInput {
+                        basis: state.basis().clone(),
+                        actor: holder,
+                        command: GameCommand::Pass,
+                    })
+                    .unwrap()
+                    .into_state();
+            }
+        }
+        // CR 103.8b: Starting team (Seats 0 and 1) both skip their Turn 1 draw (7 cards).
+        assert_eq!(seen_main_hands.get(&SeatId(0)), Some(&7));
+        assert_eq!(seen_main_hands.get(&SeatId(1)), Some(&7));
+        // Opposing team (Seats 2 and 3) both draw on their first turn (8 cards).
+        assert_eq!(seen_main_hands.get(&SeatId(2)), Some(&8));
+        assert_eq!(seen_main_hands.get(&SeatId(3)), Some(&8));
+    }
+
+    #[test]
+    fn two_headed_giant_shared_poison_threshold_is_fifteen() {
+        let mut state = two_hg_fixture();
+        for _ in 0..4 {
+            state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Keep));
+        }
+        let priority_holder = |s: &GameState| -> SeatId {
+            match s.execution().window().phase() {
+                crate::stack_window::WindowPhase::Priority(
+                    crate::priority::PriorityPhase::Ready { holder },
+                ) => holder,
+                other => panic!("expected priority ready, got {other:?}"),
+            }
+        };
+        // CR 810.10: Giving 10 poison counters to Seat 0 synchronizes to Seat 1,
+        // and CR 810.8d threshold is 15 (so 10 is NOT lethal in 2HG).
+        state.execution.set_poison_counters(SeatId(0), 10.into());
+        assert_eq!(state.execution().poison_counters(SeatId(0)), 10.into());
+        assert_eq!(state.execution().poison_counters(SeatId(1)), 10.into());
+        let holder = priority_holder(&state);
+        state = state
+            .advance(GameInput {
+                basis: state.basis().clone(),
+                actor: holder,
+                command: GameCommand::Pass,
+            })
+            .unwrap()
+            .into_state();
+        assert!(state.conclusion().is_none(), "10 poison must not end 2HG");
+        // Reaching 15 shared poison counters triggers SBA team loss!
+        state.execution.set_poison_counters(SeatId(1), 15.into());
+        assert_eq!(state.execution().poison_counters(SeatId(0)), 15.into());
+        let holder = priority_holder(&state);
+        let after = state
+            .advance(GameInput {
+                basis: state.basis().clone(),
+                actor: holder,
+                command: GameCommand::Pass,
+            })
+            .unwrap()
+            .into_state();
+        let conclusion = after.conclusion().expect("15 poison must end 2HG");
+        assert_eq!(
+            conclusion.outcome(),
+            crate::draw::GameOutcome::Winner(SeatId(2))
+        );
+        let losers: std::collections::BTreeSet<SeatId> = conclusion.losing_players().collect();
+        assert_eq!(
+            losers,
+            std::collections::BTreeSet::from([SeatId(0), SeatId(1)])
+        );
     }
 }

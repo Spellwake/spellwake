@@ -238,12 +238,25 @@ impl NativeTerminal {
                 .map(|seat| seat.seat_id)
                 .ok_or(NativeCheckpointError::Invalid)
         };
+        let losing_native: std::collections::BTreeSet<_> = conclusion.losing_players().collect();
         let (outcome, winner_seat_ids) = match conclusion.outcome() {
-            GameOutcome::Winner(winner) => (Outcome::Win, vec![map(winner)?]),
+            GameOutcome::Winner(winner) => {
+                let winner_seat_id = map(winner)?;
+                let winners: Vec<Uuid> = binding
+                    .seats
+                    .iter()
+                    .filter(|seat| !losing_native.contains(&seat.native_seat))
+                    .map(|seat| seat.seat_id)
+                    .collect();
+                if !winners.contains(&winner_seat_id) {
+                    return Err(NativeCheckpointError::Invalid);
+                }
+                (Outcome::Win, winners)
+            }
             GameOutcome::Draw => (Outcome::Draw, vec![]),
         };
-        let losing_seat_ids = conclusion
-            .losing_players()
+        let losing_seat_ids = losing_native
+            .into_iter()
             .map(map)
             .collect::<Result<Vec<_>, _>>()?;
         if winner_seat_ids.len() + losing_seat_ids.len() != binding.seats.len() {

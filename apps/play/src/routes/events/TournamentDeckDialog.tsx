@@ -136,6 +136,7 @@ function groupDeckCards(
       entries: list.map(({ sample, count: qty }): BuilderListItem => ({
         id: `${section}:${sample.name}`,
         name: sample.name,
+        ...(sample.flavorName ? { flavorName: sample.flavorName } : {}),
         quantity: String(qty),
         removeOnDecrease: false,
         hideStepper: true,
@@ -246,7 +247,11 @@ export function TournamentDeckDialog({
       if (!entry) return;
       event.preventDefault();
       setZoomedCard({
-        card: { url: entry.faceUrl ?? null, name: entry.name },
+        card: {
+          url: entry.faceUrl ?? null,
+          name: entry.name,
+          typeLine: entry.subLabel ?? null,
+        },
         origin: defaultCardZoomOrigin(),
       });
     };
@@ -313,6 +318,7 @@ export function TournamentDeckDialog({
               card: {
                 url: entry.faceUrl ?? null,
                 name: entry.name,
+                typeLine: entry.subLabel ?? null,
               },
               origin: defaultCardZoomOrigin(),
             });
@@ -322,19 +328,17 @@ export function TournamentDeckDialog({
           emptyTitle="No cards in this section"
         />
       </div>
-      {zoomedCard && (
-        <CardZoomOverlay
-          portalTarget={deckScrollRef.current?.closest("dialog") ?? null}
-          card={zoomedCard.card}
-          origin={zoomedCard.origin}
-          onClose={() => {
-            setZoomedCard(null);
-            if (selectedDeckEntry) {
-              focusBuilderEntry(deckScrollRef, selectedDeckEntry);
-            }
-          }}
-        />
-      )}
+      <CardZoomOverlay
+        portalTarget={deckScrollRef.current?.closest("dialog") ?? null}
+        card={zoomedCard?.card ?? null}
+        origin={zoomedCard?.origin ?? null}
+        onClose={() => {
+          setZoomedCard(null);
+          if (selectedDeckEntry) {
+            focusBuilderEntry(deckScrollRef, selectedDeckEntry);
+          }
+        }}
+      />
     </Dialog>
   );
 }

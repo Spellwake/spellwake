@@ -168,4 +168,29 @@ describe("deck import formats", () => {
       "print-etched",
     ]);
   });
+
+  test("preserves alternate flavor names from CSV Flavor Name columns when printing hint is absent", () => {
+    const csv = [
+      '"Count","Name","Flavor Name","Edition","Collector Number","Section"',
+      '1,"Rhystic Study","Stay with Me","","","main"',
+      '1,"Zilortha, Strength Incarnate","Godzilla, King of the Monsters","IKO","375","commander"',
+    ].join("\n");
+    const fromCsv = deckTextFromFile("flavor.csv", csv);
+    expect(fromCsv.status).toBe("read");
+    if (fromCsv.status !== "read") return;
+    const parsed = readDeckIntake(fromCsv.text);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.lines).toMatchObject([
+      {
+        name: "Zilortha, Strength Incarnate",
+        section: "commander",
+        printingHint: { setCode: "IKO", collectorNumber: "375" },
+      },
+      {
+        name: "Stay with Me",
+        section: "main",
+        printingHint: null,
+      },
+    ]);
+  });
 });

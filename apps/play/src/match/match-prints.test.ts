@@ -33,6 +33,24 @@ function card(printingId: string | null): Pick<PlayerObject, "identity"> {
 }
 
 describe("match printings", () => {
+  test("shared planar cards resolve English scans only for visible planes and phenomena", () => {
+    const { identity } = card(null);
+    if (identity.kind !== "known") throw new Error("expected revealed card");
+    const prints = new Map();
+    for (const [name, typeLine, printing] of [
+      ["The Moonbase", "Plane — Moon", "b715df92-e504-4844-9d74-6f4965fd32ee"],
+      ["Chaotic Aether", "Phenomenon", "36ab24d3-ca9d-4b9c-8c28-4dd1f05a2314"],
+    ] as const) {
+      const characteristics = { ...identity.characteristics, name, typeLine };
+      const object = { identity: { ...identity, characteristics } };
+      expect(visiblePrint(prints, object)?.url).toEndWith(`${printing}.jpg`);
+      expect(visiblePrint(prints, { ...object, faceDown: "manifest" })).toBeUndefined();
+      expect(visiblePrint(prints, { identity: {
+        ...identity, characteristics: { ...characteristics, typeLine: "Creature" },
+      } })).toBeUndefined();
+    }
+  });
+
   test("only a revealed custom revision receives its saved finish", () => {
     const object = card(null);
     if (object.identity.kind !== "known") throw new Error("expected revealed card");
@@ -86,6 +104,92 @@ describe("match printings", () => {
     expect(print("foil", ["neoninkblue"]).treatment.neonColor).toBe("blue");
     expect(print("foil", ["manafoil"]).treatment.patternKind).toBe("mana_foil");
     expect(print("foil", ["stepandcompleat"]).treatment.patternKind).toBe("step_and_compleat");
+  });
+
+  test("resolves Scryfall backUrl for DFC and Battle layouts and preserves custom backUrl", () => {
+    const battle = matchPrint({
+      externalPrintingRef: "scryfall:12345678-1234-1234-1234-123456789abc",
+      layout: "transform",
+      finish: "nonfoil",
+    });
+    expect(battle.url).toBe(
+      "https://cards.scryfall.io/normal/front/1/2/12345678-1234-1234-1234-123456789abc.jpg",
+    );
+    expect(battle.backUrl).toBe(
+      "https://cards.scryfall.io/normal/back/1/2/12345678-1234-1234-1234-123456789abc.jpg",
+    );
+    expect(
+      matchPrint({
+        externalPrintingRef: "scryfall:12345678-1234-1234-1234-123456789abc",
+        layout: "normal",
+        finish: "nonfoil",
+      }).backUrl,
+    ).toBeNull();
+    expect(
+      customMatchPrint("nonfoil", "blob:front", "blob:back").backUrl,
+    ).toBe("blob:back");
+  });
+
+  test("resolves promo set symbols via setSymbolImage and copied card prints for Clones without breaking DFCs", () => {
+    const promo = matchPrint({
+      externalPrintingRef: "12345678-1234-1234-1234-123456789abc",
+      layout: "normal",
+      finish: "nonfoil",
+      set: { code: "pfdn" },
+    });
+    expect(promo.setIconUrl).toBe("https://svgs.scryfall.io/sets/fdn.svg");
+    const secretLair = matchPrint({
+      externalPrintingRef: "12345678-1234-1234-1234-123456789abc",
+      layout: "normal",
+      finish: "nonfoil",
+      set: { code: "sld" },
+    });
+    expect(secretLair.setIconUrl).toBe("https://svgs.scryfall.io/sets/star.svg");
+
+    const clonePrint = matchPrint({
+      externalPrintingRef: "11111111-1111-1111-1111-111111111111",
+      name: "Clone",
+      layout: "normal",
+      finish: "nonfoil",
+    });
+    const bearPrint = matchPrint({
+      externalPrintingRef: "22222222-2222-2222-2222-222222222222",
+      name: "Grizzly Bears",
+      layout: "normal",
+      finish: "nonfoil",
+    });
+    const dfcPrint = matchPrint({
+      externalPrintingRef: "33333333-3333-3333-3333-333333333333",
+      name: "Delver of Secrets // Insectile Aberration",
+      layout: "transform",
+      finish: "nonfoil",
+    });
+    const prints = new Map([
+      ["clone-id", clonePrint],
+      ["bear-id", bearPrint],
+      ["name:grizzly bears", bearPrint],
+      ["dfc-id", dfcPrint],
+    ]);
+
+    const baseClone = card("clone-id");
+    if (baseClone.identity.kind !== "known") throw new Error("expected known");
+    const cloneAsBear = {
+      identity: {
+        ...baseClone.identity,
+        characteristics: { ...baseClone.identity.characteristics, name: "Grizzly Bears" },
+      },
+    };
+    expect(visiblePrint(prints, cloneAsBear)).toBe(bearPrint);
+
+    const baseDfc = card("dfc-id");
+    if (baseDfc.identity.kind !== "known") throw new Error("expected known");
+    const transformedDfc = {
+      identity: {
+        ...baseDfc.identity,
+        characteristics: { ...baseDfc.identity.characteristics, name: "Insectile Aberration" },
+      },
+    };
+    expect(visiblePrint(prints, transformedDfc)).toBe(dfcPrint);
   });
 });
 

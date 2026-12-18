@@ -870,7 +870,7 @@ pub(crate) fn evaluate(
                             .state
                             .active_ongoing_schemes
                             .as_ref()
-                            .is_none_or(|active| active.contains(&physical.id())))
+                            .is_none_or(|active| active.contains_key(&physical.id())))
                     || world.active_planes.contains(&physical.id()));
             if command_static_active {
                 for ability in program
@@ -892,7 +892,10 @@ pub(crate) fn evaluate(
                     };
                     let timestamp = world
                         .state
-                        .object_timestamp(physical.id())
+                        .active_ongoing_schemes
+                        .as_ref()
+                        .and_then(|schemes| schemes.get(&physical.id()).copied())
+                        .or_else(|| world.state.object_timestamp(physical.id()))
                         .unwrap_or(CharacteristicTimestamp(0));
                     instances.insert(
                         key,

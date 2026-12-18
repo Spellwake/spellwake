@@ -376,14 +376,6 @@ async fn nested_enum_aliases_reject_before_auth_or_command_rpc() {
             "/v1/predictions/commands",
             json!({"kind":"place_order","command":{"requestId":id,"marketId":id,"side":{"yes":null},"limitCost":"60","quantity":"1"}}),
         ),
-        (
-            "/v1/rooms/commands",
-            json!({"kind":"create","command":{"requestId":id,"formatId":id,"profileId":id,"mode":"open","competitive":false,"visibility":{"public":null}}}),
-        ),
-        (
-            "/v1/rooms/commands",
-            json!({"kind":{"create":null},"command":{"requestId":id,"formatId":id,"profileId":id,"mode":"open","competitive":false,"visibility":"public"}}),
-        ),
     ] {
         let response = app
             .clone()

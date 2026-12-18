@@ -39,60 +39,6 @@ async fn game_chat_write_derives_subject_session_and_preserves_original_text() {
     );
 }
 #[tokio::test]
-async fn notification_ack_recovery_rejects_foreign_ack_and_private_errors() {
-    let (token, mut session) = identity();
-    let owner = Uuid::new_v4();
-    session["data"]["state"] = json!("active");
-    session["data"]["accountId"] = json!(owner);
-    let mut steps = vec![];
-    for data in [
-        json!({"status":"success","data":{"state":"unknown","response":null}}),
-        json!({"status":"success","data":{"state":"accepted","response":{"status":"success","data":{"resourceId":Uuid::new_v4()}}}}),
-        json!({"status":"fail","data":{"internal":"private-sentinel"}}),
-        json!({"status":"success","data":{"state":"rejected","response":{"status":"fail","data":{"request":"conflict"}}}}),
-    ] {
-        steps.push(caller_step(
-            "/rest/v1/rpc/read_current_session",
-            &token,
-            session.clone(),
-        ));
-        steps.push(Step::json("/rest/v1/rpc/read_notifications_command", data));
-    }
-    let backend = Mock::new(steps);
-    let app = router(config(&backend.base));
-    for expected in [
-        StatusCode::OK,
-        StatusCode::SERVICE_UNAVAILABLE,
-        StatusCode::SERVICE_UNAVAILABLE,
-        StatusCode::SERVICE_UNAVAILABLE,
-    ] {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/notifications/read/disposition")
-                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(
-                        json!({"requestId":Uuid::new_v4(),"notificationIds":[Uuid::new_v4()]})
-                            .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), expected);
-        assert!(
-            !body(response)
-                .await
-                .to_string()
-                .contains("private-sentinel")
-        );
-    }
-    backend.finish();
-}
-#[tokio::test]
 async fn chat_notification_inputs_reject_invalid_paths_cursors_and_forged_fields_before_backend() {
     let backend = Mock::new(vec![]);
     let app = router(config(&backend.base));

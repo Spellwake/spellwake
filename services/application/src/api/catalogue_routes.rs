@@ -1,6 +1,6 @@
 //! Caller-only catalogue reads. These labels confer no inventory or rules support.
 use super::*;
-use crate::catalogue::{CatalogueLookup, PrintingFilter};
+use crate::catalogue::{CardNameLookup, CatalogueLookup, PrintingFilter};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +56,39 @@ pub(super) async fn cards(State(state): State<ApiState>, request: Request) -> Re
         })
         .await
 }
+pub(super) async fn resolve_names(State(state): State<ApiState>, request: Request) -> Response {
+    let token = match bearer(request.headers()) {
+        Ok(token) => token,
+        Err(error) => return actor_error(error),
+    };
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let input: CardNameLookup = match to_bytes(request.into_body(), 65536)
+        .await
+        .ok()
+        .and_then(|bytes| parse_object(&bytes).ok())
+    {
+        Some(input) => input,
+        None => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+    if input.validate().is_err() {
+        return fail(StatusCode::BAD_REQUEST, "query", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            projection(
+                config
+                    .actor()
+                    .and_then(|client| client.resolve_card_names(&token, &input)),
+            )
+        })
+        .await
+}
+
 pub(super) async fn printings(
     State(state): State<ApiState>,
     definition: IdentifierPath,

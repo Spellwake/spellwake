@@ -5,6 +5,7 @@ import type {
   PlayerObject,
 } from "@spellwake/application-contracts";
 import { ActionButton } from "@spellwake/ui";
+import type { KingdomFace } from "./kingdoms-card";
 import { handPosition } from "./hand-position";
 import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
@@ -23,6 +24,11 @@ type Answer = Extract<
 export function OpeningHand({
   decision,
   cards,
+  choosingCompanion = false,
+  revealedCompanions,
+  seatNames,
+  kingdomFace,
+  inspectRole,
   prints,
   pending,
   faceOf,
@@ -39,6 +45,11 @@ export function OpeningHand({
   /** The hand may already be visible before our turn in mulligan order. */
   decision: PlayerDecision | null;
   cards: readonly PlayerObject[];
+  choosingCompanion?: boolean;
+  revealedCompanions?: readonly PlayerObject[];
+  seatNames?: ReadonlyMap<string, string>;
+  kingdomFace?: KingdomFace | undefined;
+  inspectRole?: (rect: DOMRect) => void;
   prints: MatchPrints;
   pending: boolean;
   faceOf: (card: PlayerObject) => string | undefined;
@@ -53,10 +64,12 @@ export function OpeningHand({
   fastMode?: boolean;
   hidden?: boolean;
 }) {
+  const slots = cards.length + Number(!!kingdomFace);
   const domain = decision?.domain;
-  const bottom = domain?.kind === "objects" ? domain : null;
+  const bottom = !choosingCompanion && domain?.kind === "objects" ? domain : null;
   const limit = Number(bottom?.maximum ?? 0);
   const [order, setOrder] = useState<string[]>([]);
+  const [selected, setSelected] = useState(cards.length === 1 ? cards[0]?.handle : undefined);
   const [over, setOver] = useState(false);
   const [peeking, setPeeking] = useState(false);
   const hand = useRef<HTMLDivElement>(null);
@@ -132,17 +145,42 @@ export function OpeningHand({
           setPeeking(false);
         }
       }}
-      aria-label="Opening hand"
+      aria-label={choosingCompanion ? "Companion reveal" : "Opening hand"}
     >
       <div className={s.focus} aria-hidden={peeking} inert={peeking}>
+        <div className={s.openingTitle}>
         <h2 className={s.heading} role="status">
-          {bottom
+          {choosingCompanion ? (cards.length > 1 ? "Choose a companion" : "Reveal companion?") : bottom
             ? `Put ${count} ${limit === 1 ? "card" : "cards"} on the bottom`
             : firstSeatId === viewerSeatId
               ? "You play first"
               : firstName ? `${firstName} plays first` : "Opening hand"}
         </h2>
-        <div ref={hand} className={s.hand}>
+        {!!revealedCompanions?.length && (
+          <div className={s.reveals}>
+            {revealedCompanions.map(card => {
+              if (card.identity.kind !== "known") return null;
+              const owner = card.ownerSeatId === viewerSeatId ? "You" : seatNames?.get(card.ownerSeatId) ?? "Opponent";
+              return (
+                <button key={card.handle} type="button" className={s.reveal}
+                  onClick={e => inspect(card, e.currentTarget.getBoundingClientRect())}>
+                  {owner} revealed <strong>{card.identity.characteristics.name}</strong>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        </div>
+        <div ref={hand} className={s.hand} data-companion={choosingCompanion || undefined}>
+          {kingdomFace && (
+            <button type="button" className={s.face} style={handPosition(0, slots)}
+              onClick={e => inspectRole?.(e.currentTarget.getBoundingClientRect())}
+              aria-label={`${kingdomFace.name}, Kingdoms role. ${kingdomFace.oracleText}`}>
+              {kingdomFace.url
+                ? <img className={s.image} src={kingdomFace.url} alt="" draggable={false} />
+                : kingdomFace.name}
+            </button>
+          )}
           {cards.map((card, slot) => {
             const id = card.handle;
             const index = order.indexOf(id);
@@ -156,9 +194,9 @@ export function OpeningHand({
                 type="button"
                 key={id}
                 className={s.face}
-                style={handPosition(slot, cards.length)}
+                style={handPosition(slot + Number(!!kingdomFace), slots)}
                 aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
-                aria-pressed={bottom ? index >= 0 : undefined}
+                aria-pressed={choosingCompanion && cards.length > 1 ? selected === id : bottom ? index >= 0 : undefined}
                 disabled={pending}
                 data-selectable={canSelect(id) || undefined}
                 onContextMenu={(e) => {
@@ -198,7 +236,8 @@ export function OpeningHand({
                 onPointerCancel={release}
                 onClick={(e) => {
                   if (e.detail && suppressClick.current) return;
-                  if (bottom) select(id, true);
+                  if (choosingCompanion && selected !== id) setSelected(id);
+                  else if (bottom) select(id, true);
                   else inspect(card, e.currentTarget.getBoundingClientRect());
                 }}
               >
@@ -235,6 +274,14 @@ export function OpeningHand({
           })}
         </div>
         <div className={progress.actions} ref={drop} data-over={over}>
+          {choosingCompanion && (
+            <>
+              <ActionButton className={progress.other} disabled={pending}
+                onClick={() => answer({ kind: "objects", objects: [] })}>Skip</ActionButton>
+              <ActionButton className={progress.next} disabled={pending || !selected}
+                onClick={() => selected && answer({ kind: "objects", objects: [selected] })}>Reveal</ActionButton>
+            </>
+          )}
           {!domain && (
             <span role="status" className={s.waiting}>
               Waiting for opening decisions…
@@ -273,7 +320,7 @@ export function OpeningHand({
         className={stage.peek}
         onClick={() => setPeeking(!peeking)}
       >
-        {peeking ? "Return to hand" : "View battlefield"}
+        {peeking ? (choosingCompanion ? "Return to companions" : "Return to hand") : "View battlefield"}
       </ActionButton>
     </motion.section>
   );

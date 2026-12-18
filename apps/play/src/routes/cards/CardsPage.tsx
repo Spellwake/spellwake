@@ -58,6 +58,7 @@ import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { resolveCardDisplayName } from "../../data/card-display-name";
 import { CardFace, type ArtState } from "./CardFace";
 import { CardFilters } from "./CardFilters";
 import { FilterPanel } from "./FilterPanel";
@@ -357,7 +358,12 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             tabIndex={-1}
           >
             <ul className={s.grid}>
-              {matches.map(({ card, printing: shown }, index) => (
+              {matches.map(({ card, printing: shown }, index) => {
+                const display = resolveCardDisplayName(
+                  card.name,
+                  shown.flavorName,
+                );
+                return (
                 <motion.li key={card.id} {...arrival.item(index)}>
                   <button
                     type="button"
@@ -367,7 +373,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                     {...(isCompact
                       ? {}
                       : { "aria-pressed": card.id === chosen?.card.id })}
-                    aria-label={`${card.name}, ${copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
+                    aria-label={`${display.inlineText}, ${card.isUnlimitedBasic ? "Unlimited copies" : copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
                     onPointerEnter={() => dismissNewCard(card.id)}
                     onClick={() => {
                       dismissNewCard(card.id);
@@ -386,7 +392,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                       )}
                       <CardFace
                         url={shown.faceUrl}
-                        name={card.name}
+                        name={display.inlineText}
                         finish={shown.finish}
                         setCode={shown.setCode}
                         collectorNumber={shown.number}
@@ -402,11 +408,17 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                       </span>
                     </span>
                     <span className={s.caption} aria-hidden="true">
-                      <span className={s.name}>{card.name}</span>
+                      <span className={s.name}>{display.primary}</span>
+                      {display.oracleSubtitle && (
+                        <span className={s.oracleSubtitle}>
+                          {display.oracleSubtitle}
+                        </span>
+                      )}
                     </span>
                   </button>
                 </motion.li>
-              ))}
+                );
+              })}
             </ul>
             {ready?.isAppending && (
               <EmblemLoader label="Loading more cards" size="sm" />
@@ -478,11 +490,23 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           {filters}
         </Dialog>
       )}
-      {isCompact && chosen && printing && (
+      {isCompact && chosen && printing && (() => {
+        const chosenDisplay = resolveCardDisplayName(
+          chosen.card.name,
+          printing.flavorName,
+        );
+        const countText = chosen.card.isUnlimitedBasic
+          ? "Unlimited copies"
+          : copiesLabel(chosen.card.copies);
+        return (
         <Dialog
           open={isInspecting}
-          title={chosen.card.name}
-          subtitle={copiesLabel(chosen.card.copies)}
+          title={chosenDisplay.primary}
+          subtitle={
+            chosenDisplay.oracleSubtitle
+              ? `${chosenDisplay.oracleSubtitle} · ${countText}`
+              : countText
+          }
           onClose={() => setIsInspecting(false)}
         >
           <CardInspector
@@ -495,7 +519,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             onArtState={onArtState}
           />
         </Dialog>
-      )}
+        );
+      })()}
     </section>
   );
 }

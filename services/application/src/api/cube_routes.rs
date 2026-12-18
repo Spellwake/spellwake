@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::cubes::{
-    CubeCardEntry, CubeRules, export_cubecobra_list,
+    CubeCardEntry, CubeRules,
     link_import::{CubeLinkError, CubeLinkSource, ResolveCubeLinkRequest, fetch_cube_link},
-    validate_cube_for_event, validate_export_entries,
+    validate_cube_for_event,
 };
 
 const MAX_CUBE_BODY_BYTES: usize = 512 * 1024;
@@ -481,149 +481,6 @@ pub(super) async fn import_cubecobra(State(state): State<ApiState>, request: Req
                 "playable": total_cards >= crate::cubes::MIN_PLAYABLE_CUBE_CARDS,
                 "validationError": validation_error,
             }))
-        })
-        .await
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ExportCubeCobraBody {
-    entries: Vec<CubeCardEntry>,
-}
-
-/// `POST /v1/cubes/export-cubecobra`: export Cube entries in clean CubeCobra plain-text format.
-pub(super) async fn export_cubecobra(State(state): State<ApiState>, request: Request) -> Response {
-    let (token, input): (String, ExportCubeCobraBody) =
-        match parse_cube_body(request, MAX_CUBE_BODY_BYTES).await {
-            Ok(v) => v,
-            Err(resp) => return resp,
-        };
-    state
-        .blocking(move |config| {
-            let actor = match config.actor().and_then(|c| c.resolve(&token)) {
-                Ok(a) => a,
-                Err(e) => return actor_error(e),
-            };
-            if actor.account().is_none() {
-                return fail(StatusCode::CONFLICT, "account", "unavailable");
-            }
-            if let Err(reason) = validate_export_entries(&input.entries) {
-                return fail(StatusCode::BAD_REQUEST, "entries", reason);
-            }
-            let text = export_cubecobra_list(&input.entries);
-            success(json!({ "text": text }))
-        })
-        .await
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ScopedCustomCardsQuery {
-    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
-    event_id: Option<Uuid>,
-}
-
-/// `GET /v1/cubes/revisions/{revision}/custom-cards`: scoped Open Play Cube custom-card read.
-/// Allowed for the Cube owner or an authenticated seated participant in an event using this revision.
-pub(super) async fn revision_custom_cards(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    query: Result<Query<ScopedCustomCardsQuery>, axum::extract::rejection::QueryRejection>,
-    request: Request,
-) -> Response {
-    let Query(query) = match query {
-        Ok(q) => q,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
-    };
-    let revision_id = match identifier(path) {
-        Ok(id) => id,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "revision", "invalid"),
-    };
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            let client = match config.actor() {
-                Ok(c) => c,
-                Err(e) => return actor_error(e),
-            };
-            let actor = match client.resolve(&token) {
-                Ok(a) => a,
-                Err(e) => return actor_error(e),
-            };
-            let Some(account_id) = actor.account() else {
-                return fail(StatusCode::CONFLICT, "account", "unavailable");
-            };
-
-            // Verify caller is either the cube owner (RLS returns the revision) or a seated
-            // participant / host of an event referencing this exact sealed cube_revision_id.
-            let owns_revision = match client.authenticated_table_get(
-                &token,
-                &format!("/rest/v1/cube_revision?id=eq.{revision_id}&select=id"),
-            ) {
-                Ok(v) => v.as_array().is_some_and(|a| !a.is_empty()),
-                Err(e) => return actor_error(e),
-            };
-
-            let in_event_with_revision = if owns_revision {
-                true
-            } else if let Some(ev_id) = query.event_id {
-                let event_rows = match client.authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/event?id=eq.{ev_id}&cube_revision_id=eq.{revision_id}&select=id,host_account_id"
-                    ),
-                ) {
-                    Ok(v) => v,
-                    Err(e) => return actor_error(e),
-                };
-                let event_row = event_rows.as_array().and_then(|a| a.first()).cloned();
-                if let Some(ev) = event_row {
-                    let is_host = ev
-                        .get("host_account_id")
-                        .and_then(Value::as_str)
-                        .and_then(|s| Uuid::parse_str(s).ok())
-                        .is_some_and(|host_id| host_id == account_id);
-                    if is_host {
-                        true
-                    } else {
-                        match client.authenticated_table_get(
-                            &token,
-                            &format!(
-                                "/rest/v1/event_participant?event_id=eq.{ev_id}&account_id=eq.{account_id}&select=id"
-                            ),
-                        ) {
-                            Ok(v) => v.as_array().is_some_and(|a| !a.is_empty()),
-                            Err(e) => return actor_error(e),
-                        }
-                    }
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            if !in_event_with_revision {
-                return fail(StatusCode::FORBIDDEN, "cube", "forbidden");
-            }
-
-            let backend = match BackendConfig::new(&config.base, &config.secret_key)
-                .and_then(|cfg| BackendClient::new(cfg, "spellwake-cubes", Duration::from_secs(30)))
-            {
-                Ok(b) => b,
-                Err(_) => return unavailable(),
-            };
-            let outcome: Result<ApiResponse<Value>, _> = backend.rpc(
-                "read_sealed_open_cube_custom_cards",
-                &json!({ "p_cube_revision_id": revision_id }),
-            );
-            match outcome {
-                Ok(api_resp) => relay_cube_rpc(Ok(api_resp), &["cube"], StatusCode::OK),
-                Err(_) => unavailable(),
-            }
         })
         .await
 }
