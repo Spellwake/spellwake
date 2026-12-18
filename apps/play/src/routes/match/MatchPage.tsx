@@ -1,4 +1,5 @@
 import { visiblePrint } from "../../match/match-prints";
+import { useReconstructedCardFaces } from "../../match/reconstructed-card";
 import {
   useCallback,
   useEffect,
@@ -174,6 +175,7 @@ function DecisionPanel({
   subjectFace,
   faceByName,
   faceOf,
+  artCropFaceOf,
   search,
   onMark,
   objects,
@@ -189,6 +191,8 @@ function DecisionPanel({
   subjectFace: string | undefined;
   faceByName: ReadyMatch["faceByName"];
   faceOf: (obj: PlayerObject) => string | undefined;
+  /** Un-reconstructed face resolver used for trigger card artwork crops so we never nest a card frame inside a trigger frame. */
+  artCropFaceOf?: (obj: PlayerObject) => string | undefined;
   search: ReadyMatch["searchChoices"];
   onMark: (handle: string | null) => void;
   objects: ReadonlyMap<string, PlayerObject>;
@@ -280,8 +284,9 @@ function DecisionPanel({
       paletteKey === "land"
         ? paletteKey
         : "gold";
+    const resolveCropFace = artCropFaceOf ?? faceOf;
     const rawArtUrl =
-      (matched ? faceOf(matched) : undefined) ??
+      (matched ? resolveCropFace(matched) : undefined) ??
       faceByName?.get(name) ??
       (name === decision.subjectLabel ? subjectFace : undefined) ??
       null;
@@ -882,26 +887,44 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     }
   }, [combat.confirmed, snapshot.turn?.step]);
 
-  const artFor = (obj: PlayerObject): string | undefined => {
-    if (obj.identity.kind !== "known") return undefined;
-    const customUrl = obj.identity.customCardRevisionId
-      ? ((obj.transformFace?.backFaceUp
-          ? source.customFaceByRevisionId?.get(
-              `${obj.identity.customCardRevisionId}:1`,
-            )
-          : undefined) ??
-        source.customFaceByRevisionId?.get(obj.identity.customCardRevisionId))
-      : undefined;
-    if (customUrl) return customUrl;
-    const print = visiblePrint(prints, obj);
-    if (obj.transformFace?.backFaceUp && print?.backUrl) {
-      return print.backUrl;
-    }
-    return (
-      print?.url ??
-      source.faceByName?.get(obj.identity.characteristics.name)
-    );
-  };
+  const battlefieldObjects = useMemo(
+    () =>
+      tableSnapshot.visibleObjects.filter(
+        (obj) => resolveObjectZoneType(tableSnapshot, obj) === "battlefield",
+      ),
+    [tableSnapshot],
+  );
+  const reconstructed = useReconstructedCardFaces(battlefieldObjects, prints);
+
+  const rawArtFor = useCallback(
+    (obj: PlayerObject): string | undefined => {
+      if (obj.identity.kind !== "known") return undefined;
+      const customUrl = obj.identity.customCardRevisionId
+        ? ((obj.transformFace?.backFaceUp
+            ? source.customFaceByRevisionId?.get(
+                `${obj.identity.customCardRevisionId}:1`,
+              )
+            : undefined) ??
+          source.customFaceByRevisionId?.get(obj.identity.customCardRevisionId))
+        : undefined;
+      if (customUrl) return customUrl;
+      const print = visiblePrint(prints, obj);
+      if (obj.transformFace?.backFaceUp && print?.backUrl) {
+        return print.backUrl;
+      }
+      return (
+        print?.url ??
+        source.faceByName?.get(obj.identity.characteristics.name)
+      );
+    },
+    [prints, source.customFaceByRevisionId, source.faceByName],
+  );
+
+  const artFor = useCallback(
+    (obj: PlayerObject): string | undefined =>
+      reconstructed.faceUrls.get(obj.handle) ?? rawArtFor(obj),
+    [reconstructed.faceUrls, rawArtFor],
+  );
 
   const damage = useDamage(activeDecision ?? null, source, (handle) => {
     const object = objectByHandle.get(handle);
@@ -1609,7 +1632,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
             ? `Game ${source.series.gameNumber}`
             : ""
         }
-        faceOf={artFor}
+        faceOf={rawArtFor}
+        reconstructed={reconstructed}
         view={gameView}
         camera={camera}
         cameraDisabled={modalBlockingShortcuts}
@@ -1862,6 +1886,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                   key={activeDecision.decision}
                   decision={activeDecision}
                   faceOf={artFor}
+                  artCropFaceOf={rawArtFor}
                   search={source.searchChoices}
                   onMark={(handle) => setDecisionMark(handle ? { id: activeDecision.decision, handle } : null)}
                   objects={objectByHandle}

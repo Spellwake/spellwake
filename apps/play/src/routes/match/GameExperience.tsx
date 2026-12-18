@@ -20,7 +20,10 @@ import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { TableView } from "../../match/table-model";
 import { resolveObjectZoneType } from "../../match/action-wiring";
-import { useReconstructedCardFaces } from "../../match/reconstructed-card";
+import {
+  useReconstructedCardFaces,
+  type ReconstructedBattlefieldState,
+} from "../../match/reconstructed-card";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
@@ -207,6 +210,8 @@ type Props = Pick<
   clearBottom?: number;
   inspected: PlayerObject | null;
   pileView: ReturnType<typeof browsePile> | null;
+  /** Optional pre-computed battlefield reconstruction state shared from MatchPage so secondary sheets/prompts use the same rendered faces without duplicate work. */
+  reconstructed?: ReconstructedBattlefieldState;
   play?: PlayBindings;
 };
 
@@ -230,6 +235,7 @@ export function GameExperience({
   clearBottom = 0,
   inspected,
   pileView,
+  reconstructed: providedReconstructed,
   play,
   leading,
   side,
@@ -258,12 +264,15 @@ export function GameExperience({
   const tableSnapshot = play?.tableSnapshot ?? snapshot;
   const battlefieldObjects = useMemo(
     () =>
-      tableSnapshot.visibleObjects.filter(
-        (obj) => resolveObjectZoneType(tableSnapshot, obj) === "battlefield",
-      ),
-    [tableSnapshot],
+      providedReconstructed
+        ? []
+        : tableSnapshot.visibleObjects.filter(
+            (obj) => resolveObjectZoneType(tableSnapshot, obj) === "battlefield",
+          ),
+    [providedReconstructed, tableSnapshot],
   );
-  const reconstructed = useReconstructedCardFaces(battlefieldObjects, prints);
+  const ownedReconstructed = useReconstructedCardFaces(battlefieldObjects, prints);
+  const reconstructed = providedReconstructed ?? ownedReconstructed;
   const effectiveFaceOf = useCallback(
     (obj: PlayerObject): string | undefined =>
       reconstructed.faceUrls.get(obj.handle) ?? faceOf(obj),
@@ -362,7 +371,9 @@ export function GameExperience({
         <MatchStack
           snapshot={snapshot}
           seatNames={seatNames}
-          faceOf={effectiveFaceOf}
+          // Pass the un-reconstructed `faceOf` so stack ability trigger cards crop
+          // the original Scryfall artwork instead of nesting a reconstructed card frame.
+          faceOf={faceOf}
           selectedId={reading.selectedId}
           onSelect={reading.select}
           onInspectStack={() => {

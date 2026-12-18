@@ -401,8 +401,34 @@ export const playerObjectIdentitySchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("concealed") }),
 ]);
-// Live projections include the engine's Aura and Plan subtypes even when
-// they aren't available in the custom-card editor.
+// Live projections include all engine artifact and enchantment subtypes.
+const playerArtifactTypes = [
+  "Attraction",
+  "Blood",
+  "Bobblehead",
+  "Book",
+  "Clue",
+  "Communicator",
+  "Contraption",
+  "Equipment",
+  "Food",
+  "Fortification",
+  "Gold",
+  "Heartwood",
+  "Incubator",
+  "Infinity",
+  "Junk",
+  "Lander",
+  "Map",
+  "Mutagen",
+  "Powerstone",
+  "Shard",
+  "Spacecraft",
+  "Stone",
+  "Treasure",
+  "Vehicle",
+  "Vibranium",
+] as const;
 const playerEnchantmentTypes = [...ENCHANTMENT_SUBTYPES, "Aura", "Plan"] as const;
 export const playerPublicPropertiesSchema = z.strictObject({
   cardTypes: z
@@ -417,6 +443,7 @@ export const playerPublicPropertiesSchema = z.strictObject({
     .array(playerLandTypeSchema)
     .max(17)
     .refine((xs) => uniquePlayerValues(xs, (x) => x)),
+  artifactTypes: z.array(z.enum(playerArtifactTypes)).max(playerArtifactTypes.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
   spellTypes: z.array(z.enum(SPELL_SUBTYPES)).max(SPELL_SUBTYPES.length).refine(xs=>new Set(xs).size===xs.length).optional(),
   enchantmentTypes: z.array(z.enum(playerEnchantmentTypes)).max(playerEnchantmentTypes.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
   planeswalkerTypes: z.array(z.enum(PLANESWALKER_SUBTYPES))
@@ -438,9 +465,16 @@ export const playerPublicPropertiesSchema = z.strictObject({
     .array(playerKeywordSchema)
     .max(playerKeywordSchema.options.length)
     .refine((xs) => uniquePlayerValues(xs, (x) => x)),
+  removedKeywords: z
+    .array(playerKeywordSchema)
+    .max(playerKeywordSchema.options.length)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x))
+    .optional(),
   power: rulesIntegerSchema.nullable(),
   toughness: rulesIntegerSchema.nullable(),
-}).refine((value) => (!value.spellTypes?.length || value.cardTypes.includes("instant") || value.cardTypes.includes("sorcery")) && (!value.planeswalkerTypes?.length || value.cardTypes.includes("planeswalker")) && (!value.enchantmentTypes?.length || value.cardTypes.includes("enchantment")));
+  basePower: rulesIntegerSchema.optional(),
+  baseToughness: rulesIntegerSchema.optional(),
+}).refine((value) => (!value.artifactTypes?.length || value.cardTypes.includes("artifact")) && (!value.spellTypes?.length || value.cardTypes.includes("instant") || value.cardTypes.includes("sorcery")) && (!value.planeswalkerTypes?.length || value.cardTypes.includes("planeswalker")) && (!value.enchantmentTypes?.length || value.cardTypes.includes("enchantment")) && ((value.basePower === undefined) === (value.baseToughness === undefined)) && (value.basePower === undefined || (value.power !== null && value.toughness !== null)));
 export const playerVisibleSubjectSchema = z.union([
   playerObjectTargetSchema,
   playerSeatTargetSchema,

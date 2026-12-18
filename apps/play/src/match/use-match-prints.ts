@@ -87,6 +87,14 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
             const nameKey = card?.name?.trim().toLowerCase();
             if (nameKey) {
               entries.push(["name:" + nameKey, print]);
+              // Also index individual face names for DFC/MDFC/Split/Adventure cards so Clones
+              // copying a single face resolve the copied printing cleanly.
+              if (nameKey.includes("//")) {
+                for (const faceName of nameKey.split(/\s*\/\/\s*/)) {
+                  const trimmed = faceName.trim();
+                  if (trimmed) entries.push(["name:" + trimmed, print]);
+                }
+              }
             }
           }
           return entries;

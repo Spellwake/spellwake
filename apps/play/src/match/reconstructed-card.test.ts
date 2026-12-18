@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { PlayerObject } from "@spellwake/application-contracts";
-import { matchPrint } from "./match-prints";
+import {
+  playerPublicPropertiesSchema,
+  type PlayerObject,
+} from "@spellwake/application-contracts";
+import { customMatchPrint, matchPrint } from "./match-prints";
 import { describeReconstructedCard, parsePrintedTypeLine } from "./reconstructed-card";
 
 const SEAT = "00000000-0000-4000-8000-000000000001";
@@ -566,11 +569,14 @@ describe("describeReconstructedCard", () => {
         cardTypes: ["artifact", "creature"],
         supertypes: [],
         landTypes: [],
+        artifactTypes: ["Vehicle"],
         creatureTypes: [],
         colors: [],
         keywords: ["flying"],
         power: "5",
         toughness: "5",
+        basePower: "3",
+        baseToughness: "3",
       },
     );
     const copterDesc = describeReconstructedCard(copter, print);
@@ -649,5 +655,400 @@ describe("describeReconstructedCard", () => {
     expect(tokenDesc!.input.face.artUrl).toContain("/art_crop/front/");
     expect(tokenDesc!.bakedPower).toBe("3");
     expect(tokenDesc!.bakedToughness).toBe("3");
+  });
+
+  test("handles live artifactTypes (Swift Reconfiguration / Bludgeon Brawl), Layer 7b basePower/baseToughness, and selective removedKeywords", () => {
+    const print = makePrint({ setCode: "neo", rarity: "rare", collectorNumber: "50" });
+
+    // 1. Swift Reconfiguration turns a creature into an Artifact — Vehicle
+    const reconfigured = makeObject(
+      {
+        name: "Devoted Druid",
+        typeLine: "Creature — Elf Druid",
+        rulesText: "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap it.",
+        manaCost: "{1}{G}",
+        printedPower: "0",
+        printedToughness: "2",
+      },
+      {
+        cardTypes: ["artifact"],
+        supertypes: [],
+        landTypes: [],
+        artifactTypes: ["Vehicle"],
+        creatureTypes: [],
+        colors: ["green"],
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+    );
+    const recDesc = describeReconstructedCard(reconfigured, print);
+    expect(recDesc).not.toBeNull();
+    expect(recDesc!.input.face.typeLine).toBe("Artifact — Vehicle");
+    expect(recDesc!.bakedPower).toBeNull();
+
+    // 2. Bludgeon Brawl turns Sol Ring into an Artifact — Equipment
+    const bludgeonSol = makeObject(
+      {
+        name: "Sol Ring",
+        typeLine: "Artifact",
+        rulesText: "{T}: Add {C}{C}.",
+        manaCost: "{1}",
+      },
+      {
+        cardTypes: ["artifact"],
+        supertypes: [],
+        landTypes: [],
+        artifactTypes: ["Equipment"],
+        creatureTypes: [],
+        colors: [],
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+    );
+    const bludDesc = describeReconstructedCard(bludgeonSol, print);
+    expect(bludDesc).not.toBeNull();
+    expect(bludDesc!.input.face.typeLine).toBe("Artifact — Equipment");
+
+    // 3. Oko'd Sol Ring (base 3/3 Elk) pumped with +1/+1 counters to 6/6 bakes base 3/3
+    //    and keeps an identical signature across pump changes so no re-rasterization occurs!
+    const elkUnpumped = makeObject(
+      { name: "Sol Ring", typeLine: "Artifact", rulesText: "{T}: Add {C}{C}.", manaCost: "{1}" },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        abilitiesRemoved: true,
+        keywords: [],
+        power: "3",
+        toughness: "3",
+        basePower: "3",
+        baseToughness: "3",
+      },
+    );
+    const elkPumped = makeObject(
+      { name: "Sol Ring", typeLine: "Artifact", rulesText: "{T}: Add {C}{C}.", manaCost: "{1}" },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        abilitiesRemoved: true,
+        keywords: [],
+        power: "6",
+        toughness: "6",
+        basePower: "3",
+        baseToughness: "3",
+      },
+    );
+    const elkA = describeReconstructedCard(elkUnpumped, print)!;
+    const elkB = describeReconstructedCard(elkPumped, print)!;
+    expect(elkB.bakedPower).toBe("3");
+    expect(elkB.bakedToughness).toBe("3");
+    expect(elkB.signature).toBe(elkA.signature);
+
+    // 4. Archetype of Imagination removes Flying from Serra Angel ("Flying, vigilance" -> "Vigilance")
+    const groundedAngel = makeObject(
+      {
+        name: "Serra Angel",
+        typeLine: "Creature — Angel",
+        rulesText: "Flying, vigilance",
+        manaCost: "{3}{W}{W}",
+        printedPower: "4",
+        printedToughness: "4",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Angel"],
+        colors: ["white"],
+        keywords: ["vigilance"],
+        removedKeywords: ["flying"],
+        power: "4",
+        toughness: "4",
+        basePower: "4",
+        baseToughness: "4",
+      },
+    );
+    const angelDesc = describeReconstructedCard(groundedAngel, print);
+    expect(angelDesc).not.toBeNull();
+    expect(angelDesc!.input.face.oracleText).toBe("Vigilance");
+
+    // 5. Shadowspear removes Hexproof from Carnage Tyrant ("This spell can't be countered.\nTrample, hexproof")
+    const spearsTyrant = makeObject(
+      {
+        name: "Carnage Tyrant",
+        typeLine: "Creature — Dinosaur",
+        rulesText: "This spell can't be countered.\nTrample, hexproof",
+        manaCost: "{4}{G}{G}",
+        printedPower: "7",
+        printedToughness: "6",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Dinosaur"],
+        colors: ["green"],
+        keywords: ["trample"],
+        removedKeywords: ["hexproof"],
+        power: "7",
+        toughness: "6",
+        basePower: "7",
+        baseToughness: "6",
+      },
+    );
+    const tyrantDesc = describeReconstructedCard(spearsTyrant, print);
+    expect(tyrantDesc).not.toBeNull();
+    expect(tyrantDesc!.input.face.oracleText).toBe("This spell can't be countered.\nTrample");
+
+    // 6. Contract validation invariants for artifactTypes, removedKeywords, and basePower/baseToughness
+    expect(
+      playerPublicPropertiesSchema.safeParse({
+        cardTypes: ["artifact"],
+        supertypes: [],
+        landTypes: [],
+        artifactTypes: ["Vehicle"],
+        creatureTypes: [],
+        colors: [],
+        keywords: [],
+        power: null,
+        toughness: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      playerPublicPropertiesSchema.safeParse({
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        artifactTypes: ["Vehicle"],
+        creatureTypes: ["Human"],
+        colors: [],
+        keywords: [],
+        power: "2",
+        toughness: "2",
+      }).success,
+    ).toBe(false);
+    expect(
+      playerPublicPropertiesSchema.safeParse({
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        keywords: [],
+        removedKeywords: ["flying"],
+        power: "5",
+        toughness: "5",
+        basePower: "3",
+        baseToughness: "3",
+      }).success,
+    ).toBe(true);
+    expect(
+      playerPublicPropertiesSchema.safeParse({
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        keywords: [],
+        power: "5",
+        toughness: "5",
+        basePower: "3",
+      }).success,
+    ).toBe(false);
+  });
+
+  test("handles Cyberdrive Awakener tokens, Bands with other, archived snapshots without artifactTypes, Battles, and transformed custom DFCs", () => {
+    const print = makePrint({ setCode: "neo", rarity: "rare", collectorNumber: "50" });
+
+    // 1. Cyberdrive Awakener animates a Treasure token into a 4/4 Artifact Creature with Flying
+    //    (must preserve BOTH Flying and the Treasure's mana ability even though printed rulesText is empty!)
+    const animatedTreasure = makeObject(
+      {
+        name: "Treasure Token",
+        typeLine: "Token Artifact — Treasure",
+        rulesText: "",
+        manaCost: null,
+      },
+      {
+        cardTypes: ["artifact", "creature"],
+        supertypes: [],
+        landTypes: [],
+        artifactTypes: ["Treasure"],
+        creatureTypes: [],
+        colors: [],
+        keywords: ["flying"],
+        power: "4",
+        toughness: "4",
+        basePower: "4",
+        baseToughness: "4",
+      },
+      {
+        identity: {
+          kind: "known",
+          definitionId: null,
+          printingId: null,
+          currentNames: ["Treasure Token"],
+          characteristics: {
+            name: "Treasure Token",
+            typeLine: "Token Artifact — Treasure",
+            rulesText: "",
+            manaCost: null,
+            printedPower: null,
+            printedToughness: null,
+            printedLoyalty: null,
+          },
+        },
+        abilities: [
+          {
+            handle: "ab-treasure",
+            kind: "mana",
+            label: "{T}, Sacrifice this artifact: Add one mana of any color.",
+            oracleText: "{T}, Sacrifice this artifact: Add one mana of any color.",
+          },
+        ],
+      },
+    );
+    const treasureDesc = describeReconstructedCard(animatedTreasure, print);
+    expect(treasureDesc).not.toBeNull();
+    expect(treasureDesc!.input.face.typeLine).toBe("Token Artifact Creature — Treasure");
+    expect(treasureDesc!.input.face.oracleText).toContain("Sacrifice this artifact");
+    expect(treasureDesc!.input.face.oracleText).toContain("Flying");
+
+    // 2. Unchanged "Bands with other legendary creatures" does not false-positive
+    const cathedral = makeObject(
+      {
+        name: "Cathedral of Serra",
+        typeLine: "Land",
+        rulesText: "White legendary creatures you control have bands with other legendary creatures.",
+        manaCost: null,
+      },
+      {
+        cardTypes: ["land"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: [],
+        colors: [],
+        keywords: ["bands-with-other-legendary-creatures"],
+        power: null,
+        toughness: null,
+      },
+    );
+    expect(describeReconstructedCard(cathedral, print)).toBeNull();
+
+    // 3. Pre-update archived replay snapshot (artifactTypes omitted) does not false-positive on Equipment
+    const archivedEquip = makeObject(
+      {
+        name: "Skullclamp",
+        typeLine: "Artifact — Equipment",
+        rulesText: "Equipped creature gets +1/-1.",
+        manaCost: "{1}",
+      },
+      {
+        cardTypes: ["artifact"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: [],
+        colors: [],
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+    );
+    expect(describeReconstructedCard(archivedEquip, print)).toBeNull();
+
+    // 4. Battle staying a Battle under Mycosynth Lattice is skipped (no sideways portrait bug),
+    //    while a Battle turned into an Elk by Oko DOES reconstruct upright!
+    const battleArtifact = makeObject(
+      {
+        name: "Invasion of Zendikar",
+        typeLine: "Battle — Siege",
+        rulesText: "When this Battle enters, search your library for up to two basic land cards.",
+        manaCost: "{3}{G}",
+      },
+      {
+        cardTypes: ["artifact", "battle"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: [],
+        colors: ["green"],
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+    );
+    expect(describeReconstructedCard(battleArtifact, print)).toBeNull();
+
+    const battleElk = makeObject(
+      {
+        name: "Invasion of Zendikar",
+        typeLine: "Battle — Siege",
+        rulesText: "When this Battle enters, search your library for up to two basic land cards.",
+        manaCost: "{3}{G}",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        abilitiesRemoved: true,
+        keywords: [],
+        power: "3",
+        toughness: "3",
+        basePower: "3",
+        baseToughness: "3",
+      },
+    );
+    const battleElkDesc = describeReconstructedCard(battleElk, print);
+    expect(battleElkDesc).not.toBeNull();
+    expect(battleElkDesc!.input.layout).toBe("normal");
+    expect(battleElkDesc!.input.face.typeLine).toBe("Creature — Elk");
+
+    // 5. Transformed custom DFC (artCropUrl: null, backUrl: blob:back) never nests full card inside art box
+    const customDfcPrint = customMatchPrint("nonfoil", "blob:custom-front", "blob:custom-back", {
+      layout: "transform",
+      typeLine: "Creature — Human // Creature — Werewolf",
+    });
+    const customBackElk = makeObject(
+      {
+        name: "Custom Wolf",
+        typeLine: "Creature — Werewolf",
+        rulesText: "Trample",
+        manaCost: null,
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        abilitiesRemoved: true,
+        keywords: [],
+        power: "3",
+        toughness: "3",
+      },
+      {
+        transformFace: {
+          backFaceUp: true,
+          opposite: {
+            name: "Custom Human",
+            typeLine: "Creature — Human",
+            rulesText: "",
+            manaCost: "{2}{G}",
+            printedPower: "2",
+            printedToughness: "2",
+            printedLoyalty: null,
+          },
+        },
+      },
+    );
+    expect(describeReconstructedCard(customBackElk, customDfcPrint)).toBeNull();
   });
 });

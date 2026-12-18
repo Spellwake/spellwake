@@ -2078,6 +2078,212 @@ impl Projection<'_, '_> {
                 count: quantity(&amount)?,
             });
         }
+        let abilities_removed =
+            current.abilities.cast_abilities_removed || current.abilities.layer6_all_removed;
+        let projected_keywords: Vec<PlayerKeyword> = {
+            let mut seen = std::collections::BTreeSet::new();
+            current
+                .keywords
+                .iter()
+                .copied()
+                .filter_map(keyword)
+                .chain(
+                    current
+                        .printed_text
+                        .activation_tables
+                        .restrictions
+                        .iter()
+                        .any(|(id, r)| {
+                            *r == spellwake_engine::activated::ActivationRestriction::PowerUp
+                                && current.abilities.activated.contains(id)
+                        })
+                        .then_some(PlayerKeyword::PowerUp),
+                )
+                .chain(
+                    current
+                        .toxic_value
+                        .is_some()
+                        .then_some(PlayerKeyword::Toxic),
+                )
+                .chain(
+                    current
+                        .printed_text
+                        .triggered
+                        .iter()
+                        .filter(|a| current.abilities.triggered.contains(&a.id))
+                        .filter_map(|a| {
+                            match &a.condition.event {
+                            spellwake_engine::program::TriggerEvent::Attacks {
+                                subject,
+                                mode:
+                                    spellwake_engine::program::AttackTriggerMode::Individual {
+                                        capture_defender: true,
+                                    },
+                            } if *subject
+                                == spellwake_engine::program::ObjectFilter::self_object() =>
+                            {
+                                if a.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        spellwake_engine::program::Instruction::MutateObject(spec)
+                                            if matches!(
+                                                spec.op,
+                                                spellwake_engine::toolbox::ObjectMutation::Myriad
+                                            )
+                                    )
+                                }) {
+                                    Some(PlayerKeyword::Myriad)
+                                } else if a.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        spellwake_engine::program::Instruction::ZoneOp(spec)
+                                            if spec.as_group_sacrifice().is_some()
+                                    )
+                                }) {
+                                    Some(PlayerKeyword::Annihilator)
+                                } else {
+                                    None
+                                }
+                            }
+                            spellwake_engine::program::TriggerEvent::Keyword(
+                                spellwake_engine::program::TriggerKeywordEvent::Counter(k),
+                            ) => match k {
+                                spellwake_engine::program::CounterKeyword::Fading(_) => {
+                                    Some(PlayerKeyword::Fading)
+                                }
+                                spellwake_engine::program::CounterKeyword::Vanishing(_) => {
+                                    Some(PlayerKeyword::Vanishing)
+                                }
+                                spellwake_engine::program::CounterKeyword::Persist => {
+                                    Some(PlayerKeyword::Persist)
+                                }
+                                spellwake_engine::program::CounterKeyword::Undying => {
+                                    Some(PlayerKeyword::Undying)
+                                }
+                                _ => None,
+                            },
+                            spellwake_engine::program::TriggerEvent::Keyword(
+                                spellwake_engine::program::TriggerKeywordEvent::Upkeep(
+                                    spellwake_engine::program::UpkeepKeyword::Echo,
+                                ),
+                            ) => Some(PlayerKeyword::Echo),
+                            spellwake_engine::program::TriggerEvent::Keyword(
+                                spellwake_engine::program::TriggerKeywordEvent::Upkeep(
+                                    spellwake_engine::program::UpkeepKeyword::CumulativeUpkeep,
+                                ),
+                            ) => Some(PlayerKeyword::CumulativeUpkeep),
+                            _ => match a.body.instructions.as_slice() {
+                                [
+                                    _,
+                                    spellwake_engine::program::Instruction::MutatePlayer(spec),
+                                ] if matches!(
+                                    spec.op,
+                                    spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+                                        spellwake_engine::toolbox::PlayerKeywordAction::ExtortDrain
+                                    )
+                                ) =>
+                                {
+                                    Some(PlayerKeyword::Extort)
+                                }
+                                [
+                                    _,
+                                    spellwake_engine::program::Instruction::MutateObject(spec),
+                                ] => match &spec.op {
+                                    spellwake_engine::toolbox::ObjectMutation::ResolveTransfer(
+                                        key,
+                                    ) => {
+                                        use spellwake_engine::program::TransferKeyword;
+                                        Some(match key {
+                                            TransferKeyword::Graft(_) => PlayerKeyword::Graft,
+                                            TransferKeyword::Modular(_) => PlayerKeyword::Modular,
+                                            TransferKeyword::Soulshift(_) => {
+                                                PlayerKeyword::Soulshift
+                                            }
+                                        })
+                                    }
+                                    _ => None,
+                                },
+                                [spellwake_engine::program::Instruction::MutateObject(spec)] => {
+                                    match &spec.op {
+                                        spellwake_engine::toolbox::ObjectMutation::ResolveGrowth(
+                                            key,
+                                        ) => {
+                                            use spellwake_engine::program::GrowthKeyword;
+                                            Some(match key {
+                                                GrowthKeyword::Mentor => PlayerKeyword::Mentor,
+                                                GrowthKeyword::Increment => {
+                                                    PlayerKeyword::Increment
+                                                }
+                                                GrowthKeyword::Evolve => PlayerKeyword::Evolve,
+                                                GrowthKeyword::Backup { .. } => {
+                                                    PlayerKeyword::Backup
+                                                }
+                                            })
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            },
+                        }
+                        }),
+                )
+                .chain((current.exalted_instances() > 0).then_some(PlayerKeyword::Exalted))
+                .chain(
+                    current
+                        .printed_text
+                        .triggered
+                        .iter()
+                        .filter(|a| current.abilities.triggered.contains(&a.id))
+                        .filter_map(|a| {
+                            use spellwake_engine::program::TokenKeyword;
+                            TokenKeyword::from_ability(a, source.execution().creature_vocabulary())
+                                .map(|k| match k {
+                                    TokenKeyword::Afterlife => PlayerKeyword::Afterlife,
+                                    TokenKeyword::Fabricate => PlayerKeyword::Fabricate,
+                                })
+                        }),
+                )
+                .chain(current.combat_trigger_keywords().map(|ability| {
+                    use spellwake_engine::program::CombatTriggerKeyword;
+                    match ability {
+                        CombatTriggerKeyword::Decayed => PlayerKeyword::Decayed,
+                        CombatTriggerKeyword::Mobilize(_) => PlayerKeyword::Mobilize,
+                        CombatTriggerKeyword::Ingest => PlayerKeyword::Ingest,
+                        CombatTriggerKeyword::Poisonous(_) => PlayerKeyword::Poisonous,
+                        CombatTriggerKeyword::Afflict(_) => PlayerKeyword::Afflict,
+                        CombatTriggerKeyword::Dethrone => PlayerKeyword::Dethrone,
+                        CombatTriggerKeyword::Melee => PlayerKeyword::Melee,
+                        CombatTriggerKeyword::DoubleTeam => PlayerKeyword::DoubleTeam,
+                        CombatTriggerKeyword::Renown(_) => PlayerKeyword::Renown,
+                        CombatTriggerKeyword::Training => PlayerKeyword::Training,
+                        CombatTriggerKeyword::Prowess => PlayerKeyword::Prowess,
+                        CombatTriggerKeyword::BattleCry => PlayerKeyword::BattleCry,
+                        CombatTriggerKeyword::Bushido(_) => PlayerKeyword::Bushido,
+                        CombatTriggerKeyword::Flanking => PlayerKeyword::Flanking,
+                        CombatTriggerKeyword::Frenzy(_) => PlayerKeyword::Frenzy,
+                        CombatTriggerKeyword::Rampage(_) | CombatTriggerKeyword::ArtRampage(_) => {
+                            PlayerKeyword::Rampage
+                        }
+                    }
+                }))
+                .filter(|kw| seen.insert(*kw))
+                .collect()
+        };
+        let removed_keywords: Vec<PlayerKeyword> = if abilities_removed {
+            Vec::new()
+        } else {
+            let mut seen = std::collections::BTreeSet::new();
+            current
+                .printed_text
+                .printed_keywords
+                .iter()
+                .copied()
+                .filter(|kw| !current.keywords.contains(kw))
+                .filter_map(keyword)
+                .filter(|kw| !projected_keywords.contains(kw) && seen.insert(*kw))
+                .collect()
+        };
         let properties = PlayerPublicProperties {
             chosen_creature_type: source
                 .execution()
@@ -2095,8 +2301,7 @@ impl Projection<'_, '_> {
                 })
                 .transpose()?,
             renowned: source.execution().renowned_objects().contains(&id),
-            abilities_removed: current.abilities.cast_abilities_removed
-                || current.abilities.layer6_all_removed,
+            abilities_removed,
             card_types: current
                 .current_types
                 .iter()
@@ -2130,6 +2335,18 @@ impl Projection<'_, '_> {
                 .copied()
                 .filter_map(land_type)
                 .collect(),
+            artifact_types: if current
+                .current_types
+                .contains(&spellwake_engine::program::CardType::Artifact)
+            {
+                current
+                    .current_artifact_subtypes
+                    .iter()
+                    .map(|kind| kind.wire_label().to_owned())
+                    .collect()
+            } else {
+                Vec::new()
+            },
             planeswalker_types: current
                 .current_planeswalker_subtypes
                 .iter()
@@ -2159,200 +2376,8 @@ impl Projection<'_, '_> {
                 })
                 .collect(),
             colors: current.current_colors.iter().copied().map(color).collect(),
-            keywords: {
-                let mut seen = std::collections::BTreeSet::new();
-                current
-                    .keywords
-                    .iter()
-                    .copied()
-                    .filter_map(keyword)
-                    .chain(
-                        current
-                            .printed_text
-                            .activation_tables.restrictions
-                            .iter()
-                            .any(|(id, r)| {
-                                *r == spellwake_engine::activated::ActivationRestriction::PowerUp
-                                    && current.abilities.activated.contains(id)
-                            })
-                            .then_some(PlayerKeyword::PowerUp),
-                    )
-                    .chain(
-                        current
-                            .toxic_value
-                            .is_some()
-                            .then_some(PlayerKeyword::Toxic),
-                    )
-                    .chain(
-                        current
-                            .printed_text
-                            .triggered
-                            .iter()
-                            .filter(|a| current.abilities.triggered.contains(&a.id))
-                            .filter_map(|a| {
-                                match &a.condition.event {
-                                spellwake_engine::program::TriggerEvent::Attacks {
-                                    subject,
-                                    mode:
-                                        spellwake_engine::program::AttackTriggerMode::Individual {
-                                            capture_defender: true,
-                                        },
-                                } if *subject
-                                    == spellwake_engine::program::ObjectFilter::self_object() =>
-                                {
-                                    if a.body.instructions.iter().any(|op| {
-                                        matches!(
-                                            op,
-                                            spellwake_engine::program::Instruction::MutateObject(
-                                                spec
-                                            ) if matches!(
-                                                spec.op,
-                                                spellwake_engine::toolbox::ObjectMutation::Myriad
-                                            )
-                                        )
-                                    }) {
-                                        Some(PlayerKeyword::Myriad)
-                                    } else if a.body.instructions.iter().any(|op| {
-                                        matches!(
-                                            op,
-                                            spellwake_engine::program::Instruction::ZoneOp(spec)
-                                                if spec.as_group_sacrifice().is_some()
-                                        )
-                                    }) {
-                                        Some(PlayerKeyword::Annihilator)
-                                    } else {
-                                        None
-                                    }
-                                }
-                                spellwake_engine::program::TriggerEvent::Keyword(
-                                    spellwake_engine::program::TriggerKeywordEvent::Counter(k),
-                                ) => match k {
-                                    spellwake_engine::program::CounterKeyword::Fading(_) => {
-                                        Some(PlayerKeyword::Fading)
-                                    }
-                                    spellwake_engine::program::CounterKeyword::Vanishing(_) => {
-                                        Some(PlayerKeyword::Vanishing)
-                                    }
-                                    spellwake_engine::program::CounterKeyword::Persist => {
-                                        Some(PlayerKeyword::Persist)
-                                    }
-                                    spellwake_engine::program::CounterKeyword::Undying => {
-                                        Some(PlayerKeyword::Undying)
-                                    }
-                                    _ => None,
-                                },
-                                spellwake_engine::program::TriggerEvent::Keyword(
-                                    spellwake_engine::program::TriggerKeywordEvent::Upkeep(
-                                        spellwake_engine::program::UpkeepKeyword::Echo,
-                                    ),
-                                ) => Some(PlayerKeyword::Echo),
-                                spellwake_engine::program::TriggerEvent::Keyword(
-                                    spellwake_engine::program::TriggerKeywordEvent::Upkeep(
-                                        spellwake_engine::program::UpkeepKeyword::CumulativeUpkeep,
-                                    ),
-                                ) => Some(PlayerKeyword::CumulativeUpkeep),
-                                _ => match a.body.instructions.as_slice() {
-                                    [
-                                        _,
-                                        spellwake_engine::program::Instruction::MutatePlayer(spec),
-                                    ] if matches!(
-                                        spec.op,
-                                        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
-                                            spellwake_engine::toolbox::PlayerKeywordAction::ExtortDrain
-                                        )
-                                    ) =>
-                                    {
-                                        Some(PlayerKeyword::Extort)
-                                    }
-                                    [
-                                        _,
-                                        spellwake_engine::program::Instruction::MutateObject(spec),
-                                    ] => match &spec.op {
-                                        spellwake_engine::toolbox::ObjectMutation::ResolveTransfer(
-                                            key,
-                                        ) => {
-                                            use spellwake_engine::program::TransferKeyword;
-                                            Some(match key {
-                                                TransferKeyword::Graft(_) => PlayerKeyword::Graft,
-                                                TransferKeyword::Modular(_) => {
-                                                    PlayerKeyword::Modular
-                                                }
-                                                TransferKeyword::Soulshift(_) => {
-                                                    PlayerKeyword::Soulshift
-                                                }
-                                            })
-                                        }
-                                        _ => None,
-                                    },
-                                    [
-                                        spellwake_engine::program::Instruction::MutateObject(spec),
-                                    ] => match &spec.op {
-                                        spellwake_engine::toolbox::ObjectMutation::ResolveGrowth(
-                                            key,
-                                        ) => {
-                                            use spellwake_engine::program::GrowthKeyword;
-                                            Some(match key {
-                                                GrowthKeyword::Mentor => PlayerKeyword::Mentor,
-                                                GrowthKeyword::Increment => {
-                                                    PlayerKeyword::Increment
-                                                }
-                                                GrowthKeyword::Evolve => PlayerKeyword::Evolve,
-                                                GrowthKeyword::Backup { .. } => {
-                                                    PlayerKeyword::Backup
-                                                }
-                                            })
-                                        }
-                                        _ => None,
-                                    },
-                                    _ => None,
-                                },
-                            }
-                            }),
-                    )
-                    .chain((current.exalted_instances() > 0).then_some(PlayerKeyword::Exalted))
-                    .chain(
-                        current
-                            .printed_text
-                            .triggered
-                            .iter()
-                            .filter(|a| current.abilities.triggered.contains(&a.id))
-                            .filter_map(|a| {
-                                use spellwake_engine::program::TokenKeyword;
-                                TokenKeyword::from_ability(
-                                    a,
-                                    source.execution().creature_vocabulary(),
-                                )
-                                .map(|k| match k {
-                                    TokenKeyword::Afterlife => PlayerKeyword::Afterlife,
-                                    TokenKeyword::Fabricate => PlayerKeyword::Fabricate,
-                                })
-                            }),
-                    )
-                    .chain(current.combat_trigger_keywords().map(|ability| {
-                        use spellwake_engine::program::CombatTriggerKeyword;
-                        match ability {
-                            CombatTriggerKeyword::Decayed => PlayerKeyword::Decayed,
-                            CombatTriggerKeyword::Mobilize(_) => PlayerKeyword::Mobilize,
-                            CombatTriggerKeyword::Ingest => PlayerKeyword::Ingest,
-                            CombatTriggerKeyword::Poisonous(_) => PlayerKeyword::Poisonous,
-                            CombatTriggerKeyword::Afflict(_) => PlayerKeyword::Afflict,
-                            CombatTriggerKeyword::Dethrone => PlayerKeyword::Dethrone,
-                            CombatTriggerKeyword::Melee => PlayerKeyword::Melee,
-                            CombatTriggerKeyword::DoubleTeam => PlayerKeyword::DoubleTeam,
-                            CombatTriggerKeyword::Renown(_) => PlayerKeyword::Renown,
-                            CombatTriggerKeyword::Training => PlayerKeyword::Training,
-                            CombatTriggerKeyword::Prowess => PlayerKeyword::Prowess,
-                            CombatTriggerKeyword::BattleCry => PlayerKeyword::BattleCry,
-                            CombatTriggerKeyword::Bushido(_) => PlayerKeyword::Bushido,
-                            CombatTriggerKeyword::Flanking => PlayerKeyword::Flanking,
-                            CombatTriggerKeyword::Frenzy(_) => PlayerKeyword::Frenzy,
-                            CombatTriggerKeyword::Rampage(_)
-                            | CombatTriggerKeyword::ArtRampage(_) => PlayerKeyword::Rampage,
-                        }
-                    }))
-                    .filter(|kw| seen.insert(*kw))
-                    .collect()
-            },
+            keywords: projected_keywords,
+            removed_keywords,
             power: current
                 .power_toughness
                 .as_ref()
@@ -2361,6 +2386,14 @@ impl Projection<'_, '_> {
                 .power_toughness
                 .as_ref()
                 .map(|value| value.derived.toughness.clone()),
+            base_power: current
+                .power_toughness
+                .as_ref()
+                .map(|value| value.base.power.clone()),
+            base_toughness: current
+                .power_toughness
+                .as_ref()
+                .map(|value| value.base.toughness.clone()),
         };
         let commander = physical
             .card_id()

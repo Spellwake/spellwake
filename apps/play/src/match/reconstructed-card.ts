@@ -151,22 +151,28 @@ const KNOWN_ARTIFACT_SUBTYPES = new Set<string>([
   "Attraction",
   "Blood",
   "Bobblehead",
+  "Book",
   "Clue",
+  "Communicator",
   "Contraption",
   "Equipment",
   "Food",
   "Fortification",
   "Gold",
+  "Heartwood",
   "Incubator",
   "Infinity",
   "Junk",
   "Lander",
   "Map",
+  "Mutagen",
   "Powerstone",
+  "Shard",
   "Spacecraft",
   "Stone",
   "Treasure",
   "Vehicle",
+  "Vibranium",
 ]);
 
 const KNOWN_SPELL_SUBTYPES = new Set<string>([
@@ -388,6 +394,10 @@ function hasPrintedKeyword(rulesText: string, keyword: string): boolean {
   }
 
   // Engine aliases (`values.rs`) map specialty keywords onto standard wire tokens.
+  if (keyword.startsWith("bands-with-other-")) {
+    const label = formatKeywordLabel(keyword);
+    return new RegExp(`\\b${escapeRegExp(label)}\\b`, "i").test(rulesText);
+  }
   if (
     keyword === "menace" &&
     (/\bdaunt\b/i.test(rulesText) ||
@@ -506,10 +516,16 @@ function buildEffectiveTypeLine(
     subtypes.push(label);
   };
 
-  // Preserve printed artifact subtypes (Equipment, Vehicle, Treasure, etc.) while still an Artifact.
+  // Live artifact subtypes (projected from engine `current_artifact_subtypes`).
+  // For pre-update archived replay snapshots where `props.artifactTypes` is undefined,
+  // preserve printed artifact subtypes so historical replays never lose Equipment/Vehicle/Treasure.
   if (liveCardTypes.has("artifact")) {
-    for (const sub of parsed.subtypes) {
-      if (KNOWN_ARTIFACT_SUBTYPES.has(sub)) pushUnique(sub);
+    if (props.artifactTypes !== undefined) {
+      for (const sub of props.artifactTypes) pushUnique(sub);
+    } else {
+      for (const sub of parsed.subtypes) {
+        if (KNOWN_ARTIFACT_SUBTYPES.has(sub)) pushUnique(sub);
+      }
     }
   }
 
@@ -635,10 +651,89 @@ function resolveFrameAccent(
 }
 
 function resolveBackArtCropUrl(print: MatchPrint): string | null {
-  return toArtCropUrl(print.backUrl) ?? print.artCropUrl;
+  // Custom cards deliberately leave `artCropUrl: null` because `backUrl` is a full-card
+  // render rather than a Scryfall artwork crop; never nest a full card inside the art box.
+  if (!print.artCropUrl) return null;
+  const converted = toArtCropUrl(print.backUrl);
+  if (converted && converted.includes("/art_crop/")) return converted;
+  return print.artCropUrl;
 }
 
-/** Extract surviving or granted mana ability text (e.g. Imprisoned in the Moon, Alpine Moon, NonMana removal). */
+/**
+ * Strip selectively removed keywords (e.g. Archetype of Imagination removing
+ * Flying, Shadowspear removing Hexproof/Indestructible) from printed keyword
+ * lines. Any removed keyword not cleanly matched on a keyword line is returned
+ * in `remaining` so we can append an explicit `(Loses ...)` reminder.
+ */
+function stripRemovedKeywordsFromText(
+  baseText: string,
+  removedKeywords: readonly string[],
+): { text: string; remaining: string[] } {
+  if (!baseText.trim() || removedKeywords.length === 0) {
+    return { text: baseText, remaining: [...removedKeywords] };
+  }
+  const strippedSet = new Set<string>();
+  const lines = baseText.split("\n");
+  const nextLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    // Only rewrite pure keyword lines (optional parenthetical reminder per keyword,
+    // comma- or semicolon-separated, no period outside parentheses — avoids mangling prose abilities).
+    const withoutParens = trimmed.replace(/\s*\([^)]*\)/g, "").trim();
+    const isKeywordListLine =
+      withoutParens.length > 0 &&
+      !/[.!?:"—]/.test(withoutParens) &&
+      withoutParens.split(/[,;]/).every((part) => part.trim().split(/\s+/).length <= 8);
+
+    if (!isKeywordListLine) {
+      nextLines.push(rawLine);
+      continue;
+    }
+
+    // Split on top-level commas or semicolons (outside parentheses), preserving separators.
+    const segments: { text: string; sepAfter: string }[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < trimmed.length; i += 1) {
+      const ch = trimmed[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")" && depth > 0) depth -= 1;
+      else if ((ch === "," || ch === ";") && depth === 0) {
+        segments.push({ text: trimmed.slice(start, i).trim(), sepAfter: ch });
+        start = i + 1;
+      }
+    }
+    segments.push({ text: trimmed.slice(start).trim(), sepAfter: "" });
+
+    const kept: { text: string; sepAfter: string }[] = [];
+    for (const seg of segments) {
+      if (!seg.text) continue;
+      const segHead = seg.text.replace(/\s*\([^)]*\)\s*$/, "").trim();
+      const matchedKw = removedKeywords.find(
+        (kw) => segHead.toLowerCase() === formatKeywordLabel(kw).toLowerCase(),
+      );
+      if (matchedKw) {
+        strippedSet.add(matchedKw);
+      } else {
+        kept.push(seg);
+      }
+    }
+
+    if (kept.length > 0) {
+      const joined = kept
+        .map((seg, idx) => (idx < kept.length - 1 ? `${seg.text}${seg.sepAfter || ","} ` : seg.text))
+        .join("");
+      const capitalized = joined.charAt(0).toUpperCase() + joined.slice(1);
+      nextLines.push(capitalized);
+    }
+  }
+
+  const remaining = removedKeywords.filter((kw) => !strippedSet.has(kw));
+  return { text: nextLines.join("\n"), remaining };
+}
 function extractSurvivingManaLines(
   object: PlayerObject,
   coveredBasicLands: readonly string[],
@@ -712,6 +807,17 @@ export function describeReconstructedCard(
     : null;
   if (!artUrl) return null;
 
+  // Skip landscape Battle frames and split Room frames while they retain their special layout
+  // (reconstructing a Battle that became a non-Battle like an Oko Elk is still supported!).
+  if (
+    props.cardTypes.includes("battle") ||
+    (effectivePrint?.layout === "split" &&
+      props.cardTypes.includes("enchantment") &&
+      props.abilitiesRemoved !== true)
+  ) {
+    return null;
+  }
+
   const parsed = parsePrintedTypeLine(printed.typeLine);
 
   // 1. Compare supertypes
@@ -729,10 +835,33 @@ export function describeReconstructedCard(
   const liveLandTypes = new Set<string>(props.landTypes.map(normalizeLandSubtypeKey));
   const landTypesChanged = !setsEqual(printedLandTypes, liveLandTypes);
 
-  // 4. Compare enchantment subtypes
-  const printedEnchTypes = new Set<string>(
-    parsed.subtypes.filter((s) => KNOWN_ENCHANTMENT_SUBTYPES.has(s)).map(normalizeSubtypeToken),
+  // 3b. Compare artifact subtypes (live `current_artifact_subtypes` — Swift Reconfiguration, Bludgeon Brawl, etc.)
+  // When `props.artifactTypes` is undefined (e.g. archived pre-update replay snapshots), skip
+  // false-positive subtype diffs for unchanged Artifacts while still catching gained subtypes.
+  const printedArtifactTypes = parsed.cardTypes.has("artifact")
+    ? new Set<string>(
+        parsed.subtypes.filter((s) => KNOWN_ARTIFACT_SUBTYPES.has(s)).map(normalizeSubtypeToken),
+      )
+    : new Set<string>();
+  const liveArtifactTypes = new Set<string>(
+    (props.artifactTypes ?? []).map(normalizeSubtypeToken),
   );
+  const artifactTypesChanged =
+    props.artifactTypes !== undefined && !setsEqual(printedArtifactTypes, liveArtifactTypes);
+
+  // 4. Compare enchantment subtypes (avoid double-counting `Shard` when the engine routes
+  // `Artifact Enchantment — Shard` into `artifactTypes` only).
+  const printedEnchTypes = parsed.cardTypes.has("enchantment")
+    ? new Set<string>(
+        parsed.subtypes
+          .filter(
+            (s) =>
+              KNOWN_ENCHANTMENT_SUBTYPES.has(s) &&
+              !(s === "Shard" && printedArtifactTypes.has("shard")),
+          )
+          .map(normalizeSubtypeToken),
+      )
+    : new Set<string>();
   const liveEnchTypes = new Set<string>((props.enchantmentTypes ?? []).map(normalizeSubtypeToken));
   const enchTypesChanged = !setsEqual(printedEnchTypes, liveEnchTypes);
 
@@ -741,8 +870,8 @@ export function describeReconstructedCard(
   const printedNonCreatureKnown = new Set<string>([
     ...parsed.subtypes.filter(isKnownLandSubtype).map(normalizeSubtypeToken),
     ...printedLandTypes,
+    ...printedArtifactTypes,
     ...printedEnchTypes,
-    ...parsed.subtypes.filter((s) => KNOWN_ARTIFACT_SUBTYPES.has(s)).map(normalizeSubtypeToken),
     ...parsed.subtypes.filter((s) => KNOWN_SPELL_SUBTYPES.has(s)).map(normalizeSubtypeToken),
     ...parsed.subtypes.filter((s) => KNOWN_BATTLE_SUBTYPES.has(s)).map(normalizeSubtypeToken),
   ]);
@@ -790,34 +919,42 @@ export function describeReconstructedCard(
   const abilitiesRemoved = props.abilitiesRemoved === true;
 
   // 9. Check statically granted keywords.
-  // - Tokens project empty `rulesText` with their printed keywords in `props.keywords`, so don't
-  //   treat a token's own keywords as newly granted unless abilities were removed.
+  // - Tokens project empty `rulesText` with their printed keywords in `props.keywords`, so
+  //   keywords alone don't trigger reconstruction on unchanged tokens. However, once a token
+  //   IS reconstructed for another change (e.g. Cyberdrive Awakener animating a Treasure with
+  //   Flying, or Painter's Servant changing a Spirit's color), we DO render its live keywords
+  //   and surviving abilities so its text box isn't erased.
   // - When `abilitiesRemoved` is true (e.g. Darksteel Mutation granting Indestructible to a card
   //   that originally had Indestructible), keep ALL surviving/re-granted live keywords!
   const isEmptyTextToken =
     (parsed.isToken || !object.identity.printingId) && printed.rulesText.trim().length === 0;
-  const grantedKeywords =
-    !abilitiesRemoved && isEmptyTextToken
-      ? []
-      : props.keywords
-          .filter(
-            (kw) =>
-              !IGNORED_KEYWORDS.has(kw) &&
-              !hasKeywordCounter(object, kw) &&
-              (abilitiesRemoved || !hasPrintedKeyword(printed.rulesText, kw)),
-          )
-          .map(formatKeywordLabel);
+  const liveDisplayKeywords = props.keywords
+    .filter(
+      (kw) =>
+        !IGNORED_KEYWORDS.has(kw) &&
+        !hasKeywordCounter(object, kw) &&
+        (abilitiesRemoved || isEmptyTextToken || !hasPrintedKeyword(printed.rulesText, kw)),
+    )
+    .map(formatKeywordLabel);
+  const grantedKeywordsTrigger = !isEmptyTextToken && liveDisplayKeywords.length > 0;
+
+  // 10. Check selectively removed printed keywords (Archetype of Imagination, Shadowspear, AllKeywords)
+  const removedKeywords = abilitiesRemoved
+    ? []
+    : (props.removedKeywords ?? []).filter((kw) => !IGNORED_KEYWORDS.has(kw));
 
   const changed =
     supertypesChanged ||
     cardTypesChanged ||
     landTypesChanged ||
+    artifactTypesChanged ||
     enchTypesChanged ||
     pwTypesChanged ||
     creatureTypesChanged ||
     hasColorChange ||
     abilitiesRemoved ||
-    grantedKeywords.length > 0;
+    grantedKeywordsTrigger ||
+    removedKeywords.length > 0;
 
   if (!changed) return null;
 
@@ -849,11 +986,16 @@ export function describeReconstructedCard(
       liveCardTypes.has("land") ? liveBasicLands : [],
     );
     for (const line of survivingMana) rulesParagraphs.push(line);
-    if (grantedKeywords.length > 0) {
-      rulesParagraphs.push(grantedKeywords.join(", "));
+    if (liveDisplayKeywords.length > 0) {
+      rulesParagraphs.push(liveDisplayKeywords.join(", "));
     }
   } else {
-    const baseText = printed.rulesText.trim();
+    const rawBaseText = printed.rulesText.trim();
+    const stripped =
+      removedKeywords.length > 0
+        ? stripRemovedKeywordsFromText(rawBaseText, removedKeywords)
+        : { text: rawBaseText, remaining: [] };
+    const baseText = stripped.text.trim();
     const isPureBasicReminder = /^\(\{T\}: Add [^)]+\.\)$/.test(baseText);
     if (liveCardTypes.has("land") && liveBasicLands.length > 0 && (!baseText || isPureBasicReminder)) {
       const manaLine = formatIntrinsicLandManaSentence(liveBasicLands);
@@ -865,11 +1007,29 @@ export function describeReconstructedCard(
         if (manaLine) rulesParagraphs.push(manaLine);
       }
     }
+    if (isEmptyTextToken) {
+      // Tokens carry empty `printed.rulesText`, so when modified without removing abilities
+      // (e.g. Cyberdrive Awakener animating a Treasure), preserve their live mana/activated abilities.
+      const seenTokenLines = new Set<string>(rulesParagraphs.map((l) => l.toLowerCase()));
+      for (const ability of object.abilities) {
+        const text = (ability.oracleText ?? ability.label).trim();
+        if (!text) continue;
+        const key = text.toLowerCase();
+        if (!seenTokenLines.has(key)) {
+          seenTokenLines.add(key);
+          rulesParagraphs.push(text);
+        }
+      }
+    }
+    if (stripped.remaining.length > 0) {
+      const labels = stripped.remaining.map((kw) => formatKeywordLabel(kw).toLowerCase());
+      rulesParagraphs.push(`(Loses ${labels.join(", ")}.)`);
+    }
     if (hasAllCreatureTypes && !liveHasChangeling && !printedHasChangeling) {
       rulesParagraphs.push("This creature is every creature type.");
     }
-    if (grantedKeywords.length > 0) {
-      rulesParagraphs.push(grantedKeywords.join(", "));
+    if (liveDisplayKeywords.length > 0) {
+      rulesParagraphs.push(liveDisplayKeywords.join(", "));
     }
   }
 
@@ -878,17 +1038,31 @@ export function describeReconstructedCard(
   const isCreatureNow = liveCardTypes.has("creature");
   const wasCreature = parsed.cardTypes.has("creature");
   const hasPrintedPt = Boolean(printed.printedPower && printed.printedToughness);
-  // Bake live P/T when a noncreature without printed P/T became a creature (Oko Elk / animated land)
-  // or when printed abilities were removed (Humility 1/1, Oko 3/3). Crewed Vehicles (which already
-  // have printed P/T) and normal creatures keep printed P/T in the box so pumps/+1/+1 counters
-  // don't force re-rasterization and continue showing green/red buffed P/T badges.
-  const useLivePt = isCreatureNow && (abilitiesRemoved || (!wasCreature && !hasPrintedPt));
-  const bakedPower = isCreatureNow
-    ? (useLivePt ? props.power : printed.printedPower ?? props.power)
-    : null;
-  const bakedToughness = isCreatureNow
-    ? (useLivePt ? props.toughness : printed.printedToughness ?? props.toughness)
-    : null;
+  const hasStarPrintedPt = Boolean(
+    (printed.printedPower && /\*/.test(printed.printedPower)) ||
+      (printed.printedToughness && /\*/.test(printed.printedToughness)),
+  );
+  // Prefer the engine's exact Layer 7b base P/T (`props.basePower`/`baseToughness`) so
+  // base-P/T-setting effects (Oko 3/3, Humility 1/1, Nissa 3/3, Darksteel Mutation 0/1,
+  // crewed Vehicles) bake their true base P/T into the card frame, NEVER re-rasterize
+  // on +1/+1 counters or pump spells, and still display green/red buffed corner badges!
+  // Preserve `*/*` printed P/T boxes for CDA creatures when abilities are intact.
+  const hasWireBasePt = props.basePower != null && props.baseToughness != null;
+  let bakedPower: string | null = null;
+  let bakedToughness: string | null = null;
+  if (isCreatureNow) {
+    if (!abilitiesRemoved && wasCreature && hasStarPrintedPt) {
+      bakedPower = printed.printedPower ?? props.basePower ?? props.power;
+      bakedToughness = printed.printedToughness ?? props.baseToughness ?? props.toughness;
+    } else if (hasWireBasePt) {
+      bakedPower = props.basePower!;
+      bakedToughness = props.baseToughness!;
+    } else {
+      const useLivePt = abilitiesRemoved || (!wasCreature && !hasPrintedPt);
+      bakedPower = useLivePt ? props.power : printed.printedPower ?? props.power;
+      bakedToughness = useLivePt ? props.toughness : printed.printedToughness ?? props.toughness;
+    }
+  }
 
   const effectiveLayout: CardFaceFrameInput["layout"] =
     !abilitiesRemoved && liveCardTypes.has("planeswalker")

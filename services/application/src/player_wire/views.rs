@@ -255,6 +255,9 @@ pub struct PlayerPublicProperties {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_creature_type: Option<PlayerCreatureTypeLabel>,
     pub land_types: Vec<PlayerLandType>,
+    /// Effective artifact subtypes, independently of card names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_types: Vec<String>,
     /// Effective enchantment subtypes, independently of card names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enchantment_types: Vec<String>,
@@ -270,21 +273,38 @@ pub struct PlayerPublicProperties {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub abilities_removed: bool,
     pub keywords: Vec<PlayerKeyword>,
+    /// Printed keywords stripped by Layer 6 selective removal (e.g. Archetype of Imagination, Shadowspear, AllKeywords).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_keywords: Vec<PlayerKeyword>,
     #[serde(deserialize_with = "nullable_rules")]
     pub power: Option<RulesInteger>,
     #[serde(deserialize_with = "nullable_rules")]
     pub toughness: Option<RulesInteger>,
+    /// Layer 7b base power (before Layer 7c/7d counters, anthems, and pumps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_power: Option<RulesInteger>,
+    /// Layer 7b base toughness (before Layer 7c/7d counters, anthems, and pumps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_toughness: Option<RulesInteger>,
 }
 impl PlayerPublicProperties {
     fn valid(
         &self,
         vocabulary: Option<&spellwake_contracts::creature_types::CreatureTypeVocabulary>,
     ) -> bool {
-        self.enchantment_types.iter().all(|kind| {
-            spellwake_engine::program::EnchantmentSubtype::from_wire_label(kind).is_some()
-        }) && self.chosen_creature_type.as_ref().is_none_or(|label| {
-            vocabulary.is_none_or(|v| v.resolve_label(label.as_str()).is_some())
-        }) && unique(self.enchantment_types.iter())
+        self.artifact_types
+            .iter()
+            .all(|kind| spellwake_engine::program::ArtifactSubtype::from_wire_label(kind).is_some())
+            && unique(self.artifact_types.iter())
+            && (self.artifact_types.is_empty()
+                || self.card_types.contains(&PlayerCardType::Artifact))
+            && self.enchantment_types.iter().all(|kind| {
+                spellwake_engine::program::EnchantmentSubtype::from_wire_label(kind).is_some()
+            })
+            && self.chosen_creature_type.as_ref().is_none_or(|label| {
+                vocabulary.is_none_or(|v| v.resolve_label(label.as_str()).is_some())
+            })
+            && unique(self.enchantment_types.iter())
             && (self.enchantment_types.is_empty()
                 || self.card_types.contains(&PlayerCardType::Enchantment))
             && self.planeswalker_types.iter().all(|kind| {
@@ -315,6 +335,10 @@ impl PlayerPublicProperties {
             && !self.colors.contains(&ManaColor::Colourless)
             && list(&self.keywords)
             && unique(self.keywords.iter())
+            && list(&self.removed_keywords)
+            && unique(self.removed_keywords.iter())
+            && (self.base_power.is_some() == self.base_toughness.is_some())
+            && (self.base_power.is_none() || (self.power.is_some() && self.toughness.is_some()))
     }
 }
 /// Visible object/public seat subject; stack entries have no counters/attachment role.
