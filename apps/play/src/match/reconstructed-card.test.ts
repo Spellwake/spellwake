@@ -279,4 +279,375 @@ describe("describeReconstructedCard", () => {
     expect(desc!.bakedPower).toBe("2");
     expect(desc!.bakedToughness).toBe("2");
   });
+
+  test("does not false-positive on Changelings, Urza's lands, keyworded tokens, multi-color protection, or {0} colored creatures", () => {
+    const print = makePrint({ setCode: "mh1", rarity: "rare", collectorNumber: "100" });
+
+    // 1. Changeling creature with 30+ vocabulary creature subtypes
+    const manySubtypes = [
+      "Advisor", "Ally", "Angel", "Artificer", "Assassin", "Avatar", "Barbarian",
+      "Bard", "Bear", "Beast", "Berserker", "Bird", "Cat", "Cleric", "Construct",
+      "Demon", "Devil", "Dragon", "Druid", "Elf", "Elk", "Elemental", "Faerie",
+      "Giant", "Goblin", "Human", "Knight", "Shapeshifter", "Wizard", "Zombie",
+    ];
+    const changeling = makeObject(
+      {
+        name: "Chameleon Colossus",
+        typeLine: "Creature — Shapeshifter",
+        rulesText: "Changeling\nProtection from black",
+        manaCost: "{2}{G}{G}",
+        printedPower: "4",
+        printedToughness: "4",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: manySubtypes,
+        colors: ["green"],
+        keywords: ["changeling", "protection-from-black"],
+        power: "4",
+        toughness: "4",
+      },
+    );
+    expect(describeReconstructedCard(changeling, print)).toBeNull();
+
+    // 2. Urza's Power-Plant with wire land types ["Urzas", "PowerPlant"]
+    const powerPlant = makeObject(
+      {
+        name: "Urza's Power-Plant",
+        typeLine: "Land — Urza's Power-Plant",
+        rulesText: "{T}: Add {C}.",
+        manaCost: null,
+      },
+      {
+        cardTypes: ["land"],
+        supertypes: [],
+        landTypes: ["Urzas", "PowerPlant"],
+        creatureTypes: [],
+        colors: [],
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+    );
+    expect(describeReconstructedCard(powerPlant, print)).toBeNull();
+
+    // 3. Unchanged Spirit token with empty rulesText and Flying
+    const spiritToken = makeObject(
+      {
+        name: "Spirit Token",
+        typeLine: "Token Creature — Spirit",
+        rulesText: "",
+        manaCost: null,
+        printedPower: "1",
+        printedToughness: "1",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Spirit"],
+        colors: ["white"],
+        keywords: ["flying"],
+        power: "1",
+        toughness: "1",
+      },
+      {
+        identity: {
+          kind: "known",
+          definitionId: null,
+          printingId: null,
+          currentNames: ["Spirit Token"],
+          characteristics: {
+            name: "Spirit Token",
+            typeLine: "Token Creature — Spirit",
+            rulesText: "",
+            manaCost: null,
+            printedPower: "1",
+            printedToughness: "1",
+            printedLoyalty: null,
+          },
+        },
+      },
+    );
+    expect(describeReconstructedCard(spiritToken, print)).toBeNull();
+
+    // 4. Multi-color protection + synthetic keywords + damage-cannot-be-prevented
+    const crusader = makeObject(
+      {
+        name: "Mirran Crusader",
+        typeLine: "Creature — Human Knight",
+        rulesText:
+          "Double strike, protection from black and from green\nDamage can't be prevented.",
+        manaCost: "{1}{W}{W}",
+        printedPower: "2",
+        printedToughness: "2",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Human", "Knight"],
+        colors: ["white"],
+        keywords: [
+          "double-strike",
+          "protection-from-black",
+          "protection-from-green",
+          "protection-from-creature-subtype",
+          "any-protection",
+          "damage-cannot-be-prevented",
+        ],
+        power: "2",
+        toughness: "2",
+      },
+    );
+    expect(describeReconstructedCard(crusader, print)).toBeNull();
+
+    // 5. {0}-cost colored permanent with a color indicator (Rograkh)
+    const rograkh = makeObject(
+      {
+        name: "Rograkh, Son of Rohgahh",
+        typeLine: "Legendary Creature — Kobold Warrior",
+        rulesText: "First strike, menace, trample\nPartner",
+        manaCost: "{0}",
+        printedPower: "0",
+        printedToughness: "1",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: ["legendary"],
+        landTypes: [],
+        creatureTypes: ["Kobold", "Warrior"],
+        colors: ["red"],
+        keywords: ["first-strike", "menace", "trample", "partner"],
+        power: "0",
+        toughness: "1",
+      },
+    );
+    expect(describeReconstructedCard(rograkh, print)).toBeNull();
+  });
+
+  test("formats Urza's Power-Plant under Urborg cleanly and avoids dumping 30+ Changeling subtypes", () => {
+    const print = makePrint({ setCode: "2xm", rarity: "common", collectorNumber: "330" });
+    const urzaUrborg = makeObject(
+      {
+        name: "Urza's Power-Plant",
+        typeLine: "Land — Urza's Power-Plant",
+        rulesText: "{T}: Add {C}.",
+        manaCost: null,
+      },
+      {
+        cardTypes: ["land"],
+        supertypes: [],
+        landTypes: ["Urzas", "PowerPlant", "Swamp"],
+        creatureTypes: [],
+        colors: [],
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+    );
+    const desc = describeReconstructedCard(urzaUrborg, print);
+    expect(desc).not.toBeNull();
+    expect(desc!.input.face.typeLine).toBe("Land — Swamp Urza's Power-Plant");
+    expect(desc!.input.face.oracleText).toContain("({T}: Add {B}.)");
+
+    // Changeling granted Flying keeps "Creature — Shapeshifter" instead of overflowing 30+ types
+    const manySubtypes = Array.from({ length: 30 }, (_, i) => `Type${i}`);
+    const flyingChangeling = makeObject(
+      {
+        name: "Chameleon Colossus",
+        typeLine: "Creature — Shapeshifter",
+        rulesText: "Changeling",
+        manaCost: "{2}{G}{G}",
+        printedPower: "4",
+        printedToughness: "4",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: manySubtypes,
+        colors: ["green"],
+        keywords: ["changeling", "flying"],
+        power: "4",
+        toughness: "4",
+      },
+    );
+    const chDesc = describeReconstructedCard(flyingChangeling, print);
+    expect(chDesc).not.toBeNull();
+    expect(chDesc!.input.face.typeLine).toBe("Creature — Shapeshifter");
+    expect(chDesc!.input.face.oracleText).toContain("Flying");
+  });
+
+  test("preserves re-granted keywords under Darksteel Mutation and surviving mana under Imprisoned in the Moon", () => {
+    const print = makePrint({ setCode: "mbs", rarity: "mythic", collectorNumber: "99" });
+
+    // Blightsteel Colossus (printed Indestructible) enchanted with Darksteel Mutation
+    const mutated = makeObject(
+      {
+        name: "Blightsteel Colossus",
+        typeLine: "Artifact Creature — Phyrexian Golem",
+        rulesText: "Trample, infect, indestructible",
+        manaCost: "{12}",
+        printedPower: "11",
+        printedToughness: "11",
+      },
+      {
+        cardTypes: ["artifact", "creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Insect"],
+        colors: [],
+        abilitiesRemoved: true,
+        keywords: ["indestructible"],
+        power: "0",
+        toughness: "1",
+      },
+    );
+    const mutDesc = describeReconstructedCard(mutated, print);
+    expect(mutDesc).not.toBeNull();
+    expect(mutDesc!.input.face.typeLine).toBe("Artifact Creature — Insect");
+    expect(mutDesc!.input.face.oracleText).toBe("Indestructible");
+    expect(mutDesc!.bakedPower).toBe("0");
+    expect(mutDesc!.bakedToughness).toBe("1");
+
+    // Imprisoned in the Moon: colorless land with `{T}: Add {C}.` and abilitiesRemoved: true
+    const imprisoned = makeObject(
+      {
+        name: "Sol Ring",
+        typeLine: "Artifact",
+        rulesText: "{T}: Add {C}{C}.",
+        manaCost: "{1}",
+      },
+      {
+        cardTypes: ["land"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: [],
+        colors: [],
+        abilitiesRemoved: true,
+        keywords: [],
+        power: null,
+        toughness: null,
+      },
+      {
+        abilities: [
+          {
+            handle: "ab-1",
+            kind: "mana",
+            label: "{T}: Add {C}.",
+            oracleText: "{T}: Add {C}.",
+          },
+        ],
+      },
+    );
+    const impDesc = describeReconstructedCard(imprisoned, print);
+    expect(impDesc).not.toBeNull();
+    expect(impDesc!.input.face.typeLine).toBe("Land");
+    expect(impDesc!.input.face.oracleText).toBe("{T}: Add {C}.");
+  });
+
+  test("preserves crewed Vehicle printed P/T, detects granted keywords past target clauses, and recovers color-changed token art", () => {
+    const print = makePrint({ setCode: "kld", rarity: "rare", collectorNumber: "235" });
+
+    // Crewed Smuggler's Copter buffed to 5/5 keeps printed 3/3 baked so pumps still show green badge
+    const copter = makeObject(
+      {
+        name: "Smuggler's Copter",
+        typeLine: "Artifact — Vehicle",
+        rulesText: "Flying\nCrew 1",
+        manaCost: "{2}",
+        printedPower: "3",
+        printedToughness: "3",
+      },
+      {
+        cardTypes: ["artifact", "creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: [],
+        colors: [],
+        keywords: ["flying"],
+        power: "5",
+        toughness: "5",
+      },
+    );
+    const copterDesc = describeReconstructedCard(copter, print);
+    expect(copterDesc).not.toBeNull();
+    expect(copterDesc!.input.face.typeLine).toBe("Artifact Creature — Vehicle");
+    expect(copterDesc!.bakedPower).toBe("3");
+    expect(copterDesc!.bakedToughness).toBe("3");
+
+    // Kraul Harpooner mentions "target creature with flying" — granting Flying must still reconstruct
+    const harpooner = makeObject(
+      {
+        name: "Kraul Harpooner",
+        typeLine: "Creature — Insect Warrior",
+        rulesText: "Reach\nWhen this creature enters, it fights target creature with flying.",
+        manaCost: "{1}{G}",
+        printedPower: "3",
+        printedToughness: "2",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Insect", "Warrior"],
+        colors: ["green"],
+        keywords: ["reach", "flying"],
+        power: "3",
+        toughness: "2",
+      },
+    );
+    const harpDesc = describeReconstructedCard(harpooner, print);
+    expect(harpDesc).not.toBeNull();
+    expect(harpDesc!.input.face.oracleText).toContain("Flying");
+
+    // 1/1 white Soldier token Oko'd into a 3/3 green Elk recovers Soldier art via color-agnostic fallback
+    const elkToken = makeObject(
+      {
+        name: "Soldier Token",
+        typeLine: "Token Creature — Soldier",
+        rulesText: "",
+        manaCost: null,
+        printedPower: "1",
+        printedToughness: "1",
+      },
+      {
+        cardTypes: ["creature"],
+        supertypes: [],
+        landTypes: [],
+        creatureTypes: ["Elk"],
+        colors: ["green"],
+        abilitiesRemoved: true,
+        keywords: [],
+        power: "3",
+        toughness: "3",
+      },
+      {
+        identity: {
+          kind: "known",
+          definitionId: null,
+          printingId: null,
+          currentNames: ["Soldier Token"],
+          characteristics: {
+            name: "Soldier Token",
+            typeLine: "Token Creature — Soldier",
+            rulesText: "",
+            manaCost: null,
+            printedPower: "1",
+            printedToughness: "1",
+            printedLoyalty: null,
+          },
+        },
+      },
+    );
+    const tokenDesc = describeReconstructedCard(elkToken, undefined);
+    expect(tokenDesc).not.toBeNull();
+    expect(tokenDesc!.input.face.typeLine).toBe("Token Creature — Elk");
+    expect(tokenDesc!.input.face.artUrl).toContain("/art_crop/front/");
+    expect(tokenDesc!.bakedPower).toBe("3");
+    expect(tokenDesc!.bakedToughness).toBe("3");
+  });
 });

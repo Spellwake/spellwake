@@ -79,6 +79,7 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
             const card = cardByDef.get(p.definitionId);
             const print = matchPrint({
               ...p,
+              name: card?.name ?? null,
               typeLine: card?.typeLine ?? null,
             });
             entries.push([p.id, print]);

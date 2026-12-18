@@ -91,12 +91,31 @@ export function CardInspectOverlay({
   const sourceRotation = object && onBattlefield && !fromPile
     ? permanentRotation(object)
     : print?.layout === "planar" ? 90 : 0;
-  const fullTypeLine = print?.typeLine ?? knownTypeLine;
+  const fullTypeLine = reconstructedDescriptor
+    ? reconstructedDescriptor.input.face.typeLine
+    : (print?.typeLine ?? knownTypeLine);
   const isTransformedOnTable = Boolean(object?.transformFace?.backFaceUp);
+  // When a transformed DFC (back face up) is reconstructed, `artUrl` is the
+  // reconstructed back face — bind it to `backUrl` and keep the real front
+  // scan on `url` so opening inspect shows the reconstructed back face and
+  // flipping reveals the real front face.
   const frontArtUrl =
     object?.identity.kind === "concealed"
       ? (artUrl ?? faceDownScryfallUrl(object.faceDown))
-      : (roleCard?.url ?? (reconstructedDescriptor ? artUrl : undefined) ?? print?.url ?? artUrl);
+      : (
+          roleCard?.url ??
+          (reconstructedDescriptor && !isTransformedOnTable ? artUrl : undefined) ??
+          print?.url ??
+          artUrl
+        );
+  const backArtUrl =
+    reconstructedDescriptor && isTransformedOnTable
+      ? (artUrl ?? print?.backUrl)
+      : print?.backUrl;
+  const effectiveLayout =
+    roleCard || object?.identity.kind === "concealed"
+      ? "normal"
+      : (reconstructedDescriptor?.input.layout ?? print?.layout);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) return;
@@ -250,11 +269,11 @@ export function CardInspectOverlay({
         key={handle}
         card={{
           url: frontArtUrl ?? null,
-          backUrl: print?.backUrl,
+          backUrl: backArtUrl,
           name: title,
           finish: print?.finish,
           setCode: print?.setCode,
-          layout: roleCard || object?.identity.kind === "concealed" ? "normal" : print?.layout,
+          layout: effectiveLayout,
           rulesText: object?.identity.kind === "known" ? object.identity.characteristics.rulesText : undefined,
           typeLine: fullTypeLine,
           flipped: isTransformedOnTable,

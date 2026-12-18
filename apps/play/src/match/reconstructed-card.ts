@@ -20,7 +20,13 @@ import {
   type CardFrameEffect,
   type CardRarityKind,
 } from "@spellwake/card-renderer";
-import { visiblePrint, type MatchPrint, type MatchPrints } from "./match-prints";
+import { toArtCropUrl } from "../data/scryfall-images";
+import {
+  tokenReconstructionFallbackPrint,
+  visiblePrint,
+  type MatchPrint,
+  type MatchPrints,
+} from "./match-prints";
 
 type PlayerPublicProperties = NonNullable<PlayerObject["publicProperties"]>;
 
@@ -83,25 +89,47 @@ const CARD_TYPE_LABEL: Readonly<Record<string, string>> = {
 const KNOWN_SUPERTYPES = new Set<string>(Object.keys(SUPERTYPE_LABEL));
 const KNOWN_CARD_TYPES = new Set<string>(Object.keys(CARD_TYPE_LABEL));
 
-const KNOWN_LAND_SUBTYPES = new Set<string>([
-  "Plains",
-  "Island",
-  "Swamp",
-  "Mountain",
-  "Forest",
-  "Cave",
-  "Desert",
-  "Gate",
-  "Lair",
-  "Locus",
-  "Mine",
-  "Planet",
-  "Power-Plant",
-  "Sphere",
-  "Tower",
-  "Town",
-  "Urza's",
-]);
+/** Canonical display labels for wire land subtypes whose enum spelling differs from MTG type lines. */
+const LAND_SUBTYPE_CANONICAL: Readonly<Record<string, string>> = {
+  plains: "Plains",
+  island: "Island",
+  swamp: "Swamp",
+  mountain: "Mountain",
+  forest: "Forest",
+  cave: "Cave",
+  desert: "Desert",
+  gate: "Gate",
+  lair: "Lair",
+  locus: "Locus",
+  mine: "Mine",
+  planet: "Planet",
+  "power-plant": "Power-Plant",
+  powerplant: "Power-Plant",
+  sphere: "Sphere",
+  tower: "Tower",
+  town: "Town",
+  "urza's": "Urza's",
+  urzas: "Urza's",
+};
+
+function formatLandSubtype(raw: string): string {
+  return LAND_SUBTYPE_CANONICAL[raw.trim().toLowerCase()] ?? raw;
+}
+
+function normalizeLandSubtypeKey(raw: string): string {
+  return formatLandSubtype(raw).toLowerCase();
+}
+
+function isKnownLandSubtype(raw: string): boolean {
+  return Object.prototype.hasOwnProperty.call(
+    LAND_SUBTYPE_CANONICAL,
+    raw.trim().toLowerCase(),
+  );
+}
+
+const KNOWN_BATTLE_SUBTYPES = new Set<string>(["Siege"]);
+
+const CHANGELING_SUBTYPE_THRESHOLD = 25;
 
 const KNOWN_ENCHANTMENT_SUBTYPES = new Set<string>([
   "Aura",
@@ -202,11 +230,17 @@ const IGNORED_KEYWORDS = new Set<string>([
   "squad",
   "spree",
   "impending",
+  // Engine summary/synthetic keywords whose exact printed phrasing isn't 1:1 with the wire token.
+  "protection-from-creature-subtype",
+  "any-protection",
+  "any-landwalk",
+  "hexproof-from",
 ]);
 
 const SPECIAL_KEYWORD_LABELS: Readonly<Record<string, string>> = {
   "first-strike": "First strike",
   "double-strike": "Double strike",
+  "damage-cannot-be-prevented": "Damage can't be prevented",
   "protection-from-white": "Protection from white",
   "protection-from-blue": "Protection from blue",
   "protection-from-black": "Protection from black",
@@ -264,6 +298,9 @@ export function parsePrintedTypeLine(rawTypeLine: string): ParsedTypeLine {
       isToken = true;
     } else if (KNOWN_SUPERTYPES.has(lower)) {
       supertypes.add(lower);
+    } else if (lower === "tribal") {
+      // Engine always projects canonical "kindred" for legacy Tribal cards.
+      cardTypes.add("kindred");
     } else if (KNOWN_CARD_TYPES.has(lower)) {
       cardTypes.add(lower);
     }
@@ -332,17 +369,49 @@ function liveWubrgColors(props: PlayerPublicProperties): WubrgColor[] {
 }
 
 function hasPrintedKeyword(rulesText: string, keyword: string): boolean {
-  const label = formatKeywordLabel(keyword);
-  const pattern = new RegExp(`\\b${escapeRegExp(label)}\\b`, "i");
-  if (pattern.test(rulesText)) return true;
-  // Also recognize "Protection from all colors" / "Protection from everything" for individual color prots.
+  if (!rulesText.trim()) return false;
+
+  if (keyword === "damage-cannot-be-prevented") {
+    return /\bcan(?:not|'t)\s+be\s+prevented\b/i.test(rulesText);
+  }
+
+  // Protection from <color> in Oracle text often groups colors ("protection from white and from black",
+  // "protection from red, white, and blue") or uses universal phrasing ("from all colors", "from everything").
+  if (keyword.startsWith("protection-from-")) {
+    const quality = keyword.slice("protection-from-".length).replaceAll("-", " ");
+    if (
+      /\bprotection from (?:all colors|everything|each color)\b/i.test(rulesText) ||
+      new RegExp(`\\bprotection from\\b[^.\\n]*\\b${escapeRegExp(quality)}\\b`, "i").test(rulesText)
+    ) {
+      return true;
+    }
+  }
+
+  // Engine aliases (`values.rs`) map specialty keywords onto standard wire tokens.
   if (
-    keyword.startsWith("protection-from-") &&
-    /\bprotection from (?:all colors|everything|each color)\b/i.test(rulesText)
+    keyword === "menace" &&
+    (/\bdaunt\b/i.test(rulesText) ||
+      /\bcan't be blocked by creatures with power 2 or less\b/i.test(rulesText))
   ) {
     return true;
   }
-  return false;
+  if (keyword === "indestructible" && /\bhope\b/i.test(rulesText)) {
+    return true;
+  }
+  if (keyword === "lifelink" && /\b(?:squirrel|knight)lifelink\b/i.test(rulesText)) {
+    return true;
+  }
+  if (keyword === "first-strike" && /\blast strike\b/i.test(rulesText)) {
+    return true;
+  }
+
+  // Strip target/token reference clauses ("target creature with flying",
+  // "1/1 Bird creature token with flying", "creatures without flying") so
+  // referencing another permanent's keyword doesn't mask a newly granted keyword.
+  const cleanedText = rulesText.replace(/\b(?:with|without)\s+[^.\n;)]+/gi, " ");
+  const label = formatKeywordLabel(keyword);
+  const pattern = new RegExp(`\\b${escapeRegExp(label)}\\b`, "i");
+  return pattern.test(cleanedText);
 }
 
 function hasKeywordCounter(object: PlayerObject, keyword: string): boolean {
@@ -362,13 +431,24 @@ function colorsChanged(
 ): boolean {
   // Transformed back faces and zero-mana nonland cards (Pacts, Kobolds, Dryad Arbor)
   // rely on a printed color indicator that isn't separately carried on `PlayerCharacteristics`.
-  const hasManaCost = Boolean(manaCost && manaCost.trim().length > 0);
+  const trimmedCost = manaCost?.trim() ?? "";
+  const hasManaCost = trimmedCost.length > 0;
   if (!hasManaCost) {
     if (isTransformedBack) return false;
     // Pure non-creature lands have no printed color indicator (only Dryad Arbor is a colored Land Creature).
     if (parsedType.cardTypes.has("land") && !parsedType.cardTypes.has("creature")) {
       return liveColors.length > 0;
     }
+    return false;
+  }
+
+  // `{0}` non-artifact, non-land cards (Rograkh, Kobolds of Kher Keep, Crimson Kobolds)
+  // carry a printed color indicator not represented in their `{0}` mana cost.
+  if (
+    trimmedCost === "{0}" &&
+    !parsedType.cardTypes.has("artifact") &&
+    !parsedType.cardTypes.has("land")
+  ) {
     return false;
   }
 
@@ -401,6 +481,8 @@ function formatIntrinsicLandManaSentence(basicLandTypes: readonly string[]): str
 function buildEffectiveTypeLine(
   parsed: ParsedTypeLine,
   props: PlayerPublicProperties,
+  printedCreatureSubtypes: readonly string[],
+  hasAllCreatureTypes: boolean,
 ): string {
   const leftParts: string[] = [];
   if (parsed.isToken) leftParts.push("Token");
@@ -436,22 +518,39 @@ function buildEffectiveTypeLine(
     for (const sub of props.enchantmentTypes ?? []) pushUnique(sub);
   }
 
-  // Live land subtypes — basic land subtypes in canonical WUBRG order first, then nonbasic land subtypes.
+  // Live land subtypes — basic land subtypes in canonical WUBRG order first, then formatted nonbasic land subtypes.
   if (liveCardTypes.has("land")) {
+    const formattedLandTypes = props.landTypes.map(formatLandSubtype);
     for (const basic of BASIC_LAND_ORDER) {
-      if (props.landTypes.includes(basic)) pushUnique(basic);
+      if (formattedLandTypes.includes(basic)) pushUnique(basic);
     }
-    for (const sub of props.landTypes) pushUnique(sub);
+    for (const sub of formattedLandTypes) pushUnique(sub);
   }
 
-  // Live creature subtypes
+  // Live creature subtypes — never dump 290+ vocabulary entries onto a single type line
+  // for Changeling / Maskwood Nexus / Mistform Ultimus; keep printed subtypes instead.
   if (liveCardTypes.has("creature") || liveCardTypes.has("kindred") || liveCardTypes.has("tribal")) {
-    for (const sub of props.creatureTypes) pushUnique(sub);
+    if (hasAllCreatureTypes) {
+      if (printedCreatureSubtypes.length > 0) {
+        for (const sub of printedCreatureSubtypes) pushUnique(sub);
+      } else if (props.keywords.includes("changeling")) {
+        pushUnique("Shapeshifter");
+      }
+    } else {
+      for (const sub of props.creatureTypes) pushUnique(sub);
+    }
   }
 
   // Live planeswalker subtypes
   if (liveCardTypes.has("planeswalker")) {
     for (const sub of props.planeswalkerTypes ?? []) pushUnique(sub);
+  }
+
+  // Preserve printed battle subtypes (e.g. Siege) while still a Battle.
+  if (liveCardTypes.has("battle")) {
+    for (const sub of parsed.subtypes) {
+      if (KNOWN_BATTLE_SUBTYPES.has(sub)) pushUnique(sub);
+    }
   }
 
   // Live spell subtypes
@@ -536,10 +635,37 @@ function resolveFrameAccent(
 }
 
 function resolveBackArtCropUrl(print: MatchPrint): string | null {
-  if (print.backUrl && print.backUrl.includes("/normal/")) {
-    return print.backUrl.replace("/normal/", "/art_crop/");
+  return toArtCropUrl(print.backUrl) ?? print.artCropUrl;
+}
+
+/** Extract surviving or granted mana ability text (e.g. Imprisoned in the Moon, Alpine Moon, NonMana removal). */
+function extractSurvivingManaLines(
+  object: PlayerObject,
+  coveredBasicLands: readonly string[],
+): string[] {
+  const coveredPips = new Set<string>(
+    coveredBasicLands
+      .map((land) => BASIC_LAND_MANA[land])
+      .filter((pip): pip is string => Boolean(pip)),
+  );
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const ability of object.abilities) {
+    if (ability.kind !== "mana") continue;
+    const raw = (ability.oracleText ?? ability.label).trim();
+    if (!raw) continue;
+    // Skip redundant single-pip basic land tap lines already covered by the intrinsic basic land reminder.
+    const basicTapMatch = /^\(?\{T\}:\s*Add\s*(\{[WUBRG]\})\.?\)?$/i.exec(raw);
+    if (basicTapMatch && basicTapMatch[1] && coveredPips.has(basicTapMatch[1].toUpperCase())) {
+      continue;
+    }
+    const key = raw.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(raw);
+    }
   }
-  return print.artCropUrl;
+  return out;
 }
 
 export interface ReconstructedCardDescriptor {
@@ -575,11 +701,14 @@ export function describeReconstructedCard(
   }
 
   // Must have a real Scryfall art crop to faithfully reconstruct the printing.
+  // For color-changed tokens (e.g. a white Soldier token turned into a 3/3 green Elk),
+  // fall back to the color-agnostic token art crop so reconstruction preserves artwork.
+  const effectivePrint = print ?? tokenReconstructionFallbackPrint(object);
   const isTransformedBack = Boolean(object.transformFace?.backFaceUp);
-  const artUrl = print
+  const artUrl = effectivePrint
     ? isTransformedBack
-      ? resolveBackArtCropUrl(print)
-      : print.artCropUrl
+      ? resolveBackArtCropUrl(effectivePrint)
+      : effectivePrint.artCropUrl
     : null;
   if (!artUrl) return null;
 
@@ -593,11 +722,11 @@ export function describeReconstructedCard(
   const liveCardTypes = new Set<string>(props.cardTypes);
   const cardTypesChanged = !setsEqual(parsed.cardTypes, liveCardTypes);
 
-  // 3. Compare land subtypes
+  // 3. Compare land subtypes (normalizing wire names like Urzas/PowerPlant <-> Urza's/Power-Plant)
   const printedLandTypes = new Set<string>(
-    parsed.subtypes.filter((s) => KNOWN_LAND_SUBTYPES.has(s)).map(normalizeSubtypeToken),
+    parsed.subtypes.filter(isKnownLandSubtype).map(normalizeLandSubtypeKey),
   );
-  const liveLandTypes = new Set<string>(props.landTypes.map(normalizeSubtypeToken));
+  const liveLandTypes = new Set<string>(props.landTypes.map(normalizeLandSubtypeKey));
   const landTypesChanged = !setsEqual(printedLandTypes, liveLandTypes);
 
   // 4. Compare enchantment subtypes
@@ -610,10 +739,12 @@ export function describeReconstructedCard(
   // 5. Compare planeswalker subtypes (when planeswalker)
   const livePwTypes = new Set<string>((props.planeswalkerTypes ?? []).map(normalizeSubtypeToken));
   const printedNonCreatureKnown = new Set<string>([
+    ...parsed.subtypes.filter(isKnownLandSubtype).map(normalizeSubtypeToken),
     ...printedLandTypes,
     ...printedEnchTypes,
     ...parsed.subtypes.filter((s) => KNOWN_ARTIFACT_SUBTYPES.has(s)).map(normalizeSubtypeToken),
     ...parsed.subtypes.filter((s) => KNOWN_SPELL_SUBTYPES.has(s)).map(normalizeSubtypeToken),
+    ...parsed.subtypes.filter((s) => KNOWN_BATTLE_SUBTYPES.has(s)).map(normalizeSubtypeToken),
   ]);
   const printedPwTypes = parsed.cardTypes.has("planeswalker")
     ? new Set<string>(
@@ -626,17 +757,24 @@ export function describeReconstructedCard(
     (parsed.cardTypes.has("planeswalker") || liveCardTypes.has("planeswalker")) &&
     !setsEqual(printedPwTypes, livePwTypes);
 
-  // 6. Compare creature subtypes
-  const printedCreatureTypes =
-    parsed.cardTypes.has("creature") || parsed.cardTypes.has("kindred") || parsed.cardTypes.has("tribal")
-      ? new Set<string>(
-          parsed.subtypes
-            .map(normalizeSubtypeToken)
-            .filter((s) => !printedNonCreatureKnown.has(s) && !printedPwTypes.has(s)),
-        )
-      : new Set<string>();
+  // 6. Compare creature subtypes (handling Changeling / all-creature-types vocabulary expansion cleanly)
+  const printedCreatureSubtypes =
+    parsed.cardTypes.has("creature") || parsed.cardTypes.has("kindred")
+      ? parsed.subtypes.filter((s) => {
+          const norm = normalizeSubtypeToken(s);
+          return !printedNonCreatureKnown.has(norm) && !printedPwTypes.has(norm);
+        })
+      : [];
+  const printedCreatureTypes = new Set<string>(printedCreatureSubtypes.map(normalizeSubtypeToken));
   const liveCreatureTypes = new Set<string>(props.creatureTypes.map(normalizeSubtypeToken));
-  const creatureTypesChanged = !setsEqual(printedCreatureTypes, liveCreatureTypes);
+  const printedHasChangeling = hasPrintedKeyword(printed.rulesText, "changeling");
+  const liveHasChangeling = props.keywords.includes("changeling");
+  const hasAllCreatureTypes =
+    liveHasChangeling || props.creatureTypes.length >= CHANGELING_SUBTYPE_THRESHOLD;
+  const creatureTypesChanged =
+    printedHasChangeling && liveHasChangeling
+      ? false
+      : !setsEqual(printedCreatureTypes, liveCreatureTypes);
 
   // 7. Compare colors
   const liveColors = liveWubrgColors(props);
@@ -648,18 +786,27 @@ export function describeReconstructedCard(
     isTransformedBack,
   );
 
-  // 8. Check abilities removed (Blood Moon / Harbinger / Humility / Dress Down / Oko)
+  // 8. Check abilities removed (Blood Moon / Harbinger / Humility / Dress Down / Oko / Darksteel Mutation)
   const abilitiesRemoved = props.abilitiesRemoved === true;
 
-  // 9. Check statically granted keywords (excluding printed keywords and keyword counters)
-  const grantedKeywords = props.keywords
-    .filter(
-      (kw) =>
-        !IGNORED_KEYWORDS.has(kw) &&
-        !hasPrintedKeyword(printed.rulesText, kw) &&
-        !hasKeywordCounter(object, kw),
-    )
-    .map(formatKeywordLabel);
+  // 9. Check statically granted keywords.
+  // - Tokens project empty `rulesText` with their printed keywords in `props.keywords`, so don't
+  //   treat a token's own keywords as newly granted unless abilities were removed.
+  // - When `abilitiesRemoved` is true (e.g. Darksteel Mutation granting Indestructible to a card
+  //   that originally had Indestructible), keep ALL surviving/re-granted live keywords!
+  const isEmptyTextToken =
+    (parsed.isToken || !object.identity.printingId) && printed.rulesText.trim().length === 0;
+  const grantedKeywords =
+    !abilitiesRemoved && isEmptyTextToken
+      ? []
+      : props.keywords
+          .filter(
+            (kw) =>
+              !IGNORED_KEYWORDS.has(kw) &&
+              !hasKeywordCounter(object, kw) &&
+              (abilitiesRemoved || !hasPrintedKeyword(printed.rulesText, kw)),
+          )
+          .map(formatKeywordLabel);
 
   const changed =
     supertypesChanged ||
@@ -675,27 +822,40 @@ export function describeReconstructedCard(
   if (!changed) return null;
 
   // Reconstruct live type line, rules text, frame accent, and P/T box.
-  const effectiveTypeLine = buildEffectiveTypeLine(parsed, props);
-  const liveBasicLands = BASIC_LAND_ORDER.filter((t) => props.landTypes.includes(t));
+  const effectiveTypeLine = buildEffectiveTypeLine(
+    parsed,
+    props,
+    printedCreatureSubtypes,
+    hasAllCreatureTypes,
+  );
+  const formattedLiveLandTypes = props.landTypes.map(formatLandSubtype);
+  const liveBasicLands = BASIC_LAND_ORDER.filter((t) => formattedLiveLandTypes.includes(t));
   const addedBasicLands = liveBasicLands.filter(
-    (t) => !printedLandTypes.has(normalizeSubtypeToken(t)),
+    (t) => !printedLandTypes.has(normalizeLandSubtypeKey(t)),
   );
 
   const rulesParagraphs: string[] = [];
   if (abilitiesRemoved) {
-    // Printed abilities were stripped (CR 305.7 or Layer 6 AbilityRemoval::All).
-    // Show only surviving intrinsic basic land mana + any statically granted keywords.
+    // Printed abilities were stripped (CR 305.7, Layer 6 AbilityRemoval::All/NonMana, etc.).
+    // Show surviving intrinsic basic land mana, any surviving/granted mana abilities
+    // (Imprisoned in the Moon, Alpine Moon, NonMana removal), and any re-granted keywords
+    // (e.g. Darksteel Mutation's Indestructible).
     if (liveCardTypes.has("land") && liveBasicLands.length > 0) {
       const manaLine = formatIntrinsicLandManaSentence(liveBasicLands);
       if (manaLine) rulesParagraphs.push(manaLine);
     }
+    const survivingMana = extractSurvivingManaLines(
+      object,
+      liveCardTypes.has("land") ? liveBasicLands : [],
+    );
+    for (const line of survivingMana) rulesParagraphs.push(line);
     if (grantedKeywords.length > 0) {
       rulesParagraphs.push(grantedKeywords.join(", "));
     }
   } else {
     const baseText = printed.rulesText.trim();
     const isPureBasicReminder = /^\(\{T\}: Add [^)]+\.\)$/.test(baseText);
-    if (liveCardTypes.has("land") && addedBasicLands.length > 0 && (!baseText || isPureBasicReminder)) {
+    if (liveCardTypes.has("land") && liveBasicLands.length > 0 && (!baseText || isPureBasicReminder)) {
       const manaLine = formatIntrinsicLandManaSentence(liveBasicLands);
       if (manaLine) rulesParagraphs.push(manaLine);
     } else {
@@ -704,6 +864,9 @@ export function describeReconstructedCard(
         const manaLine = formatIntrinsicLandManaSentence(addedBasicLands);
         if (manaLine) rulesParagraphs.push(manaLine);
       }
+    }
+    if (hasAllCreatureTypes && !liveHasChangeling && !printedHasChangeling) {
+      rulesParagraphs.push("This creature is every creature type.");
     }
     if (grantedKeywords.length > 0) {
       rulesParagraphs.push(grantedKeywords.join(", "));
@@ -714,16 +877,25 @@ export function describeReconstructedCard(
 
   const isCreatureNow = liveCardTypes.has("creature");
   const wasCreature = parsed.cardTypes.has("creature");
-  // Bake live P/T when a noncreature became a creature (Oko Elk / animated land)
-  // or when printed abilities were removed (Humility 1/1, Oko 3/3). Otherwise keep
-  // printed P/T in the box so temporary +1/+1 pumps don't force re-rasterization.
-  const useLivePt = isCreatureNow && (!wasCreature || abilitiesRemoved);
+  const hasPrintedPt = Boolean(printed.printedPower && printed.printedToughness);
+  // Bake live P/T when a noncreature without printed P/T became a creature (Oko Elk / animated land)
+  // or when printed abilities were removed (Humility 1/1, Oko 3/3). Crewed Vehicles (which already
+  // have printed P/T) and normal creatures keep printed P/T in the box so pumps/+1/+1 counters
+  // don't force re-rasterization and continue showing green/red buffed P/T badges.
+  const useLivePt = isCreatureNow && (abilitiesRemoved || (!wasCreature && !hasPrintedPt));
   const bakedPower = isCreatureNow
     ? (useLivePt ? props.power : printed.printedPower ?? props.power)
     : null;
   const bakedToughness = isCreatureNow
     ? (useLivePt ? props.toughness : printed.printedToughness ?? props.toughness)
     : null;
+
+  const effectiveLayout: CardFaceFrameInput["layout"] =
+    !abilitiesRemoved && liveCardTypes.has("planeswalker")
+      ? "planeswalker"
+      : !abilitiesRemoved && effectivePrint?.layout === "saga" && liveCardTypes.has("enchantment")
+        ? "saga"
+        : "normal";
 
   const frameAccent = resolveFrameAccent(liveCardTypes, liveColors, printed.manaCost);
   const manaColors = extractManaCostColors(printed.manaCost);
@@ -737,7 +909,7 @@ export function describeReconstructedCard(
   if (liveCardTypes.has("enchantment") && liveCardTypes.has("creature")) {
     frameEffects.push("nyxtouched");
   }
-  for (const eff of print?.frameEffects ?? []) {
+  for (const eff of effectivePrint?.frameEffects ?? []) {
     const lower = eff.toLowerCase();
     if (
       VALID_FRAME_EFFECTS.has(lower) &&
@@ -747,27 +919,27 @@ export function describeReconstructedCard(
       frameEffects.push(lower as CardFrameEffect | "enchantment");
     }
   }
-  if (print?.isUniversesBeyond && !frameEffects.includes("universesbeyond")) {
+  if (effectivePrint?.isUniversesBeyond && !frameEffects.includes("universesbeyond")) {
     frameEffects.push("universesbeyond");
   }
 
-  const rarity = normalizeRarity(print?.rarity);
-  const borderColor = normalizeBorder(print?.treatment.borderColor);
-  const setCode = print?.setCode ? print.setCode.toUpperCase() : "SWK";
-  const language = print?.language ? print.language.toUpperCase() : "EN";
+  const rarity = normalizeRarity(effectivePrint?.rarity);
+  const borderColor = normalizeBorder(effectivePrint?.treatment.borderColor);
+  const setCode = effectivePrint?.setCode ? effectivePrint.setCode.toUpperCase() : "SWK";
+  const language = effectivePrint?.language ? effectivePrint.language.toUpperCase() : "EN";
 
   const input: CardFaceFrameInput = {
     kind: "card_face",
-    layout: "normal",
+    layout: effectiveLayout,
     rarity,
     frameAccent,
     frameStyle: "modern",
     borderColor,
     frameEffects: frameEffects.length > 0 ? frameEffects : null,
-    securityStamp: print?.isUniversesBeyond ? "triangle" : "auto",
-    setSymbolUrl: print?.setIconUrl ?? null,
+    securityStamp: effectivePrint?.isUniversesBeyond ? "triangle" : "auto",
+    setSymbolUrl: effectivePrint?.setIconUrl ?? null,
     collector: {
-      number: print?.collectorNumber ?? null,
+      number: effectivePrint?.collectorNumber ?? null,
       setCode,
       language,
     },
@@ -787,15 +959,16 @@ export function describeReconstructedCard(
   };
 
   const signature = JSON.stringify([
-    print?.externalPrintingRef ?? artUrl,
+    effectivePrint?.externalPrintingRef ?? artUrl,
     isTransformedBack ? 1 : 0,
+    effectiveLayout,
     rarity,
     borderColor,
     frameAccent,
     frameEffects,
     setCode,
-    print?.collectorNumber ?? "",
-    print?.setIconUrl ?? "",
+    effectivePrint?.collectorNumber ?? "",
+    effectivePrint?.setIconUrl ?? "",
     printed.name,
     printed.manaCost ?? "",
     effectiveTypeLine,
@@ -821,6 +994,18 @@ export function describeReconstructedCard(
 const MAX_RECONSTRUCTED_CACHE = 96;
 const reconstructedUrlCache = new Map<string, string>();
 const reconstructedPending = new Map<string, Promise<string | null>>();
+/** Ref-count of signatures currently mounted on a live battlefield so LRU never revokes visible textures. */
+const pinnedSignatureCounts = new Map<string, number>();
+
+function pinSignature(signature: string): void {
+  pinnedSignatureCounts.set(signature, (pinnedSignatureCounts.get(signature) ?? 0) + 1);
+}
+
+function unpinSignature(signature: string): void {
+  const next = (pinnedSignatureCounts.get(signature) ?? 0) - 1;
+  if (next <= 0) pinnedSignatureCounts.delete(signature);
+  else pinnedSignatureCounts.set(signature, next);
+}
 
 function getCachedReconstructedUrl(signature: string): string | null {
   const existing = reconstructedUrlCache.get(signature);
@@ -833,13 +1018,12 @@ function getCachedReconstructedUrl(signature: string): string | null {
 
 function storeReconstructedUrl(signature: string, url: string): void {
   reconstructedUrlCache.set(signature, url);
-  if (reconstructedUrlCache.size > MAX_RECONSTRUCTED_CACHE) {
-    const oldest = reconstructedUrlCache.entries().next().value;
-    if (oldest) {
-      const [oldKey, oldUrl] = oldest;
-      reconstructedUrlCache.delete(oldKey);
-      URL.revokeObjectURL(oldUrl);
-    }
+  if (reconstructedUrlCache.size <= MAX_RECONSTRUCTED_CACHE) return;
+  for (const [oldKey, oldUrl] of reconstructedUrlCache.entries()) {
+    if (reconstructedUrlCache.size <= MAX_RECONSTRUCTED_CACHE) break;
+    if (oldKey === signature || pinnedSignatureCounts.has(oldKey)) continue;
+    reconstructedUrlCache.delete(oldKey);
+    URL.revokeObjectURL(oldUrl);
   }
 }
 
@@ -855,9 +1039,12 @@ async function renderReconstructedFaceUrl(
   const task = (async (): Promise<string | null> => {
     try {
       // 744x1038 gives crisp 2x retina table & zoom clarity while rasterizing fast.
+      // `requireInlinedArt` ensures a transient Scryfall art_crop failure keeps the
+      // already-loaded Scryfall scan instead of swapping in an empty placeholder box.
       const canvas = await renderCardFrameToCanvas(descriptor.input, {
         width: 744,
         height: 1038,
+        requireInlinedArt: true,
       });
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob((result) => resolve(result), "image/png");
@@ -880,8 +1067,10 @@ async function renderReconstructedFaceUrl(
 export interface ReconstructedBattlefieldState {
   /** Reconstructed face image blob URLs keyed by `object.handle`. */
   faceUrls: ReadonlyMap<string, string>;
-  /** Descriptors for modified battlefield permanents keyed by `object.handle`. */
+  /** All modified battlefield descriptors keyed by `object.handle` (including pending renders). */
   descriptors: ReadonlyMap<string, ReconstructedCardDescriptor>;
+  /** Descriptors whose reconstructed face URL is ready and actively displayed (safe for baked P/T suppression). */
+  activeDescriptors: ReadonlyMap<string, ReconstructedCardDescriptor>;
 }
 
 /**
@@ -894,19 +1083,33 @@ export function useReconstructedCardFaces(
   battlefieldObjects: readonly PlayerObject[],
   prints: MatchPrints,
 ): ReconstructedBattlefieldState {
+  // Keep `descriptors` referentially stable across snapshots (priority passes,
+  // life ticks, unrelated zone updates) whenever the set of (handle -> signature)
+  // entries is unchanged so downstream MatchTable memos don't thrash.
+  const prevDescriptorsRef = useRef<Map<string, ReconstructedCardDescriptor>>(new Map());
   const descriptors = useMemo(() => {
-    const map = new Map<string, ReconstructedCardDescriptor>();
+    const next = new Map<string, ReconstructedCardDescriptor>();
     for (const object of battlefieldObjects) {
       const print = visiblePrint(prints, object);
       const desc = describeReconstructedCard(object, print);
-      if (desc) map.set(object.handle, desc);
+      if (desc) next.set(object.handle, desc);
     }
-    return map;
+    const prev = prevDescriptorsRef.current;
+    if (prev.size === next.size) {
+      let identical = true;
+      for (const [handle, desc] of next) {
+        if (prev.get(handle)?.signature !== desc.signature) {
+          identical = false;
+          break;
+        }
+      }
+      if (identical) return prev;
+    }
+    prevDescriptorsRef.current = next;
+    return next;
   }, [battlefieldObjects, prints]);
 
-  const [renderedBySig, setRenderedBySig] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
+  const [renderVersion, setRenderVersion] = useState(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -924,59 +1127,55 @@ export function useReconstructedCardFaces(
     return bySig;
   }, [descriptors]);
 
+  // Pin active signatures while displayed on this table so LRU eviction never
+  // revokes a blob URL currently bound to a 3D card mesh or inspect modal.
+  useEffect(() => {
+    const pinned = [...uniqueDescriptors.keys()];
+    for (const sig of pinned) pinSignature(sig);
+    return () => {
+      for (const sig of pinned) unpinSignature(sig);
+    };
+  }, [uniqueDescriptors]);
+
   useEffect(() => {
     if (uniqueDescriptors.size === 0) return;
     let cancelled = false;
     const missing: ReconstructedCardDescriptor[] = [];
-    const immediateUpdates = new Map<string, string>();
 
     for (const [sig, desc] of uniqueDescriptors) {
-      const cached = getCachedReconstructedUrl(sig);
-      if (cached) {
-        if (renderedBySig.get(sig) !== cached) {
-          immediateUpdates.set(sig, cached);
-        }
-      } else {
+      if (!getCachedReconstructedUrl(sig)) {
         missing.push(desc);
       }
-    }
-
-    if (immediateUpdates.size > 0) {
-      setRenderedBySig((prev) => {
-        const next = new Map(prev);
-        for (const [sig, url] of immediateUpdates) next.set(sig, url);
-        return next;
-      });
     }
 
     for (const desc of missing) {
       void renderReconstructedFaceUrl(desc).then((url) => {
         if (cancelled || !mountedRef.current || !url) return;
-        setRenderedBySig((prev) => {
-          if (prev.get(desc.signature) === url) return prev;
-          const next = new Map(prev);
-          next.set(desc.signature, url);
-          return next;
-        });
+        setRenderVersion((v) => v + 1);
       });
     }
 
     return () => {
       cancelled = true;
     };
-  }, [uniqueDescriptors, renderedBySig]);
+  }, [uniqueDescriptors]);
 
-  const faceUrls = useMemo(() => {
-    const out = new Map<string, string>();
+  const { faceUrls, activeDescriptors } = useMemo(() => {
+    void renderVersion;
+    const urls = new Map<string, string>();
+    const active = new Map<string, ReconstructedCardDescriptor>();
     for (const [handle, desc] of descriptors) {
-      const url = getCachedReconstructedUrl(desc.signature) ?? renderedBySig.get(desc.signature);
-      if (url) out.set(handle, url);
+      const url = getCachedReconstructedUrl(desc.signature);
+      if (url) {
+        urls.set(handle, url);
+        active.set(handle, desc);
+      }
     }
-    return out;
-  }, [descriptors, renderedBySig]);
+    return { faceUrls: urls, activeDescriptors: active };
+  }, [descriptors, renderVersion]);
 
   return useMemo(
-    () => ({ faceUrls, descriptors }),
-    [faceUrls, descriptors],
+    () => ({ faceUrls, descriptors, activeDescriptors }),
+    [faceUrls, descriptors, activeDescriptors],
   );
 }

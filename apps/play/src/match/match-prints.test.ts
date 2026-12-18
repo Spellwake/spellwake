@@ -129,6 +129,68 @@ describe("match printings", () => {
       customMatchPrint("nonfoil", "blob:front", "blob:back").backUrl,
     ).toBe("blob:back");
   });
+
+  test("resolves promo set symbols via setSymbolImage and copied card prints for Clones without breaking DFCs", () => {
+    const promo = matchPrint({
+      externalPrintingRef: "12345678-1234-1234-1234-123456789abc",
+      layout: "normal",
+      finish: "nonfoil",
+      set: { code: "pfdn" },
+    });
+    expect(promo.setIconUrl).toBe("https://svgs.scryfall.io/sets/fdn.svg");
+    const secretLair = matchPrint({
+      externalPrintingRef: "12345678-1234-1234-1234-123456789abc",
+      layout: "normal",
+      finish: "nonfoil",
+      set: { code: "sld" },
+    });
+    expect(secretLair.setIconUrl).toBe("https://svgs.scryfall.io/sets/star.svg");
+
+    const clonePrint = matchPrint({
+      externalPrintingRef: "11111111-1111-1111-1111-111111111111",
+      name: "Clone",
+      layout: "normal",
+      finish: "nonfoil",
+    });
+    const bearPrint = matchPrint({
+      externalPrintingRef: "22222222-2222-2222-2222-222222222222",
+      name: "Grizzly Bears",
+      layout: "normal",
+      finish: "nonfoil",
+    });
+    const dfcPrint = matchPrint({
+      externalPrintingRef: "33333333-3333-3333-3333-333333333333",
+      name: "Delver of Secrets // Insectile Aberration",
+      layout: "transform",
+      finish: "nonfoil",
+    });
+    const prints = new Map([
+      ["clone-id", clonePrint],
+      ["bear-id", bearPrint],
+      ["name:grizzly bears", bearPrint],
+      ["dfc-id", dfcPrint],
+    ]);
+
+    const baseClone = card("clone-id");
+    if (baseClone.identity.kind !== "known") throw new Error("expected known");
+    const cloneAsBear = {
+      identity: {
+        ...baseClone.identity,
+        characteristics: { ...baseClone.identity.characteristics, name: "Grizzly Bears" },
+      },
+    };
+    expect(visiblePrint(prints, cloneAsBear)).toBe(bearPrint);
+
+    const baseDfc = card("dfc-id");
+    if (baseDfc.identity.kind !== "known") throw new Error("expected known");
+    const transformedDfc = {
+      identity: {
+        ...baseDfc.identity,
+        characteristics: { ...baseDfc.identity.characteristics, name: "Insectile Aberration" },
+      },
+    };
+    expect(visiblePrint(prints, transformedDfc)).toBe(dfcPrint);
+  });
 });
 
 describe("materialized token scans", () => {

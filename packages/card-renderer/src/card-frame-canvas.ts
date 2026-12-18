@@ -139,15 +139,27 @@ export interface CardCanvasRenderOptions {
   frameAssetBaseUrl?: string;
   /** Optional base URL override for bundled webfonts embedded into SVG exports (default: `"/fonts"`). */
   fontBaseUrl?: string;
+  /**
+   * When true, abort rendering with an error if a supplied `face.artUrl` fails
+   * to inline (prevents replacing an already-loaded Scryfall scan with an
+   * empty placeholder box on transient network failure).
+   */
+  requireInlinedArt?: boolean;
 }
 
+const MAX_INLINED_STATIC_ASSET_CACHE = 128;
 const INLINED_STATIC_ASSET_CACHE = new Map<string, Promise<string | null>>();
 
 export function inlineStaticAssetUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return Promise.resolve(null);
   if (url.startsWith("data:")) return Promise.resolve(url);
   const cached = INLINED_STATIC_ASSET_CACHE.get(url);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh LRU recency.
+    INLINED_STATIC_ASSET_CACHE.delete(url);
+    INLINED_STATIC_ASSET_CACHE.set(url, cached);
+    return cached;
+  }
   const task = (async () => {
     try {
       const response = await fetch(url);
@@ -165,8 +177,19 @@ export function inlineStaticAssetUrl(url: string | null | undefined): Promise<st
     } catch {
       return null;
     }
-  })();
+  })().then((result) => {
+    // Never cache transient fetch failures permanently across the session.
+    if (result === null && INLINED_STATIC_ASSET_CACHE.get(url) === task) {
+      INLINED_STATIC_ASSET_CACHE.delete(url);
+    }
+    return result;
+  });
   INLINED_STATIC_ASSET_CACHE.set(url, task);
+  while (INLINED_STATIC_ASSET_CACHE.size > MAX_INLINED_STATIC_ASSET_CACHE) {
+    const oldestKey = INLINED_STATIC_ASSET_CACHE.keys().next().value;
+    if (oldestKey === undefined) break;
+    INLINED_STATIC_ASSET_CACHE.delete(oldestKey);
+  }
   return task;
 }
 
@@ -306,7 +329,9 @@ async function resolveInlineArtInput(
     compositedFrameUrl: composited.compositedFrameUrl,
     compositedFrameGeometry: composited.compositedFrameGeometry,
     embeddedFontCss,
-    setSymbolUrl: setSymbolUrl ?? input.setSymbolUrl ?? null,
+    // Never pass an un-inlined external http(s) URL into SVG-in-<img>; if inlining
+    // failed, pass null so renderRarityEmblem falls back to its built-in vector gem.
+    setSymbolUrl: setSymbolUrl ?? null,
     collector: { ...input.collector, copyrightIconUrl },
     face: faceArt,
     ...(input.secondaryFace
@@ -357,13 +382,17 @@ export async function renderCardFrameToCanvas(
         preloadManaSymbolsForCardInput(input),
       ]);
 
+    if (options.requireInlinedArt && input.face.artUrl && !faceArt.artUrl) {
+      throw new Error("Required card artwork failed to inline");
+    }
+
     if (frameCanvas) {
       const sentinelInput: CardFaceFrameInput = {
         ...input,
         compositedFrameUrl: FRAME_LAYER_SENTINEL,
         compositedFrameGeometry: spec.geometry,
         embeddedFontCss: null,
-        setSymbolUrl: setSymbolUrl ?? input.setSymbolUrl ?? null,
+        setSymbolUrl: setSymbolUrl ?? null,
         collector: { ...input.collector, copyrightIconUrl },
         face: faceArt,
         ...(input.secondaryFace
@@ -403,6 +432,15 @@ export async function renderCardFrameToCanvas(
     options.frameAssetBaseUrl,
     options.fontBaseUrl,
   );
+  if (
+    options.requireInlinedArt &&
+    input.kind !== "stack_trigger" &&
+    resolvedInput.kind !== "stack_trigger" &&
+    input.face.artUrl &&
+    !resolvedInput.face.artUrl
+  ) {
+    throw new Error("Required card artwork failed to inline");
+  }
   const svgMarkup = renderCardFrameSvg(resolvedInput);
   const img = await rasterizeSvgToImage(svgMarkup);
   const canvas = document.createElement("canvas");

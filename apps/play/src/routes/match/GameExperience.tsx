@@ -332,7 +332,7 @@ export function GameExperience({
           seatAppearances={seatAppearances}
           faceOf={effectiveFaceOf}
           prints={prints}
-          reconstructedDescriptors={reconstructed.descriptors}
+          reconstructedDescriptors={reconstructed.activeDescriptors}
           onChangeView={camera.visit}
           onLanding={view.setLanding}
           onSelectSeat={visit}
@@ -401,7 +401,7 @@ export function GameExperience({
         fromPile={Boolean(pileView)}
         artUrl={inspected ? effectiveFaceOf(inspected) : undefined}
         reconstructedDescriptor={
-          inspected ? reconstructed.descriptors.get(inspected.handle) : undefined
+          inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
         }
         {...(play?.inspect ?? {
           hasPriority: false,

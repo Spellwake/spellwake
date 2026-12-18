@@ -3678,7 +3678,7 @@ function renderCompositedCardFaceSvg(
     face.typeLine,
     maxTypeW,
     g.isRetroTypography ? 48 : 47.5,
-    24,
+    18,
     g.isRetroTypography ? "body" : headerFontRole,
   );
 
@@ -3719,10 +3719,12 @@ function renderCompositedCardFaceSvg(
       ${rightType ? `<text x="865" y="${g.typeBaselineY}" text-anchor="end" font-family="${headerFontFamily}" font-weight="700" font-size="45" fill="${g.typeInk}">${escapeXml(rightType)}</text>` : ""}
     `;
   } else {
-    typeTextSvg = typeNeedsShadow
+    const typeClipId = `${prefix}-type-clip`;
+    const innerTypeSvg = typeNeedsShadow
       ? `<text x="${typeX + 2.5}" y="${g.typeBaselineY + 2.5}" font-family="${typeFont}" font-weight="${typeWeight}" font-size="${typeSize}" fill="rgba(0,0,0,0.85)">${escapeXml(face.typeLine)}</text>
          <text x="${typeX}" y="${g.typeBaselineY}" font-family="${typeFont}" font-weight="${typeWeight}" font-size="${typeSize}" fill="${g.typeInk}">${escapeXml(face.typeLine)}</text>`
       : `<text x="${typeX}" y="${g.typeBaselineY}" font-family="${typeFont}" font-weight="${typeWeight}" font-size="${typeSize}" fill="${g.typeInk}">${escapeXml(face.typeLine)}</text>`;
+    typeTextSvg = `<defs><clipPath id="${typeClipId}"><rect x="${typeX - 4}" y="${g.typeBaselineY - 64}" width="${maxTypeW + 8}" height="86"/></clipPath></defs><g clip-path="url(#${typeClipId})">${innerTypeSvg}</g>`;
   }
 
   let bodyTextSvg = "";
