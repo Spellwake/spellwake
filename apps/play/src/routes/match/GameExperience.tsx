@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -19,6 +20,7 @@ import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { TableView } from "../../match/table-model";
 import { resolveObjectZoneType } from "../../match/action-wiring";
+import { useReconstructedCardFaces } from "../../match/reconstructed-card";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
@@ -253,6 +255,20 @@ export function GameExperience({
     );
   }, []);
   const reading = useStackReading(snapshot);
+  const tableSnapshot = play?.tableSnapshot ?? snapshot;
+  const battlefieldObjects = useMemo(
+    () =>
+      tableSnapshot.visibleObjects.filter(
+        (obj) => resolveObjectZoneType(tableSnapshot, obj) === "battlefield",
+      ),
+    [tableSnapshot],
+  );
+  const reconstructed = useReconstructedCardFaces(battlefieldObjects, prints);
+  const effectiveFaceOf = useCallback(
+    (obj: PlayerObject): string | undefined =>
+      reconstructed.faceUrls.get(obj.handle) ?? faceOf(obj),
+    [reconstructed.faceUrls, faceOf],
+  );
   const inset = Math.max(clearBottom, handBottomInset);
   const follow = [
     tableView.kind === "seat" ? tableView.seatId : "table",
@@ -307,15 +323,16 @@ export function GameExperience({
         trayHeight={trayHeight}
       >
         <MatchTable
-          snapshot={play?.tableSnapshot ?? snapshot}
+          snapshot={tableSnapshot}
           spectating={!!spectating}
           view={tableView}
           seatNames={play?.tableNames ?? seatNames}
           seatBadges={seatBadges}
           seatPets={seatPets}
           seatAppearances={seatAppearances}
-          faceOf={faceOf}
+          faceOf={effectiveFaceOf}
           prints={prints}
+          reconstructedDescriptors={reconstructed.descriptors}
           onChangeView={camera.visit}
           onLanding={view.setLanding}
           onSelectSeat={visit}
@@ -345,7 +362,7 @@ export function GameExperience({
         <MatchStack
           snapshot={snapshot}
           seatNames={seatNames}
-          faceOf={faceOf}
+          faceOf={effectiveFaceOf}
           selectedId={reading.selectedId}
           onSelect={reading.select}
           onInspectStack={() => {
@@ -382,7 +399,10 @@ export function GameExperience({
         sourceRect={inspection?.rect}
         prints={prints}
         fromPile={Boolean(pileView)}
-        artUrl={inspected ? faceOf(inspected) : undefined}
+        artUrl={inspected ? effectiveFaceOf(inspected) : undefined}
+        reconstructedDescriptor={
+          inspected ? reconstructed.descriptors.get(inspected.handle) : undefined
+        }
         {...(play?.inspect ?? {
           hasPriority: false,
           commandPending: false,
@@ -399,7 +419,7 @@ export function GameExperience({
           if (pileView?.shared)
             openPile({ zone, seatId: pileView.shared.seatId });
         }}
-        faceOf={faceOf}
+        faceOf={effectiveFaceOf}
         inspecting={Boolean(inspection)}
         prints={prints}
         appearances={seatAppearances}

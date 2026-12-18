@@ -38,6 +38,7 @@ import {
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
 import {
   CARD_RATIO,
@@ -284,6 +285,7 @@ export function MatchTable({
   seatAppearances,
   faceOf,
   prints,
+  reconstructedDescriptors,
   isPlayable,
   castOffers,
   attackers,
@@ -343,6 +345,7 @@ export function MatchTable({
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
   prints: MatchPrints;
+  reconstructedDescriptors?: ReadonlyMap<string, ReconstructedCardDescriptor>;
   /** A card in hand the viewer may play now. */
   isPlayable?: (object: PlayerObject) => boolean;
   castOffers?: readonly CastOffer[] | undefined;
@@ -1314,7 +1317,9 @@ export function MatchTable({
       (kind === "card" || (kind === "back" && Boolean(object)))
         ? object
         : null;
-    const stats = permanent && battlefieldStats(permanent);
+    const stats =
+      permanent &&
+      battlefieldStats(permanent, reconstructedDescriptors?.get(permanent.handle));
     const counters = permanent && battlefieldCounters(permanent);
     const leading = !placement.group || placement.group[0] === object || !!object?.attachedTo;
     const copies = leading && permanent && placement.group && !placement.landStack &&

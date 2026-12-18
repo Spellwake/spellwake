@@ -1,5 +1,6 @@
 import type { KingdomFace } from "./kingdoms-card";
 import { visiblePrint, type matchPrint, type MatchPrints } from "../../match/match-prints";
+import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
 import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
 import { permanentRotation } from "../../match/table-model";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
@@ -31,6 +32,7 @@ export function CardInspectOverlay({
   fromPile = false,
   onBattlefield,
   artUrl,
+  reconstructedDescriptor,
   sourceRect,
   prints,
   hasPriority,
@@ -50,6 +52,7 @@ export function CardInspectOverlay({
   fromPile?: boolean;
   onBattlefield: boolean;
   artUrl: string | undefined;
+  reconstructedDescriptor?: ReconstructedCardDescriptor | undefined;
   sourceRect?: DOMRect | null | undefined;
   prints: MatchPrints;
   hasPriority: boolean;
@@ -73,7 +76,7 @@ export function CardInspectOverlay({
   const [arrived, setArrived] = useState(false);
   const allowsMotion = useAllowsControlMotion();
   const handle = object?.handle ?? historyCard?.id ?? roleCard?.name;
-  const details = object && cardDetails(object, onBattlefield);
+  const details = object && cardDetails(object, onBattlefield, reconstructedDescriptor);
   const showAbilities = hasPriority && abilities.length > 0;
   const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
   const showSpecialActions =
@@ -93,7 +96,7 @@ export function CardInspectOverlay({
   const frontArtUrl =
     object?.identity.kind === "concealed"
       ? (artUrl ?? faceDownScryfallUrl(object.faceDown))
-      : (roleCard?.url ?? print?.url ?? artUrl);
+      : (roleCard?.url ?? (reconstructedDescriptor ? artUrl : undefined) ?? print?.url ?? artUrl);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) return;

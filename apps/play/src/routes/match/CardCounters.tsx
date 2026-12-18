@@ -118,8 +118,12 @@ export function StatPair({ stats }: { stats: Stats }) {
 
 /** The card face shows the printed values. Explain only live changes, with
  * the complete list even for a card collapsed to a dot on the table. */
-export function cardDetails(object: PlayerObject, onBattlefield: boolean) {
-  const stats = onBattlefield ? battlefieldStats(object) : null;
+export function cardDetails(
+  object: PlayerObject,
+  onBattlefield: boolean,
+  bakedPt?: { bakedPower: string | null; bakedToughness: string | null } | null,
+) {
+  const stats = onBattlefield ? battlefieldStats(object, bakedPt) : null;
   const { value, valueName, marks } = battlefieldCounters(object);
   const showValue = valueName && (onBattlefield || object.counters.some(c => c.name === valueName));
   if (!stats && !showValue && !marks.length) return null;

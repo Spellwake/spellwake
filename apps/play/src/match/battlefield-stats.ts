@@ -7,7 +7,10 @@ function tone(current: string, printed: string | null) {
 
 /** Counters and continuous effects are already included. Only the display
  * subtracts marked damage. Combat and inspection keep the rules values. */
-export function battlefieldStats(card: PlayerObject) {
+export function battlefieldStats(
+  card: PlayerObject,
+  bakedPt?: { bakedPower: string | null; bakedToughness: string | null } | null,
+) {
   const props = card.publicProperties;
   if (
     !props?.cardTypes.includes("creature") ||
@@ -36,13 +39,20 @@ export function battlefieldStats(card: PlayerObject) {
     };
   }
   if (card.identity.kind !== "known") return null;
-  const { printedPower, printedToughness } = card.identity.characteristics;
-  if (!damaged && printedPower === power && printedToughness === toughness) return null;
+  const baselinePower =
+    bakedPt?.bakedPower !== undefined && bakedPt.bakedPower !== null
+      ? bakedPt.bakedPower
+      : card.identity.characteristics.printedPower;
+  const baselineToughness =
+    bakedPt?.bakedToughness !== undefined && bakedPt.bakedToughness !== null
+      ? bakedPt.bakedToughness
+      : card.identity.characteristics.printedToughness;
+  if (!damaged && baselinePower === power && baselineToughness === toughness) return null;
   return {
     power,
     toughness: damaged ? String(BigInt(toughness) - BigInt(card.damageMarked)) : toughness,
-    powerTone: tone(power, printedPower),
-    toughnessTone: damaged ? "reduced" : tone(toughness, printedToughness),
+    powerTone: tone(power, baselinePower),
+    toughnessTone: damaged ? "reduced" : tone(toughness, baselineToughness),
     description: `${power}/${toughness}` + (damaged ? `, ${card.damageMarked} damage marked` : ""),
   };
 }
