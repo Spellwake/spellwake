@@ -171,10 +171,14 @@ struct Root {
     match_custom_card_rules_snapshot: Vec<FrozenCustomCardRules>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     table_variant: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    planechase_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     range_of_influence: Option<u8>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     seat_teams: BTreeMap<Uuid, u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    designated_emperors: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     playing_for_ante: bool,
 }
@@ -237,7 +241,9 @@ impl Root {
             .table_variant
             .as_deref()
             .map_or(TableVariant::StandardFfa, TableVariant::from_profile_key);
-        if !variant.is_team_based() && !self.seat_teams.is_empty() {
+        if (variant != TableVariant::Emperor && !self.designated_emperors.is_empty())
+            || (!variant.is_team_based() && !self.seat_teams.is_empty())
+        {
             return Err(NativeInitialError::Invalid);
         }
         if !self.seat_teams.is_empty() {
@@ -436,7 +442,7 @@ impl Root {
             .table_variant
             .as_deref()
             .map_or(TableVariant::StandardFfa, TableVariant::from_profile_key);
-        let native_seats: Vec<SeatId> = roster.iter().map(|s| s.native_seat).collect();
+        let mut native_seats: Vec<SeatId> = roster.iter().map(|s| s.native_seat).collect();
         let mut seat_teams: BTreeMap<SeatId, TeamId> = BTreeMap::new();
         for binding in &roster {
             if let Some(&team_idx) = self.seat_teams.get(&binding.seat_id) {
@@ -444,16 +450,38 @@ impl Root {
             }
         }
         let emperor = if table_variant == TableVariant::Emperor {
-            let emp = EmperorState::new(&native_seats).map_err(|_| NativeInitialError::Invalid)?;
-            if seat_teams.is_empty() {
-                seat_teams = emp.seat_teams();
-            }
+            // Keep reservation indexes stable for physical cards and replay. Only
+            // the circular playing order changes when the host names emperors.
+            let designated = self
+                .designated_emperors
+                .iter()
+                .map(|id| {
+                    roster
+                        .iter()
+                        .find(|binding| binding.seat_id == *id)
+                        .map(|binding| binding.native_seat)
+                        .ok_or(NativeInitialError::Invalid)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let emp = EmperorState::from_lineup(&native_seats, &seat_teams, &designated)
+                .map_err(|_| NativeInitialError::Invalid)?;
+            native_seats = emp.play_order();
+            seat_teams = emp.seat_teams();
+            // A uniform draw over six seats also picks each emperor with equal odds.
+            active = emp
+                .teams()
+                .iter()
+                .find(|team| {
+                    active.is_some_and(|seat| seat_teams.get(&seat) == Some(&team.team_id))
+                })
+                .map(|team| team.emperor);
             Some(emp)
         } else {
             None
         };
+        let mut entropy = self.entropy.iter().map(|word| word.get());
         let kingdoms = if table_variant == TableVariant::Kingdoms {
-            let entropy_seed = self.entropy.first().map_or(0, |word| word.get());
+            let entropy_seed = entropy.next().ok_or(NativeInitialError::Invalid)?;
             let k = KingdomsState::assign_deterministic(&native_seats, entropy_seed)
                 .map_err(|_| NativeInitialError::Invalid)?;
             for entry in &mut life {
@@ -463,7 +491,7 @@ impl Root {
         } else {
             None
         };
-        let setup = OpeningSetup {
+        let mut setup = OpeningSetup {
             seed: GameSeed {
                 seats: native_seats,
                 active: active.ok_or(NativeInitialError::Invalid)?,
@@ -483,8 +511,11 @@ impl Root {
                 emperor,
                 kingdoms,
             },
-            entropy: EntropyTape::new(self.entropy.iter().map(|word| word.get()).collect()),
+            entropy: EntropyTape::new(entropy.collect()),
         };
+        if self.planechase_enabled {
+            install_planar_deck(source, &mut setup, next_card)?;
+        }
         let game = GameId(self.game_id.as_u128());
         let context = source.context(self.release_id, self.profile_id)?;
         let mut candidate = if self.is_commander() {
@@ -517,6 +548,78 @@ impl Root {
         })
     }
 }
+/// Rebuild the shared planar deck from the pinned catalogue and recorded entropy.
+/// These cards never consume a player's collection entries.
+fn install_planar_deck(
+    source: &NativeProgramSource,
+    setup: &mut OpeningSetup,
+    mut next_card: u64,
+) -> Result<(), NativeInitialError> {
+    use spellwake_engine::program::CardType;
+    let mut planes = Vec::new();
+    let mut phenomena = Vec::new();
+    for (oracle, card) in &source.catalogue {
+        if card.layout != "planar" {
+            continue;
+        }
+        let binding = source
+            .registry
+            .resolve(oracle)
+            .ok_or(NativeInitialError::Invalid)?;
+        if binding.program().has_type(CardType::Plane) {
+            planes.push((oracle, card));
+        } else if binding.program().has_type(CardType::Phenomenon) {
+            phenomena.push((oracle, card));
+        }
+    }
+    let count = (setup.seed.seats.len() * 10).max(40);
+    let mut encounters = (count / 10).min(phenomena.len());
+    if planes.len() < count - encounters {
+        return Err(NativeInitialError::Invalid);
+    }
+    let mut deck = Vec::with_capacity(count);
+    for slot in 0..count {
+        // The opening card is always a plane. Interleave phenomena uniformly
+        // without replacement among the remaining slots.
+        let encounter = if slot > 0 && encounters > 0 {
+            let (index, remaining, _) = setup
+                .entropy
+                .uniform_index_recorded(count - slot)
+                .map_err(|_| NativeInitialError::Invalid)?;
+            setup.entropy = remaining;
+            index < encounters
+        } else {
+            false
+        };
+        let pool = if encounter {
+            encounters -= 1;
+            &mut phenomena
+        } else {
+            &mut planes
+        };
+        let (index, remaining, _) = setup
+            .entropy
+            .uniform_index_recorded(pool.len())
+            .map_err(|_| NativeInitialError::Invalid)?;
+        setup.entropy = remaining;
+        let (oracle, card) = pool.swap_remove(index);
+        let plane = source.registry.seed(
+            oracle,
+            CardId(next_card),
+            setup.seed.active,
+            ObjectDestination::Command,
+        )?;
+        next_card = next_card
+            .checked_add(1)
+            .ok_or(NativeInitialError::Invalid)?;
+        deck.push((plane, card.name.clone()));
+    }
+    setup
+        .seed
+        .install_planar_deck(deck)
+        .map_err(|_| NativeInitialError::Invalid)
+}
+
 /// Exact original root plus actual uninstalled opening candidate and seat mapping.
 /// No Debug, database acceptance, public admission or full-card qualification.
 pub struct PreparedNativeOpening {
@@ -591,8 +694,10 @@ pub fn prepare_initial(
         selected: None,
         match_custom_card_rules_snapshot: Vec::new(),
         table_variant: None,
+        planechase_enabled: false,
         range_of_influence: None,
         seat_teams: BTreeMap::new(),
+        designated_emperors: Vec::new(),
         playing_for_ante: spec.playing_for_ante,
     };
     prepare_root(root, source)
@@ -655,8 +760,15 @@ pub fn prepare_selected_initial(
         table_variant: (TableVariant::from_profile_key(&r.profile.key)
             != TableVariant::StandardFfa)
             .then(|| r.profile.key.clone()),
+        planechase_enabled: r.planechase_enabled,
         range_of_influence: r.range_of_influence,
-        seat_teams: map_reserved_seat_teams(&r.seats),
+        seat_teams: map_reserved_seat_teams(&r.seats, &r.profile.key),
+        designated_emperors: r
+            .seats
+            .iter()
+            .filter(|seat| seat.is_emperor)
+            .map(|seat| seat.seat_id)
+            .collect(),
         playing_for_ante: spec.playing_for_ante || r.playing_for_ante,
     };
     prepare_root(root, source)
@@ -664,13 +776,18 @@ pub fn prepare_selected_initial(
 
 fn map_reserved_seat_teams(
     seats: &[crate::native_game::preparation_source::NativeReservedSeat],
+    profile: &str,
 ) -> BTreeMap<Uuid, u8> {
     let mut team_indices: BTreeMap<&str, u8> = BTreeMap::new();
     let mut out = BTreeMap::new();
     for seat in seats {
         if let Some(team_ref) = &seat.team_ref {
             let next_id = u8::try_from(team_indices.len()).unwrap_or(u8::MAX);
-            let idx = *team_indices.entry(team_ref.as_str()).or_insert(next_id);
+            let idx = match team_ref.as_str() {
+                "team_a" if profile == "emperor" => 0,
+                "team_b" if profile == "emperor" => 1,
+                key => *team_indices.entry(key).or_insert(next_id),
+            };
             out.insert(seat.seat_id, idx);
         }
     }
@@ -855,8 +972,15 @@ pub fn prepare_reserved_commander_opening(
             table_variant: (TableVariant::from_profile_key(&r.profile.key)
                 != TableVariant::StandardFfa)
                 .then(|| r.profile.key.clone()),
+            planechase_enabled: r.planechase_enabled,
             range_of_influence: r.range_of_influence,
-            seat_teams: map_reserved_seat_teams(&r.seats),
+            seat_teams: map_reserved_seat_teams(&r.seats, &r.profile.key),
+            designated_emperors: r
+                .seats
+                .iter()
+                .filter(|seat| seat.is_emperor)
+                .map(|seat| seat.seat_id)
+                .collect(),
             playing_for_ante: r.playing_for_ante,
         },
         source,

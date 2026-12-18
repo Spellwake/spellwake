@@ -41,6 +41,7 @@ pub(super) struct RulesSnapshot {
     step: Option<crate::turn::Step>,
     turn: Option<TurnScheduler>,
     previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
+    emperor: Option<crate::variants::EmperorState>,
     range_of_influence: Option<u8>,
     teams: BTreeMap<SeatId, crate::variants::TeamId>,
     active_planes: Vec<ObjectId>,
@@ -92,7 +93,9 @@ impl RulesSnapshot {
             step: self.step,
             turn: self.turn.as_ref(),
             previous_turn_casts: self.previous_turn_casts,
+            emperor: self.emperor.as_ref(),
             range_of_influence: self.range_of_influence,
+            active_planes: self.active_planes.clone(),
             teams: &self.teams,
         })
     }
@@ -115,7 +118,9 @@ impl RulesSnapshot {
             step: self.step,
             turn: self.turn.as_ref(),
             previous_turn_casts: self.previous_turn_casts,
+            emperor: self.emperor.as_ref(),
             range_of_influence: self.range_of_influence,
+            active_planes: self.active_planes.clone(),
             teams: &self.teams,
         }
     }
@@ -2754,6 +2759,7 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn: turn.cloned(),
             previous_turn_casts: self.previous_turn_casts,
+            emperor: self.emperor.clone(),
             range_of_influence: self.range_of_influence,
             teams: self.seat_teams.clone(),
             active_planes: self
@@ -2782,7 +2788,13 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn,
             previous_turn_casts: self.previous_turn_casts,
+            emperor: self.emperor.as_ref(),
             range_of_influence: self.range_of_influence,
+            active_planes: self
+                .planechase
+                .as_ref()
+                .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+                .unwrap_or_default(),
             teams: &self.seat_teams,
         }
     }

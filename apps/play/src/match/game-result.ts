@@ -36,6 +36,12 @@ function reasonFor(
   const isTeamGame = snapshot.players.some((player) => player.teamId !== undefined);
   if (outcome === "won") {
     if (cause === "native_won_by_effect") return "A card won you the game.";
+    const role = snapshot.players.find(
+      (player) => player.seatId === snapshot.viewerSeatId,
+    )?.kingdomsRole;
+    if (role === "bandit") return "The King fell. Both Bandits win.";
+    if (role === "king" || role === "knight") return "The King and Knight defeated their enemies.";
+    if (role === "assassin") return "You are the last survivor.";
     if (isTeamGame) {
       if (cause === "native_concession") return "The opposing team conceded.";
       const viewer = snapshot.players.find(

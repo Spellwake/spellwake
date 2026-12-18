@@ -605,6 +605,7 @@ mod retained_tests {
             cast_offers: None,
             land_play_offers: None,
             has_priority_action: None,
+            planechase: None,
             through_event_sequence: 9.into(),
         };
         let value = json!({

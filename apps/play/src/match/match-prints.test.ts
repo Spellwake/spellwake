@@ -33,6 +33,24 @@ function card(printingId: string | null): Pick<PlayerObject, "identity"> {
 }
 
 describe("match printings", () => {
+  test("shared planar cards resolve English scans only for visible planes and phenomena", () => {
+    const { identity } = card(null);
+    if (identity.kind !== "known") throw new Error("expected revealed card");
+    const prints = new Map();
+    for (const [name, typeLine, printing] of [
+      ["The Moonbase", "Plane — Moon", "b715df92-e504-4844-9d74-6f4965fd32ee"],
+      ["Chaotic Aether", "Phenomenon", "36ab24d3-ca9d-4b9c-8c28-4dd1f05a2314"],
+    ] as const) {
+      const characteristics = { ...identity.characteristics, name, typeLine };
+      const object = { identity: { ...identity, characteristics } };
+      expect(visiblePrint(prints, object)?.url).toEndWith(`${printing}.jpg`);
+      expect(visiblePrint(prints, { ...object, faceDown: "manifest" })).toBeUndefined();
+      expect(visiblePrint(prints, { identity: {
+        ...identity, characteristics: { ...characteristics, typeLine: "Creature" },
+      } })).toBeUndefined();
+    }
+  });
+
   test("only a revealed custom revision receives its saved finish", () => {
     const object = card(null);
     if (object.identity.kind !== "known") throw new Error("expected revealed card");

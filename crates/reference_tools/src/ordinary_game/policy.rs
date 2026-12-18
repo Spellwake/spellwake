@@ -850,6 +850,16 @@ fn script(case: CaseId) -> Result<Vec<ScriptEntry>, String> {
         });
     }
     if case.is_trade() {
+        entries.push(ScriptEntry {
+            id: format!("{}.opening.A.declare.1", case.as_str()),
+            turn: None,
+            active: A,
+            actor: A,
+            recipe: Recipe::Declare {
+                taken: 1,
+                choice: MulliganChoice::Keep,
+            },
+        });
         let mut domain = range("A", "L", 1, 2);
         domain.extend(range("A", "P", 1, 5));
         entries.push(ScriptEntry {
@@ -860,16 +870,6 @@ fn script(case: CaseId) -> Result<Vec<ScriptEntry>, String> {
             recipe: Recipe::Bottom {
                 domain,
                 selected: vec!["A.P5".into()],
-            },
-        });
-        entries.push(ScriptEntry {
-            id: format!("{}.opening.A.declare.1", case.as_str()),
-            turn: None,
-            active: A,
-            actor: A,
-            recipe: Recipe::Declare {
-                taken: 1,
-                choice: MulliganChoice::Keep,
             },
         });
     }

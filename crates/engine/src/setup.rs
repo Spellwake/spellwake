@@ -52,6 +52,49 @@ pub struct GameSeed {
     pub kingdoms: Option<KingdomsState>,
 }
 impl GameSeed {
+    /// Attach an ordered, shared deck of engine-owned command-zone cards.
+    /// # Errors
+    /// Rejects duplicate setup, a missing opening plane, or invalid card types.
+    pub fn install_planar_deck(
+        &mut self,
+        cards: Vec<(SeedCard, String)>,
+    ) -> Result<(), crate::effects::EffectError> {
+        use crate::{
+            effects::EffectError,
+            object_identity::{ObjectDestination, ObjectId},
+            program::CardType,
+            variants::PlaneCard,
+        };
+        if self.planechase.is_some()
+            || !cards
+                .first()
+                .is_some_and(|(c, _)| c.program.has_type(CardType::Plane))
+        {
+            return Err(EffectError::InvalidSetup);
+        }
+        let deck = cards
+            .iter()
+            .enumerate()
+            .map(|(index, (card, name))| {
+                let is_phenomenon = card.program.has_type(CardType::Phenomenon);
+                if card.destination != ObjectDestination::Command
+                    || (!is_phenomenon && !card.program.has_type(CardType::Plane))
+                {
+                    return Err(EffectError::InvalidSetup);
+                }
+                Ok(PlaneCard {
+                    object_id: ObjectId::for_seed_index(self.cards.len() + index)
+                        .ok_or(EffectError::InvalidSetup)?,
+                    name: name.clone(),
+                    is_phenomenon,
+                })
+            })
+            .collect::<Result<_, EffectError>>()?;
+        self.planechase = Some(PlanechaseState::new(deck).map_err(|_| EffectError::InvalidSetup)?);
+        self.cards.extend(cards.into_iter().map(|(card, _)| card));
+        Ok(())
+    }
+
     /// A supplied fixture/profile policy, never an inferred format or default.
     /// Constructor validation still rejects invalid seats or resource inputs.
     #[allow(clippy::too_many_arguments)] // This explicit fixture policy also supplies setup order.

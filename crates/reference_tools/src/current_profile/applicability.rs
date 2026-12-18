@@ -1503,6 +1503,7 @@ native!(GameInput, self, {
         | GameCommand::TurnFaceUp { .. }
         | GameCommand::Foretell { .. }
         | GameCommand::Suspend { .. }
+        | GameCommand::RollPlanarDie
         | GameCommand::DiscardSpecialAction { .. }
         | GameCommand::Plot { .. }
         | GameCommand::CastWithResources { .. }

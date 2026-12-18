@@ -246,6 +246,7 @@ fn cursor_cuts() -> Vec<CursorCut> {
                     cast_offers: None,
                     land_play_offers: None,
                     has_priority_action: None,
+                    planechase: None,
                     through_event_sequence: Amount::from(sequence),
                 },
                 receipt: id(100 + u128::try_from(index).unwrap()),

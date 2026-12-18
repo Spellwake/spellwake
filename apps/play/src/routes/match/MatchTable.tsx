@@ -51,7 +51,7 @@ import {
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
-import { resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { MAGIC_CARD_BACK_URL, resolveSleeveFinish } from "../../cosmetics/card-backs";
 import {
   useActiveDiceId,
   useActivePlaymat,
@@ -323,6 +323,7 @@ export function MatchTable({
   onCard,
   onActivatePermanent,
   onCardPlay,
+  onViewRole,
   onHoldingChange,
   onCardInspect,
   onCancelTargeting,
@@ -407,6 +408,7 @@ export function MatchTable({
   onActivatePermanent?: (object: PlayerObject, origin: DOMRect) => boolean;
   /** Optional direct play/cast callback triggered when dragging a hand card upward onto the table. */
   onHoldingChange?: (cancel: (() => void) | null) => void;
+  onViewRole?: (() => void) | undefined;
   onCardPlay?: (
     object: PlayerObject,
     releasePos?: CastOrigin,
@@ -763,6 +765,7 @@ export function MatchTable({
     setHoveredKey(null);
   }, [view.kind, viewSeatKey]);
 
+  const showRoleCard = !spectating && !!onViewRole;
   const [handOrder, setHandOrder] = useState<HandOrder>();
   const layout = useMemo(
     () =>
@@ -770,7 +773,7 @@ export function MatchTable({
         ? layoutTable(
             snapshot,
             view,
-            { ...stage, handRightInset, handBottomInset },
+            { ...stage, handRightInset, handBottomInset, showRoleCard },
             clearBottom,
             isPlayable,
             handOrder,
@@ -791,7 +794,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, isPlayable, handOrder, seatPets, marks, isOffered],
+    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -941,7 +944,7 @@ export function MatchTable({
       const faceDownOverlayUrl = isFaceDownPermanent
         ? faceDownScryfallUrl(object?.faceDown)
         : undefined;
-      const faceUrl =
+      const faceUrl = placement.roleCard ? MAGIC_CARD_BACK_URL :
         object && kind !== "back" && kind !== "library" && !isFaceDownPermanent
           ? faceOf(object)
           : undefined;
@@ -1255,7 +1258,7 @@ export function MatchTable({
     const mine = !spectating && placement.seatId === viewerSeat;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
-    const label = pile
+    const label = placement.roleCard ? "View my Kingdoms role" : pile
       ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
       : zone === "exile"
         ? `${name}, ${mine ? "playable from exile" : "in exile"}`
@@ -1448,6 +1451,10 @@ export function MatchTable({
             }
           }}
           onClick={(event) => {
+            if (placement.roleCard) {
+              onViewRole?.();
+              return;
+            }
             if (inFan && skipHandClick.current && event.detail !== 0) {
               skipHandClick.current = false;
               return;
@@ -1519,6 +1526,7 @@ export function MatchTable({
           )}
           {copies && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
           {leading && counters && counters.marks.length > 0 && <CardCounters marks={counters.marks} />}
+          {placement.roleCard && <span className={s.roleBadge} aria-hidden="true">Role</span>}
           {badgeText && <span className={s.badge} aria-hidden="true">{badgeText}</span>}
         </button>
         {placement.landStack && placement.group && (

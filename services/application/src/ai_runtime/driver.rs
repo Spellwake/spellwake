@@ -1280,6 +1280,7 @@ fn summarize_action(action: &PlayerAction) -> String {
         PlayerAction::Cycle { .. } => "cycle".to_owned(),
         PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
         PlayerAction::Transmute { .. } => "transmute".to_owned(),
+        PlayerAction::RollPlanarDie {} => "roll-planar-die".to_owned(),
         PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
         PlayerAction::PayToIgnoreStatic { .. } => "pay-to-ignore-static".to_owned(),
         PlayerAction::RevealCompanion { .. } => "reveal-companion".to_owned(),

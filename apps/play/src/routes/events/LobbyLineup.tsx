@@ -163,6 +163,7 @@ export function LobbyLineup({
     { index, player: p, anonymous }: LobbySeat,
     position: number,
     team: string | null = null,
+    role?: string,
   ): ReactNode {
     const isSelf = !!p && p.id === self?.id;
     const isBot = p?.controllerKind === "ai";
@@ -246,6 +247,7 @@ export function LobbyLineup({
           )}
           <span>{name}</span>
         </span>
+        {role && !hidden && <span className={s.role}>{role}</span>}
         <span
           className={s.status}
           data-warning={!!missing || (add && !checking && !canAddAnyBot)}
@@ -365,6 +367,14 @@ export function LobbyLineup({
                 ? (player.teamRef === "archenemy") === !i
                 : (player.teamRef === "team_b") === (i === 1)),
           );
+          const emperorMode = table.tableProfileKey === "emperor";
+          const leader = emperorMode
+            ? members.find(({ player }) => player?.isEmperor) ?? members[1]
+            : undefined;
+          if (leader) {
+            members.splice(members.indexOf(leader), 1);
+            members.splice(1, 0, leader);
+          }
           const vacancies = slots.slice(
             offset,
             offset + Math.max(0, capacity - members.length),
@@ -395,7 +405,9 @@ export function LobbyLineup({
               </div>
               <div className={s.players}>
                 {[...members, ...vacancies].map((slot, n) =>
-                  renderSeat(slot, n, key),
+                  renderSeat(slot, n, key, emperorMode && slot.player
+                    ? slot === leader ? "Emperor" : "General"
+                    : undefined),
                 )}
               </div>
             </div>

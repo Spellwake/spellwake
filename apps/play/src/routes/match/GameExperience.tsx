@@ -163,6 +163,7 @@ type PlayBindings = {
     | "onCard"
     | "onActivatePermanent"
     | "onCardPlay"
+    | "onViewRole"
     | "onHoldingChange"
     | "onCancelTargeting"
   >;

@@ -636,6 +636,12 @@ fn populate_cast_offers(
         .any(|zone| zone.zone_type() == PlayerZoneKind::Library && !zone.objects().is_empty());
     projected.snapshot.has_priority_action =
         Some(surface.has_any_legal_non_pass || can_inspect_library);
+    if let Some(pc) = &mut projected.snapshot.planechase {
+        pc.can_roll = surface
+            .special_actions
+            .iter()
+            .any(|a| matches!(a, crate::player_wire::PlayerAction::RollPlanarDie {}));
+    }
     projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
@@ -815,7 +821,25 @@ impl Projection<'_, '_> {
                     })
                 })
                 .collect::<Result<_, NativeProjectionError>>()?;
+            let kingdoms_role = source.kingdoms().and_then(|state| {
+                use crate::player_wire::PlayerKingdomsRole as Wire;
+                use spellwake_engine::variants::KingdomsRole;
+                let viewer = self.spectator.is_none().then_some(self.scope.binding.actor);
+                state
+                    .visible_role(native, viewer, source.conclusion().is_some())
+                    .map(|role| match role {
+                        KingdomsRole::King => Wire::King,
+                        KingdomsRole::Knight => Wire::Knight,
+                        KingdomsRole::Bandit => Wire::Bandit,
+                        KingdomsRole::Assassin => Wire::Assassin,
+                        KingdomsRole::Usurper => Wire::Usurper,
+                    })
+            });
             players.push(PlayerSeatView {
+                kingdoms_role,
+                kingdoms_revealed: source.kingdoms().is_some_and(|state| {
+                    state.is_revealed(native) || source.conclusion().is_some()
+                }),
                 phased_out,
                 emblems: source.execution().emblems().filter(|emblem| emblem.controller == native).map(|emblem| match &emblem.definition {
                     spellwake_engine::emblem::EmblemDefinition::PreventAllButOne => PlayerEmblem::PreventAllButOne {},
@@ -850,6 +874,10 @@ impl Projection<'_, '_> {
                 search_reveals,
                 seat_id: self.app_seat(native)?,
                 team_id: source.execution().seat_teams().get(&native).map(|t| t.0),
+                emperor_position: source.emperor().and_then(|state| {
+                    state.play_order().iter().position(|&seat| seat == native)
+                        .and_then(|index| u8::try_from(index).ok())
+                }),
                 life: source
                     .execution()
                     .life_total(native)
@@ -1003,6 +1031,25 @@ impl Projection<'_, '_> {
             cast_offers: None,
             land_play_offers: None,
             has_priority_action: None,
+            planechase: source
+                .planechase()
+                .filter(|_| source.turn().is_some())
+                .map(|pc| {
+                    use spellwake_engine::variants::PlanarDieOutcome;
+                    crate::player_wire::PlayerPlanechase {
+                        next_roll_cost: pc.next_roll_generic_cost(),
+                        last_roll: pc.last_roll().map(|outcome| {
+                            match outcome {
+                                PlanarDieOutcome::Blank => "blank",
+                                PlanarDieOutcome::Chaos => "chaos",
+                                PlanarDieOutcome::Planeswalk => "planeswalk",
+                            }
+                            .to_owned()
+                        }),
+                        can_roll: false,
+                        deck_size: u32::try_from(pc.planar_deck().len()).unwrap_or(u32::MAX),
+                    }
+                }),
             through_event_sequence: self.metadata.through_event_sequence.clone(),
         };
         snapshot
@@ -1061,6 +1108,16 @@ impl Projection<'_, '_> {
                 .cards()
                 .iter()
                 .filter(|object| object.zone() == zone)
+                .filter(|object| {
+                    zone != ObjectZone::Command
+                        || !source.planechase().is_some_and(|pc| {
+                            (source.turn().is_none() && pc.is_active_plane(object.id()))
+                                || pc
+                                    .planar_deck()
+                                    .iter()
+                                    .any(|card| card.object_id == object.id())
+                        })
+                })
                 .map(GameObject::id)
                 .collect(),
         };
@@ -1474,7 +1531,12 @@ impl Projection<'_, '_> {
                     PlayerAbilityKind::Continuous,
                 ),
             };
-            let mut label = if face_down.is_some() {
+            let mut label = if matches!(
+                ability,
+                NativeAbilityReference::Activated(spellwake_engine::variants::DEPLOY_CREATURE)
+            ) {
+                "{T}: Deploy to teammate".into()
+            } else if face_down.is_some() {
                 match ability {
                     NativeAbilityReference::Triggered(_) => "Triggered ability",
                     NativeAbilityReference::Activated(_) => "Activated ability",

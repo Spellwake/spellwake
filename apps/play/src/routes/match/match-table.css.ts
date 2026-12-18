@@ -118,6 +118,14 @@ export const badge = style({
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
+// The lower edge of the resting command fan extends below the viewport.
+export const roleBadge = style([badge, {
+  top: "48%",
+  left: "50%",
+  bottom: "auto",
+  right: "auto",
+  transform: "translate(-50%, -50%)",
+}]);
 // Projected card text is sized to each hit target, including during camera motion.
 const cardInk = style({
   position: "absolute",

@@ -18,6 +18,19 @@ const eventId = "22222222-2222-4222-8222-222222222222";
 const participantId = "33333333-3333-4333-8333-333333333333";
 
 describe("table lineup", () => {
+  test("the host names an Emperor by participant without moving the player", async () => {
+    const player = parseParticipant({
+      id: participantId, team_ref: "team_b", seat_index: 4, is_emperor: true,
+    });
+    expect(player.isEmperor).toBe(true);
+    const api = ApplicationApi.create("https://example.com", async (url, init) => {
+      expect(String(url)).toBe(`https://example.com/v1/events/${eventId}/emperor`);
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({ participantId });
+      return Response.json({ status: "success", data: { eventId, participantId } });
+    });
+    expect((await api!.designateEventEmperor("test", eventId, player.id)).status).toBe("success");
+  });
   test("only checked Open Play bot seats and submitted human decks are ready", () => {
     const table = parseTableSummary({ play_mode: "open", card_source: "constructed" });
     const bot = parseParticipant({ controller_kind: "ai" });

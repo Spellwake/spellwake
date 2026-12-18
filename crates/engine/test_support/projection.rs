@@ -612,6 +612,7 @@ pub fn input(value: &GameInput) -> Value {
         GameCommand::Suspend { source, payment } => {
             json!({"tag":"Suspend","source":opaque(source),"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::RollPlanarDie => json!({"tag":"RollPlanarDie"}),
         GameCommand::DiscardSpecialAction { source } => {
             json!({"tag":"DiscardSpecialAction","source":opaque(source)})
         }
@@ -3833,6 +3834,8 @@ fn cause(value: &EventCause) -> Value {
             tagged!("StepBegan","position":damage_trace::turn_position_view(*position))
         }
         EventCause::MechanismUnit => json!({"tag":"MechanismUnit"}),
+        EventCause::EncounterEnded { actor } => json!({"tag":"EncounterEnded","actor":actor.0}),
+        EventCause::RollPlanarDie { actor } => json!({"tag":"RollPlanarDie","actor":actor.0}),
         EventCause::DiscardSpecialAction { actor, source } => {
             json!({"tag":"DiscardSpecialAction","actor":actor.0,"source":opaque(source)})
         }

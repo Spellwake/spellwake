@@ -537,12 +537,23 @@ impl EffectWindow {
         }
     }
 
+    fn attackable_opponents(&self, actor: SeatId) -> Result<Vec<SeatId>, CombatError> {
+        let mut opponents = self.opponents_of(actor)?;
+        if self.emperor.is_some() {
+            opponents.retain(|&defender| {
+                crate::variants::circular_seat_distance(self.window.participants(), actor, defender)
+                    == Some(1)
+            });
+        }
+        Ok(opponents)
+    }
+
     pub(super) fn attack_destinations(
         &self,
         controller: SeatId,
         current: &EvaluatedCharacteristics,
     ) -> Result<BTreeMap<TargetRef, SeatId>, EffectError> {
-        let opponents = self.opponents_of(controller)?;
+        let opponents = self.attackable_opponents(controller)?;
         let mut defenders: BTreeMap<_, _> = opponents
             .iter()
             .map(|&player| (TargetRef::Player(player), player))
@@ -729,11 +740,15 @@ impl EffectWindow {
         }
         let player = self.window.active_player();
         let defenders = if self.window.active_participant().is_some() {
-            self.opponents_of(player)?
+            self.attackable_opponents(player)?
         } else {
             vec![]
         };
-        let eligible = self.eligible_attackers(player)?;
+        let eligible = if defenders.is_empty() {
+            vec![]
+        } else {
+            self.eligible_attackers(player)?
+        };
         let evaluated = self.evaluated_characteristics()?;
         let eligible_permanents = evaluated.objects.values().filter(|view| {
             self.permanent_defender(view)
@@ -1751,7 +1766,7 @@ impl EffectWindow {
                     return Err(CombatError::InvalidContext.into());
                 }
                 let eligible = self.eligible_attackers(attacking_player)?;
-                let defenders = self.opponents_of(attacking_player)?;
+                let defenders = self.attackable_opponents(attacking_player)?;
                 let mut seen = BTreeSet::new();
                 for declaration in &selected {
                     if !seen.insert(declaration.attacker) {

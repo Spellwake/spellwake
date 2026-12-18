@@ -26822,8 +26822,10 @@ fn drew_matching_card_trigger_filters_land_vs_nonland() {
     );
 
     // Library top -> bottom: Forest (CardId 10), Grizzly Bears (CardId 11).
-    let mut g = start_game(
+    let mut g = start_planechase_game(
         vocab,
+        "sea-of-sand",
+        410,
         vec![
             SeedCard {
                 card: CardId(1),
@@ -26857,6 +26859,7 @@ fn drew_matching_card_trigger_filters_land_vs_nonland() {
             },
         ],
         &[(ALICE, ManaType::Blue, 2)],
+        &[(1, "Sea of Sand", false)],
     );
 
     // 1. Draw Forest (land) -> Alice gains 3 life (20 -> 23).
@@ -26944,8 +26947,10 @@ fn compound_trigger_self_antecedent_and_exile_with_exiled_card_mv() {
         Some(("3", "3")),
         "",
     );
-    let mut g = start_game(
+    let mut g = start_planechase_game(
         vocab.clone(),
+        "amys-home",
+        412,
         vec![
             SeedCard {
                 card: CardId(1),
@@ -26959,13 +26964,29 @@ fn compound_trigger_self_antecedent_and_exile_with_exiled_card_mv() {
                 destination: ObjectDestination::Hand,
                 program: four_mv_creature,
             },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: Program::artifact(None, vec![]),
+            },
         ],
         &[],
+        &[(1, "Amy's Home", false)],
     );
+    let mut bob_declined = false;
     let mut exiled_giant_id = None;
     for _ in 0..80 {
         if let Some(pending) = g.pending_decision() {
             let choice = match pending.frame() {
+                // Bob controls the plane during his upkeep but has no cards in hand.
+                RuleFrame::OptionalEffect(_) if pending.chooser() == BOB => {
+                    assert_eq!(hand_count(&g, BOB), 0);
+                    bob_declined = true;
+                    DecisionReply::OptionalEffect(
+                        spellwake_engine::effects::OptionalEffectChoice::Decline,
+                    )
+                }
                 RuleFrame::OptionalEffect(_) => DecisionReply::OptionalEffect(
                     spellwake_engine::effects::OptionalEffectChoice::Take,
                 ),
@@ -27000,6 +27021,7 @@ fn compound_trigger_self_antecedent_and_exile_with_exiled_card_mv() {
         g = pass(&g);
     }
     let giant_id = exiled_giant_id.expect("Hill Giant should have been exiled by Amy's Home");
+    assert!(bob_declined, "The plane must follow the active player");
     assert_eq!(
         g.execution()
             .counters_of_kind(giant_id, spellwake_engine::effects::CounterKind::Time),
@@ -30475,7 +30497,7 @@ fn chaotic_aether_and_dining_car_and_my_laughter_echoes_primitives() {
                     card: CardId(2),
                     owner: ALICE,
                     destination: ObjectDestination::Command,
-                    program: ca_prog,
+                    program: ca_prog.clone(),
                 },
             ],
             Vec::new(),
@@ -30604,70 +30626,31 @@ fn chaotic_aether_and_dining_car_and_my_laughter_echoes_primitives() {
         &vocab,
     )
     .expect("pw_spell");
-    let ca_spell = compile_v2_with_reason(
-        &make_card(
-            "normal",
-            "Chaotic Aether Effect",
-            vec![face(
-                "Chaotic Aether Effect",
-                "Sorcery",
-                Some("{R}"),
-                None,
-                "Each blank roll of the planar die is a {CHAOS} roll until a player planeswalks away from a plane.",
-            )],
-        ),
-        &vocab,
-    )
-    .expect("ca_spell");
-    let filler = compile_v2_with_reason(
-        &make_card(
-            "normal",
-            "Island",
-            vec![face(
-                "Island",
-                "Basic Land — Island",
-                None,
-                None,
-                "{T}: Add {U}.",
-            )],
-        ),
-        &vocab,
-    )
-    .expect("filler");
-    let plane_prog = compile_v2_with_reason(
-        &make_card(
-            "planar",
-            "Blank Plane",
-            vec![face("Blank Plane", "Plane — Dominaria", None, None, "")],
-        ),
-        &vocab,
-    )
-    .expect("plane");
-    let make_pc_cards = || {
-        let mut cards = vec![
+    let plane = compile_normal(&vocab, "Blank Plane", "Plane — Dominaria", None, None, "");
+    // Enter the actual phenomenon from Plane C and resolve its encounter trigger.
+    // The game then automatically planeswalks to Plane B.
+    let mut g = start_planechase_game(
+        vocab,
+        "chaotic-aether-encounter",
+        414,
+        vec![
             SeedCard {
                 card: CardId(1),
                 owner: ALICE,
                 destination: ObjectDestination::Command,
-                program: plane_prog.clone(),
+                program: ca_prog,
             },
             SeedCard {
                 card: CardId(2),
                 owner: ALICE,
                 destination: ObjectDestination::Command,
-                program: plane_prog.clone(),
+                program: plane.clone(),
             },
             SeedCard {
                 card: CardId(3),
                 owner: ALICE,
                 destination: ObjectDestination::Command,
-                program: plane_prog.clone(),
-            },
-            SeedCard {
-                card: CardId(4),
-                owner: ALICE,
-                destination: ObjectDestination::Hand,
-                program: ca_spell.clone(),
+                program: plane,
             },
             SeedCard {
                 card: CardId(5),
@@ -30679,135 +30662,16 @@ fn chaotic_aether_and_dining_car_and_my_laughter_echoes_primitives() {
                 card: CardId(6),
                 owner: ALICE,
                 destination: ObjectDestination::Hand,
-                program: pw_spell.clone(),
-            },
-        ];
-        for (idx, &seat) in [ALICE, BOB].iter().enumerate() {
-            let base = 1000 * (idx as u64 + 1);
-            for i in 0..4 {
-                cards.push(SeedCard {
-                    card: CardId(base + i),
-                    owner: seat,
-                    destination: ObjectDestination::LibraryBottom,
-                    program: filler.clone(),
-                });
-            }
-        }
-        cards
-    };
-    let pc_ctx = GameContext::new(
-        "clean-slate-chaotic-aether-phenom-test".into(),
-        vocab.rules_revision().into(),
-        "0000000000000000000000000000000000000000000000000000000000000000".into(),
-        "clean-slate-wave-v1".into(),
-        "clean-slate-chaotic-aether-phenom-test".into(),
-        vocab.id(),
-        names.id(),
-    )
-    .expect("pc_ctx");
-    let pc_probe = GameState::initialize_scheduled(
-        GameId(1),
-        pc_ctx.clone(),
-        GameSeed::with_uniform_life(
-            vec![ALICE, BOB],
-            ALICE,
-            make_pc_cards(),
-            Vec::new(),
-            Vec::new(),
-            20.into(),
-            CombatRules::UnrestrictedFreeForAll,
-            vocab.clone(),
-            names.clone(),
-        ),
-        TurnStart {
-            number: 1,
-            step: Step::PrecombatMain,
-        },
-    )
-    .expect("pc_probe")
-    .into_state();
-    let phenom_id = object(&pc_probe, 1).id();
-    let plane_b_id = object(&pc_probe, 2).id();
-    let plane_c_id = object(&pc_probe, 3).id();
-    let mut pc_seed = GameSeed::with_uniform_life(
-        vec![ALICE, BOB],
-        ALICE,
-        make_pc_cards(),
-        Vec::new(),
-        vec![
-            FloatingMana {
-                player: ALICE,
-                mana_type: ManaType::Red,
-                amount: 1.into(),
-            },
-            FloatingMana {
-                player: ALICE,
-                mana_type: ManaType::Blue,
-                amount: 2.into(),
+                program: pw_spell,
             },
         ],
-        20.into(),
-        CombatRules::UnrestrictedFreeForAll,
-        vocab.clone(),
-        names.clone(),
+        &[],
+        &[
+            (3, "Plane C", false),
+            (1, "Chaotic Aether", true),
+            (2, "Plane B", false),
+        ],
     );
-    pc_seed.planechase = Some(
-        PlanechaseState::new(vec![
-            PlaneCard {
-                object_id: phenom_id,
-                name: "Chaotic Aether".into(),
-                is_phenomenon: true,
-            },
-            PlaneCard {
-                object_id: plane_b_id,
-                name: "Plane B".into(),
-                is_phenomenon: false,
-            },
-            PlaneCard {
-                object_id: plane_c_id,
-                name: "Plane C".into(),
-                is_phenomenon: false,
-            },
-        ])
-        .expect("pc"),
-    );
-    let mut g = GameState::initialize_scheduled(
-        GameId(1),
-        pc_ctx,
-        pc_seed,
-        TurnStart {
-            number: 1,
-            step: Step::PrecombatMain,
-        },
-    )
-    .expect("init")
-    .into_state();
-
-    // 1) Resolve Chaotic Aether effect while active plane is the Phenomenon.
-    let ca_id = object(&g, 4).id();
-    g = advance(
-        &g,
-        ALICE,
-        GameCommand::CastWithResources {
-            spell: ca_id,
-            target: None,
-            payment: CastingPayment {
-                mana: pay_mana(&[(ManaType::Red, 1)]),
-                ..CastingPayment::default()
-            },
-        },
-    )
-    .into_state();
-    while !g.execution().window().entries().is_empty() {
-        g = pass(&g);
-    }
-    assert_eq!(
-        g.execution().temporary_rules_count(),
-        1,
-        "PlanarDieBlankIsChaos temporary rule must be installed"
-    );
-
-    // 2) Planeswalk away from the Phenomenon onto Plane B: rule MUST survive!
     let pw1_id = object(&g, 5).id();
     g = advance(
         &g,
@@ -30822,6 +30686,10 @@ fn chaotic_aether_and_dining_car_and_my_laughter_echoes_primitives() {
     while !g.execution().window().entries().is_empty() {
         g = pass(&g);
     }
+    assert_eq!(
+        g.planechase().unwrap().active_plane().unwrap().name,
+        "Plane B"
+    );
     assert_eq!(
         g.execution().temporary_rules_count(),
         1,
@@ -35016,18 +34884,16 @@ fn wave_planar_deck_ops_stairs_pools_saulvinia_interplanar_tunnel() {
         saw_choice,
         "Interplanar Tunnel must prompt to choose a plane for top of planar deck"
     );
-    let top_after = g4
-        .execution()
-        .planechase()
-        .expect("pc")
-        .planar_deck()
-        .front()
-        .expect("top plane")
-        .name
-        .as_str();
+    let pc = g4.execution().planechase().expect("pc");
     assert_eq!(
-        top_after, "Plane Beta",
-        "Interplanar Tunnel must put the chosen plane on top of the planar deck"
+        pc.active_plane().expect("destination").name,
+        "Plane Beta",
+        "The encounter must planeswalk to the chosen top card"
+    );
+    assert_eq!(
+        pc.planar_deck().front().expect("next").name,
+        "Skipped Phenomenon",
+        "The skipped phenomenon must stay in the shared deck"
     );
 }
 

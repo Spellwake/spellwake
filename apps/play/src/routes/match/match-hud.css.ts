@@ -286,6 +286,24 @@ export const seatName = style({
   },
 });
 
+export const seatIdentity = style({
+  display: "grid",
+  minWidth: 0,
+  lineHeight: 1.15,
+});
+export const seatRole = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.gold,
+  textTransform: "capitalize",
+  whiteSpace: "nowrap",
+});
+export const roleName = style({
+  font: `500 ${t.type.md}/1.15 ${t.font.display}`,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
 export const seatLife = style({
   font: `600 ${t.type.display}/1.05 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",

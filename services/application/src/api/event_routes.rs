@@ -332,7 +332,7 @@ pub(super) async fn detail(
             let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -1234,11 +1234,8 @@ impl<'a> SingleAdmission<'a> {
         let profile_key = event.get("profileKey").and_then(Value::as_str);
         if format_key == "commander" {
             let release = config.commander_admission.as_deref()?;
-            let profile_id = if profile_key == Some("two_headed_giant") {
-                crate::native_game::CommanderRelease::two_headed_giant_profile_id()
-            } else {
-                release.profile_id
-            };
+            let profile_id = release
+                .event_profile(profile_key, event.get("seatCount").and_then(Value::as_u64))?;
             return Some(Self::Commander {
                 release,
                 profile_id,
@@ -2024,6 +2021,48 @@ pub(super) async fn switch_team(
                         &json!({
                             "p_event_id": event_id,
                             "p_team_ref": input.team_ref,
+                            "p_participant_id": input.participant_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesignateEmperorBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    participant_id: Uuid,
+}
+
+/// `POST /v1/events/{event}/emperor`: select a team leader in the lobby.
+pub(super) async fn designate_emperor(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, DesignateEmperorBody) = match parse_event_body(request, 1024).await
+    {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "designate_event_emperor",
+                        &json!({
+                            "p_event_id": event_id,
                             "p_participant_id": input.participant_id,
                         }),
                     )

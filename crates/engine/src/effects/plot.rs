@@ -10,6 +10,245 @@ pub(crate) enum ExileHandAction {
 }
 
 impl EffectWindow {
+    pub(crate) fn finish_planar_encounter(
+        &self,
+        holder: SeatId,
+        turn: Option<&TurnScheduler>,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let actor = self.window.active_player();
+        let before = self.rules_snapshot(turn)?;
+        let mut next = Self {
+            revision: self.next_revision(self.revision)?,
+            window: self.window.record_special_action(holder)?,
+            ..self.clone()
+        };
+        let events = next
+            .planechase
+            .as_mut()
+            .ok_or(EffectError::InvalidSetup)?
+            .planeswalk(actor)
+            .map_err(|_| EffectError::InvalidSetup)?;
+        next.planeswalk_count = next.planeswalk_count.saturating_add(1);
+        let mut append = RulesJournal::default();
+        next.emit_from(
+            crate::occurrence::EventCause::EncounterEnded { actor },
+            &before,
+            turn,
+            &mut append,
+            |_, _, _| Ok(events.clone()),
+        )?;
+        Ok(RulesTransition::new(next, (), append))
+    }
+
+    /// Called only on the proposed successor. Consume one-shot modifiers there, leaving
+    /// both the original random tape and the original effects intact on rejection.
+    pub(crate) fn planar_die_faces(
+        &mut self,
+        actor: SeatId,
+        entropy: &EntropyTape,
+    ) -> Result<(Vec<u64>, EntropyTape), crate::game::GameError> {
+        use crate::variants::PlanarDieOutcome;
+        let evaluated = self.evaluated_characteristics()?;
+        let (low, high, choice) = self.count_roll_dice_replacements(&evaluated, actor, true);
+        let (face, mut remaining) = entropy.uniform_index(6)?;
+        let mut faces = vec![face as u64];
+        if low + high + choice > 0 {
+            // Use the same deterministic ordering as card-instructed planar rolls.
+            let blank_chaos = self.has_planar_die_blank_is_chaos(&evaluated);
+            let walk_chaos = self.has_planar_die_planeswalk_is_chaos(&evaluated);
+            for _ in 0..low + high + choice {
+                let (extra, tape) = remaining.uniform_index(6)?;
+                remaining = tape;
+                faces.push(extra as u64);
+            }
+            // Keep the choice labels and the resulting event in agreement when
+            // an effect turns a physical face into chaos (entropy word 1).
+            for face in &mut faces {
+                match PlanarDieOutcome::from_entropy(*face) {
+                    PlanarDieOutcome::Blank if blank_chaos => *face = 1,
+                    PlanarDieOutcome::Planeswalk if walk_chaos => *face = 1,
+                    _ => {}
+                }
+            }
+            let rank = |word| match PlanarDieOutcome::from_entropy(word) {
+                PlanarDieOutcome::Blank => 0,
+                PlanarDieOutcome::Chaos => 1,
+                PlanarDieOutcome::Planeswalk => 2,
+            };
+            // Forced discards leave one face plus the choices the roller controls.
+            // Equivalent blank faces need only one button.
+            faces.sort_by_key(|&word| rank(word));
+            faces.truncate(faces.len() - high);
+            faces.drain(..low);
+            faces.dedup_by_key(|word| rank(*word));
+        }
+        Ok((faces, remaining))
+    }
+
+    pub(crate) fn roll_planar_die_action(
+        &self,
+        actor: SeatId,
+        turn: &TurnScheduler,
+        faces: Vec<u64>,
+    ) -> Result<RulesTransition<Self, Option<OptionIndexFrame>>, EffectError> {
+        use crate::variants::PlanarDieOutcome;
+        if self.pending_work.is_some() {
+            return Err(EffectError::WrongPhase);
+        }
+        validate_main_phase(&self.window, Some(turn), actor)?;
+        let mut remaining: RulesInteger = i64::from(
+            self.planechase
+                .as_ref()
+                .ok_or(EffectError::InvalidSetup)?
+                .next_roll_generic_cost(),
+        )
+        .into();
+        let mut spend = Vec::new();
+        // Use only unrestricted floating mana, spending colourless first.
+        for mana_type in crate::mana::ManaType::ALL.into_iter().rev() {
+            let amount = self
+                .unrestricted_mana(actor, mana_type)
+                .min(remaining.clone());
+            if amount.is_positive() {
+                remaining = remaining.minus(&amount);
+                spend.push(crate::mana::ManaSpend { mana_type, amount });
+            }
+        }
+        if remaining.is_positive() {
+            return Err(EffectError::InsufficientMana);
+        }
+        let mut next = Self {
+            revision: self.next_revision(self.revision)?,
+            window: self.window.record_special_action(actor)?,
+            ..self.clone()
+        };
+        next.spend_mana_lots(actor, &spend, &[], None)?;
+        next.debit_mana(actor, &spend);
+        if faces.len() > 1 {
+            let labels = faces
+                .iter()
+                .map(|&face| match PlanarDieOutcome::from_entropy(face) {
+                    PlanarDieOutcome::Blank => "Keep blank".to_owned(),
+                    PlanarDieOutcome::Chaos => "Keep chaos".to_owned(),
+                    PlanarDieOutcome::Planeswalk => "Keep planeswalk".to_owned(),
+                })
+                .collect();
+            return next.planar_choice(actor, OptionOrigin::PlanarFaces(faces), labels);
+        }
+        self.complete_planar_roll(next, actor, turn, faces[0], true)
+    }
+
+    fn planar_choice(
+        self,
+        actor: SeatId,
+        origin: OptionOrigin,
+        labels: Vec<String>,
+    ) -> Result<RulesTransition<Self, Option<OptionIndexFrame>>, EffectError> {
+        let frame = OptionIndexFrame {
+            revision: self.revision,
+            chooser: actor,
+            count: u8::try_from(labels.len()).map_err(|_| EffectError::InconsistentProgram)?,
+            origin,
+            labels,
+        };
+        Ok(RulesTransition::new(
+            self,
+            Some(frame),
+            RulesJournal::default(),
+        ))
+    }
+
+    /// Resume a paid special action. No new entropy, priority pass or payment.
+    pub(crate) fn resume_planar_roll(
+        &self,
+        actor: SeatId,
+        turn: &TurnScheduler,
+        frame: &OptionIndexFrame,
+        chosen: u8,
+    ) -> Result<RulesTransition<Self, Option<OptionIndexFrame>>, EffectError> {
+        if frame.revision != self.revision || frame.chooser != actor || chosen >= frame.count {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        let mut next = self.clone();
+        next.revision = self.next_revision(self.revision)?;
+        match &frame.origin {
+            OptionOrigin::PlanarFaces(faces) => {
+                self.complete_planar_roll(next, actor, turn, faces[usize::from(chosen)], true)
+            }
+            OptionOrigin::PlanarBottom => {
+                next.planechase
+                    .as_mut()
+                    .ok_or(EffectError::InvalidSetup)?
+                    .reorder_top_put_bottom(usize::from(frame.count), usize::from(chosen))
+                    .map_err(|_| EffectError::WrongResolutionFrame)?;
+                self.complete_planar_roll(next, actor, turn, 0, false)
+            }
+            OptionOrigin::Resolution { .. } => Err(EffectError::WrongResolutionFrame),
+        }
+    }
+
+    fn complete_planar_roll(
+        &self,
+        mut next: Self,
+        actor: SeatId,
+        turn: &TurnScheduler,
+        face: u64,
+        offer_reorder: bool,
+    ) -> Result<RulesTransition<Self, Option<OptionIndexFrame>>, EffectError> {
+        use crate::variants::PlanarDieOutcome;
+        let before = self.rules_snapshot(Some(turn))?;
+        let evaluated = &before.view().evaluated;
+        if offer_reorder
+            && PlanarDieOutcome::from_entropy(face) == PlanarDieOutcome::Planeswalk
+            && !self.has_planar_die_planeswalk_is_chaos(evaluated)
+            && let Some(&(_, look, bottom)) = self
+                .find_planeswalk_look_reorder_replacements(evaluated, actor)
+                .first()
+            && bottom > 0
+        {
+            let deck = next
+                .planechase
+                .as_ref()
+                .ok_or(EffectError::InvalidSetup)?
+                .planar_deck();
+            let labels: Vec<_> = deck
+                .iter()
+                .take(usize::from(look))
+                .map(|card| format!("Put {} on bottom", card.name))
+                .collect();
+            if labels.len() > 1 {
+                return next.planar_choice(actor, OptionOrigin::PlanarBottom, labels);
+            }
+        }
+        let result = next
+            .planechase
+            .as_mut()
+            .ok_or(EffectError::InvalidSetup)?
+            .roll_planar_die_with_overrides(
+                actor,
+                face,
+                self.has_planar_die_blank_is_chaos(&before.view().evaluated),
+                self.has_planar_die_planeswalk_is_chaos(&before.view().evaluated),
+            )
+            .map_err(|_| EffectError::InvalidSetup)?;
+        match result.outcome {
+            PlanarDieOutcome::Blank => {}
+            PlanarDieOutcome::Chaos => next.chaos_count = next.chaos_count.saturating_add(1),
+            PlanarDieOutcome::Planeswalk => {
+                next.planeswalk_count = next.planeswalk_count.saturating_add(1)
+            }
+        }
+        let mut append = RulesJournal::default();
+        next.emit_from(
+            crate::occurrence::EventCause::RollPlanarDie { actor },
+            &before,
+            Some(turn),
+            &mut append,
+            |_, _, _| Ok(result.occurrences.clone()),
+        )?;
+        Ok(RulesTransition::new(next, None, append))
+    }
+
     /// Turn on which this exact face-up card became plotted.
     pub fn plotted_on(&self, object: ObjectId) -> Option<u64> {
         self.plotted.get(&object).copied()

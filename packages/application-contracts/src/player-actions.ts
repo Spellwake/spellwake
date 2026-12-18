@@ -520,6 +520,7 @@ export const playerActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("play-land"), source: playerHandleSchema }),
   z.strictObject({ kind: z.literal("play-land-with-entry-color"), source: playerHandleSchema, color: playerManaColorSchema.exclude(["colourless"]) }),
   z.strictObject({ kind: z.literal("play-land-with-entry-reveal"), source: playerHandleSchema, reveal: playerHandleSchema.nullable() }),
+  z.strictObject({ kind: z.literal("roll-planar-die") }),
   z.strictObject({ kind: z.literal("discard-special-action"), source: playerHandleSchema }),
   z.strictObject({ kind: z.literal("pass") }),
   z.strictObject({

@@ -711,17 +711,31 @@ impl EntryChoiceFrame {
         &self.eligible_reveals
     }
 }
-/// General N-way option choice issued during resolution (mana bundles, disjunctive choices, modes).
+/// A special action has no stack entry. Keep its choices distinct from resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OptionOrigin {
+    Resolution {
+        entry: StackEntryId,
+        instruction: usize,
+    },
+    PlanarFaces(Vec<u64>),
+    PlanarBottom,
+}
+
+/// General N-way option choice issued during resolution or a special action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionIndexFrame {
     pub(crate) revision: u64,
-    pub(crate) entry: StackEntryId,
-    pub(crate) instruction: usize,
+    pub(crate) origin: OptionOrigin,
     pub(crate) chooser: SeatId,
     pub(crate) count: u8,
     pub(crate) labels: Vec<String>,
 }
 impl OptionIndexFrame {
+    pub(crate) fn is_planar(&self) -> bool {
+        !matches!(self.origin, OptionOrigin::Resolution { .. })
+    }
+
     /// Revision at which this choice frame was issued.
     #[must_use]
     pub fn revision(&self) -> u64 {
@@ -3536,10 +3550,17 @@ impl EffectWindow {
     ) -> bool {
         crate::variants::seats_within_range_of_influence(
             self.window.participants(),
-            self.range_of_influence,
+            self.influence_for(source_seat),
             source_seat,
             target_seat,
         )
+    }
+
+    fn influence_for(&self, source: SeatId) -> Option<u8> {
+        self.emperor
+            .as_ref()
+            .map(|emp| emp.influence(source))
+            .or(self.range_of_influence)
     }
 
     /// Check whether a [`TargetRef`] (player, permanent/object, or stack entry) is within
@@ -3873,9 +3894,13 @@ impl EffectWindow {
                     .map_err(|_| EffectError::InvalidSetup)?,
             );
         }
-        if let Some(emp) = &emperor
-            && seat_teams.is_empty()
-        {
+        if let Some(emp) = &emperor {
+            if table_variant != crate::variants::TableVariant::Emperor
+                || emp.play_order() != order
+                || (!seat_teams.is_empty() && seat_teams != emp.seat_teams())
+            {
+                return Err(EffectError::InvalidSetup);
+            }
             seat_teams = emp.seat_teams();
         }
         if let Some(ae) = &archenemy
@@ -4345,7 +4370,7 @@ impl EffectWindow {
                 !crate::variants::are_teammates(&self.seat_teams, seat, other)
                     && crate::variants::seats_within_range_of_influence(
                         participants,
-                        self.range_of_influence,
+                        self.influence_for(seat),
                         seat,
                         other,
                     )
@@ -7586,6 +7611,15 @@ impl EffectWindow {
                         }
                     }
                 }
+            }
+        }
+        if self.emperor.is_some() {
+            for creature in evaluated
+                .objects
+                .values_mut()
+                .filter(|object| object.zone == ObjectZone::Battlefield && object.is_creature())
+            {
+                crate::variants::grant_deployment(creature);
             }
         }
         Ok(evaluated)
@@ -26166,6 +26200,9 @@ impl EffectWindow {
         source: TargetSourceContext<'_>,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
+        if !self.target_within_range_of_influence(controller, target, evaluated) {
+            return false;
+        }
         if let TargetRef::Player(player) = target {
             let has_shroud = evaluated.objects.values().any(|perm| {
                 perm.zone == ObjectZone::Battlefield

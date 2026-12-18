@@ -418,6 +418,7 @@ pub enum GameCommand {
         ability: crate::characteristics::StaticAbilityId,
         payment: Option<ManaPayment>,
     },
+    RollPlanarDie,
     DiscardSpecialAction {
         source: ObjectId,
     },
@@ -1492,7 +1493,8 @@ impl GameState {
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
     ///
     /// # Errors
-    /// Requires 100 cards, one or two command cards and 40 starting life per participant,
+    /// Requires 100 cards, one or two command cards and 40 starting life per participant
+    /// (50 for the King in Kingdoms),
     /// in addition to the ordinary opening requirements.
     pub fn initialize_commander_opening(
         game: GameId,
@@ -1509,6 +1511,13 @@ impl GameState {
                 .iter_mut()
                 .filter(|card| card.owner == seat)
             {
+                if setup.seed.planechase.is_some()
+                    && card.destination == crate::object_identity::ObjectDestination::Command
+                    && (card.program.has_type(crate::program::CardType::Plane)
+                        || card.program.has_type(crate::program::CardType::Phenomenon))
+                {
+                    continue;
+                }
                 personal += 1;
                 if card.destination == crate::object_identity::ObjectDestination::Command {
                     if card
@@ -1522,13 +1531,24 @@ impl GameState {
                     designated.insert(card.card);
                 }
             }
+            let expected_life =
+                if setup.seed.table_variant == crate::variants::TableVariant::Kingdoms {
+                    setup
+                        .seed
+                        .kingdoms
+                        .as_ref()
+                        .ok_or(OpeningError::InvalidSetup)?
+                        .starting_life_for(seat, 40.into())
+                } else {
+                    40.into()
+                };
             if personal != 100
                 || !(1..=2).contains(&commanders)
                 || !setup
                     .seed
                     .life
                     .iter()
-                    .any(|life| life.player == seat && life.total == 40.into())
+                    .any(|life| life.player == seat && life.total == expected_life)
             {
                 return Err(OpeningError::InvalidSetup.into());
             }
@@ -2270,6 +2290,7 @@ impl GameState {
         }
         let mut facts = TransitionFacts::default();
         let mut mana_progress = None;
+        let mut planar_choice = None;
         let progress = match (&self.pending, input.command) {
             (Some(pending), GameCommand::Reply { decision, choice }) => {
                 if decision != pending.id {
@@ -2289,6 +2310,22 @@ impl GameState {
                         choice,
                     )?;
                     next.pending = None;
+                    None
+                } else if let RuleFrame::OptionIndex(frame) = &pending.frame
+                    && frame.is_planar()
+                {
+                    let DecisionReply::OptionIndex(index) = choice else {
+                        return Err(EffectError::WrongDecisionKind.into());
+                    };
+                    let turn = self
+                        .turn
+                        .as_ref()
+                        .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                    let transition =
+                        self.execution
+                            .resume_planar_roll(input.actor, turn, frame, index)?;
+                    next.pending = None;
+                    planar_choice = next.accept_execution(transition, &mut facts);
                     None
                 } else if let RuleFrame::TransformOrder(frame) = &pending.frame
                     && self.pending_turn_work() == Some(TurnWork::Untap)
@@ -2917,6 +2954,22 @@ impl GameState {
                     turn,
                 )?;
                 next.accept_execution(transition, &mut facts);
+                None
+            }
+            (None, GameCommand::RollPlanarDie) => {
+                let turn = self
+                    .turn
+                    .as_ref()
+                    .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                let (faces, entropy) = next.execution.planar_die_faces(
+                    input.actor,
+                    self.random.as_ref().ok_or(EntropyError::Exhausted)?,
+                )?;
+                let transition = next
+                    .execution
+                    .roll_planar_die_action(input.actor, turn, faces)?;
+                next.random = Some(entropy);
+                planar_choice = next.accept_execution(transition, &mut facts);
                 None
             }
             (None, GameCommand::DiscardSpecialAction { source }) => {
@@ -3618,6 +3671,9 @@ impl GameState {
             }
         };
         next.basis.revision = revision;
+        if let Some(frame) = planar_choice {
+            next.bind_decision(RuleFrame::OptionIndex(frame))?;
+        }
         if let Some(progress) = progress {
             next.accept_rule_progress(progress, &mut facts)?;
         }
@@ -4591,6 +4647,16 @@ impl GameState {
                         .ok_or(GameError::UnexpectedKernelPhase)?
                         .complete_work_with_reverse(result, reverse_phases)?;
                     self.accept_schedule(next, facts)?;
+                }
+                WindowPhase::Priority(PriorityPhase::Ready { holder })
+                    if self.execution.window().entries().is_empty()
+                        && self.execution.waiting_triggers().next().is_none()
+                        && self.planechase().is_some_and(|pc| pc.encounter_complete()) =>
+                {
+                    let transition = self
+                        .execution
+                        .finish_planar_encounter(holder, self.turn.as_ref())?;
+                    self.accept_execution(transition, facts);
                 }
                 WindowPhase::Priority(PriorityPhase::Ready { .. }) | WindowPhase::StepEnded => {
                     return Ok(self);
@@ -6214,6 +6280,89 @@ mod combat_tests {
     const B: SeatId = SeatId(4);
     const C: SeatId = SeatId(90);
     const D: SeatId = SeatId(2);
+
+    #[test]
+    fn emperor_deployment_requires_a_teammate_taps_and_resolves_on_the_stack() {
+        use crate::variants::{DEPLOY_CREATURE, TableVariant};
+        let vocabulary = crate::test_support::creature_types::synthetic_vocabulary();
+        let names = std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names());
+        let context = GameContext::new(
+            "r".into(),
+            "qualification-synthetic".into(),
+            "c".into(),
+            "p".into(),
+            "emperor".into(),
+            vocabulary.id(),
+            names.id(),
+        )
+        .unwrap();
+        let mut seed = GameSeed::with_uniform_life(
+            (0..6).map(SeatId).collect(),
+            SeatId(1),
+            vec![SeedCard {
+                card: CardId(1),
+                owner: SeatId(1),
+                destination: ObjectDestination::Battlefield {
+                    controller: SeatId(1),
+                },
+                program: Program::creature(
+                    None,
+                    2.into(),
+                    4.into(),
+                    std::collections::BTreeSet::new(),
+                )
+                .with_printed_keywords([crate::characteristics::KeywordAbility::Haste]),
+            }],
+            vec![CardId(1)],
+            vec![],
+            40.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocabulary,
+            names,
+        );
+        seed.table_variant = TableVariant::Emperor;
+        let game = GameState::initialize_scheduled(
+            GameId(809),
+            context,
+            seed,
+            TurnStart {
+                number: 2,
+                step: Step::PrecombatMain,
+            },
+        )
+        .unwrap()
+        .into_state();
+        assert!(game.seats_within_range_of_influence(SeatId(1), SeatId(3)));
+        assert!(!game.seats_within_range_of_influence(SeatId(3), SeatId(1)));
+        assert!(!game.seats_within_range_of_influence(SeatId(1), SeatId(4)));
+        let source = object(&game, 1);
+        let deploy = |id| {
+            command(
+                &game,
+                SeatId(1),
+                GameCommand::ActivateAbility {
+                    source,
+                    ability: DEPLOY_CREATURE,
+                    target: TargetRef::Player(SeatId(id)),
+                    payment: None,
+                },
+            )
+        };
+        let before = game.clone();
+        for id in [1, 3, 4, 5] {
+            assert!(game.advance(deploy(id)).is_err());
+            assert_eq!(game, before);
+        }
+        let pending = game.advance(deploy(2)).unwrap().into_state();
+        let card = pending.execution.window().cards().get(source).unwrap();
+        assert_eq!(card.tapped(), Some(true));
+        assert_eq!(card.controller(), Some(SeatId(1)));
+        let resolved = round(&pending);
+        let card = resolved.execution.window().cards().get(source).unwrap();
+        assert_eq!(card.controller(), Some(SeatId(2)));
+        assert_eq!(card.owner(), SeatId(1));
+        assert_eq!(card.tapped(), Some(true));
+    }
 
     fn fixture(multiplayer: bool) -> GameState {
         let mut cards = vec![];

@@ -309,6 +309,9 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
             cascade_reveals: vec![],
             seat_id: viewer,
             team_id: None,
+            emperor_position: None,
+            kingdoms_role: None,
+            kingdoms_revealed: false,
             life: crate::player_wire::RulesInteger::try_from("20".to_owned()).unwrap(),
             poison: RulesCount::try_from("0".to_owned()).unwrap(),
             counters: vec![],
@@ -327,6 +330,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         cast_offers: None,
         land_play_offers: None,
         has_priority_action: None,
+        planechase: None,
         through_event_sequence: 1u64.into(),
     }
 }
@@ -699,6 +703,83 @@ fn command_zone_commander_sets_has_any_legal_non_pass_and_surfaces_cast() {
             .iter()
             .any(|s| s.zone == PlayerZoneKind::Command)
     );
+}
+
+#[test]
+fn emperor_deployment_offer_uses_one_of_two_friendly_player_targets() {
+    let vocab = test_vocab();
+    let mut seed = GameSeed::with_uniform_life(
+        (0..6).map(SeatId).collect(),
+        SeatId(1),
+        vec![seed_card(
+            1,
+            SeatId(1),
+            ObjectDestination::Battlefield {
+                controller: SeatId(1),
+            },
+            named(
+                Program::creature(None, 2.into(), 2.into(), BTreeSet::new())
+                    .with_printed_keywords([KeywordAbility::Haste]),
+                "Courier",
+            ),
+        )],
+        vec![CardId(1)],
+        vec![],
+        40.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::new(NameRules::literal_names()),
+    );
+    seed.table_variant = spellwake_engine::variants::TableVariant::Emperor;
+    let state = GameState::initialize_scheduled(
+        GameId(1010),
+        test_context(&vocab),
+        seed,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let seat_id = |i: u32| Uuid::from_u128(300 + u128::from(i));
+    let binding = NativeBinding::new(
+        ctx_id(),
+        state.basis().clone(),
+        (0..6)
+            .map(|i| NativeSeatBinding {
+                seat_id: seat_id(i),
+                native_seat: SeatId(i),
+            })
+            .collect(),
+        seat_id(1),
+    )
+    .unwrap();
+    let mut scope = NativeScope::new(&state, binding).unwrap();
+    let display = TestDisplay::new(&state).with_card("Courier", "", "");
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let snapshot = projected.snapshot();
+    assert_eq!(snapshot.players[4].emperor_position, Some(4));
+    assert_eq!(snapshot.players[4].team_id, Some(1));
+    let ability = &snapshot.visible_objects[0].abilities[0];
+    assert!(ability.label.contains("Deploy"));
+    let input = ability.input.as_ref().unwrap();
+    assert!(input.taps_source && input.needs_target && !input.multiple_targets);
+    let targets = ability
+        .activation
+        .as_ref()
+        .unwrap()
+        .targets
+        .as_ref()
+        .unwrap();
+    assert_eq!(targets.len(), 2);
+    for i in [0, 2] {
+        assert!(targets.iter().any(|t| matches!(
+            t, PlayerTarget::Seat { seat_id: id } if *id == seat_id(i)
+        )));
+    }
 }
 
 #[test]

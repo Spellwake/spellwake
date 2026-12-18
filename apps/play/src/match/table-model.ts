@@ -96,7 +96,9 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
     lands,
     others,
     command: objectsOf("command", null).filter(
-      (object) => object.ownerSeatId === seatId,
+      (object) => object.ownerSeatId === seatId &&
+        !(snapshot.planechase && object.identity.kind === "known" &&
+          /^(Plane|Phenomenon)\b/.test(object.identity.characteristics.typeLine)),
     ),
     graveyard: objectsOf("graveyard", seatId),
     exile: objectsOf("exile", null).filter(
@@ -125,6 +127,8 @@ export interface Placement {
   zone: "battlefield" | "command" | "exile" | "hand" | "pile";
   /** Screen-space shortcut to a card outside the viewer’s hand. */
   inHandFan?: boolean;
+  /** Local display only. This slot has no rules object or action handle. */
+  roleCard?: true;
   /** A physical row outside the opponent mat, independent of the local fan. */
   opponentFan?: boolean;
   /** Related permanents in inspection order, top first. */
@@ -158,7 +162,13 @@ const PILE_CLEARANCE = LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
 
-type Stage = { width: number; height: number; handRightInset?: number; handBottomInset?: number };
+type Stage = {
+  width: number;
+  height: number;
+  handRightInset?: number;
+  handBottomInset?: number;
+  showRoleCard?: boolean;
+};
 
 /** Group centres with smaller gutters first, followed by overlapped edges for packed rows. */
 export function rowCentres(
@@ -663,12 +673,17 @@ function placeHand(
 ): number {
   // Keep ongoing exile permissions in place across priority changes. The
   // match still checks priority and the current offers before casting.
-  const extras = sideCards(
+  const extras: { object: PlayerObject | null; zone: "command" | "exile" }[] = sideCards(
     board,
     (object) =>
       Boolean(isPlayable?.(object)) ||
       isPlayableFromZone(object, "exile", board.seatId, noOffers, true),
   );
+  if (stage.showRoleCard) {
+    // Keep partners together and never mix a role into the real hand or exile.
+    const firstExile = extras.findIndex((slot) => slot.zone === "exile");
+    extras.splice(firstExile < 0 ? extras.length : firstExile, 0, { object: null, zone: "command" });
+  }
   const count = Math.max(
     board.hand.length,
     Math.min(board.handCount, board.hand.length + 12),
@@ -705,11 +720,13 @@ function placeHand(
   for (let index = 0; index < count + extras.length; index++) {
     const slot = index - count;
     const extra = extras[slot];
-    const object = extra?.object ?? board.hand[index] ?? null;
+    const object = extra ? extra.object : board.hand[index] ?? null;
+    const roleCard = extra?.object === null;
     const pose = fan.position(index);
     placed.push({
-      key: object?.handle ?? board.seatId + ":hand:" + index,
-      kind: object?.identity.kind === "known" ? "card" : "back",
+      key: roleCard ? board.seatId + ":role" : object?.handle ?? board.seatId + ":hand:" + index,
+      kind: roleCard || object?.identity.kind === "known" ? "card" : "back",
+      ...(roleCard ? { roleCard: true as const } : {}),
       seatId: board.seatId,
       object,
       x: centre + width * pose.x,

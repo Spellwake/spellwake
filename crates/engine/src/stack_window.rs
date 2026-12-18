@@ -722,8 +722,15 @@ impl StackWindow {
     pub(crate) fn remove_departed_owners(
         &mut self,
         players: &BTreeSet<SeatId>,
+        shared_deck: Option<&crate::variants::PlanechaseState>,
     ) -> Result<(), StackWindowError> {
-        self.cards.remove_departed_owners(players)?;
+        let survivor = self
+            .order
+            .iter()
+            .copied()
+            .find(|seat| !players.contains(seat));
+        self.cards
+            .remove_departed_owners(players, shared_deck.zip(survivor))?;
         Ok(())
     }
 

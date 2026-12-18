@@ -1489,6 +1489,11 @@ pub fn probe_legal_surface(
         }
     }
 
+    if scope.source.planechase().is_some()
+        && propose_single(scope, &PlayerAction::RollPlanarDie {}).is_ok()
+    {
+        out.special_actions.push(PlayerAction::RollPlanarDie {});
+    }
     // Emblem activations
     probe_emblem_activations(
         scope,

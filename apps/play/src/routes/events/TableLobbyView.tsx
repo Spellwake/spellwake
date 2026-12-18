@@ -247,6 +247,7 @@ export function TableLobbyView({
   onAddBot,
   onSetBotTier,
   onKickParticipant,
+  onDesignateEmperor,
   onSwitchTeam,
   onSetLentDecks,
   onSendMessage,
@@ -285,6 +286,7 @@ export function TableLobbyView({
     nextTier: "normal" | "advanced",
   ) => void;
   onKickParticipant: (participantId: string) => void;
+  onDesignateEmperor: (participantId: string) => void;
   onSwitchTeam: (participantId: string, nextTeam: string) => void;
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => Promise<boolean>;
   onSendMessage: (body: string) => Promise<boolean>;
@@ -745,6 +747,9 @@ export function TableLobbyView({
     }
     // After a failed single-match launch only a bot's loan can be corrected.
     if (table.state !== "lobby") return cmds;
+    if (isHost && table.tableProfileKey === "emperor" && p.teamRef && !p.isEmperor) {
+      cmds.push({ id: "emperor", label: "Make Emperor" });
+    }
     if (showBots && p.controllerKind === "ai") {
       cmds.unshift({
         ...(p.aiTier !== "advanced" && !advanced
@@ -1203,7 +1208,8 @@ export function TableLobbyView({
         commands={commandsForParticipant}
         loans={loanNames}
         onCommand={(p, id) => {
-          if (id === "lend") openLendDialog(p);
+          if (id === "emperor") onDesignateEmperor(p.id);
+          else if (id === "lend") openLendDialog(p);
           else if (id === "toggle-bot-tier")
             onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
           else if (id === "kick") onKickParticipant(p.id);

@@ -423,6 +423,8 @@ pub struct PlanechaseState {
     planar_deck: VecDeque<PlaneCard>,
     active_planes: Vec<PlaneCard>,
     rolls_this_turn: u32,
+    special_rolls_this_turn: u32,
+    last_roll: Option<PlanarDieOutcome>,
 }
 
 impl PlanechaseState {
@@ -437,7 +439,14 @@ impl PlanechaseState {
             planar_deck: deck,
             active_planes: vec![active_plane],
             rolls_this_turn: 0,
+            special_rolls_this_turn: 0,
+            last_roll: None,
         })
+    }
+
+    pub(crate) fn encounter_complete(&self) -> bool {
+        self.active_plane().is_some_and(|card| card.is_phenomenon)
+            && self.planar_deck.iter().any(|card| !card.is_phenomenon)
     }
 
     /// Primary currently face-up plane or phenomenon.
@@ -471,15 +480,22 @@ impl PlanechaseState {
         self.rolls_this_turn
     }
 
+    #[must_use]
+    pub const fn last_roll(&self) -> Option<PlanarDieOutcome> {
+        self.last_roll
+    }
+
     /// Generic mana cost of the next planar die roll this turn (CR 901.9a).
     #[must_use]
     pub const fn next_roll_generic_cost(&self) -> u32 {
-        self.rolls_this_turn
+        self.special_rolls_this_turn
     }
 
     /// Reset per-turn planar die roll count at the start of a new turn.
     pub fn begin_new_turn(&mut self) {
         self.rolls_this_turn = 0;
+        self.special_rolls_this_turn = 0;
+        self.last_roll = None;
     }
 
     /// Record a planar die roll without resolving the outcome yet (used when a planeswalk
@@ -796,6 +812,20 @@ impl PlanechaseState {
         blank_is_chaos: bool,
         planeswalk_is_chaos: bool,
     ) -> Result<PlanarRollResolution, VariantError> {
+        let resolution =
+            self.roll_from_effect(roller, entropy_word, blank_is_chaos, planeswalk_is_chaos)?;
+        self.special_rolls_this_turn = self.special_rolls_this_turn.saturating_add(1);
+        Ok(resolution)
+    }
+
+    /// Card effects roll without increasing the cost of the next special action.
+    pub(crate) fn roll_from_effect(
+        &mut self,
+        roller: SeatId,
+        entropy_word: u64,
+        blank_is_chaos: bool,
+        planeswalk_is_chaos: bool,
+    ) -> Result<PlanarRollResolution, VariantError> {
         if self.active_planes.is_empty() {
             return Err(VariantError::NoActivePlane);
         }
@@ -808,6 +838,7 @@ impl PlanechaseState {
             PlanarDieOutcome::Planeswalk if planeswalk_is_chaos => PlanarDieOutcome::Chaos,
             other => other,
         };
+        self.last_roll = Some(outcome);
         let mut occurrences = vec![RulesOccurrence::PlanarDieRolled {
             player: roller,
             outcome,
@@ -960,6 +991,52 @@ impl ArchenemyState {
     }
 }
 
+/// Reserved identity of the rules-granted deploy ability (CR 804.2).
+pub const DEPLOY_CREATURE: crate::activated::ActivatedAbilityId =
+    crate::activated::ActivatedAbilityId(u64::MAX - 804);
+
+/// Grant deployment to current creatures, including tokens and animated lands.
+/// The normal activation machinery owns payment, summoning sickness, priority,
+/// target validation, the stack and the resulting layer-two control effect.
+pub(crate) fn grant_deployment(creature: &mut crate::characteristics::ObjectCharacteristics) {
+    use crate::{
+        activated::{ActivatedAbility, ActivationRestriction, SourceCost},
+        characteristics::ResolvedDuration,
+        mana::ManaCost,
+        program::{
+            AffectedPlayers, BodyTarget, ExecutableBody, Instruction, MultiTargetSpec,
+            PlayerTargetFilter, SingleTargetKind, TargetSlotSpec,
+        },
+        toolbox::{
+            BindingId, ControlOp, MutateObjectSpec, ObjectMutation, ObjectQuery, PlayerSelector,
+        },
+    };
+    let recipient = BindingId(1);
+    let target = BodyTarget::multi(MultiTargetSpec::new(vec![TargetSlotSpec::single(
+        SingleTargetKind::PlayerFiltered(PlayerTargetFilter::DeploymentTeammate),
+        recipient,
+    )]));
+    let transfer = Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Source,
+        ObjectMutation::Control(ControlOp::Gain {
+            controller: PlayerSelector::Group(AffectedPlayers::BoundSlot(recipient)),
+            duration: ResolvedDuration::NoStatedDuration,
+        }),
+    )));
+    creature.abilities.activated.push(DEPLOY_CREATURE);
+    creature.printed_text.activated.push(ActivatedAbility {
+        id: DEPLOY_CREATURE,
+        mana_cost: ManaCost::free(),
+        source_cost: SourceCost::Tap,
+        body: ExecutableBody::new(target, vec![transfer]),
+    });
+    creature
+        .printed_text
+        .activation_tables
+        .restrictions
+        .insert(DEPLOY_CREATURE, ActivationRestriction::Sorcery);
+}
+
 /// Role of a seat in an Emperor (3v3) game (CR 809).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmperorRole {
@@ -1025,6 +1102,52 @@ impl EmperorState {
         })
     }
 
+    /// Preserve seat order within each team and center the host's chosen emperor.
+    /// Without a designation, the middle player leads.
+    ///
+    /// # Errors
+    /// Reject unbalanced teams, foreign seats and duplicate designations.
+    pub fn from_lineup(
+        seats: &[SeatId],
+        teams: &BTreeMap<SeatId, TeamId>,
+        designated: &[SeatId],
+    ) -> Result<Self, VariantError> {
+        if seats.len() != 6
+            || teams.len() != seats.len()
+            || designated.iter().any(|id| !seats.contains(id))
+        {
+            return Err(VariantError::InvalidSeatCount);
+        }
+        let mut order = Vec::with_capacity(6);
+        for team in [TeamId(0), TeamId(1)] {
+            let mut members: Vec<_> = seats
+                .iter()
+                .copied()
+                .filter(|s| teams.get(s) == Some(&team))
+                .collect();
+            let mut choices = designated.iter().filter(|id| members.contains(id));
+            let chosen = choices.next().copied();
+            if members.len() != 3 || choices.next().is_some() {
+                return Err(VariantError::InvalidSeatCount);
+            }
+            if let Some(id) = chosen {
+                members.retain(|s| *s != id);
+                members.insert(1, id);
+            }
+            order.extend(members);
+        }
+        Self::new(&order)
+    }
+
+    /// Circular seating order, beginning with team A's first general.
+    #[must_use]
+    pub fn play_order(&self) -> Vec<SeatId> {
+        self.teams
+            .iter()
+            .flat_map(|team| [team.lieutenants[0], team.emperor, team.lieutenants[1]])
+            .collect()
+    }
+
     /// Both 3-player Emperor teams.
     #[must_use]
     pub const fn teams(&self) -> &[EmperorTeam; 2] {
@@ -1057,7 +1180,17 @@ impl EmperorState {
         None
     }
 
-    /// Check whether `from` may deploy a creature to `to` (CR 809.5).
+    /// CR 809.3a. Generals have range one and emperors have range two.
+    #[must_use]
+    pub fn influence(&self, seat: SeatId) -> u8 {
+        if self.teams.iter().any(|team| team.emperor == seat) {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Check whether `from` may deploy a creature to `to` (CR 804.2).
     ///
     /// Legal iff `from != to`, both belong to the same team, and their circular seat distance
     /// among active `participants` is exactly `1`.
@@ -1147,6 +1280,9 @@ pub struct KingdomsState {
     roles: BTreeMap<SeatId, KingdomsRole>,
     revealed: BTreeSet<SeatId>,
     usurper_swapped: bool,
+    // A lethal damage batch can be followed by more instructions before the
+    // loss is checked. Never credit the last player to deal nonlethal damage.
+    pub(crate) pending_usurper: Option<SeatId>,
 }
 
 impl KingdomsState {
@@ -1197,6 +1333,7 @@ impl KingdomsState {
             roles,
             revealed,
             usurper_swapped: false,
+            pending_usurper: None,
         })
     }
 
@@ -1224,6 +1361,24 @@ impl KingdomsState {
     #[must_use]
     pub fn is_revealed(&self, seat: SeatId) -> bool {
         self.revealed.contains(&seat)
+    }
+
+    /// A spectator has no private seat, even when following a player's camera.
+    pub fn visible_role(
+        &self,
+        seat: SeatId,
+        viewer: Option<SeatId>,
+        concluded: bool,
+    ) -> Option<KingdomsRole> {
+        if concluded || viewer == Some(seat) || self.is_revealed(seat) {
+            self.role_of(seat)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn reveal_departures(&mut self, departed: &BTreeSet<SeatId>) {
+        self.revealed.extend(departed);
     }
 
     /// Whether the Usurper has already swapped roles with the King.
@@ -1583,6 +1738,25 @@ mod tests {
             ae.abandon_ongoing_scheme(ObjectId::for_test(201)),
             Err(VariantError::UnknownOngoingScheme)
         );
+    }
+
+    #[test]
+    fn emperor_host_lineup_preserves_generals_and_rejects_invalid_teams() {
+        let seats = (0..6).map(SeatId).collect::<Vec<_>>();
+        let mut teams = seats
+            .iter()
+            .map(|&seat| (seat, TeamId(u8::from(seat.0 % 2 != 0))))
+            .collect::<BTreeMap<_, _>>();
+        let chosen = [SeatId(5), SeatId(0)];
+        let lineup = EmperorState::from_lineup(&seats, &teams, &chosen).unwrap();
+        assert_eq!(lineup.play_order(), [2, 0, 4, 1, 5, 3].map(SeatId));
+        assert_eq!(lineup.seat_teams(), teams);
+        let default = EmperorState::from_lineup(&seats, &teams, &[]).unwrap();
+        assert_eq!(default.play_order(), [0, 2, 4, 1, 3, 5].map(SeatId));
+        assert!(EmperorState::from_lineup(&seats, &teams, &[SeatId(8)]).is_err());
+        assert!(EmperorState::from_lineup(&seats, &teams, &[SeatId(2), SeatId(0)]).is_err());
+        teams.insert(SeatId(2), TeamId(1));
+        assert!(EmperorState::from_lineup(&seats, &teams, &chosen).is_err());
     }
 
     #[test]

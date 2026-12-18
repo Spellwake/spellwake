@@ -1372,6 +1372,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/events/{event}/kick", post(event_routes::kick))
         .route("/v1/events/{event}/team", post(event_routes::switch_team))
         .route(
+            "/v1/events/{event}/emperor",
+            post(event_routes::designate_emperor),
+        )
+        .route(
             "/v1/events/{event}/lent-decks",
             post(event_routes::set_lent_decks),
         )

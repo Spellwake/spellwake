@@ -349,7 +349,7 @@ export const playerObjectIdentitySchema = z.discriminatedUnion("kind", [
 const playerEnchantmentTypes = [...ENCHANTMENT_SUBTYPES, "Aura", "Plan"] as const;
 export const playerPublicPropertiesSchema = z.strictObject({
   cardTypes: z
-    .array(playerCardTypeSchema)
+    .array(z.union([playerCardTypeSchema, z.enum(["plane", "phenomenon"])]))
     .max(8)
     .refine((xs) => uniquePlayerValues(xs, (x) => x)),
   supertypes: z
@@ -493,6 +493,9 @@ export const playerSeatViewSchema = z.strictObject({
   faceDownReveals: z.array(playerCharacteristicsSchema).max(PLAYER_ITEMS).optional(),
   seatId: identifierSchema,
   teamId: z.number().int().min(0).max(15).optional(),
+  emperorPosition: z.number().int().min(0).max(5).optional(),
+  kingdomsRole: z.enum(["king", "knight", "bandit", "assassin", "usurper"]).optional(),
+  kingdomsRevealed: z.boolean().optional(),
   life: rulesIntegerSchema,
   poison: rulesCountSchema,
   counters,
@@ -548,6 +551,12 @@ export const playerSnapshotSchema = z.strictObject({
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
   landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
   hasPriorityAction: z.boolean().optional(),
+  planechase: z.strictObject({
+    nextRollCost: z.number().int().nonnegative(),
+    lastRoll: z.enum(["blank", "chaos", "planeswalk"]).nullable(),
+    canRoll: z.boolean(),
+    deckSize: z.number().int().nonnegative(),
+  }).optional(),
   throughEventSequence: amountSchema,
 });
 export type PlayerSnapshot = z.infer<typeof playerSnapshotSchema>;
@@ -666,6 +675,9 @@ export function validPlayerSnapshot(
     !f.roster.every((x) => identifierSchema.safeParse(x).success) ||
     !f.roster.includes(f.viewer) ||
     v.players.filter((player) => player.monarch).length > 1 ||
+    v.players.some((player) => player.kingdomsRevealed
+      ? !player.kingdomsRole
+      : player.kingdomsRole && player.seatId !== f.viewer) ||
     v.players.length !== f.roster.length ||
     !v.players.every((x, i) => x.seatId === f.roster[i])
   )

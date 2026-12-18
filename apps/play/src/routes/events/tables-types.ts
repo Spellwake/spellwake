@@ -18,6 +18,7 @@ export interface TableParticipantPreview {
   controllerKind: "human" | "ai";
   aiTier: "normal" | "advanced" | null;
   teamRef: string | null;
+  isEmperor?: boolean;
   accountId: string | null;
   username: string;
   isSelf: boolean;
@@ -202,6 +203,7 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
     controllerKind,
     aiTier,
     teamRef: nullableStr(raw.team_ref),
+    isEmperor: bool(raw.is_emperor, false),
     accountId: nullableStr(raw.account_id),
     username,
     isSelf: bool(raw.is_self, false),

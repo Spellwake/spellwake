@@ -1496,8 +1496,10 @@ impl EffectWindow {
             let Some(idx) = chosen else {
                 let frame = EffectDecision::OptionIndex(OptionIndexFrame {
                     revision: self.revision,
-                    entry: entry.id(),
-                    instruction: index,
+                    origin: OptionOrigin::Resolution {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
                     chooser: actor,
                     count: 2,
                     labels: vec!["Accept".to_owned(), "Decline".to_owned()],
@@ -5065,8 +5067,10 @@ impl EffectWindow {
                         .collect();
                     let frame = EffectDecision::OptionIndex(OptionIndexFrame {
                         revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
+                        origin: OptionOrigin::Resolution {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
                         chooser: recipient,
                         count,
                         labels,

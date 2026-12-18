@@ -17,7 +17,9 @@ pub(super) fn player_matches(
     view.window.participants().contains(&player)
         && crate::variants::seats_within_range_of_influence(
             view.window.participants(),
-            view.range_of_influence,
+            view.emperor
+                .map(|emp| emp.influence(controller))
+                .or(view.range_of_influence),
             controller,
             player,
         )
@@ -861,7 +863,10 @@ pub(super) fn matches_evaluated_permanent(
                 seat != controller
                     && crate::variants::seats_within_range_of_influence(
                         after.window.participants(),
-                        after.range_of_influence,
+                        after
+                            .emperor
+                            .map(|emp| emp.influence(controller))
+                            .or(after.range_of_influence),
                         controller,
                         seat,
                     )
@@ -2474,6 +2479,8 @@ fn match_single_trigger_event(
                     | EventCause::TurnFaceUp { actor: seat, .. }
                     | EventCause::Foretell { actor: seat, .. }
                     | EventCause::Suspend { actor: seat, .. }
+                    | EventCause::EncounterEnded { actor: seat }
+                    | EventCause::RollPlanarDie { actor: seat }
                     | EventCause::DiscardSpecialAction { actor: seat, .. }
                     | EventCause::Plot { actor: seat, .. } => *seat,
                     EventCause::ManaAbilityCost { source: src_id, .. }

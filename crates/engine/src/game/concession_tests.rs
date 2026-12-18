@@ -2,6 +2,7 @@
 mod check_replacements;
 mod departure_continuation;
 mod departure_damage;
+mod kingdoms;
 use super::*;
 use crate::{
     effects::{

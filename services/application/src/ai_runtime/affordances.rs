@@ -1909,6 +1909,9 @@ mod tests {
             cascade_reveals: vec![],
             seat_id,
             team_id: None,
+            emperor_position: None,
+            kingdoms_role: None,
+            kingdoms_revealed: false,
             life: ri("20"),
             poison: rc("0"),
             counters: vec![],
@@ -1944,6 +1947,7 @@ mod tests {
                 cast_offers: None,
                 land_play_offers: None,
                 has_priority_action: None,
+                planechase: None,
             };
             let cmd = fallback_command(&snap)
                 .unwrap_or_else(|| panic!("fallback_command returned None for {label}"));

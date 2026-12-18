@@ -4039,6 +4039,30 @@ impl EffectWindow {
                             occurrences.push(RulesOccurrence::PlayerLost { player, reasons });
                         }
                     }
+                    // A surviving Usurper can take the crown once. Apply this after
+                    // normal prevention/replacement and before publishing any loss.
+                    if let Some(state) = self.kingdoms.as_mut()
+                        && let Some(usurper) = state.pending_usurper.take()
+                        && let Some(king) = state.king_seat()
+                        && surviving_losses.contains(&king)
+                        && !self.failed_draws.contains(&king)
+                        && !surviving_losses.contains(&usurper)
+                        && self.window.participants().contains(&usurper)
+                    {
+                        state
+                            .record_elimination(king, Some(usurper), &mut surviving_losses)
+                            .map_err(|_| EffectError::InconsistentProgram)?;
+                        occurrences.retain(|event| !matches!(event, RulesOccurrence::PlayerLost { player, .. } if *player == king));
+                        if self.life.get(king).is_some_and(|life| *life <= 0.into()) {
+                            self.life.restore_total(king, 1.into());
+                        }
+                        if self.poison.get(&king).is_some_and(|n| {
+                            *n >= self.table_variant.poison_loss_threshold().into()
+                        }) {
+                            self.poison.remove(&king);
+                        }
+                        self.clear_lethal_commander_damage(king);
+                    }
                     self.state_based_losses.extend(surviving_losses);
                     self.failed_draws.clear();
                     self.deathtouch_damage.clear();
@@ -4193,6 +4217,9 @@ impl EffectWindow {
         append: RulesJournal,
     ) -> Result<RuleProgress, EffectError> {
         let waiting_triggers = self.triggers.waiting_count() != 0;
+        if let Some(state) = self.kingdoms.as_mut() {
+            state.pending_usurper = None;
+        }
         self.prune_payloads();
         self.pending_work = None;
         if boundary == CheckBoundary::Priority && self.state_based_losses.is_empty() {

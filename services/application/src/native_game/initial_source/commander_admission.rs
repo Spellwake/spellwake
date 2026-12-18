@@ -100,6 +100,39 @@ impl CommanderRelease {
         Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2202)
     }
 
+    pub(crate) const EMPEROR: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2203);
+    pub(crate) const KINGDOMS: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2205);
+
+    pub(crate) fn event_profile(&self, key: Option<&str>, seats: Option<u64>) -> Option<Uuid> {
+        match (key, seats) {
+            (Some("emperor"), Some(6)) => Some(Self::EMPEROR),
+            (Some("kingdoms"), Some(5 | 6)) => Some(Self::KINGDOMS),
+            (Some("emperor" | "kingdoms"), _) => None,
+            (Some("two_headed_giant"), _) => Some(Self::two_headed_giant_profile_id()),
+            _ => Some(self.profile_id),
+        }
+    }
+
+    pub(in crate::native_game) fn accepts_casual_profile(
+        &self,
+        profile: &crate::native_game::preparation_source::PreparationProfile,
+    ) -> bool {
+        if profile.id == self.profile_id {
+            return true;
+        }
+        let minimum = match (
+            profile.id,
+            profile.key.as_str(),
+            profile.revision_ref.as_str(),
+        ) {
+            (Self::EMPEROR, "emperor", "commander-emperor-v1") => 6u64,
+            (Self::KINGDOMS, "kingdoms", "commander-kingdoms-v1") => 5u64,
+            _ => return Self::is_two_headed_giant_profile(profile),
+        };
+        profile.minimum_seats == crate::amount::Amount::from(minimum)
+            && profile.seat_capacity == crate::amount::Amount::from(6u64)
+    }
+
     pub(crate) fn is_two_headed_giant_profile(
         profile: &crate::native_game::preparation_source::PreparationProfile,
     ) -> bool {
@@ -117,9 +150,8 @@ impl CommanderRelease {
         profile: &crate::native_game::preparation_source::PreparationProfile,
         legality: Uuid,
     ) -> bool {
-        let profile_matches = profile.id == self.profile_id
-            || Self::is_ranked_cedh_profile(profile)
-            || Self::is_two_headed_giant_profile(profile);
+        let profile_matches =
+            self.accepts_casual_profile(profile) || Self::is_ranked_cedh_profile(profile);
         release.id == self.release_id
             && format == self.format_id
             && profile_matches
@@ -378,11 +410,17 @@ impl CommanderRelease {
             !room.competitive
                 && (room.mode == PlayMode::Open
                     || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
-                && (terms.profile.id == self.profile_id
-                    || Self::is_two_headed_giant_profile(&terms.profile))
+                && self.accepts_casual_profile(&terms.profile)
                 && terms.slots.len() >= 2
         };
         if !mode_and_profile_ok
+            || !valid_event_lineup(
+                &terms.profile.key,
+                terms
+                    .slots
+                    .iter()
+                    .map(|slot| slot.team_ref.as_ref().map(|team| team.as_str())),
+            )
             || room.state != "countdown"
             || room.structure != MatchStructure::Bo1
             || (team_based && distinct_teams.len() < 2)
@@ -473,7 +511,7 @@ impl CommanderRelease {
             !room.competitive
                 && (room.mode == PlayMode::Open
                     || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
-                && terms.profile.id == self.profile_id
+                && self.accepts_casual_profile(&terms.profile)
         };
         if !self.binds(
             source,
@@ -550,5 +588,68 @@ impl CommanderRelease {
                 json!(format!("{COUNTDOWN_PROOF}{}", stamp.as_str()));
         }
         Some(prepared)
+    }
+}
+
+// Reject an incomplete or unbalanced asymmetric table before reserving a match.
+fn valid_event_lineup<'a>(key: &str, teams: impl Iterator<Item = Option<&'a str>>) -> bool {
+    match key {
+        "emperor" => {
+            let mut counts = BTreeMap::new();
+            for team in teams {
+                let Some(team) = team else { return false };
+                *counts.entry(team).or_insert(0) += 1;
+            }
+            counts.len() == 2 && counts.values().all(|&count| count == 3)
+        }
+        "kingdoms" => (5..=6).contains(&teams.count()),
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn variant_admission_preserves_profile_and_requires_complete_sides() {
+        let release = CommanderRelease {
+            schema: String::new(),
+            vocabulary: None,
+            release_id: Uuid::nil(),
+            legality_revision_id: Uuid::nil(),
+            format_id: Uuid::nil(),
+            profile_id: Uuid::nil(),
+            profile_qualification: digest(b"test"),
+            cards: BTreeMap::new(),
+            pin: None,
+        };
+        for (key, count, expected) in [
+            ("emperor", 6, Some(CommanderRelease::EMPEROR)),
+            ("emperor", 5, None),
+            ("kingdoms", 4, None),
+            ("kingdoms", 5, Some(CommanderRelease::KINGDOMS)),
+            ("kingdoms", 6, Some(CommanderRelease::KINGDOMS)),
+            ("kingdoms", 7, None),
+            ("free_for_all", 4, Some(release.profile_id)),
+        ] {
+            assert_eq!(release.event_profile(Some(key), Some(count)), expected);
+        }
+        let a = Some("team_a");
+        let b = Some("team_b");
+        assert!(valid_event_lineup(
+            "emperor",
+            [a, b, a, b, a, b].into_iter()
+        ));
+        assert!(!valid_event_lineup(
+            "emperor",
+            [a, a, a, a, b, b].into_iter()
+        ));
+        assert!(!valid_event_lineup(
+            "emperor",
+            [a, None, a, b, a, b].into_iter()
+        ));
+        assert!(!valid_event_lineup("kingdoms", [None; 4].into_iter()));
+        assert!(valid_event_lineup("kingdoms", [None; 5].into_iter()));
     }
 }

@@ -138,7 +138,7 @@ fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, Native
     // cards. Never take this path for an incomplete multi-face definition.
     if !matches!(
         card.layout.as_str(),
-        "normal" | "saga" | "class" | "case" | "mutate" | "prototype" | "leveler"
+        "normal" | "saga" | "class" | "case" | "mutate" | "prototype" | "leveler" | "planar"
     ) {
         return Err(NativeInitialError::Invalid);
     }
@@ -430,7 +430,15 @@ mod tests {
         source.faces[0].name.clone_from(&source.name);
         source.faces[0].type_line = Some("Enchantment Land — Urza’s Saga".into());
         let expected = characteristics(&source).unwrap();
-        for layout in ["saga", "class", "case", "mutate", "prototype", "leveler"] {
+        for layout in [
+            "saga",
+            "class",
+            "case",
+            "mutate",
+            "prototype",
+            "leveler",
+            "planar",
+        ] {
             source.layout = layout.into();
             assert!(characteristics(&source).unwrap() == expected, "{layout}");
         }

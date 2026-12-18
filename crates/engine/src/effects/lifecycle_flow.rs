@@ -1116,6 +1116,30 @@ impl EffectWindow {
         if entered {
             next.characteristics.players_attacked_this_step.clear();
             // The new active/window and actual control-history stamp already exist.
+            // Reveal the shared opening plane after pregame actions. Its entry triggers
+            // wait with other opening triggers for the first priority checkpoint.
+            if previous.is_none()
+                && let Some(plane) = next
+                    .planechase
+                    .as_ref()
+                    .and_then(|pc| pc.active_plane())
+                    .map(|card| card.object_id)
+            {
+                let opening = next.rules_snapshot(Some(next_turn))?;
+                next.emit_from(
+                    EventCause::StepBegan { position },
+                    &opening,
+                    Some(next_turn),
+                    &mut append,
+                    |_, _, _| {
+                        Ok(vec![RulesOccurrence::PlanarEvent {
+                            event: crate::program::PlanarTriggerEvent::PlaneswalkToSelf,
+                            plane,
+                            player: active,
+                        }])
+                    },
+                )?;
+            }
             let before = next.rules_snapshot(Some(next_turn))?;
             next.characteristics
                 .record_step_begun_this_turn(position.step);

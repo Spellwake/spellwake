@@ -7,6 +7,7 @@ import {
 } from "../cosmetics/card-foils";
 import { tokenKey } from "../data/token-key";
 import tokenPrints from "../data/token-prints.json";
+import planarPrints from "../data/planar-prints.json";
 import { scryfallImage } from "../data/scryfall-images";
 
 /** Keep the finish with the printing. Several finishes can share the same scan. */
@@ -85,6 +86,7 @@ type PrintSource = Pick<PlayerObject, "identity"> &
   Partial<Pick<PlayerObject, "faceDown" | "publicProperties">>;
 const colors = { white: "W", blue: "U", black: "B", red: "R", green: "G", colourless: "" };
 const tokenIds: Readonly<Record<string, string>> = tokenPrints;
+const planarIds: Readonly<Record<string, string>> = planarPrints;
 const resolvedTokens = new Map<string, ReturnType<typeof matchPrint>>();
 
 /** Materialized tokens have no deck printing. Match their base stats so a
@@ -116,5 +118,10 @@ export function visiblePrint(
     return prints.get("custom:" + identity.customCardRevisionId);
   }
   if (!object || identity?.kind !== "known") return;
+  if (!identity.printingId && /^(Plane|Phenomenon)\b/i.test(identity.characteristics.typeLine)) {
+    if (object.faceDown) return;
+    const id = planarIds[identity.characteristics.name.trim().toLowerCase()];
+    return id ? matchPrint({ externalPrintingRef: id, layout: "planar", finish: "nonfoil" }) : undefined;
+  }
   return identity.printingId ? prints.get(identity.printingId) : tokenPrint(object);
 }

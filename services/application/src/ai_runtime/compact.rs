@@ -1039,6 +1039,40 @@ pub fn compact_prompt_with_knowledge(
             }
             let mut player_entry = Map::new();
             player_entry.insert("seat".into(), Value::String(short_seat.clone()));
+            if let Some(role) = p.get("kingdomsRole").and_then(Value::as_str) {
+                player_entry.insert("kingdomsRole".into(), Value::String(role.to_owned()));
+                if short_seat == "you" {
+                    let goal = match role {
+                        "king" => {
+                            "Survive the Bandits, Assassin and Usurper. The Knight is your ally."
+                        }
+                        "knight" => "Keep the King alive and defeat all other players.",
+                        "bandit" => {
+                            "Defeat the King before the Assassin becomes the sole survivor."
+                        }
+                        "assassin" => "Be the last survivor. Keep the King alive until the end.",
+                        "usurper" if p.get("kingdomsRevealed") == Some(&Value::Bool(true)) => {
+                            "The crown has changed hands. You can still win with a card effect."
+                        }
+                        _ => "Deal lethal damage to the King and survive to take the crown once.",
+                    };
+                    player_entry.insert("kingdomsGoal".into(), Value::String(goal.to_owned()));
+                }
+            }
+            if let Some(position) = p.get("emperorPosition").and_then(Value::as_u64) {
+                let role = if position % 3 == 1 {
+                    "emperor"
+                } else {
+                    "general"
+                };
+                player_entry.insert("emperorPosition".into(), Value::from(position));
+                player_entry.insert("emperorRole".into(), Value::from(role));
+                if short_seat == "you" {
+                    player_entry.insert("emperorGoal".into(), Value::from(
+                        "Defeat the enemy emperor. Protect your emperor. Deploy creatures to adjacent teammates when useful.",
+                    ));
+                }
+            }
             if let Some(team) = p.get("teamId") {
                 player_entry.insert("team".into(), team.clone());
                 let role = if short_seat == "you" {
@@ -2480,6 +2514,9 @@ mod tests {
             cascade_reveals: vec![],
             seat_id,
             team_id: None,
+            emperor_position: None,
+            kingdoms_role: None,
+            kingdoms_revealed: false,
             life: RulesInteger::from(20),
             poison: rc("0"),
             counters: vec![],
@@ -2503,6 +2540,7 @@ mod tests {
             cast_offers: None,
             land_play_offers: None,
             has_priority_action: None,
+            planechase: None,
         }
     }
 

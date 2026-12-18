@@ -667,6 +667,7 @@ pub(super) fn input(
             }
             GameCommand::Foretell { .. }
             | GameCommand::Suspend { .. }
+            | GameCommand::RollPlanarDie
             | GameCommand::DiscardSpecialAction { .. }
             | GameCommand::Plot { .. }
             | GameCommand::CastWithResources { .. } => {

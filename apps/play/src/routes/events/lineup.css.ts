@@ -426,6 +426,13 @@ export const name = style({
   "@media": { [narrow]: { fontSize: type.lg }, [small]: { fontSize: type.md } },
 });
 globalStyle(name + " > span:last-child", truncate);
+export const role = style({
+  font: sub,
+  color: ink.gold,
+  marginTop: "4px",
+  "@container": { "(max-width: 170px)": { fontSize: type.xs } },
+});
+
 export const status = style({
   ...centered,
   color: ink.secondary,
@@ -435,6 +442,7 @@ export const status = style({
   gap: "5px",
   whiteSpace: "nowrap",
   selectors: {
+    [`${role} + &`]: { marginTop: 0, fontSize: type.sm },
     "&[data-warning=true]": { color: t.status.warningInk },
     [`${lineup}[data-dense=true][data-compact=true] &`]: { fontSize: type.xs },
   },

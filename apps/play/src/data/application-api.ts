@@ -4979,6 +4979,21 @@ export class ApplicationApi {
     );
   }
 
+  designateEventEmperor(
+    bearer: string,
+    eventId: string,
+    participantId: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/emperor`,
+      bearer,
+      z.strictObject({ eventId: identifierSchema, participantId: identifierSchema }),
+      { participantId },
+      signal,
+    );
+  }
+
   /** Switch a seated participant's team in lobby. */
   switchEventTeam(
     bearer: string,

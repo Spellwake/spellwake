@@ -107,6 +107,17 @@ impl EffectWindow {
                 .map(move |(&seat, _)| (seat, card))
         })
     }
+    pub(super) fn clear_lethal_commander_damage(&mut self, player: SeatId) {
+        for record in self.commanders.values_mut() {
+            if record
+                .combat_damage
+                .get(&player)
+                .is_some_and(|n| *n >= 21.into())
+            {
+                record.combat_damage.remove(&player);
+            }
+        }
+    }
     pub(super) fn record_commander_damage(
         &mut self,
         source: &DamageSource,

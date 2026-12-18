@@ -1364,6 +1364,13 @@ export function UnifiedEventLobbyRoute({
               "Removed from table.",
             )
           }
+          onDesignateEmperor={(participantId) =>
+            void runLobbyAction(
+              `emperor:${participantId}`,
+              (token) => services!.api.designateEventEmperor(token, parsedTable.id, participantId),
+              "Could not assign Emperor.",
+            )
+          }
           onSwitchTeam={(participantId, nextTeam) =>
             void runLobbyAction(
               `team:${participantId}`,

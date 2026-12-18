@@ -243,8 +243,10 @@ impl EffectWindow {
         let count = u8::try_from(labels.len()).map_err(|_| EffectError::InconsistentProgram)?;
         Ok(EffectDecision::OptionIndex(OptionIndexFrame {
             revision: self.revision,
-            entry: entry_id,
-            instruction: index,
+            origin: OptionOrigin::Resolution {
+                entry: entry_id,
+                instruction: index,
+            },
             chooser,
             count,
             labels,

@@ -1985,6 +1985,7 @@ pub enum PlayerAction {
         source: PlayerHandle,
         reveal: Option<PlayerHandle>,
     },
+    RollPlanarDie {},
     DiscardSpecialAction {
         source: PlayerHandle,
     },

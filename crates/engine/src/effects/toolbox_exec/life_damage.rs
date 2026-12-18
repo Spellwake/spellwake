@@ -3068,7 +3068,7 @@ impl EffectWindow {
                         .and_then(|pc| pc.active_plane())
                         .is_some_and(|p| !p.is_phenomenon);
                     let outcome = self.planechase.as_mut().and_then(|pc| {
-                        pc.roll_planar_die_with_overrides(
+                        pc.roll_from_effect(
                             seat,
                             chosen_entropy,
                             blank_is_chaos,
@@ -3571,8 +3571,10 @@ impl EffectWindow {
                                 let frame = crate::effects::EffectDecision::OptionIndex(
                                     crate::effects::OptionIndexFrame {
                                         revision: self.revision,
-                                        entry: entry.id(),
-                                        instruction: index,
+                                        origin: crate::effects::OptionOrigin::Resolution {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
                                         chooser: controller,
                                         count,
                                         labels,
@@ -4518,7 +4520,7 @@ impl EffectWindow {
 
     /// Return true when an active static or temporary rule turns blank planar die rolls
     /// into `{CHAOS}` rolls (Planechase: Chaotic Aether).
-    fn has_planar_die_blank_is_chaos(
+    pub(crate) fn has_planar_die_blank_is_chaos(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
     ) -> bool {
@@ -4535,7 +4537,7 @@ impl EffectWindow {
 
     /// Return true when an active static or temporary rule turns planeswalk rolls of the
     /// planar die into `{CHAOS}` instead (Planechase: Fixed Point in Time).
-    fn has_planar_die_planeswalk_is_chaos(
+    pub(crate) fn has_planar_die_planeswalk_is_chaos(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
     ) -> bool {

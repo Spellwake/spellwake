@@ -1714,6 +1714,7 @@ impl NativeScope<'_> {
             PlayerAction::PlayLand { source } => GameCommand::PlayLand {
                 land: self.object(source)?,
             },
+            PlayerAction::RollPlanarDie {} => GameCommand::RollPlanarDie,
             PlayerAction::DiscardSpecialAction { source } => GameCommand::DiscardSpecialAction {
                 source: self.object(source)?,
             },

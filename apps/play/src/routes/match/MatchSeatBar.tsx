@@ -322,6 +322,10 @@ export function MatchSeatBar({
         <div className={s.seatRow} data-pod-size={podSize}>
           {snapshot.players.map((player, seatIndex) => {
             const name = seatNames.get(player.seatId) ?? "";
+            const position = player.emperorPosition;
+            const role = position !== undefined
+              ? `${position < 3 ? "A" : "B"} · ${position % 3 === 1 ? "Emperor" : "General"}`
+              : player.kingdomsRevealed ? player.kingdomsRole : undefined;
             const out = player.eliminated;
             const isViewer = player.seatId === snapshot.viewerSeatId;
             const takingTurn =
@@ -392,7 +396,7 @@ export function MatchSeatBar({
                   aria-label={
                     out
                       ? `${name || "Player"}, eliminated`
-                      : `${actionLabel}, ${player.life} life${takingTurn ? ", active turn" : ""}${resourceSummary}`
+                      : `${actionLabel}${role ? ", " + role : ""}, ${player.life} life${takingTurn ? ", active turn" : ""}${resourceSummary}`
                   }
                   aria-current={takingTurn ? "true" : undefined}
                   {...seatPress({ kind: "seat", seatId: player.seatId }, () =>
@@ -415,7 +419,14 @@ export function MatchSeatBar({
                     )}
                   </span>
 
-                  <span className={s.seatName} title={name || "Player"}>{name || "Player"}</span>
+                  {role ? (
+                    <span className={s.seatIdentity} title={`${name} · ${role}`}>
+                      <span className={s.seatRole}>{role}</span>
+                      <span className={s.roleName}>{name || "Player"}</span>
+                    </span>
+                  ) : (
+                    <span className={s.seatName} title={name || "Player"}>{name || "Player"}</span>
+                  )}
 
                   <span className={s.seatLife}>
                     {out ? "Out" : player.life}

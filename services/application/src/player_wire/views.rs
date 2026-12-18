@@ -572,10 +572,25 @@ pub struct PlayerPhasedPermanent {
     pub phase_in_seat_id: Uuid,
     pub loyalty: Option<RulesCount>,
 }
-/// Public per-seat numeric information, without account/controller secrets.
+/// Only the seat's owner can see a role until the table reveals it.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerKingdomsRole {
+    King,
+    Knight,
+    Bandit,
+    Assassin,
+    Usurper,
+}
+
+/// Per-seat information scoped to the authenticated viewer.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerSeatView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kingdoms_role: Option<PlayerKingdomsRole>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kingdoms_revealed: bool,
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -626,6 +641,9 @@ pub struct PlayerSeatView {
     /// Shared team index in team variants (Two-Headed Giant / Three-Headed Giant).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<u8>,
+    /// Position in the Emperor circle. The two center seats are 1 and 4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emperor_position: Option<u8>,
     pub life: RulesInteger,
     pub poison: RulesCount,
     #[serde(deserialize_with = "crate::provider_json::objects")]
@@ -853,6 +871,16 @@ pub struct PlayerCastOffer {
     )]
     pub payment: Option<PlayerPayment>,
 }
+/// Public die information. Only face-up planes appear among visible command cards.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerPlanechase {
+    pub next_roll_cost: u32,
+    pub last_roll: Option<String>,
+    pub can_roll: bool,
+    pub deck_size: u32,
+}
+
 /// Complete bounded seat-safe snapshot, never a private checkpoint or replay archive.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -885,6 +913,8 @@ pub struct PlayerSnapshot {
     /// Omitted when the live priority probe did not run. Absence never permits a pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_priority_action: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planechase: Option<PlayerPlanechase>,
     pub through_event_sequence: Amount,
 }
 impl PlayerSnapshot {
@@ -1166,6 +1196,15 @@ impl PlayerSnapshot {
             }
         }
         if self.players.iter().filter(|player| player.monarch).count() > 1 {
+            return false;
+        }
+        if self.players.iter().any(|player| {
+            if player.kingdoms_revealed {
+                player.kingdoms_role.is_none()
+            } else {
+                player.kingdoms_role.is_some() && player.seat_id != f.viewer
+            }
+        }) {
             return false;
         }
         for p in &self.players {

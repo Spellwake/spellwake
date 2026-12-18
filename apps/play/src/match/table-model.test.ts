@@ -670,6 +670,48 @@ describe("viewer fan", () => {
   };
   const playableNow = (card: PlayerObject) => card !== blocked;
 
+  test("shared planes and phenomena stay out of the commander's fan", () => {
+    if (commander.identity.kind !== "known") throw Error("Expected visible commander");
+    const identity = commander.identity;
+    const planar = ["Plane — Tarkir", "Phenomenon"].map((typeLine) => ({
+      ...commander,
+      handle: typeLine,
+      identity: { ...identity, characteristics: { ...identity.characteristics, typeLine } },
+    }));
+    const board = seatBoard({
+      ...testSnapshot,
+      planechase: { canRoll: true, lastRoll: null, nextRollCost: 0, deckSize: 39 },
+      visibleObjects: [...testSnapshot.visibleObjects, ...planar],
+      zones: testSnapshot.zones.map((zone) =>
+        zone.zoneType === "command" && zone.visibility === "visible"
+          ? { ...zone, objects: [...zone.objects, ...planar.map((p) => p.handle)] }
+          : zone),
+    }, seat);
+    expect(board.command).toEqual([commander]);
+  });
+
+  test("the private role stays beside partners without becoming a commander or a hand card", () => {
+    const partner = { ...commander, handle: "partner" };
+    const withPartners = {
+      ...testSnapshot,
+      visibleObjects: [...testSnapshot.visibleObjects, partner],
+      zones: testSnapshot.zones.map((z) => z.zoneType === "command"
+        ? { ...z, objects: [commander.handle, partner.handle] } : z),
+    };
+    const local = { ...stage, showRoleCard: true };
+    const { placements, handOrder } = layoutTable(withPartners, view, local, 0, playableNow);
+    const shortcuts = placements.filter((p) => p.inHandFan);
+    expect(shortcuts.map((p) => p.object)).toEqual([commander, partner, null, playable]);
+    expect(shortcuts[2]).toMatchObject({ roleCard: true, zone: "command", seatId: seat });
+    expect(placements.filter((p) => p.roleCard)).toHaveLength(1);
+    const observer = layoutTable(withPartners, view, stage);
+    expect(observer.placements.some((p) => p.roleCard)).toBe(false);
+    expect(handOrder).toEqual(observer.handOrder);
+    const afterCast = layoutTable(snapshot, view, local);
+    expect(afterCast.placements.filter((p) => p.roleCard).map((p) => p.key))
+      .toEqual([shortcuts[2]!.key]);
+  });
+
   test("exile peeks out on each player's left inside the mat, away from the library", () => {
     const { placements, playmats } = layoutTable(testSnapshot, view, stage);
     for (const id of [seat, far]) {
