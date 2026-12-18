@@ -158,7 +158,15 @@ impl GameState {
             .original_participants()
             .iter()
             .copied()
-            .filter(|&player| player != winner)
+            .filter(|&player| {
+                if self.execution.table_variant().uses_shared_team_turns()
+                    && !self.execution.seat_teams().is_empty()
+                {
+                    !crate::variants::are_teammates(self.execution.seat_teams(), player, winner)
+                } else {
+                    player != winner
+                }
+            })
             .collect();
         let conclusion = GameConclusion {
             face_down_reveals: self.terminal_face_down_reveals(),
@@ -424,6 +432,199 @@ impl GameState {
             .revision
             .checked_add(1)
             .ok_or(GameError::RevisionExhausted)?;
+        let conclude_from_concession =
+            |outcome: GameOutcome, earlier_departures: BTreeSet<SeatId>| -> NativeCandidate {
+                let conclusion = GameConclusion {
+                    face_down_reveals: self.terminal_face_down_reveals(),
+                    outcome,
+                    cause: GameConclusionCause::Conceded { player },
+                    earlier_departures,
+                };
+                let mut next = self.clone();
+                next.basis.revision = revision;
+                next.face_down_reveals.clear();
+                next.cascade_reveals.clear();
+                next.conclusion = Some(conclusion.clone());
+                let mut facts = TransitionFacts::default();
+                facts
+                    .rules_journal
+                    .records
+                    .push(crate::occurrence::RulesRecord::GameConcluded { conclusion });
+                NativeCandidate {
+                    base: CandidateBase::Advance(self.basis.clone()),
+                    next,
+                    facts,
+                }
+            };
+        let mut all_eliminated_after: BTreeSet<SeatId> = self
+            .execution
+            .window()
+            .original_participants()
+            .iter()
+            .copied()
+            .filter(|seat| !self.execution.window().participants().contains(seat))
+            .collect();
+        all_eliminated_after.insert(player);
+        match self.execution.table_variant() {
+            crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::ThreeHeadedGiant
+                if !self.execution.seat_teams().is_empty() =>
+            {
+                // CR 810.8a / 810.8b: If any player on a team concedes, the entire team loses.
+                let teams = self.execution.seat_teams();
+                let expanded = crate::variants::expand_team_losses(teams, &all_eliminated_after);
+                let surviving_teams: BTreeSet<crate::variants::TeamId> = self
+                    .execution
+                    .window()
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !expanded.contains(seat))
+                    .filter_map(|seat| teams.get(seat).copied())
+                    .collect();
+                if surviving_teams.len() <= 1 {
+                    let winning_team = surviving_teams.iter().next().copied();
+                    let winner = winning_team.and_then(|team| {
+                        self.execution
+                            .window()
+                            .participants()
+                            .iter()
+                            .copied()
+                            .find(|seat| teams.get(seat) == Some(&team) && !expanded.contains(seat))
+                    });
+                    let mut other_losers: BTreeSet<SeatId> = self
+                        .execution
+                        .window()
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| {
+                            winning_team.is_none_or(|team| teams.get(seat) != Some(&team))
+                        })
+                        .collect();
+                    other_losers.remove(&player);
+                    return Ok(conclude_from_concession(
+                        winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                        other_losers,
+                    ));
+                }
+            }
+            crate::variants::TableVariant::Archenemy if !self.execution.seat_teams().is_empty() => {
+                // CR 904.4b: An ally conceding leaves the remaining allies in play; if the
+                // Archenemy or the last surviving ally concedes, the opposing side wins.
+                let teams = self.execution.seat_teams();
+                let surviving_teams: BTreeSet<crate::variants::TeamId> = self
+                    .execution
+                    .window()
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !all_eliminated_after.contains(seat))
+                    .filter_map(|seat| teams.get(seat).copied())
+                    .collect();
+                if surviving_teams.len() <= 1 {
+                    let winning_team = surviving_teams.iter().next().copied();
+                    let winner = winning_team.and_then(|team| {
+                        self.execution
+                            .window()
+                            .participants()
+                            .iter()
+                            .copied()
+                            .find(|seat| {
+                                teams.get(seat) == Some(&team)
+                                    && !all_eliminated_after.contains(seat)
+                            })
+                    });
+                    let mut other_losers: BTreeSet<SeatId> = self
+                        .execution
+                        .window()
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| {
+                            winning_team.is_none_or(|team| teams.get(seat) != Some(&team))
+                        })
+                        .collect();
+                    other_losers.remove(&player);
+                    return Ok(conclude_from_concession(
+                        winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                        other_losers,
+                    ));
+                }
+            }
+            crate::variants::TableVariant::Emperor => {
+                if let Some(emperor) = self.execution.emperor()
+                    && let Some(outcome) = emperor.evaluate_outcome(&all_eliminated_after)
+                {
+                    let (game_outcome, mut other_losers) = match outcome {
+                        crate::variants::EmperorOutcome::Draw => (
+                            GameOutcome::Draw,
+                            self.execution
+                                .window()
+                                .original_participants()
+                                .iter()
+                                .copied()
+                                .collect::<BTreeSet<_>>(),
+                        ),
+                        crate::variants::EmperorOutcome::TeamWins {
+                            winning_team,
+                            losing_team,
+                        } => {
+                            let winner = emperor
+                                .teams()
+                                .iter()
+                                .find(|t| t.team_id == winning_team)
+                                .map(|t| t.emperor);
+                            let losers = emperor
+                                .seat_teams()
+                                .into_iter()
+                                .filter_map(|(seat, team)| (team == losing_team).then_some(seat))
+                                .collect();
+                            (
+                                winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                                losers,
+                            )
+                        }
+                    };
+                    other_losers.remove(&player);
+                    return Ok(conclude_from_concession(game_outcome, other_losers));
+                }
+            }
+            crate::variants::TableVariant::Kingdoms => {
+                if let Some(kingdoms) = self.execution.kingdoms()
+                    && let Some(outcome) = kingdoms.evaluate_outcome(&all_eliminated_after)
+                {
+                    let (winner, winners_set): (Option<SeatId>, BTreeSet<SeatId>) = match outcome {
+                        crate::variants::KingdomsOutcome::KingAndKnightWin { king, knight } => {
+                            (Some(king), BTreeSet::from([king, knight]))
+                        }
+                        crate::variants::KingdomsOutcome::BanditsWin { bandits } => {
+                            let first = bandits.first().copied();
+                            (first, bandits.into_iter().collect())
+                        }
+                        crate::variants::KingdomsOutcome::AssassinWins { assassin } => {
+                            (Some(assassin), BTreeSet::from([assassin]))
+                        }
+                        crate::variants::KingdomsOutcome::Draw => (None, BTreeSet::new()),
+                    };
+                    let mut other_losers: BTreeSet<SeatId> = self
+                        .execution
+                        .window()
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| !winners_set.contains(seat))
+                        .collect();
+                    other_losers.remove(&player);
+                    return Ok(conclude_from_concession(
+                        winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                        other_losers,
+                    ));
+                }
+            }
+            crate::variants::TableVariant::StandardFfa
+            | crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::ThreeHeadedGiant
+            | crate::variants::TableVariant::Archenemy => {}
+        }
         let [first, second] = self.execution.window().participants() else {
             if self.counter_replacement.is_some() {
                 return Err(GameError::UnsupportedConcessionScope);

@@ -62,7 +62,7 @@ impl EffectWindow {
                 combat.attacker(object).is_some() || combat.blocker(object).is_some()
             });
             if in_combat && let Some(combat) = &mut self.combat {
-                combat.reconcile(|combatant, _| combatant.object() != object);
+                combat.remove_from_combat(|id| id == object);
             }
             let before = self
                 .window
@@ -149,7 +149,7 @@ impl EffectWindow {
                     combat.attacker(object).is_some() || combat.blocker(object).is_some()
                 });
                 if in_combat && let Some(combat) = &mut self.combat {
-                    combat.reconcile(|combatant, _| combatant.object() != object);
+                    combat.remove_from_combat(|id| id == object);
                 }
                 let before = self
                     .window

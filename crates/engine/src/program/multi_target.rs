@@ -1146,7 +1146,8 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         PlayerSelector::Resolving(_)
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
-        | PlayerSelector::EachOtherOpponent => {}
+        | PlayerSelector::EachOtherOpponent
+        | PlayerSelector::EachDefendingPlayer => {}
     }
 }
 

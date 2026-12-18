@@ -93,6 +93,10 @@ pub(crate) struct LowerCtx<'a> {
     pub next_replacement_id: u64,
     pub next_binding_slot: u16,
     pub in_trigger: bool,
+    /// True while lowering a Ward keyword cost (`Ward—<cost>`, CR 702.21a) where second-person
+    /// pronouns (`you`/`your`) and relative opponent comparisons refer to the Ward payer
+    /// (`ResolvingPlayer::UniqueRelatedPlayer`) rather than the Ward permanent's controller.
+    pub ward_payer_as_you: bool,
     pub trigger_has_participant: bool,
     pub trigger_has_object_subject: bool,
     pub intervening_died_card_filter: Option<spellwake_engine::program::ObjectFilter>,
@@ -511,6 +515,7 @@ impl<'a> LowerCtx<'a> {
             next_replacement_id: 1_000,
             next_binding_slot: 1,
             in_trigger: false,
+            ward_payer_as_you: false,
             trigger_has_participant: true,
             trigger_has_object_subject: true,
             intervening_died_card_filter: None,

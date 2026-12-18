@@ -71,7 +71,10 @@ impl GameState {
                         crate::program::OpeningHandAction::PutOntoBattlefieldConditional {
                             require_not_starting_player,
                             ..
-                        } => !require_not_starting_player || player != starting_player,
+                        } => {
+                            !require_not_starting_player
+                                || !self.execution.is_on_starting_side(player, starting_player)
+                        }
                     })
             })
             .collect()
@@ -504,7 +507,8 @@ impl GameState {
                     }
                     let schedule = TurnScheduler::new(
                         TurnStart::default(),
-                        self.execution.window().original_participants().len() == 2,
+                        self.execution.window().original_participants().len() == 2
+                            || self.execution.table_variant().uses_shared_team_turns(),
                     )?;
                     let active = self.execution.window().active_player();
                     let transition = self.execution.enter_calendar(

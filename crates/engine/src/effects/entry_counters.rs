@@ -880,6 +880,72 @@ impl EffectWindow {
         Ok(granted)
     }
 
+    fn pay_entry_tap_life(
+        &mut self,
+        before: &RulesSnapshot,
+        object: ObjectId,
+        controller: SeatId,
+        amount: u8,
+    ) -> Result<(), EffectError> {
+        let settled_global = std::mem::take(&mut self.entry_life_payment_already_settled);
+        let settled_obj = self.entry_life_payment_settled_objects.remove(&object);
+        let mut declined = std::mem::take(&mut self.entry_declined_life_replacements);
+        if let Some(obj_declined) = self
+            .entry_declined_life_replacements_by_object
+            .remove(&object)
+        {
+            declined.extend(obj_declined);
+        }
+        if settled_global || settled_obj {
+            return Ok(());
+        }
+        let cost: RulesInteger = i64::from(amount).into();
+        let evaluated = &before.view().evaluated;
+        if !cost.is_positive() || !self.can_pay_life_at(evaluated, controller, &cost) {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if self.pay_life_exile_top_active(evaluated, controller, &cost)
+            && let Some(needed) = cost.to_usize()
+        {
+            let top_ids: Vec<ObjectId> = self
+                .window
+                .cards()
+                .library(controller)
+                .iter()
+                .take(needed)
+                .copied()
+                .collect();
+            if top_ids.len() == needed {
+                let (next_window, movements) =
+                    self.window.exile_library_cards_for_replacement(&top_ids)?;
+                self.window = next_window;
+                self.pending_entry_exile_movements.extend(movements);
+                return Ok(());
+            }
+        }
+        let mut adjustments =
+            BTreeMap::from([(controller, crate::life::LifeAdjustment::Lose(cost))]);
+        let outcome =
+            self.restrict_life_gains(evaluated, &mut adjustments, &declined, Some(controller))?;
+        let changes = self
+            .life
+            .apply_adjustments(&adjustments)
+            .map_err(|_| EffectError::InconsistentProgram)?;
+        self.pending_entry_life_changes.extend(changes);
+        self.pending_entry_life_replacements
+            .extend(outcome.mandatory);
+        if let Some((opt_player, opt_adj, _candidate)) = outcome.optional {
+            // Optional replacements for LandPlay and ZoneOp are pre-settled before battlefield
+            // entry. For any remaining non-suspending entry path, apply the original life loss.
+            let opt_changes = self
+                .life
+                .apply_adjustments(&BTreeMap::from([(opt_player, opt_adj)]))
+                .map_err(|_| EffectError::InconsistentProgram)?;
+            self.pending_entry_life_changes.extend(opt_changes);
+        }
+        Ok(())
+    }
+
     fn apply_entry_status(
         &mut self,
         object: ObjectId,
@@ -1453,24 +1519,7 @@ impl EffectWindow {
                             return Err(EffectError::SelectionRequired);
                         };
                         if pay {
-                            let cost: RulesInteger = i64::from(amount).into();
-                            if !cost.is_positive()
-                                || self.life.get(controller).is_none_or(|total| total < &cost)
-                            {
-                                return Err(EffectError::InvalidCastResource);
-                            }
-                            self.life
-                                .apply_adjustments(&BTreeMap::from([(
-                                    controller,
-                                    crate::life::LifeAdjustment::Lose(cost.clone()),
-                                )]))
-                                .map_err(|_| EffectError::InconsistentProgram)?;
-                            let lost = self
-                                .characteristics
-                                .life_lost_this_turn
-                                .entry(controller)
-                                .or_insert_with(|| 0.into());
-                            *lost = lost.plus(&cost);
+                            self.pay_entry_tap_life(before, object, controller, amount)?;
                             false
                         } else {
                             true
@@ -1627,24 +1676,7 @@ impl EffectWindow {
                     .get(object)
                     .and_then(GameObject::controller)
                     .ok_or(EffectError::InconsistentProgram)?;
-                let cost: RulesInteger = i64::from(amount).into();
-                if !cost.is_positive()
-                    || self.life.get(controller).is_none_or(|total| total < &cost)
-                {
-                    return Err(EffectError::InvalidCastResource);
-                }
-                self.life
-                    .apply_adjustments(&BTreeMap::from([(
-                        controller,
-                        crate::life::LifeAdjustment::Lose(cost.clone()),
-                    )]))
-                    .map_err(|_| EffectError::InconsistentProgram)?;
-                let lost = self
-                    .characteristics
-                    .life_lost_this_turn
-                    .entry(controller)
-                    .or_insert_with(|| 0.into());
-                *lost = lost.plus(&cost);
+                self.pay_entry_tap_life(before, object, controller, amount)?;
             } else {
                 tapped = true;
             }
@@ -2057,7 +2089,7 @@ impl EffectWindow {
             if let Some(obj_view) = evaluated_now.get(object)
                 && obj_view.is_creature()
                 && let Some(obj_ctrl) = obj_view.controller
-                && self.window.active_participant() == Some(obj_ctrl)
+                && self.is_active_seat(obj_ctrl)
             {
                 let defenders = self.attack_destinations(obj_ctrl, &evaluated_now)?;
                 if defenders.len() == 1 {
@@ -2579,6 +2611,119 @@ impl EffectWindow {
                                     other,
                                 )?;
                             }
+                        }
+                    }
+                }
+            }
+            // Apply duration-scoped `TemporaryStatic` entry-counter rules (`OthersEnterWithCounters`
+            // and `OthersEnterWithCountersExpr`, CR 611.2a / 614.1c).
+            let temp_entry_specs: Vec<(
+                ObjectId,
+                SeatId,
+                crate::characteristics::PermanentSelector,
+                CounterKind,
+                RulesInteger,
+            )> = self
+                .temporary_rules
+                .iter()
+                .filter_map(|active| {
+                    let ability = self.active_temporary_static(active, &previous.evaluated)?;
+                    let src = active.source_object.unwrap_or(object);
+                    match ability {
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule:
+                                crate::characteristics::StaticModifierRule::OthersEnterWithCounters {
+                                    selector,
+                                    kind,
+                                    count,
+                                },
+                            ..
+                        } => Some((
+                            src,
+                            active.controller,
+                            selector.as_ref().clone(),
+                            *kind,
+                            i64::from(*count).into(),
+                        )),
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule:
+                                crate::characteristics::StaticModifierRule::OthersEnterWithCountersExpr {
+                                    selector,
+                                    kind,
+                                    amount,
+                                },
+                            ..
+                        } => {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: previous.window.active_player(),
+                                step: self.current_step,
+                                participants: previous.window.participants(),
+                                life: Some(previous.life),
+                                combat: self.combat.as_ref(),
+                                cards: previous.cards,
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &previous.evaluated.objects,
+                                source: src,
+                                controller: active.controller,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            let val = crate::characteristics::eval_world_value_expr(&ctx, amount)
+                                .max(0.into());
+                            Some((
+                                src,
+                                active.controller,
+                                selector.as_ref().clone(),
+                                *kind,
+                                val,
+                            ))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect();
+            for (src, source_controller, selector, kind, n) in temp_entry_specs {
+                if n.is_positive()
+                    && (!selector.not_cast_from_hand
+                        || !spell.is_some_and(|e| e.cast_from_hand_of(e.controller())))
+                    && crate::characteristics::selector_matches_permanent_with_state(
+                        self.window.cards(),
+                        &current_eval,
+                        src,
+                        source_controller,
+                        &selector,
+                        object,
+                        &self.name_rules,
+                        Some(&self.characteristics),
+                    )
+                    && !self.permanent_counter_prevented(&current_eval, object, kind)
+                {
+                    match kind {
+                        CounterKind::PlusOne => {
+                            placement.plus_one = placement.plus_one.plus(&n);
+                        }
+                        CounterKind::MinusOne => {
+                            placement.minus_one = placement.minus_one.plus(&n);
+                        }
+                        other => {
+                            let mult =
+                                controlled_counter_multiplier(&previous.evaluated, controller);
+                            let added = n.times(&mult);
+                            if let Some(map) =
+                                self.characteristics.named_permanent_counters_mut(other)
+                            {
+                                let entry = map.entry(object).or_insert_with(|| 0.into());
+                                *entry = entry.plus(&added);
+                            }
+                            self.characteristics.refresh_keyword_counter_grant(
+                                grant_entry,
+                                object,
+                                other,
+                            )?;
                         }
                     }
                 }

@@ -41,14 +41,17 @@ pub(super) struct CheckProcess {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CheckPhase {
     Discard {
+        player: SeatId,
         domain: Vec<ObjectId>,
         required: usize,
     },
     DiscardSelection {
+        player: SeatId,
         domain: Vec<ObjectId>,
         required: usize,
     },
     CleanupMoves {
+        player: SeatId,
         domain: Vec<ObjectId>,
         required: usize,
         selected: Vec<ObjectId>,
@@ -223,9 +226,12 @@ impl EffectWindow {
             _ => Err(EffectError::WrongPhase),
         }
     }
-    fn cleanup_discard_count(&self, cards_in_hand: usize) -> Result<usize, EffectError> {
-        let active = self.window.active_player();
-        let Some(max_hand_size) = self.effective_max_hand_size(active)? else {
+    fn cleanup_discard_count_for(
+        &self,
+        player: SeatId,
+        cards_in_hand: usize,
+    ) -> Result<usize, EffectError> {
+        let Some(max_hand_size) = self.effective_max_hand_size(player)? else {
             return Ok(0);
         };
         Ok(cards_in_hand.saturating_sub(max_hand_size))
@@ -359,30 +365,12 @@ impl EffectWindow {
                             crate::characteristics::StaticDrawRule::MaxHandSizeExpr { player, value },
                         ..
                     } => {
-                        let applies = match player {
-                            crate::program::AffectedPlayers::One(
-                                crate::program::ResolvingPlayer::Controller,
-                            ) => active == ctrl,
-                            crate::program::AffectedPlayers::One(
-                                crate::program::ResolvingPlayer::SourceChosenPlayer,
-                            ) => {
-                                self.characteristics
-                                    .entry_player_choices
-                                    .get(&object.object)
-                                    .copied()
-                                    == Some(active)
-                            }
-                            crate::program::AffectedPlayers::EachOpponent
-                            | crate::program::AffectedPlayers::EachOtherPlayer => active != ctrl,
-                            crate::program::AffectedPlayers::YourTeam => {
-                                crate::variants::are_teammates(&self.seat_teams, ctrl, active)
-                            }
-                            crate::program::AffectedPlayers::StonedPlayers => {
-                                self.is_player_stoned(active)
-                            }
-                            crate::program::AffectedPlayers::EachPlayer => true,
-                            _ => false,
-                        };
+                        let applies = self.affected_players_matches(
+                            player,
+                            ctrl,
+                            Some(object.object),
+                            active,
+                        );
                         if applies
                             && let Some(ts) = self.characteristics.object_timestamp(object.object)
                             && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
@@ -427,27 +415,37 @@ impl EffectWindow {
         let max_hand_size = usize::try_from(adjusted).unwrap_or(0);
         Ok(Some(max_hand_size))
     }
-    fn cleanup_hand(&self) -> Vec<ObjectId> {
-        let active = self.window.active_player();
+    fn cleanup_hand_for(&self, player: SeatId) -> Vec<ObjectId> {
         self.window
             .cards()
             .iter()
-            .filter(|c| c.zone() == ObjectZone::Hand(active) && c.card_id().is_some())
+            .filter(|c| c.zone() == ObjectZone::Hand(player) && c.card_id().is_some())
             .map(GameObject::id)
             .collect()
     }
     fn cleanup_discard_phase(&self) -> Result<Option<CheckPhase>, EffectError> {
-        let domain = self.cleanup_hand();
-        let required = self.cleanup_discard_count(domain.len())?;
-        if required == 0 {
-            return Ok(None);
+        for player in self.active_team_seats() {
+            let domain = self.cleanup_hand_for(player);
+            let required = self.cleanup_discard_count_for(player, domain.len())?;
+            if required == 0 {
+                continue;
+            }
+            let phase = if self.has_cleanup_replacement_source()? {
+                CheckPhase::DiscardSelection {
+                    player,
+                    domain,
+                    required,
+                }
+            } else {
+                CheckPhase::Discard {
+                    player,
+                    domain,
+                    required,
+                }
+            };
+            return Ok(Some(phase));
         }
-        let phase = if self.has_cleanup_replacement_source()? {
-            CheckPhase::DiscardSelection { domain, required }
-        } else {
-            CheckPhase::Discard { domain, required }
-        };
-        Ok(Some(phase))
+        Ok(None)
     }
     fn check_process(&self) -> Result<&CheckProcess, EffectError> {
         match &self.pending_work {
@@ -464,15 +462,23 @@ impl EffectWindow {
     fn current_check_decision(&self) -> Result<CheckDecision, EffectError> {
         let process = self.check_process()?;
         match &process.phase {
-            CheckPhase::Discard { domain, required }
-            | CheckPhase::DiscardSelection { domain, required } => {
-                if self.cleanup_hand() != *domain
-                    || self.cleanup_discard_count(domain.len())? != *required
+            CheckPhase::Discard {
+                player,
+                domain,
+                required,
+            }
+            | CheckPhase::DiscardSelection {
+                player,
+                domain,
+                required,
+            } => {
+                if self.cleanup_hand_for(*player) != *domain
+                    || self.cleanup_discard_count_for(*player, domain.len())? != *required
                 {
                     return Err(CheckError::WrongFrame.into());
                 }
                 let frame = CleanupDiscardChoice {
-                    player: self.window.active_player(),
+                    player: *player,
                     revision: self.revision,
                     boundary: process.boundary,
                     event: process.event,
@@ -557,12 +563,13 @@ impl EffectWindow {
                 }))
             }
             CheckPhase::CleanupMoves {
+                player,
                 domain,
                 required,
                 selected,
                 moves,
             } => {
-                self.authorize_cleanup_moves(domain, *required, selected, moves, process)?;
+                self.authorize_cleanup_moves(*player, domain, *required, selected, moves, process)?;
                 let group = moves.order_group().ok_or(EffectError::WrongPhase)?;
                 Ok(CheckDecision::GraveyardOrder(GraveyardOrderChoice {
                     player: group.owner,
@@ -654,18 +661,21 @@ impl EffectWindow {
         });
         match choice {
             CheckChoice::CleanupSelected { selected } => {
-                let CheckPhase::DiscardSelection { domain, required } =
-                    &next.check_process()?.phase
+                let CheckPhase::DiscardSelection {
+                    player,
+                    domain,
+                    required,
+                } = &next.check_process()?.phase
                 else {
                     return Err(CheckError::WrongFrame.into());
                 };
-                let (domain, required) = (domain.clone(), *required);
+                let (player, domain, required) = (*player, domain.clone(), *required);
                 let moves = next.new_check_moves(
                     selected
                         .iter()
                         .map(|before| ZoneMoveIntent {
                             before: *before,
-                            reason: ZoneReason::Discard { player: actor },
+                            reason: ZoneReason::Discard { player },
                         })
                         .collect(),
                     EventCause::CleanupDiscard {
@@ -675,6 +685,7 @@ impl EffectWindow {
                     crate::program::ZoneActionKind::CleanupDiscard,
                 )?;
                 next.check_process_mut()?.phase = CheckPhase::CleanupMoves {
+                    player,
                     domain,
                     required,
                     selected,
@@ -719,14 +730,21 @@ impl EffectWindow {
                         after: change.after,
                     });
                 }
-                next.cleanup_characteristics(turn.ok_or(EffectError::WrongPhase)?, &mut append)?;
-                let process = next.check_process_mut()?;
-                process.event.pass = process
-                    .event
-                    .pass
-                    .checked_add(1)
-                    .ok_or(CheckError::IterationExhausted)?;
-                process.phase = CheckPhase::Observe;
+                if let Some(next_discard) = next.cleanup_discard_phase()? {
+                    next.check_process_mut()?.phase = next_discard;
+                } else {
+                    next.cleanup_characteristics(
+                        turn.ok_or(EffectError::WrongPhase)?,
+                        &mut append,
+                    )?;
+                    let process = next.check_process_mut()?;
+                    process.event.pass = process
+                        .event
+                        .pass
+                        .checked_add(1)
+                        .ok_or(CheckError::IterationExhausted)?;
+                    process.phase = CheckPhase::Observe;
+                }
             }
             CheckChoice::BattleProtector { battle, protector } => {
                 let CheckPhase::Actions(actions) = &mut next.check_process_mut()?.phase else {
@@ -802,7 +820,10 @@ impl EffectWindow {
                 previous: previous.clone(),
             })
             .collect::<Vec<_>>();
-        let active = self.window.active_player();
+        let mut active_team = self.active_team_seats();
+        if active_team.is_empty() {
+            active_team.push(self.window.active_player());
+        }
         let number = turn.position().number;
         let staying_power_active = self.has_static_modifier(|rule| {
             matches!(
@@ -811,15 +832,14 @@ impl EffectWindow {
             )
         });
         let expiring = !staying_power_active
-            && (self
-                .characteristics
-                .effects()
-                .any(|effect| effect.duration.expires_at_cleanup(active, number))
-                || self
-                    .characteristics
-                    .temporary_statics
-                    .values()
-                    .any(|temp| temp.duration.expires_at_cleanup(active, number)));
+            && (self.characteristics.effects().any(|effect| {
+                effect
+                    .duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            }) || self.characteristics.temporary_statics.values().any(|temp| {
+                temp.duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            }));
         if !staying_power_active {
             self.floating_mana.end_turn_effects();
             self.state_tracks
@@ -844,19 +864,33 @@ impl EffectWindow {
             self.turn_camouflage_blockers = false;
             self.turn_vote_chooser = None;
             self.damage_exile_until_cleanup.clear();
-            self.temporary_rules
-                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.temporary_rules.retain(|rule| {
+                !rule
+                    .duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            });
             self.sync_stoned_players();
-            self.timed_skip_steps
-                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
-            self.timed_goads
-                .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
-            self.forced_attack_targets
-                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.timed_skip_steps.retain(|rule| {
+                !rule
+                    .duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            });
+            self.timed_goads.retain(|tg| {
+                !tg.duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            });
+            self.forced_attack_targets.retain(|rule| {
+                !rule
+                    .duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            });
             self.triggers.expire_end_of_turn_watches();
             self.regeneration_shields.clear();
-            self.half_prevention_shields
-                .retain(|shield| !shield.duration.expires_at_cleanup(active, number));
+            self.half_prevention_shields.retain(|shield| {
+                !shield
+                    .duration
+                    .expires_at_cleanup_for_team(&active_team, number)
+            });
             self.card_play_permissions.retain(|grant| {
                 !matches!(
                     grant.duration,
@@ -894,7 +928,7 @@ impl EffectWindow {
         if !expiring && marks_removed.is_empty() && self.characteristics.saddled.is_empty() {
             if !staying_power_active {
                 self.triggers
-                    .expire_delayed_event_triggers_at_cleanup(active, number);
+                    .expire_delayed_event_triggers_at_cleanup(&active_team, number);
             }
             self.damage.retain(|id, _| retained_damage_ids.contains(id));
             self.damage_half
@@ -924,7 +958,7 @@ impl EffectWindow {
             Vec::new()
         } else {
             self.characteristics
-                .expire_at_cleanup_excluding(active, number, &suspended_ids)
+                .expire_at_cleanup_excluding(&active_team, number, &suspended_ids)
         };
         self.damage.retain(|id, _| retained_damage_ids.contains(id));
         self.damage_half
@@ -959,47 +993,83 @@ impl EffectWindow {
             },
         )?;
         self.triggers
-            .expire_delayed_event_triggers_at_cleanup(active, number);
+            .expire_delayed_event_triggers_at_cleanup(&active_team, number);
         Ok(())
     }
+    fn same_trigger_placement_group(&self, group_chooser: SeatId, controller: SeatId) -> bool {
+        group_chooser == controller
+            || (self.table_variant.uses_shared_team_turns()
+                && !self.seat_teams.is_empty()
+                && crate::variants::are_teammates(&self.seat_teams, group_chooser, controller))
+    }
     fn start_placement(&mut self) -> Result<(), EffectError> {
-        let groups =
-            self.window
-                .apnap_players()?
-                .map(|player| {
-                    (
-                        player,
-                        self.triggers
-                            .waiting()
+        let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
+        let collect_for_seats = |seats: &[SeatId]| -> Vec<TriggerInstanceId> {
+            self.triggers
+                .waiting()
+                .iter()
+                .filter(|(_, waiting)| seats.contains(&waiting.controller))
+                .map(|(id, _)| *id)
+                .chain(
+                    self.triggers
+                        .speed_waiting()
+                        .iter()
+                        .filter_map(|(&id, seat)| seats.contains(seat).then_some(id)),
+                )
+                .chain(
+                    self.triggers
+                        .monarch_waiting()
+                        .iter()
+                        .filter_map(|(&id, (seat, _))| seats.contains(seat).then_some(id)),
+                )
+                .chain(
+                    self.triggers
+                        .emblem_waiting()
+                        .iter()
+                        .filter_map(|(&id, waiting)| {
+                            seats.contains(&waiting.controller).then_some(id)
+                        }),
+                )
+                .chain(
+                    self.triggers
+                        .delayed_copy_waiting()
+                        .iter()
+                        .filter_map(|(&id, (seat, _, _))| seats.contains(seat).then_some(id)),
+                )
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        let groups: Vec<(SeatId, Vec<TriggerInstanceId>)> =
+            if self.table_variant.uses_shared_team_turns() && !self.seat_teams.is_empty() {
+                // CR 805.7: In shared-team-turns games, a team orders all simultaneous triggers
+                // controlled by its members together while each trigger retains its own controller.
+                let mut seen_teams: Vec<crate::variants::TeamId> = Vec::new();
+                let mut team_groups = Vec::new();
+                for &player in &apnap {
+                    if let Some(&team) = self.seat_teams.get(&player) {
+                        if seen_teams.contains(&team) {
+                            continue;
+                        }
+                        seen_teams.push(team);
+                        let members: Vec<SeatId> = apnap
                             .iter()
-                            .filter(|(_, waiting)| waiting.controller == player)
-                            .map(|(id, _)| *id)
-                            .chain(
-                                self.triggers
-                                    .speed_waiting()
-                                    .iter()
-                                    .filter_map(|(&id, &seat)| (seat == player).then_some(id)),
-                            )
-                            .chain(
-                                self.triggers
-                                    .monarch_waiting()
-                                    .iter()
-                                    .filter_map(|(&id, &(seat, _))| (seat == player).then_some(id)),
-                            )
-                            .chain(self.triggers.emblem_waiting().iter().filter_map(
-                                |(&id, waiting)| (waiting.controller == player).then_some(id),
-                            ))
-                            .chain(
-                                self.triggers.delayed_copy_waiting().iter().filter_map(
-                                    |(&id, (seat, _, _))| (*seat == player).then_some(id),
-                                ),
-                            )
-                            .collect::<BTreeSet<_>>()
-                            .into_iter()
-                            .collect::<Vec<_>>(),
-                    )
-                })
-                .collect::<Vec<_>>();
+                            .copied()
+                            .filter(|s| self.seat_teams.get(s) == Some(&team))
+                            .collect();
+                        let chooser = members[0];
+                        team_groups.push((chooser, collect_for_seats(&members)));
+                    } else {
+                        team_groups.push((player, collect_for_seats(&[player])));
+                    }
+                }
+                team_groups
+            } else {
+                apnap
+                    .into_iter()
+                    .map(|player| (player, collect_for_seats(&[player])))
+                    .collect()
+            };
         if groups.iter().map(|(_, ids)| ids.len()).sum::<usize>() != self.triggers.waiting_count() {
             return Err(EffectError::InvalidSetup);
         }
@@ -1027,9 +1097,11 @@ impl EffectWindow {
             .ok_or(EffectError::WrongPhase)?;
         if instances.len() < 2
             || instances.windows(2).any(|ids| ids[0] >= ids[1])
-            || instances
-                .iter()
-                .any(|id| self.triggers.waiting_controller(*id) != Some(*chooser))
+            || instances.iter().any(|id| {
+                self.triggers
+                    .waiting_controller(*id)
+                    .is_none_or(|ctrl| !self.same_trigger_placement_group(*chooser, ctrl))
+            })
         {
             return Err(TriggerError::WrongOrderFrame.into());
         }
@@ -1100,7 +1172,7 @@ impl EffectWindow {
         let CheckPhase::Placement(cursor) = &self.check_process()?.phase else {
             return Err(EffectError::WrongPhase);
         };
-        let (controller, cohort) = cursor
+        let (group_chooser, cohort) = cursor
             .groups
             .get(cursor.player)
             .ok_or(EffectError::InconsistentProgram)?;
@@ -1112,31 +1184,36 @@ impl EffectWindow {
             .entries()
             .last()
             .ok_or(EffectError::InconsistentProgram)?;
+        let actual_controller = self
+            .triggers
+            .waiting_controller(instance)
+            .ok_or(EffectError::InconsistentProgram)?;
         let valid_source = if let Some(waiting) = self.triggers.waiting().get(&instance) {
-            waiting.controller == *controller
+            waiting.controller == actual_controller
                 && matches!(actual.kind(), StackKind::TriggeredAbility { source } if source == &waiting.source.object)
         } else if let Some(waiting) = self.triggers.emblem_waiting().get(&instance) {
-            waiting.controller == *controller
+            waiting.controller == actual_controller
                 && matches!(actual.kind(), StackKind::Emblem { emblem } if *emblem == waiting.emblem)
         } else if let Some((seat, original, _)) =
             self.triggers.delayed_copy_waiting().get(&instance)
         {
-            *seat == *controller
+            *seat == actual_controller
                 && matches!(actual.kind(), StackKind::DelayedCopy { original: actual } if actual == original)
         } else {
             false
         };
         if !cohort.contains(&instance)
+            || !self.same_trigger_placement_group(*group_chooser, actual_controller)
             || !valid_source
             || actual.id() != entry
-            || actual.controller() != *controller
+            || actual.controller() != actual_controller
         {
             return Err(EffectError::InconsistentProgram);
         }
         Ok(TriggerPlacement {
             instance,
             wave: cursor.wave,
-            controller: *controller,
+            controller: actual_controller,
             position,
             entry,
         })
@@ -3581,11 +3658,12 @@ impl EffectWindow {
                 losses.insert(player);
             }
         }
+        let poison_threshold: RulesInteger = self.table_variant.poison_loss_threshold().into();
         for &player in self.window.participants() {
             if self
                 .poison
                 .get(&player)
-                .is_some_and(|count| count >= &10.into())
+                .is_some_and(|count| count >= &poison_threshold)
                 && !self.player_cannot_lose(&current, player, false)?
             {
                 losses.insert(player);
@@ -3710,12 +3788,14 @@ impl EffectWindow {
                     return self.pending_checks(journal, append);
                 }
                 CheckPhase::CleanupMoves {
+                    player,
                     domain,
                     required,
                     selected,
                     mut moves,
                 } => {
                     self.authorize_cleanup_moves(
+                        player,
                         &domain,
                         required,
                         &selected,
@@ -3724,6 +3804,7 @@ impl EffectWindow {
                     )?;
                     let pending = self.advance_check_moves(&mut moves)?;
                     self.check_process_mut()?.phase = CheckPhase::CleanupMoves {
+                        player,
                         domain,
                         required,
                         selected,
@@ -3998,10 +4079,12 @@ impl EffectWindow {
                                 continue;
                             }
                             let mut reasons = BTreeSet::new();
+                            let poison_threshold: RulesInteger =
+                                self.table_variant.poison_loss_threshold().into();
                             if self
                                 .poison
                                 .get(&player)
-                                .is_some_and(|count| count >= &10.into())
+                                .is_some_and(|count| count >= &poison_threshold)
                             {
                                 reasons.insert(PlayerLossReason::TenPoisonCounters);
                             }

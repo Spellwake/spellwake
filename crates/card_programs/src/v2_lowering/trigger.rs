@@ -1994,6 +1994,7 @@ fn subject_sole_object_antecedent(subject: &v2::SubjectRef) -> CondAntecedent {
         | v2::SubjectRef::AnyTargetCounted { .. }
         | v2::SubjectRef::TargetObject { .. }
         | v2::SubjectRef::BothPairedCreatures
+        | v2::SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | v2::SubjectRef::OneOfThem(_)
         | v2::SubjectRef::Each(_)
         | v2::SubjectRef::All(_)
@@ -9098,6 +9099,7 @@ fn lower_trigger_subject_list(
         | v2::SubjectRef::TargetPlayer { .. }
         | v2::SubjectRef::TargetObject { .. }
         | v2::SubjectRef::Player(_)
+        | v2::SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | v2::SubjectRef::HandOf(_)
         | v2::SubjectRef::OneOfThem(_)
         | v2::SubjectRef::PlayersDealtCombatDamageBy { .. }

@@ -384,6 +384,16 @@ impl EffectWindow {
         frame: &mut AttackersDecision,
         current: &EvaluatedCharacteristics,
     ) -> Result<(), EffectError> {
+        let _ = self.apply_attack_requirements_inner(frame, current, None)?;
+        Ok(())
+    }
+
+    fn apply_attack_requirements_inner(
+        &self,
+        frame: &mut AttackersDecision,
+        current: &EvaluatedCharacteristics,
+        team_floor_override: Option<usize>,
+    ) -> Result<usize, EffectError> {
         let mut goaders = self.goaded.clone();
         for p in current
             .objects
@@ -489,8 +499,7 @@ impl EffectWindow {
                     }
                     AttackRequirement::AllCreaturesAttack => everyone_attacks += 1,
                     AttackRequirement::EnchantedPlayerCreaturesAttack
-                        if p.attached_to
-                            == Some(TargetRef::Player(self.window.active_player())) =>
+                        if p.attached_to == Some(TargetRef::Player(frame.attacking_player())) =>
                     {
                         everyone_attacks += 1;
                     }
@@ -511,7 +520,9 @@ impl EffectWindow {
                         must_attack_controller,
                     } => {
                         if let Some(controller) = p.controller
-                            && controller != self.window.active_player()
+                            && self
+                                .opponents_of(controller)
+                                .is_ok_and(|opps| opps.contains(&frame.attacking_player()))
                         {
                             frame
                                 .must_attack_with_at_least_one
@@ -523,13 +534,16 @@ impl EffectWindow {
                         }
                     }
                     AttackRequirement::CantAttackWithCreatureCountParity { odd, player } => {
-                        let active = self.window.active_player();
+                        let active = frame.attacking_player();
                         let applies = match player {
                             crate::program::PlayerRelation::Controller => {
                                 p.active_rule_controller() == Some(active)
                             }
                             crate::program::PlayerRelation::Opponent => {
-                                p.active_rule_controller().is_some_and(|c| c != active)
+                                p.active_rule_controller().is_some_and(|c| {
+                                    self.opponents_of(c)
+                                        .is_ok_and(|opps| opps.contains(&active))
+                                })
                             }
                             crate::program::PlayerRelation::AnyParticipant => {
                                 p.active_rule_controller().is_some()
@@ -568,7 +582,7 @@ impl EffectWindow {
             frame.defenders().iter().copied().collect();
         let mut active_directions: Vec<AttackDirection> =
             self.attack_directions.iter().map(|(_, d)| *d).collect();
-        let active_seat = self.window.active_player();
+        let active_seat = frame.attacking_player();
         for rule in &self.temporary_rules {
             if !rule.consumed
                 && rule.resolved_players.contains(&active_seat)
@@ -617,7 +631,7 @@ impl EffectWindow {
         if !active_directions.is_empty() {
             let at = seats
                 .iter()
-                .position(|player| *player == self.window.active_player())
+                .position(|player| *player == frame.attacking_player())
                 .ok_or(EffectError::InconsistentProgram)?;
             for direction in &active_directions {
                 let nearest = (1..seats.len())
@@ -1051,6 +1065,28 @@ impl EffectWindow {
             }
         }
 
+        // CR 508.1c–d: Under `single_attacker` (e.g. Silent Arbiter), a creature that
+        // `CannotAttackAlone` can never legally attack at all — regardless of whether defender
+        // caps (e.g. Mirri) or player-level requirements also exist. Exclude infeasible attackers
+        // up front before either scoring branch so neither branch deadlocks.
+        if single_attacker {
+            let infeasible: Vec<_> = scores
+                .keys()
+                .copied()
+                .filter(|&id| {
+                    current.get(id).is_some_and(|v| {
+                        v.blocking_restrictions.contains(
+                            &crate::characteristics::BlockingRestriction::CannotAttackAlone,
+                        )
+                    })
+                })
+                .collect();
+            for id in infeasible {
+                scores.remove(&id);
+                frame.exclude_attacker(id);
+            }
+        }
+
         // A player never has to pay to satisfy a requirement. Voluntary paid declarations
         // can satisfy at least as many requirements as the best unrestricted free one.
         // When defender caps OR player-level "must attack with at least one" requirements
@@ -1064,7 +1100,7 @@ impl EffectWindow {
                 frame.limit_to_one_attacker(&BTreeSet::new());
             }
             frame.scores_with_caps = scores;
-            return Ok(());
+            return Ok(0);
         }
         let mut free_scores = BTreeMap::new();
         for (&id, options) in &scores {
@@ -1079,7 +1115,27 @@ impl EffectWindow {
             }
             free_scores.insert(id, best);
         }
-        let table_best = free_scores.values().copied().max().unwrap_or(0);
+        let own_best = free_scores.values().copied().max().unwrap_or(0);
+        // CR 508.1d + CR 805.10b: Under `single_attacker` (e.g. Silent Arbiter) in shared-team
+        // turns, maximize attack requirements across the ENTIRE active team so one teammate cannot
+        // declare an unrestricted creature while another teammate has a mandatory attacker.
+        let table_best = if let Some(floor) = team_floor_override {
+            own_best.max(floor)
+        } else if single_attacker && self.table_variant.uses_shared_team_turns() {
+            let mut team_best = own_best;
+            for mate in self.active_team_seats() {
+                if mate == frame.attacking_player() {
+                    continue;
+                }
+                let mut mate_frame = self.build_raw_attacker_decision(mate, current)?;
+                let mate_best =
+                    self.apply_attack_requirements_inner(&mut mate_frame, current, Some(0))?;
+                team_best = team_best.max(mate_best);
+            }
+            team_best
+        } else {
+            own_best
+        };
         let mut single_candidates = BTreeSet::new();
         for (attacker, destinations) in scores {
             let minimum = if single_attacker {
@@ -1100,11 +1156,13 @@ impl EffectWindow {
                 if minimum > 0 {
                     frame.require_attack(attacker, valid);
                 }
+            } else if single_attacker && minimum > 0 {
+                frame.exclude_attacker(attacker);
             }
         }
         if single_attacker {
             frame.limit_to_one_attacker(&single_candidates);
         }
-        Ok(())
+        Ok(own_best)
     }
 }

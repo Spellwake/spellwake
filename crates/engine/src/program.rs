@@ -581,12 +581,12 @@ pub use trigger_spec::{
     TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
-    AttachedCountKind, BountyTargetKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind,
-    ManaSourceTrait, MatchObjectRef, ObjectPrintingPredicate, ObjectStatKind, OpponentTurnStat,
-    PhaseCheck, PlayerCountMetric, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
-    SourceZoneKind, StatAggregate, StickerMetadataQuery, TabletopPlayerFlag, TabletopPlayerMetric,
-    TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery, UnaryMathOp, ValueExpr,
-    ValueObjectRef, ValueZone,
+    AnchorPlayerComparison, AttachedCountKind, BountyTargetKind, CounterSubjectRef,
+    EntryProvenanceKind, EventValueKind, ManaSourceTrait, MatchObjectRef, ObjectPrintingPredicate,
+    ObjectStatKind, OpponentTurnStat, PhaseCheck, PlayerCountMetric, PlayerStatExpr,
+    QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate, StickerMetadataQuery,
+    TabletopPlayerFlag, TabletopPlayerMetric, TrackedPlayerStat, TurnEventAggregate,
+    TurnEventMetric, TurnEventQuery, UnaryMathOp, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -1711,6 +1711,8 @@ pub enum DamageGroup {
     RelatedPlayerOrTheirPlaneswalker,
     VolunteeringOpponent,
     CapturedAttackedPlayerOrPlaneswalker,
+    /// Captured player, planeswalker, or battle being attacked by the triggering/source creature.
+    CapturedAttackedDefender,
     /// The resolving activated or triggered ability's own source permanent.
     AbilitySource,
     /// Creatures whose current types do not include the vocabulary-bound subtype.
@@ -2214,6 +2216,133 @@ pub enum TemporaryRuleKind {
 }
 
 impl TemporaryRuleKind {
+    /// Exhaustively report whether this temporary rule references `role` (or its matching
+    /// `ControllerFilter`) in any player selector, filter, value expression, condition,
+    /// damage shield, or nested static ability.
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        let ap_uses = |ap: AffectedPlayers| {
+            matches!(
+                ap,
+                AffectedPlayers::One(r)
+                    | AffectedPlayers::OpponentsOf(r)
+                    | AffectedPlayers::EachPlayerExcept(r)
+                    if r == role
+            )
+        };
+        match self {
+            Self::CantBeCountered { filter, .. } => {
+                filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::PlayerCantGainLife { players }
+            | Self::TemporaryPlayerRestriction { players, .. }
+            | Self::CantActivateAbilities { players, .. }
+            | Self::TurnedToStone { players }
+            | Self::PayCostAnyTimeAsInstant { players, .. }
+            | Self::PlayerGrantKeyword { players, .. }
+            | Self::CastMaxMoreSpellsThisTurn { players, .. } => ap_uses(*players),
+            Self::CantCastSpells {
+                players, filter, ..
+            }
+            | Self::CantPlayLands { players, filter } => {
+                ap_uses(*players) || filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::ExileReplacement {
+                subject,
+                players,
+                filter,
+                ..
+            } => {
+                ap_uses(*players)
+                    || filter.is_some_and(|f| f.has_resolving_player_role(role))
+                    || subject
+                        .as_deref()
+                        .is_some_and(|s| s.references_resolving_player(role))
+            }
+            Self::SpellCostModifier {
+                players,
+                filter,
+                amount,
+                ..
+            } => {
+                ap_uses(*players)
+                    || filter.has_resolving_player_role(role)
+                    || amount.references_resolving_player(role)
+            }
+            Self::AdditionalLandPlay { player, .. } => *player == role,
+            Self::IgnoreShroudForPlayer { target, player, .. } => {
+                *player == role || target.references_resolving_player(role)
+            }
+            Self::NextSpellModifier {
+                player,
+                filter,
+                affinity_filter,
+                entry_counters,
+                ..
+            } => {
+                *player == role
+                    || filter.is_some_and(|f| f.has_resolving_player_role(role))
+                    || affinity_filter.is_some_and(|f| f.has_resolving_player_role(role))
+                    || entry_counters
+                        .iter()
+                        .any(|(_, expr)| expr.references_resolving_player(role))
+            }
+            Self::FilteredFlash { player, filter, .. } => {
+                *player == role || filter.has_resolving_player_role(role)
+            }
+            Self::ZoneCastPermission { player, filter, .. } => {
+                *player == role || filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::TemporaryStatic {
+                players,
+                ability,
+                condition,
+                ..
+            } => {
+                players.is_some_and(ap_uses)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| c.references_resolving_player(role))
+                    || ability.references_resolving_player(role)
+            }
+            Self::PreventDamageShield {
+                amount,
+                source,
+                recipient,
+                ..
+            } => {
+                amount
+                    .as_deref()
+                    .is_some_and(|expr| expr.references_resolving_player(role))
+                    || source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || recipient.references_resolving_player(role)
+            }
+            Self::PreventHalfDamageShield {
+                half_amount,
+                recipient,
+                ..
+            } => {
+                half_amount.references_resolving_player(role)
+                    || recipient.references_resolving_player(role)
+            }
+            Self::RedirectNextDamage {
+                source,
+                from,
+                amount,
+                ..
+            } => {
+                source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || from.references_resolving_player(role)
+                    || amount
+                        .as_deref()
+                        .is_some_and(|expr| expr.references_resolving_player(role))
+            }
+            Self::TemporaryZoneReplacement { .. }
+            | Self::DamageCantBePrevented
+            | Self::MaxSpeedCap(_) => false,
+        }
+    }
+
     /// Construct a shield preventing all combat damage this turn.
     #[must_use]
     pub fn prevent_all_combat_damage() -> Self {
@@ -5351,7 +5480,9 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::ExilersOf(query) => {
             validate_toolbox_object_query(query, context, target, definitely_exiled_target)
         }
-        PlayerSelector::Bound(_) | PlayerSelector::Fixed(_) => Ok(None),
+        PlayerSelector::Bound(_)
+        | PlayerSelector::Fixed(_)
+        | PlayerSelector::EachDefendingPlayer => Ok(None),
         PlayerSelector::EachOtherOpponent => {
             if ResolvingPlayer::TargetPlayer
                 .validate(context, target, definitely_exiled_target)

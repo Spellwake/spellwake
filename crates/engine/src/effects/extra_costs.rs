@@ -2137,7 +2137,7 @@ impl EffectWindow {
                 self.debit_mana_at_cut(&receipt, false, turn, append)?;
             }
             ExtraActivationCost::PayLandDrop(count) => {
-                if self.window.active_player() != actor {
+                if !self.is_active_seat(actor) {
                     return Err(EffectError::InsufficientMana);
                 }
                 let needed = u16::from(count.get());

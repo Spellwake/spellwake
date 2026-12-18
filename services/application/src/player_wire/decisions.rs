@@ -608,6 +608,9 @@ pub enum PlayerDomain {
         /// Under a one-attacker limit, any one of the required attackers satisfies the requirement.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         single_attacker: bool,
+        /// Whether declining restarts an already-staged shared-team attack declaration (CR 805.10b).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        allow_restart: bool,
         #[serde(deserialize_with = "crate::provider_json::objects")]
         choices: Vec<AttackerDomain>,
         required: Vec<PlayerHandle>,
@@ -617,6 +620,9 @@ pub enum PlayerDomain {
         defending_seat_id: Option<Uuid>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         single_blocker: bool,
+        /// Whether declining restarts an already-staged shared-team block declaration (CR 805.10c).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        allow_restart: bool,
         #[serde(deserialize_with = "crate::provider_json::objects")]
         choices: Vec<BlockerDomain>,
         required: Vec<PlayerHandle>,
@@ -1765,6 +1771,7 @@ impl PlayerDomain {
                     && sum(payment.spend.iter().map(|x| &x.amount))
                         == generic.as_rules_integer().plus(&white)
             }
+            (Self::Attackers { allow_restart, .. }, PlayerChoice::Decline {}) => *allow_restart,
             (
                 Self::Attackers {
                     choices,
@@ -1836,6 +1843,7 @@ impl PlayerDomain {
                             .any(|c| c.attacker == a.attacker && c.defenders.contains(&a.defender))
                     })
             }
+            (Self::Blockers { allow_restart, .. }, PlayerChoice::Decline {}) => *allow_restart,
             (
                 Self::Blockers {
                     choices,

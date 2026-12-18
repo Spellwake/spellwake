@@ -2916,7 +2916,9 @@ pub(crate) fn lower_resolving_player(
             "v2:player:next-opponent-in-turn-order",
         )),
         v2::PlayerRef::PlayerWhoseTurnItIs => Ok(ResolvingPlayer::ActivePlayer),
-        v2::PlayerRef::EachDefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
+        v2::PlayerRef::EachDefendingPlayer => {
+            Err(LoweringError::Unsupported("v2:player:group-as-single"))
+        }
         v2::PlayerRef::TargetSpellController => {
             if acc.target_set
                 && matches!(
@@ -3187,6 +3189,7 @@ pub(crate) fn lower_player_ref(
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
         v2::PlayerRef::StonedPlayers => Ok(PlayerSelector::Group(AffectedPlayers::StonedPlayers)),
+        v2::PlayerRef::EachDefendingPlayer => Ok(PlayerSelector::EachDefendingPlayer),
         v2::PlayerRef::ThatPlayer if ctx.bindings.that_player_selector.is_some() => Ok(ctx
             .bindings
             .that_player_selector
@@ -3736,7 +3739,9 @@ pub(crate) fn lower_world_resolving_player(
             "v2:player:next-opponent-in-turn-order",
         )),
         v2::PlayerRef::PlayerWhoseTurnItIs => Ok(ResolvingPlayer::ActivePlayer),
-        v2::PlayerRef::EachDefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
+        v2::PlayerRef::EachDefendingPlayer => {
+            Err(LoweringError::Unsupported("v2:player:group-as-single"))
+        }
         v2::PlayerRef::TargetSpellController => {
             if ctx.has_spell_target {
                 Ok(ResolvingPlayer::TargetSpellController)
@@ -5215,6 +5220,7 @@ pub(crate) fn lower_subject_to_target(
         | v2::SubjectRef::GrantingSource
         | v2::SubjectRef::Anaphora(_)
         | v2::SubjectRef::Player(_)
+        | v2::SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | v2::SubjectRef::BothPairedCreatures
         | v2::SubjectRef::HandOf(_)
         | v2::SubjectRef::OneOfThem(_)
@@ -6609,6 +6615,9 @@ pub(crate) fn lower_subject_to_query(
             )));
             ctx.last_moved_binding = Some(slot);
             Ok(ObjectQuery::Bound(slot))
+        }
+        v2::SubjectRef::AttackedPlayerOrPlaneswalker { .. } => {
+            Err(LoweringError::Unsupported("v2:subject:player-as-object"))
         }
         v2::SubjectRef::CardFromOutsideGame => {
             Err(LoweringError::Unsupported("v2:subject:wave5-unsupported"))

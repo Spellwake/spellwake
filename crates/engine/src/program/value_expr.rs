@@ -565,6 +565,23 @@ pub enum ObjectPrintingPredicate {
     },
 }
 
+/// Comparison predicate evaluated per player relative to an explicit `anchor` player
+/// (e.g. CR 702.21a Ward costs where `anchor` is the Ward payer rather than controller).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum AnchorPlayerComparison {
+    MoreLands,
+    AtLeastTwoMoreLands,
+    MoreCreatures,
+    FewerCreatures,
+    MoreCardsInHand,
+    BelowHalfStartingLife,
+    AtMostHalfStartingLife,
+    DealtCombatDamageThisTurn,
+    DrewAtLeastThisTurn(u8),
+    LandsEnteredAtLeastThisTurn(u8),
+    AttackedByAnchorThisCombat,
+}
+
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerStatExpr {
@@ -937,6 +954,13 @@ pub enum PlayerStatExpr {
         player: ResolvingPlayer,
         filter: Box<ObjectFilter>,
     },
+    /// Count of active players (or opponents of `anchor` when `opponents_only`) matching `kind`
+    /// relative to `anchor` (CR 702.21a).
+    PlayersMatchingAnchorComparison {
+        anchor: ResolvingPlayer,
+        opponents_only: bool,
+        kind: AnchorPlayerComparison,
+    },
     /// Number of active opponents who control more lands than the resolving controller.
     OpponentsWithMoreLandsThanController,
     /// Number of active opponents of `ResolvingPlayer` who were dealt damage this turn.
@@ -1274,7 +1298,12 @@ pub enum TurnEventMetric {
     TappedLandForMana,
     /// `1` if the player voted for the same (`same_choice == true`) or a different
     /// (`same_choice == false`) choice as the resolving controller in the most recent vote.
-    VotedRelativeToController { same_choice: bool },
+    /// Whether the seat voted the same choice as (or a different choice from) `anchor` in the
+    /// most recent vote.
+    VotedRelativeToPlayer {
+        anchor: ResolvingPlayer,
+        same_choice: bool,
+    },
     /// Number of times `step` has begun during the current turn (CR 500.8).
     StepCountThisTurn(crate::turn::Step),
     /// Number of distinct spells or abilities that caused one or more players to guess or to
@@ -2065,7 +2094,7 @@ impl ValueExpr {
                     ),
                     TurnEventMetric::ObjectTargets { .. }
                     | TurnEventMetric::LastActionPairShares { .. }
-                    | TurnEventMetric::VotedRelativeToController { .. } => false,
+                    | TurnEventMetric::VotedRelativeToPlayer { .. } => false,
                     TurnEventMetric::SamePlayer { other } => world_player(*other),
                     _ => true,
                 };
@@ -2200,7 +2229,10 @@ impl ValueExpr {
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
                 | PlayerStatExpr::CommanderCastCount(p)
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p) => world_player(*p),
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p)
+                | PlayerStatExpr::PlayersMatchingAnchorComparison { anchor: p, .. } => {
+                    world_player(*p)
+                }
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     world_player(*player) && world_filter(filter.as_ref())
@@ -2547,7 +2579,7 @@ impl ValueExpr {
                     ),
                     TurnEventMetric::ObjectTargets { .. }
                     | TurnEventMetric::LastActionPairShares { .. }
-                    | TurnEventMetric::VotedRelativeToController { .. } => false,
+                    | TurnEventMetric::VotedRelativeToPlayer { .. } => false,
                     TurnEventMetric::SamePlayer { other } => trig_player(*other),
                     _ => true,
                 };
@@ -2684,7 +2716,10 @@ impl ValueExpr {
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
                 | PlayerStatExpr::CommanderCastCount(p)
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p) => trig_player(*p),
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p)
+                | PlayerStatExpr::PlayersMatchingAnchorComparison { anchor: p, .. } => {
+                    trig_player(*p)
+                }
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     trig_player(*player) && world_filter(filter.as_ref())
@@ -3479,6 +3514,198 @@ impl ValueExpr {
                 filter.as_ref().is_some_and(|f| f.uses_target_permanent())
             }
             Self::TurnEvent(q) => q.uses_target(),
+            _ => false,
+        }
+    }
+
+    /// Whether this expression (or any nested filter/query/sub-expression) references
+    /// `ResolvingPlayer::DefendingPlayer` or `ControllerFilter::DefendingPlayer`.
+    #[must_use]
+    pub fn references_defending_player(&self) -> bool {
+        self.references_resolving_player(ResolvingPlayer::DefendingPlayer)
+    }
+
+    /// Whether this expression (or any nested filter/query/sub-expression) references
+    /// `ResolvingPlayer::ActivePlayer` or `ControllerFilter::ActivePlayer` (CR 805.9).
+    #[must_use]
+    pub fn references_active_player(&self) -> bool {
+        self.references_resolving_player(ResolvingPlayer::ActivePlayer)
+    }
+
+    /// Whether this expression references `role` (or its matching `ControllerFilter`).
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        let is_role = |r: ResolvingPlayer| r == role;
+        let ap_role = |ap: super::AffectedPlayers| {
+            matches!(
+                ap,
+                super::AffectedPlayers::One(r)
+                    | super::AffectedPlayers::OpponentsOf(r)
+                    | super::AffectedPlayers::EachPlayerExcept(r)
+                    if r == role
+            )
+        };
+        let zone_role = |zone: &ValueZone| {
+            matches!(
+                zone,
+                ValueZone::Hand(r)
+                    | ValueZone::Graveyard(r)
+                    | ValueZone::Library(r)
+                    | ValueZone::Exile(Some(r))
+                    | ValueZone::Command(Some(r))
+                    if is_role(*r)
+            )
+        };
+        match self {
+            Self::Count {
+                zone,
+                filter,
+                controller_scope,
+                ..
+            } => {
+                controller_scope.is_some_and(is_role)
+                    || filter.has_resolving_player_role(role)
+                    || zone_role(zone)
+            }
+            Self::ZoneAggregate { zone, filter, .. } => {
+                filter.has_resolving_player_role(role) || zone_role(zone)
+            }
+            Self::CommanderStat { player, .. } => is_role(*player),
+            Self::PlayerStat(stat) => match stat {
+                PlayerStatExpr::PlayerIsActivePlayer(r)
+                | PlayerStatExpr::LastCoinFlipOutcome(r)
+                | PlayerStatExpr::DiscardedSharedCardTypeWithController(r)
+                | PlayerStatExpr::AttackedBySourceLastCombat(r)
+                | PlayerStatExpr::PlayerLife(r)
+                | PlayerStatExpr::CrimesCommittedThisTurn(r)
+                | PlayerStatExpr::LandsCanProduceColor { player: r, .. }
+                | PlayerStatExpr::StartingLife(r)
+                | PlayerStatExpr::TrackedStat(r, _)
+                | PlayerStatExpr::PlayerHandSize(r)
+                | PlayerStatExpr::PlayerLibrarySize(r)
+                | PlayerStatExpr::PlayerGraveyardSize(r)
+                | PlayerStatExpr::LandsEnteredThisTurn(r)
+                | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(r)
+                | PlayerStatExpr::PlayerLifeLostLastTurn(r)
+                | PlayerStatExpr::CardsDrawnLastTurn(r)
+                | PlayerStatExpr::CastSpellSinceControllerLastTurnEnded(r)
+                | PlayerStatExpr::PlaneswalkedToSourceThisTurn(r)
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(r)
+                | PlayerStatExpr::PlayerCardsDrawnThisTurn(r)
+                | PlayerStatExpr::CommanderCastCount(r)
+                | PlayerStatExpr::PlayerHasMostLife { player: r, .. }
+                | PlayerStatExpr::EmblemCount(r)
+                | PlayerStatExpr::HasMaxHandSizeOtherThan { player: r, .. }
+                | PlayerStatExpr::ControlsAllAlphabetLetters(r)
+                | PlayerStatExpr::IsInStep {
+                    player: Some(r), ..
+                }
+                | PlayerStatExpr::IsInPhase {
+                    player: Some(r), ..
+                }
+                | PlayerStatExpr::IsStartingPlayer(r)
+                | PlayerStatExpr::DraftNotedMaxNumber { player: r, .. }
+                | PlayerStatExpr::DraftRemovedCardCount { player: r, .. }
+                | PlayerStatExpr::DraftGuessedCorrectly { player: r, .. }
+                | PlayerStatExpr::DraftRemovedWithKeyword { player: r, .. }
+                | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(r)
+                | PlayerStatExpr::StartingLibraryOverMinimum { player: r, .. }
+                | PlayerStatExpr::HasLostGameThisMatch(r)
+                | PlayerStatExpr::IsWayBehind(r)
+                | PlayerStatExpr::CardsRevealedThisTurn(r)
+                | PlayerStatExpr::TappedPermanentThisTurn { player: r, .. }
+                | PlayerStatExpr::TabletopPlayerCount { player: r, .. }
+                | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player: r, .. } => {
+                    is_role(*r)
+                }
+                PlayerStatExpr::ControlsGreatestStat {
+                    player: r, filter, ..
+                }
+                | PlayerStatExpr::ControlledDistinctNames { player: r, filter }
+                | PlayerStatExpr::FilteredEnteredThisTurn { player: r, filter } => {
+                    is_role(*r) || filter.has_resolving_player_role(role)
+                }
+                PlayerStatExpr::PlayerControlsMost {
+                    player: r,
+                    zone,
+                    filter,
+                    ..
+                } => is_role(*r) || filter.has_resolving_player_role(role) || zone_role(zone),
+                PlayerStatExpr::TurnsTakenThisGame(ap) => ap_role(*ap),
+                PlayerStatExpr::DistinctNonCreatureSubtypesInZone(zone) => zone_role(zone),
+                PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
+                | PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
+                    filter.has_resolving_player_role(role) || zone_role(zone)
+                }
+                PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
+                    filter.has_resolving_player_role(role)
+                }
+                PlayerStatExpr::TabletopPlayerFlag { player, .. } => player.is_some_and(is_role),
+                PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                    is_role(*player) || other.is_some_and(is_role)
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    is_role(*viewer) || is_role(*target)
+                }
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => is_role(*player) || is_role(*source_player),
+                PlayerStatExpr::SpellsCastMatchingThisTurn {
+                    players, filter, ..
+                }
+                | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
+                | PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
+                    ap_role(*players) || filter.has_resolving_player_role(role)
+                }
+                PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                    controller, filter, ..
+                } => controller.is_some_and(is_role) || filter.has_resolving_player_role(role),
+                _ => false,
+            },
+            Self::CounterCount {
+                subject: CounterSubjectRef::PlayerCounter(r, _),
+                ..
+            }
+            | Self::ObjectMatches {
+                subject: MatchObjectRef::LibraryTop(r) | MatchObjectRef::GraveyardTop(r),
+                ..
+            } => is_role(*r),
+            Self::ObjectMatches { filter, .. } => filter.has_resolving_player_role(role),
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
+                expr.references_resolving_player(role)
+            }
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
+                a.references_resolving_player(role) || b.references_resolving_player(role)
+            }
+            Self::Conditional {
+                left,
+                right,
+                then_value,
+                else_value,
+                ..
+            } => {
+                left.references_resolving_player(role)
+                    || right.references_resolving_player(role)
+                    || then_value.references_resolving_player(role)
+                    || else_value.references_resolving_player(role)
+            }
+            Self::BoundCount { filter, .. } | Self::LastCountersPlaced { filter, .. } => filter
+                .as_ref()
+                .is_some_and(|f| f.has_resolving_player_role(role)),
+            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
+                q.references_resolving_player(role)
+            }
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
+                crate::toolbox::StateTrackScope::Player(p) => p.references_resolving_player(role),
+                crate::toolbox::StateTrackScope::Object(q) => q.references_resolving_player(role),
+            },
+            Self::ChoiceHistoryCount { chooser, .. } => chooser
+                .as_ref()
+                .is_some_and(|p| p.references_resolving_player(role)),
+            Self::TurnEvent(q) => ap_role(q.players),
             _ => false,
         }
     }
@@ -4691,6 +4918,7 @@ impl ValueExpr {
                 | PlayerStatExpr::MaxPlayerSpellsCastLastTurn
                 | PlayerStatExpr::OpponentsWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsDealtDamageThisTurn(_)
+                | PlayerStatExpr::PlayersMatchingAnchorComparison { .. }
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController

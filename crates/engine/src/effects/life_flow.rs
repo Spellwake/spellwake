@@ -5,6 +5,140 @@ use crate::{
 };
 
 impl EffectWindow {
+    /// CR 810.9g–h: Under shared team life totals (2HG/3HG), any restriction saying a player can't
+    /// gain life, can't lose life, or their life total can't change applies to their entire team.
+    fn expand_shared_life_team(&self, mut seats: BTreeSet<SeatId>) -> BTreeSet<SeatId> {
+        if self.table_variant.uses_shared_team_turns() && !self.seat_teams.is_empty() {
+            let expanded: Vec<SeatId> = seats
+                .iter()
+                .copied()
+                .flat_map(|seat| self.team_seats_for(seat))
+                .collect();
+            seats.extend(expanded);
+        }
+        seats
+    }
+
+    /// Resolve whether a life-gain or life-loss replacement rule whose affected-player selector is
+    /// `relation` applies to `player`, respecting CR 801.10 Range of Influence and preserving every
+    /// `AffectedPlayers` selector distinctly (never collapsing `One`/`OpponentsOf`/`EachPlayerExcept`).
+    #[allow(clippy::too_many_arguments)]
+    fn life_replacement_applies_to(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        relation: crate::program::AffectedPlayers,
+        source_object: Option<ObjectId>,
+        source_ctrl: SeatId,
+        active_target: Option<TargetRef>,
+        resolved_players: Option<&BTreeSet<SeatId>>,
+        player: SeatId,
+    ) -> Result<bool, EffectError> {
+        if !self.seats_within_range_of_influence(source_ctrl, player) {
+            return Ok(false);
+        }
+        let has_resolved = resolved_players.is_some_and(|s| !s.is_empty());
+        let resolved_contains = |seat: SeatId| resolved_players.is_some_and(|s| s.contains(&seat));
+        let first_resolved = resolved_players.and_then(|s| s.iter().next().copied());
+        let resolve_rp = |rp: crate::program::ResolvingPlayer| -> Option<SeatId> {
+            match rp {
+                crate::program::ResolvingPlayer::Controller => Some(source_ctrl),
+                crate::program::ResolvingPlayer::TargetPlayer => {
+                    if let Some(first) = first_resolved {
+                        Some(first)
+                    } else if let Some(TargetRef::Player(tp)) = active_target {
+                        Some(tp)
+                    } else {
+                        None
+                    }
+                }
+                crate::program::ResolvingPlayer::TargetController => {
+                    if let Some(first) = first_resolved {
+                        Some(first)
+                    } else {
+                        match active_target {
+                            Some(TargetRef::Player(tp)) => Some(tp),
+                            Some(TargetRef::Object(obj)) => {
+                                current.get(obj).and_then(|v| v.controller)
+                            }
+                            _ => None,
+                        }
+                    }
+                }
+                crate::program::ResolvingPlayer::EnchantedPlayer => source_object
+                    .and_then(|src| current.get(src))
+                    .and_then(|v| v.attached_to)
+                    .and_then(|host| match host {
+                        TargetRef::Player(ep) => Some(ep),
+                        _ => None,
+                    }),
+                crate::program::ResolvingPlayer::SourceOwner => source_object
+                    .and_then(|src| self.window.cards().get(src))
+                    .map(|o| o.owner()),
+                other => {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: source_object.unwrap_or(ObjectId::SENTINEL),
+                        controller: source_ctrl,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::world_eval::resolve_world_player(&ctx, other)
+                }
+            }
+        };
+        Ok(match relation {
+            crate::program::AffectedPlayers::BoundSlot(_) => false,
+            crate::program::AffectedPlayers::EachPlayer => true,
+            crate::program::AffectedPlayers::EachOtherPlayer => player != source_ctrl,
+            crate::program::AffectedPlayers::EachOpponent => {
+                self.opponents_of(source_ctrl)?.contains(&player)
+            }
+            crate::program::AffectedPlayers::YourTeam => {
+                crate::variants::are_teammates(&self.seat_teams, source_ctrl, player)
+            }
+            crate::program::AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
+            crate::program::AffectedPlayers::One(rp) => match rp {
+                crate::program::ResolvingPlayer::Controller => player == source_ctrl,
+                crate::program::ResolvingPlayer::TargetPlayer
+                | crate::program::ResolvingPlayer::TargetController
+                    if has_resolved =>
+                {
+                    resolved_contains(player)
+                }
+                crate::program::ResolvingPlayer::ActivePlayer => {
+                    self.window.is_active_seat(player) || player == self.window.active_player()
+                }
+                _ => {
+                    if has_resolved {
+                        resolved_contains(player)
+                    } else {
+                        resolve_rp(rp) == Some(player)
+                    }
+                }
+            },
+            crate::program::AffectedPlayers::OpponentsOf(rp) => {
+                resolve_rp(rp).is_some_and(|base| {
+                    self.opponents_of(base)
+                        .is_ok_and(|opps| opps.contains(&player))
+                })
+            }
+            crate::program::AffectedPlayers::EachPlayerExcept(rp) => {
+                resolve_rp(rp).is_some_and(|excluded| player != excluded)
+            }
+        })
+    }
+
     pub(super) fn life_gain_prohibitions(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
@@ -19,7 +153,9 @@ impl EffectWindow {
                         rule: crate::characteristics::StaticRestriction::PlayersCannotGainLife,
                         ..
                     } => {
-                        prohibited.extend(self.window.participants().iter().copied());
+                        prohibited.extend(self.window.participants().iter().copied().filter(
+                            |&seat| self.seats_within_range_of_influence(active.controller, seat),
+                        ));
                     }
                     crate::characteristics::StaticContinuousAbility::Restriction {
                         rule: crate::characteristics::StaticRestriction::OpponentsCannotGainLife,
@@ -42,8 +178,14 @@ impl EffectWindow {
                     crate::characteristics::StaticRestriction::PlayersCannotGainLife
                 )
             });
-            if forbids_all {
-                prohibited.extend(self.window.participants().iter().copied());
+            if forbids_all && let Some(controller) = source.controller {
+                prohibited.extend(
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&seat| self.seats_within_range_of_influence(controller, seat)),
+                );
             }
             let forbids_gain = Self::permanent_has_restriction(source, |rule| {
                 matches!(
@@ -64,7 +206,7 @@ impl EffectWindow {
                 prohibited.insert(seat);
             }
         }
-        Ok(prohibited)
+        Ok(self.expand_shared_life_team(prohibited))
     }
 
     /// Players whose life total currently can't change (CR 119.7-119.8: Platinum Emperion, Teferi's Protection).
@@ -91,7 +233,7 @@ impl EffectWindow {
                 prohibited.extend(active.resolved_players.iter().copied());
             }
         }
-        prohibited
+        self.expand_shared_life_team(prohibited)
     }
 
     /// Players for whom damage currently doesn't cause life loss (Archon of Coronation, Platinum Emperion).
@@ -109,24 +251,31 @@ impl EffectWindow {
         current: &crate::characteristics::EvaluatedCharacteristics,
         include_damage_only: bool,
     ) -> BTreeSet<SeatId> {
-        let mut frozen = BTreeSet::new();
+        // CR 810.9h: Effects saying a player's life total can't change (`damage_only: false`, e.g.
+        // Platinum Emperion, Teferi's Protection) apply to that player's entire team under shared
+        // life. Damage-only protections (`damage_only: true`, e.g. Archon of Coronation) apply
+        // individually to damage dealt to that specific player per CR 810.9.
+        let mut team_wide = BTreeSet::new();
+        let mut damage_only_individual = BTreeSet::new();
         for active in &self.temporary_rules {
-            if let Some(ability) = self.active_temporary_static(active, current)
-                && matches!(
-                    ability,
-                    crate::characteristics::StaticContinuousAbility::Restriction {
-                        rule:
-                            crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
-                                damage_only,
-                            },
-                        ..
-                    } if include_damage_only || !*damage_only
-                )
+            if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
+                        damage_only,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+                && (include_damage_only || !*damage_only)
             {
-                if active.resolved_players.is_empty() {
-                    frozen.insert(active.controller);
+                let target_set = if *damage_only {
+                    &mut damage_only_individual
                 } else {
-                    frozen.extend(active.resolved_players.iter().copied());
+                    &mut team_wide
+                };
+                if active.resolved_players.is_empty() {
+                    target_set.insert(active.controller);
+                } else {
+                    target_set.extend(active.resolved_players.iter().copied());
                 }
             }
         }
@@ -135,19 +284,33 @@ impl EffectWindow {
             .values()
             .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
         {
-            if let Some(controller) = source.controller
-                && Self::permanent_has_restriction(source, |rule| {
+            if let Some(controller) = source.controller {
+                let has_full = Self::permanent_has_restriction(source, |rule| {
                     matches!(
                         rule,
                         crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
-                            damage_only,
-                        } if include_damage_only || !*damage_only
+                            damage_only: false,
+                        }
                     )
-                })
-            {
-                frozen.insert(controller);
+                });
+                if has_full {
+                    team_wide.insert(controller);
+                } else if include_damage_only
+                    && Self::permanent_has_restriction(source, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
+                                damage_only: true,
+                            }
+                        )
+                    })
+                {
+                    damage_only_individual.insert(controller);
+                }
             }
         }
+        let mut frozen = self.expand_shared_life_team(team_wide);
+        frozen.extend(damage_only_individual);
         frozen
     }
 
@@ -197,7 +360,9 @@ impl EffectWindow {
                         crate::program::PlayerRelation::Opponent => {
                             self.opponents_of(active.controller)?.contains(&player)
                         }
-                        crate::program::PlayerRelation::AnyParticipant => true,
+                        crate::program::PlayerRelation::AnyParticipant => {
+                            self.seats_within_range_of_influence(active.controller, player)
+                        }
                     };
                     if applies {
                         if *multiply == 0 {
@@ -219,70 +384,15 @@ impl EffectWindow {
                     action,
                     ..
                 } => {
-                    let applies = match relation {
-                        crate::program::AffectedPlayers::BoundSlot(_) => false,
-                        crate::program::AffectedPlayers::One(rp) => match rp {
-                            crate::program::ResolvingPlayer::Controller => {
-                                player == active.controller
-                            }
-                            crate::program::ResolvingPlayer::TargetPlayer => {
-                                if !active.resolved_players.is_empty() {
-                                    active.resolved_players.contains(&player)
-                                } else {
-                                    matches!(
-                                        active.target,
-                                        Some(TargetRef::Player(tp)) if tp == player
-                                    )
-                                }
-                            }
-                            crate::program::ResolvingPlayer::TargetController => {
-                                if !active.resolved_players.is_empty() {
-                                    active.resolved_players.contains(&player)
-                                } else {
-                                    match active.target {
-                                        Some(TargetRef::Player(tp)) => tp == player,
-                                        Some(TargetRef::Object(obj)) => {
-                                            current.get(obj).and_then(|v| v.controller)
-                                                == Some(player)
-                                        }
-                                        _ => false,
-                                    }
-                                }
-                            }
-                            _ => {
-                                if !active.resolved_players.is_empty() {
-                                    active.resolved_players.contains(&player)
-                                } else {
-                                    true
-                                }
-                            }
-                        },
-                        crate::program::AffectedPlayers::EachOpponent => {
-                            self.opponents_of(active.controller)?.contains(&player)
-                        }
-                        crate::program::AffectedPlayers::EachOtherPlayer => {
-                            player != active.controller
-                                && crate::variants::seats_within_range_of_influence(
-                                    self.window.participants(),
-                                    self.range_of_influence,
-                                    active.controller,
-                                    player,
-                                )
-                        }
-                        crate::program::AffectedPlayers::YourTeam => {
-                            crate::variants::are_teammates(
-                                &self.seat_teams,
-                                active.controller,
-                                player,
-                            )
-                        }
-                        crate::program::AffectedPlayers::StonedPlayers => {
-                            self.is_player_stoned(player)
-                        }
-                        crate::program::AffectedPlayers::EachPlayer
-                        | crate::program::AffectedPlayers::OpponentsOf(_)
-                        | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                    };
+                    let applies = self.life_replacement_applies_to(
+                        current,
+                        *relation,
+                        active.source_object,
+                        active.controller,
+                        active.target,
+                        Some(&active.resolved_players),
+                        player,
+                    )?;
                     let cond_ok = condition.as_deref().is_none_or(|cond| {
                         self.eval_static_source_condition_at(
                             current,
@@ -364,7 +474,9 @@ impl EffectWindow {
                             crate::program::PlayerRelation::Opponent => {
                                 self.opponents_of(source_ctrl)?.contains(&player)
                             }
-                            crate::program::PlayerRelation::AnyParticipant => true,
+                            crate::program::PlayerRelation::AnyParticipant => {
+                                self.seats_within_range_of_influence(source_ctrl, player)
+                            }
                         };
                         if applies {
                             if *multiply == 0 {
@@ -395,7 +507,9 @@ impl EffectWindow {
                             crate::program::PlayerRelation::Opponent => {
                                 self.opponents_of(source_ctrl)?.contains(&player)
                             }
-                            crate::program::PlayerRelation::AnyParticipant => true,
+                            crate::program::PlayerRelation::AnyParticipant => {
+                                self.seats_within_range_of_influence(source_ctrl, player)
+                            }
                         };
                         if applies {
                             let ctx = crate::characteristics::WorldEvalCtx {
@@ -430,38 +544,15 @@ impl EffectWindow {
                         action,
                         ..
                     } => {
-                        let applies = match rel {
-                            crate::program::AffectedPlayers::BoundSlot(_) => false,
-                            crate::program::AffectedPlayers::One(
-                                crate::program::ResolvingPlayer::Controller,
-                            ) => player == source_ctrl,
-                            crate::program::AffectedPlayers::EachOpponent => {
-                                self.opponents_of(source_ctrl)?.contains(&player)
-                            }
-                            crate::program::AffectedPlayers::EachOtherPlayer => {
-                                player != source_ctrl
-                                    && crate::variants::seats_within_range_of_influence(
-                                        self.window.participants(),
-                                        self.range_of_influence,
-                                        source_ctrl,
-                                        player,
-                                    )
-                            }
-                            crate::program::AffectedPlayers::YourTeam => {
-                                crate::variants::are_teammates(
-                                    &self.seat_teams,
-                                    source_ctrl,
-                                    player,
-                                )
-                            }
-                            crate::program::AffectedPlayers::StonedPlayers => {
-                                self.is_player_stoned(player)
-                            }
-                            crate::program::AffectedPlayers::EachPlayer
-                            | crate::program::AffectedPlayers::One(_)
-                            | crate::program::AffectedPlayers::OpponentsOf(_)
-                            | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                        };
+                        let applies = self.life_replacement_applies_to(
+                            current,
+                            *rel,
+                            Some(source.object),
+                            source_ctrl,
+                            None,
+                            None,
+                            player,
+                        )?;
                         let cond_ok = condition.as_deref().is_none_or(|cond| {
                             self.eval_static_source_condition_at(
                                 current,
@@ -621,7 +712,9 @@ impl EffectWindow {
                                 crate::program::PlayerRelation::Opponent => {
                                     self.opponents_of(active.controller)?.contains(&player)
                                 }
-                                crate::program::PlayerRelation::AnyParticipant => true,
+                                crate::program::PlayerRelation::AnyParticipant => {
+                                    self.seats_within_range_of_influence(active.controller, player)
+                                }
                             };
                             if applies {
                                 if *multiply == 0 {
@@ -653,70 +746,15 @@ impl EffectWindow {
                                 _ => None,
                             };
                             if let Some(relation) = rel_opt {
-                                let applies = match relation {
-                                    crate::program::AffectedPlayers::BoundSlot(_) => false,
-                                    crate::program::AffectedPlayers::One(rp) => match rp {
-                                        crate::program::ResolvingPlayer::Controller => {
-                                            player == active.controller
-                                        }
-                                        crate::program::ResolvingPlayer::TargetPlayer => {
-                                            if !active.resolved_players.is_empty() {
-                                                active.resolved_players.contains(&player)
-                                            } else {
-                                                matches!(
-                                                    active.target,
-                                                    Some(TargetRef::Player(tp)) if tp == player
-                                                )
-                                            }
-                                        }
-                                        crate::program::ResolvingPlayer::TargetController => {
-                                            if !active.resolved_players.is_empty() {
-                                                active.resolved_players.contains(&player)
-                                            } else {
-                                                match active.target {
-                                                    Some(TargetRef::Player(tp)) => tp == player,
-                                                    Some(TargetRef::Object(obj)) => {
-                                                        current.get(obj).and_then(|v| v.controller)
-                                                            == Some(player)
-                                                    }
-                                                    _ => false,
-                                                }
-                                            }
-                                        }
-                                        _ => {
-                                            if !active.resolved_players.is_empty() {
-                                                active.resolved_players.contains(&player)
-                                            } else {
-                                                true
-                                            }
-                                        }
-                                    },
-                                    crate::program::AffectedPlayers::EachOpponent => {
-                                        self.opponents_of(active.controller)?.contains(&player)
-                                    }
-                                    crate::program::AffectedPlayers::EachOtherPlayer => {
-                                        player != active.controller
-                                            && crate::variants::seats_within_range_of_influence(
-                                                self.window.participants(),
-                                                self.range_of_influence,
-                                                active.controller,
-                                                player,
-                                            )
-                                    }
-                                    crate::program::AffectedPlayers::YourTeam => {
-                                        crate::variants::are_teammates(
-                                            &self.seat_teams,
-                                            active.controller,
-                                            player,
-                                        )
-                                    }
-                                    crate::program::AffectedPlayers::StonedPlayers => {
-                                        self.is_player_stoned(player)
-                                    }
-                                    crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::OpponentsOf(_)
-                                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                                };
+                                let applies = self.life_replacement_applies_to(
+                                    current,
+                                    *relation,
+                                    active.source_object,
+                                    active.controller,
+                                    active.target,
+                                    Some(&active.resolved_players),
+                                    player,
+                                )?;
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
                                     self.eval_static_source_condition_at(
                                         current,
@@ -859,7 +897,9 @@ impl EffectWindow {
                                 crate::program::PlayerRelation::Opponent => {
                                     self.opponents_of(source_ctrl)?.contains(&player)
                                 }
-                                crate::program::PlayerRelation::AnyParticipant => true,
+                                crate::program::PlayerRelation::AnyParticipant => {
+                                    self.seats_within_range_of_influence(source_ctrl, player)
+                                }
                             };
                             if applies {
                                 if *multiply == 0 {
@@ -890,7 +930,9 @@ impl EffectWindow {
                                 crate::program::PlayerRelation::Opponent => {
                                     self.opponents_of(source_ctrl)?.contains(&player)
                                 }
-                                crate::program::PlayerRelation::AnyParticipant => true,
+                                crate::program::PlayerRelation::AnyParticipant => {
+                                    self.seats_within_range_of_influence(source_ctrl, player)
+                                }
                             };
                             if applies {
                                 let ctx = crate::characteristics::WorldEvalCtx {
@@ -935,38 +977,15 @@ impl EffectWindow {
                                 _ => None,
                             };
                             if let Some(relation) = rel_opt {
-                                let applies = match relation {
-                                    crate::program::AffectedPlayers::BoundSlot(_) => false,
-                                    crate::program::AffectedPlayers::One(
-                                        crate::program::ResolvingPlayer::Controller,
-                                    ) => player == source_ctrl,
-                                    crate::program::AffectedPlayers::EachOpponent => {
-                                        self.opponents_of(source_ctrl)?.contains(&player)
-                                    }
-                                    crate::program::AffectedPlayers::EachOtherPlayer => {
-                                        player != source_ctrl
-                                            && crate::variants::seats_within_range_of_influence(
-                                                self.window.participants(),
-                                                self.range_of_influence,
-                                                source_ctrl,
-                                                player,
-                                            )
-                                    }
-                                    crate::program::AffectedPlayers::YourTeam => {
-                                        crate::variants::are_teammates(
-                                            &self.seat_teams,
-                                            source_ctrl,
-                                            player,
-                                        )
-                                    }
-                                    crate::program::AffectedPlayers::StonedPlayers => {
-                                        self.is_player_stoned(player)
-                                    }
-                                    crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::One(_)
-                                    | crate::program::AffectedPlayers::OpponentsOf(_)
-                                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                                };
+                                let applies = self.life_replacement_applies_to(
+                                    current,
+                                    *relation,
+                                    Some(source.object),
+                                    source_ctrl,
+                                    None,
+                                    None,
+                                    player,
+                                )?;
                                 let ctx = crate::characteristics::WorldEvalCtx {
                                     active_player: self.window.active_player(),
                                     step: self.current_step,
@@ -1192,7 +1211,9 @@ impl EffectWindow {
                 crate::program::PlayerRelation::Opponent => {
                     self.opponents_of(source_ctrl)?.contains(&player)
                 }
-                crate::program::PlayerRelation::AnyParticipant => true,
+                crate::program::PlayerRelation::AnyParticipant => {
+                    self.seats_within_range_of_influence(source_ctrl, player)
+                }
             };
             if applies {
                 let candidate = RulesInteger::from(i64::from(max));
@@ -1332,18 +1353,7 @@ impl EffectWindow {
             else {
                 return false;
             };
-            let player_ok = match rel {
-                crate::program::AffectedPlayers::One(
-                    crate::program::ResolvingPlayer::Controller,
-                ) => player == ctrl,
-                crate::program::AffectedPlayers::EachOpponent => {
-                    player != ctrl
-                        && !crate::variants::are_teammates(&self.seat_teams, ctrl, player)
-                }
-                crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
-                crate::program::AffectedPlayers::EachPlayer => true,
-                _ => false,
-            };
+            let player_ok = self.affected_players_matches(rel, ctrl, src, player);
             if !player_ok {
                 return false;
             }
@@ -1375,8 +1385,10 @@ impl EffectWindow {
         false
     }
 
-    /// Whether `player` can currently pay `amount` life, accounting for `PayLife` ->
-    /// `ExileTopInstead` replacement effects (CR 119.4 / 614.1a).
+    /// Whether `player` can currently pay `amount` life (CR 119.4 / 119.8).
+    /// Replacement effects such as Ashiok, Wicked Manipulator do not allow paying
+    /// more life than the player's life total or paying while life loss / life-total
+    /// change is prohibited.
     pub(super) fn can_pay_life_at(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -1389,8 +1401,12 @@ impl EffectWindow {
         if !self.window.participants().contains(&player) {
             return false;
         }
-        if self.pay_life_exile_top_active(evaluated, player, amount) {
-            return true;
+        if self
+            .life_total_cant_change_players(evaluated)
+            .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
+        {
+            return false;
         }
         self.life.get(player).is_some_and(|total| total >= amount)
     }
@@ -1410,10 +1426,23 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let before = self.rules_snapshot(turn)?;
-        if matches!(
-            cause,
-            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. }
-        ) && before.view().evaluated.life_and_creature_costs_prohibited()
+        let prohibited_by_cost_scope = match cause {
+            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. } => {
+                before.view().evaluated.life_and_creature_costs_prohibited()
+            }
+            EventCause::ManaAbilityCost { .. } => {
+                before.view().evaluated.mana_ability_life_costs_prohibited()
+            }
+            _ => false,
+        };
+        if prohibited_by_cost_scope {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if self.life.get(player).is_none_or(|total| total < &amount)
+            || self
+                .life_total_cant_change_players(&before.view().evaluated)
+                .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
         {
             return Err(EffectError::InvalidCastResource);
         }
@@ -1447,24 +1476,69 @@ impl EffectWindow {
                 });
             }
         }
-        if self.life.get(player).is_none_or(|total| total < &amount)
-            || self
-                .life_total_cant_change_players(&before.view().evaluated)
-                .contains(&player)
-            || self.life_loss_prohibitions().contains(&player)
-        {
-            return Err(EffectError::InvalidCastResource);
-        }
+        let mut adjustments = BTreeMap::from([(player, LifeAdjustment::Lose(amount))]);
+        let source_controller = match &cause {
+            EventCause::Instruction { entry, .. } => self
+                .window
+                .resolving()
+                .filter(|e| e.id() == *entry)
+                .map(crate::stack_window::StackEntry::controller)
+                .or_else(|| {
+                    self.window
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == *entry)
+                        .map(crate::stack_window::StackEntry::controller)
+                }),
+            _ => Some(player),
+        };
+        let outcome = self.restrict_life_gains(
+            &before.view().evaluated,
+            &mut adjustments,
+            &BTreeSet::new(),
+            source_controller,
+        )?;
+        let pending_opt = if let Some((opt_player, opt_adj, candidate)) = outcome.optional {
+            if let EventCause::Instruction { entry, instruction } = cause
+                && self.pending_work.is_some()
+                && self.pending_life_replacement.is_none()
+            {
+                Some((entry, instruction, opt_player, opt_adj, candidate))
+            } else {
+                adjustments.insert(opt_player, opt_adj);
+                None
+            }
+        } else {
+            None
+        };
         let changes = self
             .life
-            .apply_adjustments(&BTreeMap::from([(player, LifeAdjustment::Lose(amount))]))
+            .apply_adjustments(&adjustments)
             .map_err(|_| EffectError::InconsistentProgram)?;
-        self.emit_from(cause, &before, turn, append, |_, _, _| {
-            Ok(changes
-                .into_iter()
-                .map(RulesOccurrence::LifeChanged)
-                .collect())
-        })
+        if !changes.is_empty() {
+            self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
+                Ok(changes
+                    .into_iter()
+                    .map(RulesOccurrence::LifeChanged)
+                    .collect())
+            })?;
+        }
+        for rep in outcome.mandatory {
+            self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+        }
+        if let Some((entry, instruction, opt_player, opt_adj, candidate)) = pending_opt {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause: EventCause::Instruction { entry, instruction },
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    candidate,
+                    remaining: BTreeMap::new(),
+                    declined: BTreeSet::new(),
+                    entry_object: None,
+                }));
+        }
+        Ok(())
     }
 
     /// Resolve life gain belonging to a mana ability, with no fabricated stack entry.
@@ -1620,13 +1694,72 @@ impl EffectWindow {
         if let Some((opt_player, opt_adj, candidate)) = pending_opt {
             self.pending_life_replacement =
                 Some(Box::new(super::event_replacement::PendingLifeReplacement {
-                    entry,
-                    instruction,
+                    cause: EventCause::Instruction { entry, instruction },
                     player: opt_player,
                     adjustment: opt_adj,
                     candidate,
                     remaining: BTreeMap::new(),
                     declined,
+                    entry_object: None,
+                }));
+        }
+        Ok(())
+    }
+
+    pub(super) fn adjust_players_with_cause_and_declined(
+        &mut self,
+        cause: EventCause,
+        mut adjustments: BTreeMap<SeatId, LifeAdjustment>,
+        declined: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        adjustments.retain(|player, _| self.window.participants().contains(player));
+        if adjustments.is_empty() {
+            return Ok(());
+        }
+        let before = self.rules_snapshot(None)?;
+        let source_controller = adjustments.keys().next().copied();
+        let outcome = self.restrict_life_gains(
+            &before.view().evaluated,
+            &mut adjustments,
+            &declined,
+            source_controller,
+        )?;
+        let pending_opt = if let Some((opt_player, opt_adj, candidate)) = outcome.optional {
+            if self.pending_life_replacement.is_none() {
+                Some((opt_player, opt_adj, candidate))
+            } else {
+                adjustments.insert(opt_player, opt_adj);
+                None
+            }
+        } else {
+            None
+        };
+        let changes = self
+            .life
+            .apply_adjustments(&adjustments)
+            .map_err(|_| EffectError::InconsistentProgram)?;
+        if !changes.is_empty() {
+            self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                Ok(changes
+                    .into_iter()
+                    .map(RulesOccurrence::LifeChanged)
+                    .collect())
+            })?;
+        }
+        for rep in outcome.mandatory {
+            self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+        }
+        if let Some((opt_player, opt_adj, candidate)) = pending_opt {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause,
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    candidate,
+                    remaining: BTreeMap::new(),
+                    declined,
+                    entry_object: None,
                 }));
         }
         Ok(())
@@ -1649,11 +1782,16 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let before = self.rules_snapshot(turn)?;
-        if matches!(
-            cause,
-            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. }
-        ) && before.view().evaluated.life_and_creature_costs_prohibited()
-        {
+        let prohibited_by_cost_scope = match cause {
+            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. } => {
+                before.view().evaluated.life_and_creature_costs_prohibited()
+            }
+            EventCause::ManaAbilityCost { .. } => {
+                before.view().evaluated.mana_ability_life_costs_prohibited()
+            }
+            _ => false,
+        };
+        if prohibited_by_cost_scope {
             return Err(EffectError::InvalidCastResource);
         }
         if self

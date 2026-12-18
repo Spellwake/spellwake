@@ -5336,7 +5336,7 @@ impl EffectWindow {
         match restriction {
             ActivationRestriction::OwnTurnBeforeAttackers => {
                 let turn = turn.ok_or(TimingError::TurnRequired)?;
-                if self.window.active_player() != actor {
+                if !self.is_active_seat(actor) {
                     return Err(TimingError::NotActivePlayer.into());
                 }
                 if !matches!(
@@ -5422,7 +5422,7 @@ impl EffectWindow {
                     validate_main_phase(&self.window, turn, actor)?;
                 }
             }
-            ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
+            ActivationRestriction::DuringYourTurn if !self.is_active_seat(actor) => {
                 return Err(TimingError::NotActivePlayer.into());
             }
             ActivationRestriction::Exhaust
@@ -5761,7 +5761,6 @@ impl EffectWindow {
 
     /// Maximum boast activations permitted this turn for `source` (CR 702.142, e.g. Birgi).
     fn boast_activation_limit(&self, source: ObjectId, evaluated: &EvaluatedCharacteristics) -> u8 {
-        let active_player = self.window.active_player();
         let doubled = evaluated.objects.values().any(|perm| {
             if perm.zone != ObjectZone::Battlefield {
                 return false;
@@ -5769,7 +5768,7 @@ impl EffectWindow {
             let Some(perm_ctrl) = perm.controller else {
                 return false;
             };
-            if perm_ctrl != active_player {
+            if !self.is_active_seat(perm_ctrl) {
                 return false;
             }
             perm.active_battlefield_rules().any(|ab| {
@@ -5794,7 +5793,7 @@ impl EffectWindow {
                 )
             })
         }) || self.temporary_rules.iter().any(|active| {
-            active.controller == active_player
+            self.is_active_seat(active.controller)
                 && matches!(
                     self.active_temporary_static(active, evaluated),
                     Some(crate::characteristics::StaticContinuousAbility::Modifier {

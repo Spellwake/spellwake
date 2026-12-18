@@ -66,13 +66,23 @@ struct PendingWeirding {
     remaining_payers: VecDeque<SeatId>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct DrawReplacementHistory {
+    pub(super) applied_collectors: BTreeSet<ObjectId>,
+    pub(super) applied_modifiers: BTreeSet<(ObjectId, crate::characteristics::StaticAbilityId)>,
+    pub(super) applied_bodies:
+        BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Chunk {
     player: SeatId,
     count: RulesInteger,
     applied_modifiers: BTreeSet<(ObjectId, crate::characteristics::StaticAbilityId)>,
-    alms_applied: bool,
-    abundance_first: bool,
+    applied_collectors: BTreeSet<ObjectId>,
+    applied_bodies: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    declined_abundance: BTreeSet<ObjectId>,
+    chosen_abundance: Option<ObjectId>,
 }
 impl Chunk {
     fn new(player: SeatId, count: RulesInteger) -> Self {
@@ -80,10 +90,39 @@ impl Chunk {
             player,
             count,
             applied_modifiers: BTreeSet::new(),
-            alms_applied: false,
-            abundance_first: false,
+            applied_collectors: BTreeSet::new(),
+            applied_bodies: BTreeSet::new(),
+            declined_abundance: BTreeSet::new(),
+            chosen_abundance: None,
         }
     }
+    fn history(&self) -> DrawReplacementHistory {
+        DrawReplacementHistory {
+            applied_collectors: self.applied_collectors.clone(),
+            applied_modifiers: self.applied_modifiers.clone(),
+            applied_bodies: self.applied_bodies.clone(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InlineDrawCapture {
+    drawn_ids: Vec<ObjectId>,
+    bind_drawn: Option<crate::toolbox::BindingId>,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DrawQueueItem {
+    Chunk(Chunk),
+    InlineBody {
+        rep: Box<event_replacement::EventBodyReplacement>,
+        pc: usize,
+        steps: usize,
+        env: Box<event_replacement::InlineReplacementEnv>,
+        pending_draw_capture: Option<InlineDrawCapture>,
+        applied_collectors: BTreeSet<ObjectId>,
+        applied_modifiers: BTreeSet<(ObjectId, crate::characteristics::StaticAbilityId)>,
+        applied_bodies: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        declined_abundance: BTreeSet<ObjectId>,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Revealed {
@@ -99,7 +138,7 @@ pub(super) struct DrawReplacement {
     library_owner: Option<SeatId>,
     finished: BTreeMap<SeatId, RulesInteger>,
     original: Option<Chunk>,
-    queue: VecDeque<Chunk>,
+    queue: VecDeque<DrawQueueItem>,
     journal: DrawJournal,
     decision: Option<DrawReplacementFrame>,
     reply: Option<DrawReplacementChoice>,
@@ -114,7 +153,6 @@ pub(super) struct DrawReplacement {
     declined_body: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
     pending_dredge: bool,
     dredge_declined: bool,
-    abundance_declined: bool,
 }
 impl DrawReplacement {
     fn new(origin: DrawOrigin, library_owner: Option<SeatId>) -> Self {
@@ -138,22 +176,46 @@ impl DrawReplacement {
             declined_body: BTreeSet::new(),
             pending_dredge: false,
             dredge_declined: false,
-            abundance_declined: false,
         }
     }
     fn spend_one(&mut self) -> Result<(), EffectError> {
-        let chunk = self
-            .queue
-            .front_mut()
-            .ok_or(EffectError::InconsistentProgram)?;
+        let Some(DrawQueueItem::Chunk(chunk)) = self.queue.front_mut() else {
+            return Err(EffectError::InconsistentProgram);
+        };
         chunk.count = chunk.count.minus(&1.into());
         if !chunk.count.is_positive() {
             self.queue.pop_front();
+        } else {
+            chunk.declined_abundance.clear();
+            chunk.chosen_abundance = None;
         }
-        self.abundance_declined = false;
         self.declined_body.clear();
         self.dredge_declined = false;
         Ok(())
+    }
+    fn record_draw_events(&mut self, events: &mut Vec<crate::draw::DrawEvent>) {
+        let ids: Vec<ObjectId> = events
+            .iter()
+            .filter_map(|event| match event {
+                crate::draw::DrawEvent::Drawn { after, .. } => Some(after.id()),
+                _ => None,
+            })
+            .collect();
+        if !ids.is_empty() {
+            for item in &mut self.queue {
+                if let DrawQueueItem::InlineBody {
+                    pending_draw_capture: Some(capture),
+                    ..
+                } = item
+                {
+                    capture.drawn_ids.extend_from_slice(&ids);
+                }
+            }
+        }
+        self.journal.events.append(events);
+    }
+    fn record_draw_journal(&mut self, mut drawn: DrawJournal) {
+        self.record_draw_events(&mut drawn.events);
     }
     fn prompt(
         &mut self,
@@ -175,7 +237,12 @@ impl EffectWindow {
     pub fn draw_reveals(&self, owner: SeatId) -> &[ObjectId] {
         self.draw_replacement
             .as_ref()
-            .filter(|w| w.queue.front().is_some_and(|chunk| chunk.player == owner))
+            .filter(|w| {
+                matches!(
+                    w.queue.front(),
+                    Some(DrawQueueItem::Chunk(chunk)) if chunk.player == owner
+                )
+            })
             .and_then(|w| w.revealed.as_ref())
             .map_or(&[], |r| r.frozen.as_slice())
     }
@@ -288,29 +355,67 @@ impl EffectWindow {
         self.revision = revision;
         Ok(())
     }
-    pub(super) fn draw_replacers(
+    pub(super) fn player_draw_capped_at_one(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> Result<bool, EffectError> {
+        let opponents = self.opponents_of(player)?;
+        Ok(opponents.iter().any(|&seat| {
+            current.controlled_rules(seat, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::OpponentsAtMostOne,
+                        ..
+                    }
+                )
+            }) > 0
+        }) || self.window.participants().iter().any(|&seat| {
+            self.seats_within_range_of_influence(seat, player)
+                && current.controlled_rules(seat, |rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                            ..
+                        }
+                    )
+                }) > 0
+        }))
+    }
+
+    pub(super) fn is_first_draw_in_own_draw_step(
         &self,
         player: SeatId,
-        count: &RulesInteger,
-    ) -> Result<(Vec<SeatId>, bool, bool), EffectError> {
+        origin: DrawOrigin,
+    ) -> bool {
+        let draw_step_draws_so_far = self
+            .characteristics
+            .cards_drawn_in_draw_step_counts
+            .get(&player)
+            .copied()
+            .unwrap_or(0);
+        draw_step_draws_so_far == 0
+            && self.is_active_seat(player)
+            && (self.current_step == Some(crate::turn::Step::Draw)
+                || matches!(origin, DrawOrigin::Turn { .. }))
+    }
+
+    fn draw_effect_controller(&self, origin: DrawOrigin) -> Option<SeatId> {
+        match origin {
+            DrawOrigin::Instruction { entry, .. } => self
+                .window
+                .resolving()
+                .filter(|resolving| resolving.id() == entry)
+                .map(crate::stack_window::StackEntry::controller),
+            DrawOrigin::Opening | DrawOrigin::Turn { .. } | DrawOrigin::MechanismUnit => None,
+        }
+    }
+
+    pub(super) fn draw_replacers(&self, player: SeatId) -> Result<(bool, bool), EffectError> {
         let current = self.evaluated_characteristics()?;
         let opponents = self.opponents_of(player)?;
-        let collectors = if *count > 1.into() {
-            opponents
-                .iter()
-                .copied()
-                .filter(|&seat| {
-                    current.controlled_rules(seat, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::SplitOpponentsMultipleDraw, .. }
-                        )
-                    }) > 0
-                })
-                .collect()
-        } else {
-            vec![]
-        };
         let abundance = current.controlled_rules(player, |rule| {
             matches!(
                 rule,
@@ -326,36 +431,21 @@ impl EffectWindow {
                     crate::characteristics::StaticContinuousAbility::DrawRule {
                         rule: crate::characteristics::StaticDrawRule::PlayersCannotDraw,
                         ..
-                    } => true,
+                    } => perm
+                        .controller
+                        .is_some_and(|c| self.seats_within_range_of_influence(c, player)),
                     crate::characteristics::StaticContinuousAbility::DrawRule {
                         rule: crate::characteristics::StaticDrawRule::OpponentsCannotDraw,
                         ..
                     } => perm.controller.is_some_and(|c| opponents.contains(&c)),
                     _ => false,
                 })
-        }) || (self.cards_drawn_this_turn.contains_key(&player)
-            && (opponents.iter().any(|&seat| {
-                current.controlled_rules(seat, |rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::OpponentsAtMostOne,
-                            ..
-                        }
-                    )
-                }) > 0
-            }) || self.window.participants().iter().any(|&seat| {
-                current.controlled_rules(seat, |rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
-                            ..
-                        }
-                    )
-                }) > 0
-            })));
-        Ok((collectors, abundance, prohibited))
+        }) || (self
+            .cards_drawn_this_turn
+            .get(&player)
+            .is_some_and(RulesInteger::is_positive)
+            && self.player_draw_capped_at_one(&current, player)?);
+        Ok((abundance, prohibited))
     }
     pub(crate) fn draw_with_replacements(
         &mut self,
@@ -459,7 +549,7 @@ impl EffectWindow {
             let chunk = Chunk::new(player, count);
             work.original = Some(chunk.clone());
             if chunk.count.is_positive() {
-                work.queue.push_back(chunk);
+                work.queue.push_back(DrawQueueItem::Chunk(chunk));
             }
         }
         let pending = self.continue_replaced_draws(&mut work, append)?;
@@ -482,8 +572,130 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<Option<EffectDecision>, EffectError> {
         while self.won_by_effect.is_none()
-            && let Some(chunk) = work.queue.front().cloned()
+            && let Some(front_item) = work.queue.front().cloned()
         {
+            if let DrawQueueItem::InlineBody {
+                rep,
+                mut pc,
+                mut steps,
+                mut env,
+                pending_draw_capture,
+                applied_collectors,
+                applied_modifiers,
+                applied_bodies,
+                declined_abundance,
+            } = front_item
+            {
+                work.queue.pop_front();
+                if let Some(capture) = pending_draw_capture {
+                    if !capture.drawn_ids.is_empty() {
+                        env.last_moved.clone_from(&capture.drawn_ids);
+                    }
+                    if let Some(binding) = capture.bind_drawn {
+                        env.bindings.insert(binding, capture.drawn_ids);
+                    }
+                }
+                let body_cause = EventCause::Draw {
+                    player: rep.affected_player,
+                    origin: work.origin,
+                };
+                while pc < rep.body.instructions.len()
+                    && steps < 256
+                    && self.won_by_effect.is_none()
+                {
+                    match &rep.body.instructions[pc] {
+                        crate::program::Instruction::Jump { destination } => {
+                            steps += 1;
+                            pc = *destination;
+                        }
+                        crate::program::Instruction::BranchCondition {
+                            condition,
+                            destination,
+                        } => {
+                            steps += 1;
+                            if !self.eval_inline_condition(condition.as_ref(), &rep, None, &env)? {
+                                pc = *destination;
+                            } else {
+                                pc += 1;
+                            }
+                        }
+                        crate::program::Instruction::DrawCards(spec) => {
+                            steps += 1;
+                            let val = self
+                                .resolve_inline_value_expr_env(&rep, &spec.amount, None, &env)?
+                                .max(0.into());
+                            let seats = if val.is_positive() {
+                                self.resolve_inline_players_env(&spec.players, &rep, &env)?
+                                    .into_iter()
+                                    .filter(|seat| self.window.participants().contains(seat))
+                                    .collect::<Vec<_>>()
+                            } else {
+                                Vec::new()
+                            };
+                            let bind_drawn = spec.bind_drawn;
+                            if pc + 1 < rep.body.instructions.len() {
+                                work.queue.push_front(DrawQueueItem::InlineBody {
+                                    rep,
+                                    pc: pc + 1,
+                                    steps,
+                                    env,
+                                    pending_draw_capture: Some(InlineDrawCapture {
+                                        drawn_ids: Vec::new(),
+                                        bind_drawn,
+                                    }),
+                                    applied_collectors: applied_collectors.clone(),
+                                    applied_modifiers: applied_modifiers.clone(),
+                                    applied_bodies: applied_bodies.clone(),
+                                    declined_abundance: declined_abundance.clone(),
+                                });
+                            }
+                            for seat in seats.into_iter().rev() {
+                                let mut sub = Chunk::new(seat, val.clone());
+                                sub.applied_collectors = applied_collectors.clone();
+                                sub.applied_modifiers = applied_modifiers.clone();
+                                sub.applied_bodies = applied_bodies.clone();
+                                sub.declined_abundance = declined_abundance.clone();
+                                work.queue.push_front(DrawQueueItem::Chunk(sub));
+                            }
+                            break;
+                        }
+                        _ => {
+                            let key = (rep.source, rep.ability);
+                            let inserted = self.active_event_replacements.insert(key);
+                            let prior_inline_draws =
+                                std::mem::take(&mut self.inline_replacement_draw_events);
+                            let prior_history = self.active_draw_replacement_history.replace(
+                                DrawReplacementHistory {
+                                    applied_collectors: applied_collectors.clone(),
+                                    applied_modifiers: applied_modifiers.clone(),
+                                    applied_bodies: applied_bodies.clone(),
+                                },
+                            );
+                            let res = self.run_inline_replacement_instructions(
+                                &rep.body.instructions[pc..=pc],
+                                &rep,
+                                None,
+                                body_cause.clone(),
+                                append,
+                                &mut env,
+                                &mut steps,
+                            );
+                            self.active_draw_replacement_history = prior_history;
+                            work.record_draw_events(&mut self.inline_replacement_draw_events);
+                            self.inline_replacement_draw_events = prior_inline_draws;
+                            if inserted {
+                                self.active_event_replacements.remove(&key);
+                            }
+                            res?;
+                            pc += 1;
+                        }
+                    }
+                }
+                continue;
+            }
+            let DrawQueueItem::Chunk(chunk) = front_item else {
+                unreachable!();
+            };
             let player = chunk.player;
             let cause = EventCause::Draw {
                 player,
@@ -733,21 +945,26 @@ impl EffectWindow {
                 };
                 match choice {
                     OptionalEffectChoice::Take => {
-                        let is_final_draw = chunk.count <= 1.into();
-                        work.spend_one()?;
-                        if !self.try_splice_draw_replacement_library_search(
-                            &rep,
-                            player,
-                            is_final_draw,
-                        )? {
-                            let prior_inline_draws =
-                                std::mem::take(&mut self.inline_replacement_draw_events);
-                            let res = self.execute_inline_replacement_body(&rep, cause, append);
-                            work.journal
-                                .events
-                                .append(&mut self.inline_replacement_draw_events);
-                            self.inline_replacement_draw_events = prior_inline_draws;
-                            res?;
+                        if !self.try_enqueue_draw_replacement_draws(&rep, work, &chunk)? {
+                            let is_final_draw = chunk.count <= 1.into();
+                            work.spend_one()?;
+                            if !self.try_splice_draw_replacement_library_search(
+                                &rep,
+                                player,
+                                is_final_draw,
+                            )? {
+                                let prior_inline_draws =
+                                    std::mem::take(&mut self.inline_replacement_draw_events);
+                                let mut hist = chunk.history();
+                                hist.applied_bodies.insert((rep.source, rep.ability));
+                                let prior_history =
+                                    self.active_draw_replacement_history.replace(hist);
+                                let res = self.execute_inline_replacement_body(&rep, cause, append);
+                                self.active_draw_replacement_history = prior_history;
+                                work.record_draw_events(&mut self.inline_replacement_draw_events);
+                                self.inline_replacement_draw_events = prior_inline_draws;
+                                res?;
+                            }
                         }
                     }
                     OptionalEffectChoice::Decline => {
@@ -771,11 +988,12 @@ impl EffectWindow {
                     .and_then(GameObject::card_id)
                     .ok_or(EffectError::UnknownObject)?;
                 let lib_owner = work.library_owner.unwrap_or(player);
-                let drawn = self.draw_at_cuts_from_library(
+                let drawn = self.draw_at_cuts_from_library_post_modifiers(
                     player,
                     lib_owner,
                     1.into(),
                     work.origin,
+                    Some(&chunk.applied_bodies),
                     append,
                 )?;
                 if reveal {
@@ -798,7 +1016,7 @@ impl EffectWindow {
                         }])
                     })?;
                 }
-                work.journal.append(drawn);
+                work.record_draw_journal(drawn);
                 work.spend_one()?;
                 continue;
             }
@@ -872,24 +1090,86 @@ impl EffectWindow {
                 work.spend_one()?;
                 continue;
             }
-            let (collectors, abundance, prohibited) = self.draw_replacers(player, &chunk.count)?;
+            // CR 121.2a-b / CR 616.1g: Multi-card draw replacements (e.g. Alms Collector)
+            // replace the multi-card draw instruction BEFORE individual draw prohibitions and
+            // individual card draw replacements (Thought Reflection, Abundance, Dredge, etc.)
+            // are considered.
+            if !matches!(work.origin, DrawOrigin::Opening) {
+                let current = self.evaluated_characteristics()?;
+                let collector_sources = self.collector_source_objects(
+                    &current,
+                    player,
+                    &chunk.count,
+                    &chunk.applied_collectors,
+                )?;
+                if !collector_sources.is_empty() {
+                    let opponents = self.opponents_of(player)?;
+                    let distinct_seats: Vec<SeatId> = opponents
+                        .into_iter()
+                        .filter(|&opp| collector_sources.iter().any(|&(s, _)| s == opp))
+                        .collect();
+                    let (collector_seat, collector_oid) = if distinct_seats.len() == 1 {
+                        let seat = distinct_seats[0];
+                        collector_sources
+                            .iter()
+                            .copied()
+                            .find(|&(s, _)| s == seat)
+                            .ok_or(EffectError::InconsistentProgram)?
+                    } else if let Some(DrawReplacementChoice::Collector(seat)) = work.reply.take() {
+                        collector_sources
+                            .iter()
+                            .copied()
+                            .find(|&(s, _)| s == seat)
+                            .ok_or(EffectError::InvalidLibraryPartition)?
+                    } else {
+                        return Ok(Some(work.prompt(
+                            self.revision,
+                            player,
+                            DrawReplacementDomain::Collector(distinct_seats),
+                        )));
+                    };
+                    let effect_controller = self.draw_effect_controller(work.origin);
+                    let inherited_modifiers = chunk.applied_modifiers.clone();
+                    let mut inherited_collectors = chunk.applied_collectors.clone();
+                    inherited_collectors.insert(collector_oid);
+                    let inherited_bodies = chunk.applied_bodies.clone();
+                    let inherited_declined_abundance = chunk.declined_abundance.clone();
+                    work.queue.pop_front();
+                    work.dredge_declined = false;
+                    // CR 801.13a: When an effect created by a spell or ability instructs a player
+                    // outside that spell/ability controller's range of influence to draw a card,
+                    // that player doesn't do it.
+                    let seats = self
+                        .window
+                        .apnap_players()?
+                        .filter(|&seat| {
+                            (seat == player || seat == collector_seat)
+                                && effect_controller.is_none_or(|ctrl| {
+                                    self.seats_within_range_of_influence(ctrl, seat)
+                                })
+                        })
+                        .collect::<Vec<_>>();
+                    for seat in seats.into_iter().rev() {
+                        let mut sub = Chunk::new(seat, 1.into());
+                        sub.applied_collectors = inherited_collectors.clone();
+                        sub.applied_modifiers = inherited_modifiers.clone();
+                        sub.applied_bodies = inherited_bodies.clone();
+                        sub.declined_abundance = inherited_declined_abundance.clone();
+                        work.queue.push_front(DrawQueueItem::Chunk(sub));
+                    }
+                    continue;
+                }
+            }
+            let (_, prohibited) = self.draw_replacers(player)?;
             if prohibited {
                 work.queue.pop_front();
                 work.dredge_declined = false;
                 continue;
             }
-            if !matches!(work.origin, DrawOrigin::Opening) && !chunk.abundance_first {
+            if !matches!(work.origin, DrawOrigin::Opening) && chunk.chosen_abundance.is_none() {
                 let current = self.evaluated_characteristics()?;
-                let collector_sources = if chunk.alms_applied {
-                    Vec::new()
-                } else {
-                    self.collector_source_objects(&current, player, &chunk.count)?
-                };
-                let abundance_sources = if work.abundance_declined {
-                    Vec::new()
-                } else {
-                    self.abundance_source_objects(&current, player)
-                };
+                let abundance_sources =
+                    self.abundance_source_objects(&current, player, &chunk.declined_abundance);
                 let amount_modifiers = self.collect_draw_amount_modifiers(
                     &current,
                     player,
@@ -897,20 +1177,15 @@ impl EffectWindow {
                     work.origin,
                     &chunk.applied_modifiers,
                 )?;
-                // Collect competing CR 616.1e draw-replacement sources when >= 2 distinct
-                // categories/sources apply simultaneously (e.g. Abundance + Teferi's Ageless Insight,
-                // or Alms Collector + Quantum Riddler).
-                let has_competing = (!amount_modifiers.is_empty()
-                    && (!abundance_sources.is_empty() || !collector_sources.is_empty()))
-                    || (!collector_sources.is_empty() && !abundance_sources.is_empty())
-                    || amount_modifiers.len() > 1;
+                let is_first_draw_step = self.is_first_draw_in_own_draw_step(player, work.origin);
+                // Collect competing CR 616.1e individual draw-replacement sources when >= 2
+                // distinct sources apply simultaneously (e.g. Abundance + Teferi's Ageless
+                // Insight, Thought Reflection + Teferi's Ageless Insight, or two Abundances).
+                let has_competing = (!amount_modifiers.is_empty() && !abundance_sources.is_empty())
+                    || amount_modifiers.len() > 1
+                    || abundance_sources.len() > 1;
                 if has_competing {
                     let mut source_ids: Vec<ObjectId> = Vec::new();
-                    for &(_, oid) in &collector_sources {
-                        if !source_ids.contains(&oid) {
-                            source_ids.push(oid);
-                        }
-                    }
                     for &(oid, ..) in &amount_modifiers {
                         if !source_ids.contains(&oid) {
                             source_ids.push(oid);
@@ -933,103 +1208,49 @@ impl EffectWindow {
                             }
                             _ => return Err(EffectError::WrongDecisionKind),
                         };
-                        if let Some((collector, _)) = collector_sources
-                            .iter()
-                            .copied()
-                            .find(|&(_, oid)| oid == chosen)
-                        {
-                            let inherited = chunk.applied_modifiers.clone();
-                            work.queue.pop_front();
-                            work.dredge_declined = false;
-                            let seats = self
-                                .window
-                                .apnap_players()?
-                                .filter(|&seat| seat == player || seat == collector)
-                                .collect::<Vec<_>>();
-                            for seat in seats.into_iter().rev() {
-                                let mut sub = Chunk::new(seat, 1.into());
-                                sub.alms_applied = true;
-                                if seat == player {
-                                    sub.applied_modifiers = inherited.clone();
-                                }
-                                work.queue.push_front(sub);
-                            }
-                            continue;
-                        }
                         if let Some((oid, ab_id, add, multiply, skip_first_draw_step)) =
                             amount_modifiers
                                 .iter()
                                 .copied()
                                 .find(|&(oid, ..)| oid == chosen)
                         {
-                            if let Some(front) = work.queue.front_mut() {
+                            if let Some(DrawQueueItem::Chunk(front)) = work.queue.front_mut() {
                                 front.applied_modifiers.insert((oid, ab_id));
                                 front.count = Self::apply_single_draw_modifier(
                                     &front.count,
                                     add,
                                     multiply,
                                     skip_first_draw_step,
-                                    matches!(work.origin, DrawOrigin::Turn { .. }),
+                                    is_first_draw_step,
                                 );
                             }
                             continue;
                         }
                         if abundance_sources.contains(&chosen) {
-                            if let Some(front) = work.queue.front_mut() {
-                                front.abundance_first = true;
+                            if let Some(DrawQueueItem::Chunk(front)) = work.queue.front_mut() {
+                                front.chosen_abundance = Some(chosen);
                             }
                             continue;
                         }
                     }
                 }
                 if !amount_modifiers.is_empty()
-                    && collector_sources.is_empty()
                     && abundance_sources.is_empty()
                     && let Some((oid, ab_id, add, multiply, skip_first_draw_step)) =
                         amount_modifiers.first().copied()
                 {
-                    if let Some(front) = work.queue.front_mut() {
+                    if let Some(DrawQueueItem::Chunk(front)) = work.queue.front_mut() {
                         front.applied_modifiers.insert((oid, ab_id));
                         front.count = Self::apply_single_draw_modifier(
                             &front.count,
                             add,
                             multiply,
                             skip_first_draw_step,
-                            matches!(work.origin, DrawOrigin::Turn { .. }),
+                            is_first_draw_step,
                         );
                     }
                     continue;
                 }
-            }
-            if !collectors.is_empty() && !chunk.alms_applied && !chunk.abundance_first {
-                let collector = if collectors.len() == 1 {
-                    collectors[0]
-                } else if let Some(DrawReplacementChoice::Collector(seat)) = work.reply.take() {
-                    seat
-                } else {
-                    return Ok(Some(work.prompt(
-                        self.revision,
-                        player,
-                        DrawReplacementDomain::Collector(collectors),
-                    )));
-                };
-                let inherited = chunk.applied_modifiers.clone();
-                work.queue.pop_front();
-                work.dredge_declined = false;
-                let seats = self
-                    .window
-                    .apnap_players()?
-                    .filter(|&seat| seat == player || seat == collector)
-                    .collect::<Vec<_>>();
-                for seat in seats.into_iter().rev() {
-                    let mut sub = Chunk::new(seat, 1.into());
-                    sub.alms_applied = true;
-                    if seat == player {
-                        sub.applied_modifiers = inherited.clone();
-                    }
-                    work.queue.push_front(sub);
-                }
-                continue;
             }
             if !matches!(work.origin, DrawOrigin::Opening) {
                 let current = self.evaluated_characteristics()?;
@@ -1182,11 +1403,13 @@ impl EffectWindow {
                     work.declined_body.insert((Some(source_id), ability_id));
                     continue;
                 }
+                let mut excluded_bodies = work.declined_body.clone();
+                excluded_bodies.extend(chunk.applied_bodies.iter().copied());
                 if let Some(rep) = self.find_event_body_replacement(
                     &current,
                     event_replacement::ReplacementEventKind::Draw,
                     player,
-                    &work.declined_body,
+                    &excluded_bodies,
                 )? {
                     if rep.optional {
                         let frame = OptionalEffectFrame::event_replacement(self.revision, player);
@@ -1194,21 +1417,25 @@ impl EffectWindow {
                         work.body_decision = Some(frame.clone());
                         return Ok(Some(EffectDecision::OptionalEffect(frame)));
                     }
-                    let is_final_draw = chunk.count <= 1.into();
-                    work.spend_one()?;
-                    if !self.try_splice_draw_replacement_library_search(
-                        &rep,
-                        player,
-                        is_final_draw,
-                    )? {
-                        let prior_inline_draws =
-                            std::mem::take(&mut self.inline_replacement_draw_events);
-                        let res = self.execute_inline_replacement_body(&rep, cause, append);
-                        work.journal
-                            .events
-                            .append(&mut self.inline_replacement_draw_events);
-                        self.inline_replacement_draw_events = prior_inline_draws;
-                        res?;
+                    if !self.try_enqueue_draw_replacement_draws(&rep, work, &chunk)? {
+                        let is_final_draw = chunk.count <= 1.into();
+                        work.spend_one()?;
+                        if !self.try_splice_draw_replacement_library_search(
+                            &rep,
+                            player,
+                            is_final_draw,
+                        )? {
+                            let prior_inline_draws =
+                                std::mem::take(&mut self.inline_replacement_draw_events);
+                            let mut hist = chunk.history();
+                            hist.applied_bodies.insert((rep.source, rep.ability));
+                            let prior_history = self.active_draw_replacement_history.replace(hist);
+                            let res = self.execute_inline_replacement_body(&rep, cause, append);
+                            self.active_draw_replacement_history = prior_history;
+                            work.record_draw_events(&mut self.inline_replacement_draw_events);
+                            self.inline_replacement_draw_events = prior_inline_draws;
+                            res?;
+                        }
                     }
                     continue;
                 }
@@ -1224,8 +1451,15 @@ impl EffectWindow {
                     }
                 }
             }
-            let abundance = abundance && !work.abundance_declined;
-            if !abundance {
+            let eligible_abundance = {
+                let current = self.evaluated_characteristics()?;
+                self.abundance_source_objects(&current, player, &chunk.declined_abundance)
+            };
+            let active_abundance = chunk
+                .chosen_abundance
+                .filter(|id| eligible_abundance.contains(id))
+                .or_else(|| eligible_abundance.first().copied());
+            let Some(active_abundance_oid) = active_abundance else {
                 if let Some(frame) = self.offer_miracle(player, work) {
                     return Ok(Some(frame));
                 }
@@ -1267,54 +1501,57 @@ impl EffectWindow {
                 };
                 if (!work.declined_body.is_empty()
                     || work.dredge_declined
-                    || work.abundance_declined
+                    || !chunk.declined_abundance.is_empty()
                     || has_draw_replacement)
                     && chunk.count > 1.into()
                 {
-                    work.journal
-                        .append(self.draw_at_cuts_from_library_post_modifiers(
-                            player,
-                            lib_owner,
-                            1.into(),
-                            work.origin,
-                            append,
-                        )?);
+                    let drawn = self.draw_at_cuts_from_library_post_modifiers(
+                        player,
+                        lib_owner,
+                        1.into(),
+                        work.origin,
+                        Some(&chunk.applied_bodies),
+                        append,
+                    )?;
+                    work.record_draw_journal(drawn);
                     work.spend_one()?;
                 } else {
                     work.queue.pop_front();
                     work.declined_body.clear();
                     work.dredge_declined = false;
-                    work.abundance_declined = false;
-                    work.journal
-                        .append(self.draw_at_cuts_from_library_post_modifiers(
-                            player,
-                            lib_owner,
-                            chunk.count,
-                            work.origin,
-                            append,
-                        )?);
+                    let drawn = self.draw_at_cuts_from_library_post_modifiers(
+                        player,
+                        lib_owner,
+                        chunk.count,
+                        work.origin,
+                        Some(&chunk.applied_bodies),
+                        append,
+                    )?;
+                    work.record_draw_journal(drawn);
                 }
                 continue;
-            }
+            };
             let land = match work.reply.take() {
                 Some(DrawReplacementChoice::Draw) => {
-                    if let Some(front) = work.queue.front_mut() {
-                        front.abundance_first = false;
+                    if let Some(DrawQueueItem::Chunk(front)) = work.queue.front_mut() {
+                        front.chosen_abundance = None;
+                        // CR 616.1e / CR 614.5: Track declined Abundance per permanent so
+                        // declining one Abundance leaves any other Abundance (whether controlled
+                        // by the same player or another player after an Alms Collector split)
+                        // independently eligible.
+                        front.declined_abundance.insert(active_abundance_oid);
                     }
-                    // CR 616.1e: Declining Abundance leaves any other applicable draw replacements
-                    // (amount modifiers, Alms Collector, Dredge, EventReplacement) eligible for this draw.
-                    work.abundance_declined = true;
                     continue;
                 }
                 Some(DrawReplacementChoice::Land) => {
-                    if let Some(front) = work.queue.front_mut() {
-                        front.abundance_first = false;
+                    if let Some(DrawQueueItem::Chunk(front)) = work.queue.front_mut() {
+                        front.chosen_abundance = None;
                     }
                     true
                 }
                 Some(DrawReplacementChoice::Nonland) => {
-                    if let Some(front) = work.queue.front_mut() {
-                        front.abundance_first = false;
+                    if let Some(DrawQueueItem::Chunk(front)) = work.queue.front_mut() {
+                        front.chosen_abundance = None;
                     }
                     false
                 }
@@ -1406,6 +1643,7 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         player: SeatId,
         count: &RulesInteger,
+        applied_collectors: &BTreeSet<ObjectId>,
     ) -> Result<Vec<(SeatId, ObjectId)>, EffectError> {
         if *count <= 1.into() {
             return Ok(Vec::new());
@@ -1417,6 +1655,9 @@ impl EffectWindow {
             .values()
             .filter(|p| p.zone == ObjectZone::Battlefield)
         {
+            if applied_collectors.contains(&perm.object) {
+                continue;
+            }
             let Some(ctrl) = perm.controller else {
                 continue;
             };
@@ -1442,6 +1683,7 @@ impl EffectWindow {
         &self,
         current: &EvaluatedCharacteristics,
         player: SeatId,
+        declined: &BTreeSet<ObjectId>,
     ) -> Vec<ObjectId> {
         current
             .objects
@@ -1449,6 +1691,7 @@ impl EffectWindow {
             .filter(|p| {
                 p.zone == ObjectZone::Battlefield
                     && p.controller == Some(player)
+                    && !declined.contains(&p.object)
                     && p.has_battlefield_rule(|rule| {
                         matches!(
                             rule,
@@ -1506,7 +1749,7 @@ impl EffectWindow {
             .cards()
             .iter()
             .all(|obj| obj.zone() != ObjectZone::Hand(player));
-        let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. });
+        let is_first_draw_step = self.is_first_draw_in_own_draw_step(player, origin);
         let opponents = self.opponents_of(player)?;
         let mut out = Vec::new();
         for perm in current
@@ -1584,14 +1827,14 @@ impl EffectWindow {
                                     if extra_so_far.is_positive()
                                         || (is_first_draw_step && *count <= 1.into())
                                         || (*only_on_opponent_turn
-                                            && !opponents.contains(&self.window.active_player()))
+                                            && !opponents.iter().any(|s| self.is_active_seat(*s)))
                                     {
                                         continue;
                                     }
                                 } else if (*except_first_in_draw_step && is_first_draw_step)
                                     || (*only_first_each_turn && !is_first)
                                     || (*only_on_opponent_turn
-                                        && !opponents.contains(&self.window.active_player()))
+                                        && !opponents.iter().any(|s| self.is_active_seat(*s)))
                                 {
                                     continue;
                                 }
@@ -1896,6 +2139,194 @@ impl EffectWindow {
             player,
             DrawReplacementDomain::Miracle { card },
         ))
+    }
+
+    fn try_enqueue_draw_replacement_draws(
+        &mut self,
+        rep: &event_replacement::EventBodyReplacement,
+        work: &mut DrawReplacement,
+        chunk: &Chunk,
+    ) -> Result<bool, EffectError> {
+        let mut has_draw = false;
+        for ins in &rep.body.instructions {
+            match ins {
+                crate::program::Instruction::DrawCards(spec) if spec.library_owner.is_none() => {
+                    has_draw = true;
+                }
+                crate::program::Instruction::DrawCards(_)
+                | crate::program::Instruction::OptionalSequence { .. } => return Ok(false),
+                _ => {}
+            }
+        }
+        if !has_draw {
+            return Ok(false);
+        }
+        let mut resolved_target = None;
+        for active in &mut self.temporary_rules {
+            if !active.consumed
+                && active.source_object == rep.source
+                && matches!(
+                    &active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryStatic {
+                        ability: ab,
+                        one_shot: true,
+                        ..
+                    } if ab.id() == rep.ability
+                )
+            {
+                if resolved_target.is_none() {
+                    resolved_target = active.target;
+                }
+                active.consumed = true;
+                break;
+            }
+        }
+        let mut env = event_replacement::InlineReplacementEnv::default();
+        env.target = resolved_target;
+        let mut inherited_bodies = chunk.applied_bodies.clone();
+        inherited_bodies.insert((rep.source, rep.ability));
+        let inherited_collectors = chunk.applied_collectors.clone();
+        let inherited_modifiers = chunk.applied_modifiers.clone();
+        let inherited_declined_abundance = chunk.declined_abundance.clone();
+        work.spend_one()?;
+        work.queue.push_front(DrawQueueItem::InlineBody {
+            rep: Box::new(rep.clone()),
+            pc: 0,
+            steps: 0,
+            env: Box::new(env),
+            pending_draw_capture: None,
+            applied_collectors: inherited_collectors,
+            applied_modifiers: inherited_modifiers,
+            applied_bodies: inherited_bodies,
+            declined_abundance: inherited_declined_abundance,
+        });
+        Ok(true)
+    }
+
+    /// Execute a replacement-body `DrawCards` instruction with CR 121.2a Alms Collector
+    /// arbitration, CR 801.13a effect-controller range filtering, and CR 614.5 per-source
+    /// collector/modifier/body history when executing inline replacement bodies synchronously.
+    pub(super) fn draw_inline_with_collectors(
+        &mut self,
+        player: SeatId,
+        count: RulesInteger,
+        origin: DrawOrigin,
+        effect_controller: Option<SeatId>,
+        append: &mut RulesJournal,
+    ) -> Result<DrawJournal, EffectError> {
+        let mut journal = DrawJournal::default();
+        let seed_history = self
+            .active_draw_replacement_history
+            .clone()
+            .unwrap_or_default();
+        let mut queue: VecDeque<(
+            SeatId,
+            RulesInteger,
+            BTreeSet<ObjectId>,
+            BTreeSet<(ObjectId, crate::characteristics::StaticAbilityId)>,
+            BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        )> = VecDeque::new();
+        if count.is_positive() {
+            queue.push_back((
+                player,
+                count,
+                seed_history.applied_collectors,
+                seed_history.applied_modifiers,
+                seed_history.applied_bodies,
+            ));
+        }
+        while self.won_by_effect.is_none()
+            && let Some((
+                cur_player,
+                cur_count,
+                applied_collectors,
+                applied_modifiers,
+                applied_bodies,
+            )) = queue.pop_front()
+        {
+            if !cur_count.is_positive() {
+                continue;
+            }
+            let current = self.evaluated_characteristics()?;
+            let collector_sources = self.collector_source_objects(
+                &current,
+                cur_player,
+                &cur_count,
+                &applied_collectors,
+            )?;
+            if !collector_sources.is_empty() {
+                let opponents = self.opponents_of(cur_player)?;
+                let chosen = opponents
+                    .into_iter()
+                    .find_map(|opp| collector_sources.iter().copied().find(|&(s, _)| s == opp));
+                if let Some((collector_seat, collector_oid)) = chosen {
+                    let mut next_collectors = applied_collectors;
+                    next_collectors.insert(collector_oid);
+                    let seats = self
+                        .window
+                        .apnap_players()?
+                        .filter(|&seat| {
+                            (seat == cur_player || seat == collector_seat)
+                                && effect_controller.is_none_or(|ctrl| {
+                                    self.seats_within_range_of_influence(ctrl, seat)
+                                })
+                        })
+                        .collect::<Vec<_>>();
+                    for seat in seats.into_iter().rev() {
+                        queue.push_front((
+                            seat,
+                            1.into(),
+                            next_collectors.clone(),
+                            applied_modifiers.clone(),
+                            applied_bodies.clone(),
+                        ));
+                    }
+                    continue;
+                }
+            }
+            let (_, prohibited) = self.draw_replacers(cur_player)?;
+            if prohibited {
+                continue;
+            }
+            let amount_modifiers = self.collect_draw_amount_modifiers(
+                &current,
+                cur_player,
+                &cur_count,
+                origin,
+                &applied_modifiers,
+            )?;
+            if let Some((oid, ab_id, add, multiply, skip_first_draw_step)) =
+                amount_modifiers.first().copied()
+            {
+                let mut next_modifiers = applied_modifiers;
+                next_modifiers.insert((oid, ab_id));
+                let is_first = self.is_first_draw_in_own_draw_step(cur_player, origin);
+                let next_count = Self::apply_single_draw_modifier(
+                    &cur_count,
+                    add,
+                    multiply,
+                    skip_first_draw_step,
+                    is_first,
+                );
+                queue.push_front((
+                    cur_player,
+                    next_count,
+                    applied_collectors,
+                    next_modifiers,
+                    applied_bodies,
+                ));
+                continue;
+            }
+            journal.append(self.draw_at_cuts_from_library_post_modifiers(
+                cur_player,
+                cur_player,
+                cur_count,
+                origin,
+                Some(&applied_bodies),
+                append,
+            )?);
+        }
+        Ok(journal)
     }
 
     fn try_splice_draw_replacement_library_search(

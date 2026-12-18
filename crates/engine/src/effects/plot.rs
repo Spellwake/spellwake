@@ -301,7 +301,7 @@ impl EffectWindow {
                     let is_active_plane = perm.zone == ObjectZone::Command
                         && active_plane_ids.contains(&perm.object);
                     let controller_ok = if is_active_plane {
-                        self.window.active_player() == actor
+                        self.is_active_seat(actor)
                     } else {
                         perm.zone == ObjectZone::Battlefield && perm.controller == Some(actor)
                     };

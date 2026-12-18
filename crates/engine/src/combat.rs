@@ -259,6 +259,7 @@ pub struct AttackersDecision {
     pub(crate) forbid_attacker_count_parity: Option<bool>,
     revision: u64,
     chooser: SeatId,
+    attacking_player: SeatId,
     attackers: Vec<ObjectId>,
     defenders: Vec<SeatId>,
     planeswalkers: Vec<ObjectId>,
@@ -274,6 +275,7 @@ impl AttackersDecision {
         Self {
             revision,
             chooser,
+            attacking_player: chooser,
             attackers,
             defenders,
             capped_defenders: BTreeSet::new(),
@@ -292,6 +294,15 @@ impl AttackersDecision {
             planeswalkers: Vec::new(),
             battles: Vec::new(),
         }
+    }
+    pub(crate) fn with_attacking_player(mut self, attacking_player: SeatId) -> Self {
+        self.attacking_player = attacking_player;
+        self
+    }
+    /// The seat whose creatures are being declared as attackers (may differ from `chooser`
+    /// under Master Warcraft or Odric, Master Tactician).
+    pub fn attacking_player(&self) -> SeatId {
+        self.attacking_player
     }
     pub(crate) fn with_planeswalkers(mut self, planeswalkers: Vec<ObjectId>) -> Self {
         self.planeswalkers = planeswalkers;
@@ -463,6 +474,9 @@ impl BlockersDecision {
     pub(crate) fn with_at_most_one_blocker(mut self, attackers: BTreeSet<ObjectId>) -> Self {
         self.at_most_one_blocker = attackers;
         self
+    }
+    pub(crate) fn additional_blocks(&self, blocker: ObjectId) -> usize {
+        self.additional_blockers.get(&blocker).copied().unwrap_or(0)
     }
     pub(crate) fn with_additional_blockers(mut self, blockers: BTreeMap<ObjectId, usize>) -> Self {
         self.additional_blockers = blockers;
@@ -665,12 +679,40 @@ impl CombatDecision {
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StagedTeamAttack {
+    pub player: SeatId,
+    pub selected: Vec<AttackDeclaration>,
+    pub bands: Vec<Vec<ObjectId>>,
+    pub taps: Vec<AttackTap>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StagedTeamBlock {
+    pub player: SeatId,
+    pub selected: Vec<BlockDeclaration>,
+    pub participants: Vec<(Combatant, ObjectId)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CombatCursor {
     pub attack_payment: Option<Box<AttackPaymentWork>>,
     pub block_payment: Option<Box<BlockPaymentWork>>,
     pub frame: CombatDecision,
     pub remaining_actors: Vec<SeatId>,
+    pub staged_attacks: Vec<StagedTeamAttack>,
+    pub staged_blocks: Vec<StagedTeamBlock>,
+    pub attack_before: Option<std::sync::Arc<crate::effects::EffectWindow>>,
     pub assignments: Vec<CombatDamageAssignment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StagedCombatTaxPayment {
+    pub player: SeatId,
+    pub cost: AttackCost,
+    pub life_symbols: RulesInteger,
+    pub mana: crate::mana::ManaPayment,
+    pub spend: Vec<crate::mana::ManaSpend>,
+    pub declared_objects: BTreeSet<ObjectId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -679,14 +721,23 @@ pub(crate) struct BlockPaymentWork {
     pub selected: Vec<BlockDeclaration>,
     pub participants: Vec<(Combatant, ObjectId)>,
     pub remaining_actors: Vec<SeatId>,
+    pub staged_blocks: Vec<StagedTeamBlock>,
+    pub team_blocks: Vec<StagedTeamBlock>,
+    pub current_index: usize,
+    pub staged_payments: Vec<StagedCombatTaxPayment>,
     pub before: std::sync::Arc<crate::effects::EffectWindow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AttackPaymentWork {
+    pub attacking_player: SeatId,
     pub bands: Vec<Vec<ObjectId>>,
     pub selected: Vec<AttackDeclaration>,
     pub taps: Vec<AttackTap>,
+    pub remaining_actors: Vec<SeatId>,
+    pub staged_attacks: Vec<StagedTeamAttack>,
+    pub current_index: usize,
+    pub staged_payments: Vec<StagedCombatTaxPayment>,
     pub before: std::sync::Arc<crate::effects::EffectWindow>,
     pub tap_triggers: BTreeSet<crate::occurrence::TriggerInstanceId>,
 }
@@ -736,6 +787,16 @@ pub struct AttackingCreature {
     combatant: Combatant,
     defender: SeatId,
     defending_planeswalker: Option<ObjectId>,
+    /// Controller and control epoch of the attacked permanent (planeswalker or battle) when
+    /// it entered combat as an attacked permanent (CR 506.4 / 506.4c).
+    attacked_permanent_control: Option<(SeatId, ControlEpoch)>,
+    /// True if `defending_planeswalker` was a Battle when attacked (CR 702.19e distinguishes
+    /// planeswalkers from battles for trample over planeswalkers and combat filters).
+    attacked_permanent_is_battle: bool,
+    /// CR 506.4c: True when an attacked planeswalker or battle left the battlefield, stopped being
+    /// a planeswalker/battle, or changed controller/protector. The creature remains attacking and
+    /// blockable, but has no live attacked recipient (CR 510.1b).
+    attacked_permanent_removed: bool,
     block_status: BlockStatus,
 }
 impl AttackingCreature {
@@ -748,6 +809,18 @@ impl AttackingCreature {
     /// The attacked planeswalker, if any; defender() remains its controller.
     pub fn defending_planeswalker(&self) -> Option<ObjectId> {
         self.defending_planeswalker
+    }
+    /// Controller and control epoch of the attacked permanent when it became the attacked target.
+    pub fn attacked_permanent_control(&self) -> Option<(SeatId, ControlEpoch)> {
+        self.attacked_permanent_control
+    }
+    /// Whether the attacked permanent was a battle rather than a planeswalker.
+    pub fn attacked_permanent_is_battle(&self) -> bool {
+        self.attacked_permanent_is_battle
+    }
+    /// Whether this attacker still has a live attacked player, planeswalker, or battle (CR 506.4c).
+    pub fn has_live_attacked_recipient(&self) -> bool {
+        !self.attacked_permanent_removed
     }
     pub fn block_status(&self) -> BlockStatus {
         self.block_status
@@ -778,7 +851,23 @@ pub struct CombatState {
     pub(crate) one_blocker_for: BTreeSet<SeatId>,
     pub(crate) blocking_chooser: Option<SeatId>,
     attackers: BTreeMap<ObjectId, AttackingCreature>,
+    /// Last-known defending player for every attacker that has been in this combat (CR 508.5 / 802.2),
+    /// preserved even after the attacker leaves combat so triggers/abilities still resolve their defender.
+    attacker_defenders: BTreeMap<ObjectId, SeatId>,
+    /// Last-known attacked recipient (player, planeswalker, or battle) for every attacker in this
+    /// combat (CR 508.7a / 608.2h), updated on attack declaration, redirection, and entering attacking.
+    attacker_targets: BTreeMap<ObjectId, crate::targets::TargetRef>,
+    /// Attackers that were removed from combat while remaining on the battlefield (CR 506.4 / 608.2h).
+    /// Even if they later leave the battlefield, their last battlefield state was non-attacking.
+    removed_from_combat: BTreeSet<ObjectId>,
+    /// Attackers whose attacked planeswalker or battle ceased to be a valid attacked permanent
+    /// (CR 506.4c). They remain attacking, but no longer have an attacked recipient even if they
+    /// later leave the battlefield.
+    attacked_target_cleared: BTreeSet<ObjectId>,
     blockers: BTreeMap<ObjectId, BlockingCreature>,
+    /// Last-known attacker blocked by each blocker during this combat phase,
+    /// preserved even if the blocker leaves combat before triggers resolve.
+    blocker_attackers: BTreeMap<ObjectId, ObjectId>,
     attacked_player_count: usize,
     had_attackers: bool,
     blockers_started: bool,
@@ -789,7 +878,14 @@ pub struct CombatState {
 impl CombatState {
     pub(crate) fn new(attackers: Vec<(Combatant, SeatId)>) -> Result<Self, CombatError> {
         let mut current = BTreeMap::new();
+        let mut attacker_defenders = BTreeMap::new();
+        let mut attacker_targets = BTreeMap::new();
         for (combatant, defender) in attackers {
+            attacker_defenders.insert(combatant.object(), defender);
+            attacker_targets.insert(
+                combatant.object(),
+                crate::targets::TargetRef::Player(defender),
+            );
             if current
                 .insert(
                     combatant.object(),
@@ -797,6 +893,9 @@ impl CombatState {
                         combatant,
                         defender,
                         defending_planeswalker: None,
+                        attacked_permanent_control: None,
+                        attacked_permanent_is_battle: false,
+                        attacked_permanent_removed: false,
                         block_status: BlockStatus::NotDeclared,
                     },
                 )
@@ -818,7 +917,12 @@ impl CombatState {
             declared_defenders: BTreeSet::new(),
             attacking_bands: Vec::new(),
             attackers: current,
+            attacker_defenders,
+            attacker_targets,
+            removed_from_combat: BTreeSet::new(),
+            attacked_target_cleared: BTreeSet::new(),
             blockers: BTreeMap::new(),
+            blocker_attackers: BTreeMap::new(),
             first_strike_participants: BTreeMap::new(),
             last_strike_participants: BTreeMap::new(),
         })
@@ -828,10 +932,22 @@ impl CombatState {
         declarations: &[AttackDeclaration],
     ) -> Result<(), CombatError> {
         for declaration in declarations {
-            self.attackers
+            let entry = self
+                .attackers
                 .get_mut(&declaration.attacker)
-                .ok_or(CombatError::IllegalAttacker)?
-                .defending_planeswalker = declaration.defending_planeswalker;
+                .ok_or(CombatError::IllegalAttacker)?;
+            entry.defending_planeswalker = declaration.defending_planeswalker;
+            entry.attacked_permanent_control = None;
+            entry.attacked_permanent_is_battle = false;
+            entry.attacked_permanent_removed = false;
+            self.attacked_target_cleared.remove(&declaration.attacker);
+            self.attacker_targets.insert(
+                declaration.attacker,
+                declaration.defending_planeswalker.map_or(
+                    crate::targets::TargetRef::Player(declaration.defender),
+                    crate::targets::TargetRef::Object,
+                ),
+            );
         }
         self.attacked_player_count = self
             .attackers
@@ -855,6 +971,18 @@ impl CombatState {
             .ok_or(CombatError::IllegalAttacker)?;
         membership.defender = player;
         membership.defending_planeswalker = walker;
+        membership.attacked_permanent_control = None;
+        membership.attacked_permanent_is_battle = false;
+        membership.attacked_permanent_removed = false;
+        self.attacked_target_cleared.remove(&attacker);
+        self.attacker_defenders.insert(attacker, player);
+        self.attacker_targets.insert(
+            attacker,
+            walker.map_or(
+                crate::targets::TargetRef::Player(player),
+                crate::targets::TargetRef::Object,
+            ),
+        );
         Ok(())
     }
     /// After blockers have been declared, a creature put into combat starts unblocked.
@@ -868,12 +996,25 @@ impl CombatState {
         defender: SeatId,
         defending_planeswalker: Option<ObjectId>,
     ) {
+        self.removed_from_combat.remove(&combatant.object());
+        self.attacked_target_cleared.remove(&combatant.object());
+        self.attacker_defenders.insert(combatant.object(), defender);
+        self.attacker_targets.insert(
+            combatant.object(),
+            defending_planeswalker.map_or(
+                crate::targets::TargetRef::Player(defender),
+                crate::targets::TargetRef::Object,
+            ),
+        );
         self.attackers.insert(
             combatant.object(),
             AttackingCreature {
                 combatant,
                 defender,
                 defending_planeswalker,
+                attacked_permanent_control: None,
+                attacked_permanent_is_battle: false,
+                attacked_permanent_removed: false,
                 block_status: if self.blockers_started {
                     BlockStatus::Unblocked
                 } else {
@@ -882,6 +1023,113 @@ impl CombatState {
             },
         );
         self.had_attackers = true;
+    }
+    /// Record the attacked permanent's initial controller/epoch and battle classification
+    /// for CR 506.4 / 506.4c / 702.19e reconciliation.
+    pub(crate) fn set_attacked_permanent_meta(
+        &mut self,
+        attacker: ObjectId,
+        control: Option<(SeatId, ControlEpoch)>,
+        is_battle: bool,
+    ) {
+        if let Some(entry) = self.attackers.get_mut(&attacker) {
+            entry.attacked_permanent_control = control;
+            entry.attacked_permanent_is_battle = is_battle;
+        }
+    }
+    /// Current or last-known defending player for `attacker` during this combat phase.
+    #[must_use]
+    pub fn last_known_defender(&self, attacker: ObjectId) -> Option<SeatId> {
+        self.attackers
+            .get(&attacker)
+            .map(AttackingCreature::defender)
+            .or_else(|| self.attacker_defenders.get(&attacker).copied())
+    }
+    /// Mark an attacker as having been removed from combat while remaining on the battlefield
+    /// (CR 506.4 / 608.2h), clearing its cached attacked recipient so subsequent departure does
+    /// not resurrect stale attacking information.
+    pub(crate) fn mark_removed_from_combat(&mut self, attacker: ObjectId) {
+        self.removed_from_combat.insert(attacker);
+        self.attacker_targets.remove(&attacker);
+    }
+    /// Whether `attacker` was removed from combat while remaining on the battlefield (CR 506.4).
+    #[must_use]
+    pub(crate) fn was_removed_from_combat(&self, attacker: ObjectId) -> bool {
+        self.removed_from_combat.contains(&attacker)
+    }
+    /// Mark that `attacker`'s attacked planeswalker or battle ceased to be a valid attacked
+    /// permanent (CR 506.4c). The attacker stays in combat and remains blockable, but has no
+    /// live attacked recipient.
+    pub(crate) fn mark_attacked_permanent_removed(&mut self, attacker: ObjectId) {
+        if let Some(entry) = self.attackers.get_mut(&attacker) {
+            entry.attacked_permanent_removed = true;
+        }
+        self.attacked_target_cleared.insert(attacker);
+        self.attacker_targets.remove(&attacker);
+    }
+    /// Whether `attacker`'s attacked planeswalker or battle ceased to be valid (CR 506.4c).
+    #[must_use]
+    pub(crate) fn has_cleared_attacked_target(&self, attacker: ObjectId) -> bool {
+        self.attacked_target_cleared.contains(&attacker)
+    }
+    /// Remove matching combatants from combat while they remain on the battlefield (CR 506.4).
+    pub(crate) fn remove_from_combat(&mut self, mut should_remove: impl FnMut(ObjectId) -> bool) {
+        let mut removed_attackers = Vec::new();
+        for &id in self.attackers.keys() {
+            if should_remove(id) {
+                removed_attackers.push(id);
+            }
+        }
+        let mut removed_blockers = Vec::new();
+        for &id in self.blockers.keys() {
+            if should_remove(id) {
+                removed_blockers.push(id);
+            }
+        }
+        let removed_set: BTreeSet<ObjectId> = removed_attackers
+            .iter()
+            .chain(removed_blockers.iter())
+            .copied()
+            .collect();
+        if !removed_set.is_empty() {
+            self.reconcile(|combatant, _| !removed_set.contains(&combatant.object()));
+            for id in removed_attackers {
+                self.mark_removed_from_combat(id);
+            }
+        }
+    }
+    /// Current or last-known attacked recipient (`TargetRef::Player` or `TargetRef::Object` for
+    /// planeswalker/battle) for `attacker` during this combat phase (CR 508.7a / 608.2h).
+    #[must_use]
+    pub(crate) fn last_known_attacked_target(
+        &self,
+        attacker: ObjectId,
+    ) -> Option<crate::targets::TargetRef> {
+        if self.removed_from_combat.contains(&attacker)
+            || self.attacked_target_cleared.contains(&attacker)
+        {
+            return None;
+        }
+        self.attackers
+            .get(&attacker)
+            .and_then(|a| {
+                if a.attacked_permanent_removed {
+                    return None;
+                }
+                Some(a.defending_planeswalker.map_or(
+                    crate::targets::TargetRef::Player(a.defender),
+                    crate::targets::TargetRef::Object,
+                ))
+            })
+            .or_else(|| self.attacker_targets.get(&attacker).copied())
+    }
+    /// Current or last-known attacker blocked by `blocker` during this combat phase.
+    #[must_use]
+    pub fn last_known_blocker_attacker(&self, blocker: ObjectId) -> Option<ObjectId> {
+        self.blockers
+            .get(&blocker)
+            .and_then(|b| b.attacker())
+            .or_else(|| self.blocker_attackers.get(&blocker).copied())
     }
     pub(crate) fn begin_blockers(&mut self) {
         self.blockers_started = true;
@@ -909,6 +1157,7 @@ impl CombatState {
             return false;
         }
         target.block_status = BlockStatus::Blocked;
+        self.blocker_attackers.insert(combatant.object(), attacker);
         self.blockers
             .entry(combatant.object())
             .or_insert_with(|| BlockingCreature {
@@ -948,6 +1197,7 @@ impl CombatState {
             return false;
         }
         entry.attackers.insert(to);
+        self.blocker_attackers.insert(blocker, to);
         if let Some(target) = self.attackers.get_mut(&to) {
             target.block_status = BlockStatus::Blocked;
         }
@@ -1047,6 +1297,7 @@ impl CombatState {
             if let Some(target) = self.attackers.get_mut(&attacker) {
                 target.block_status = BlockStatus::Blocked;
             }
+            self.blocker_attackers.insert(combatant.object(), attacker);
             self.blockers
                 .entry(combatant.object())
                 .or_insert_with(|| BlockingCreature {
@@ -1084,12 +1335,20 @@ impl CombatState {
     /// Opposite membership and historical status are not recomputed from link count.
     pub(crate) fn reconcile(
         &mut self,
-        mut current: impl FnMut(Combatant, Option<(ObjectId, SeatId)>) -> bool,
+        mut current: impl FnMut(
+            Combatant,
+            Option<(ObjectId, SeatId, Option<(SeatId, ControlEpoch)>)>,
+        ) -> bool,
     ) {
         self.attackers.retain(|_, a| {
             current(
                 a.combatant,
-                a.defending_planeswalker.map(|id| (id, a.defender)),
+                if a.attacked_permanent_removed {
+                    None
+                } else {
+                    a.defending_planeswalker
+                        .map(|id| (id, a.defender, a.attacked_permanent_control))
+                },
             )
         });
         self.attacking_bands.retain_mut(|band| {

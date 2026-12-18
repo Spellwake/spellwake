@@ -400,6 +400,92 @@ impl EffectWindow {
                     RulesJournal::default(),
                 )
             }
+            EffectDecision::PromptChoice(bound)
+                if self
+                    .resolution_cursor()
+                    .and_then(|c| c.pending_active_player_choice.as_ref())
+                    == Some(bound) =>
+            {
+                let revision = self.next_revision(expected)?;
+                let DecisionReply::PromptChoice(prompt_reply) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let cursor = self
+                    .resolution_cursor()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                if bound.revision != self.revision
+                    || bound.entry != cursor.entry
+                    || bound.instruction != cursor.instruction
+                    || bound.chooser != actor
+                    || cursor.chosen_active_player.is_some()
+                {
+                    return Err(EffectError::WrongResolutionFrame);
+                }
+                crate::toolbox::validate_prompt_reply(bound, &prompt_reply)?;
+                let crate::toolbox::PromptChoiceReply::Players(seats) = prompt_reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let Some(&seat) = seats.first() else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let mut next = self.clone();
+                next.revision = revision;
+                let next_cursor = next
+                    .resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                next_cursor.pending_active_player_choice = None;
+                next_cursor.chosen_active_player = Some(seat);
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )
+            }
+            EffectDecision::PromptChoice(bound)
+                if self
+                    .resolution_cursor()
+                    .and_then(|c| c.pending_defending_player_choice.as_ref())
+                    == Some(bound) =>
+            {
+                let revision = self.next_revision(expected)?;
+                let DecisionReply::PromptChoice(prompt_reply) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let cursor = self
+                    .resolution_cursor()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                if bound.revision != self.revision
+                    || bound.entry != cursor.entry
+                    || bound.instruction != cursor.instruction
+                    || bound.chooser != actor
+                    || cursor.chosen_defending_player.is_some()
+                {
+                    return Err(EffectError::WrongResolutionFrame);
+                }
+                crate::toolbox::validate_prompt_reply(bound, &prompt_reply)?;
+                let crate::toolbox::PromptChoiceReply::Players(seats) = prompt_reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let Some(&seat) = seats.first() else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let mut next = self.clone();
+                next.revision = revision;
+                let next_cursor = next
+                    .resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                next_cursor.pending_defending_player_choice = None;
+                next_cursor.chosen_defending_player = Some(seat);
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )
+            }
             EffectDecision::PromptChoice(bound) => {
                 let revision = self.next_revision(expected)?;
                 let DecisionReply::PromptChoice(prompt_reply) = reply else {

@@ -1635,6 +1635,7 @@ mod tests {
                     capped_defenders: vec![],
                     prices: vec![],
                     single_attacker: false,
+                    allow_restart: false,
                     choices: vec![AttackerDomain {
                         band_qualities: vec![],
                         bands_with_other: vec![],
@@ -1651,6 +1652,7 @@ mod tests {
                 PlayerDomain::Blockers {
                     defending_seat_id: Some(viewer),
                     single_blocker: false,
+                    allow_restart: false,
                     choices: vec![
                         BlockerDomain {
                             blocker: h(1103),
@@ -1839,6 +1841,7 @@ mod tests {
                     capped_defenders: vec![opp],
                     prices: vec![],
                     single_attacker: false,
+                    allow_restart: false,
                     choices: vec![
                         AttackerDomain {
                             band_qualities: vec![],
@@ -1864,6 +1867,7 @@ mod tests {
                 PlayerDomain::Blockers {
                     defending_seat_id: Some(viewer),
                     single_blocker: false,
+                    allow_restart: false,
                     choices: vec![
                         BlockerDomain {
                             blocker: h(1103),

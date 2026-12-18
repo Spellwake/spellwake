@@ -2106,7 +2106,7 @@ impl EffectWindow {
                 continue;
             }
             if program.has_type(CardType::Land) {
-                if !spec.allow_lands || caster != self.window.active_player() {
+                if !spec.allow_lands || !self.is_active_seat(caster) {
                     continue;
                 }
                 let cant_play = self.temporary_rules.iter().any(|active| {

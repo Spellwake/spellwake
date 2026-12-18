@@ -972,7 +972,7 @@ impl GameObjects {
     /// Apply both sides of the untap phasing event from the same pre-event state.
     pub(crate) fn phase_at_untap(
         &mut self,
-        active: SeatId,
+        active_seats: &[SeatId],
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
         locked: &BTreeSet<ObjectId>,
@@ -984,7 +984,8 @@ impl GameObjects {
                 .iter()
                 .filter_map(|(&id, &controller)| {
                     (!locked.contains(&id)
-                        && (controller == active || skipped_turns.contains(&controller)))
+                        && (active_seats.contains(&controller)
+                            || skipped_turns.contains(&controller)))
                     .then_some(id)
                 })
                 .collect::<Vec<_>>()

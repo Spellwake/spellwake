@@ -492,6 +492,117 @@ impl EffectWindow {
                 .ok_or(EffectError::InconsistentProgram)?
                 .clone();
             let next_instruction = program.get(index + 1).cloned();
+            if let Some(frame) = cursor.pending_active_player_choice.clone() {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: CheckJournal::default(),
+                        frame: EffectDecision::PromptChoice(frame),
+                        journal,
+                        declarations,
+                        assignments,
+                        draws,
+                    },
+                    append,
+                ));
+            }
+            if cursor.chosen_active_player.is_none()
+                && cursor.pending_active_player_choice.is_none()
+                && self.table_variant.uses_shared_team_turns()
+                && (Self::instruction_references_active_player(&instruction)
+                    || (matches!(instruction, Instruction::OptionalSequence { .. })
+                        && next_instruction
+                            .as_ref()
+                            .is_some_and(Self::instruction_references_active_player)))
+                && self.window.participants().contains(&entry.controller())
+            {
+                // CR 805.9: If an effect refers to the "active player", the controller of that
+                // effect chooses one of the players on the active team as the active player.
+                let eligible = self.active_team_seats();
+                if eligible.len() >= 2 {
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: entry.controller(),
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: crate::toolbox::ResolvedPromptDomain::Players {
+                            candidates: eligible,
+                            min: 1,
+                            max: 1,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.pending_active_player_choice = Some(frame.clone());
+                    }
+                    return Ok(RuleProgress::new(
+                        self,
+                        RuleResult::Pending {
+                            checks: CheckJournal::default(),
+                            frame: EffectDecision::PromptChoice(frame),
+                            journal,
+                            declarations,
+                            assignments,
+                            draws,
+                        },
+                        append,
+                    ));
+                }
+            }
+            if let Some(frame) = cursor.pending_defending_player_choice.clone() {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: CheckJournal::default(),
+                        frame: EffectDecision::PromptChoice(frame),
+                        journal,
+                        declarations,
+                        assignments,
+                        draws,
+                    },
+                    append,
+                ));
+            }
+            if cursor.chosen_defending_player.is_none()
+                && cursor.pending_defending_player_choice.is_none()
+                && (Self::instruction_references_defending_player(&instruction)
+                    || (matches!(instruction, Instruction::OptionalSequence { .. })
+                        && next_instruction
+                            .as_ref()
+                            .is_some_and(Self::instruction_references_defending_player)))
+                && self.window.participants().contains(&entry.controller())
+            {
+                let eligible = self.eligible_defending_players_for_entry(&entry);
+                if eligible.len() >= 2 {
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: entry.controller(),
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: crate::toolbox::ResolvedPromptDomain::Players {
+                            candidates: eligible,
+                            min: 1,
+                            max: 1,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.pending_defending_player_choice = Some(frame.clone());
+                    }
+                    return Ok(RuleProgress::new(
+                        self,
+                        RuleResult::Pending {
+                            checks: CheckJournal::default(),
+                            frame: EffectDecision::PromptChoice(frame),
+                            journal,
+                            declarations,
+                            assignments,
+                            draws,
+                        },
+                        append,
+                    ));
+                }
+            }
             if index > 0
                 && self
                     .resolution_cursor()
@@ -1342,27 +1453,12 @@ impl EffectWindow {
                         ..
                     } = ab
                     {
-                        let player_ok = match player {
-                            crate::program::AffectedPlayers::One(
-                                crate::program::ResolvingPlayer::Controller,
-                            ) => draw_player == perm_ctrl,
-                            crate::program::AffectedPlayers::EachPlayer => true,
-                            crate::program::AffectedPlayers::EachOpponent => {
-                                draw_player != perm_ctrl
-                            }
-                            crate::program::AffectedPlayers::YourTeam => {
-                                crate::variants::are_teammates(
-                                    &self.seat_teams,
-                                    perm_ctrl,
-                                    draw_player,
-                                )
-                            }
-                            crate::program::AffectedPlayers::StonedPlayers => {
-                                self.is_player_stoned(draw_player)
-                            }
-                            _ => false,
-                        };
-                        if !player_ok {
+                        if !self.affected_players_matches(
+                            player,
+                            perm_ctrl,
+                            Some(perm.object),
+                            draw_player,
+                        ) {
                             continue;
                         }
                         if let Some(cond) = condition
@@ -3736,28 +3832,22 @@ impl EffectWindow {
             let source_damage = self.resolution_damage_source(entry).ok();
             let source_entry = Some(entry.id());
             let mut rule = *rule;
-            // CR 611.2c: lock ChosenX and resolution-time counter expressions eagerly when creating a temporary static rule.
-            if let TemporaryRuleKind::TemporaryStatic { ability, .. } = &mut rule {
+            // CR 611.2c / CR 805.9: lock ChosenX and resolution-time / active-or-defending-player
+            // expressions and conditions eagerly when creating a temporary static rule so prompted
+            // teammate choices are preserved when the static rule is later evaluated.
+            if let TemporaryRuleKind::TemporaryStatic {
+                ability, condition, ..
+            } = &mut rule
+            {
                 if let Ok(resolved_x) =
                     self.resolve_value_expr(entry.controller(), &ValueExpr::chosen_x())
                 {
                     substitute_chosen_x_in_static(ability, &resolved_x);
                 }
-                if let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule:
-                        crate::characteristics::StaticModifierRule::OthersEnterWithCountersExpr {
-                            amount,
-                            ..
-                        },
-                    ..
-                } = ability.as_mut()
-                    && !amount.is_world_evaluable()
-                {
-                    let resolved = self
-                        .resolve_value_expr(entry.controller(), amount)?
-                        .max(0.into());
-                    **amount = ValueExpr::Literal(resolved);
+                if let Some(cond) = condition.as_deref_mut() {
+                    self.freeze_resolving_player_in_condition(entry.controller(), entry, cond)?;
                 }
+                self.freeze_resolving_player_exprs_in_static(entry.controller(), entry, ability)?;
             }
             match rule {
                 TemporaryRuleKind::DamageCantBePrevented => {
@@ -3839,6 +3929,9 @@ impl EffectWindow {
                     // CR 611.2c: freeze dynamic ValueExpr amounts at resolution.
                     if let TemporaryRuleKind::PreventDamageShield {
                         amount: Some(expr), ..
+                    }
+                    | TemporaryRuleKind::PreventHalfDamageShield {
+                        half_amount: expr, ..
                     }
                     | TemporaryRuleKind::RedirectNextDamage {
                         amount: Some(expr), ..
@@ -4090,7 +4183,14 @@ impl EffectWindow {
                     } = other
                     {
                         for (_, amt_expr) in entry_counters.iter_mut() {
-                            if !amt_expr.is_world_evaluable() {
+                            if !amt_expr.is_world_evaluable()
+                                || amt_expr.references_resolving_player(
+                                    crate::program::ResolvingPlayer::ActivePlayer,
+                                )
+                                || amt_expr.references_resolving_player(
+                                    crate::program::ResolvingPlayer::DefendingPlayer,
+                                )
+                            {
                                 let resolved =
                                     self.resolve_value_expr(entry.controller(), amt_expr)?;
                                 *amt_expr = ValueExpr::Literal(resolved);
@@ -4469,13 +4569,16 @@ impl EffectWindow {
                     }
                 }
                 if let Some(combat) = &mut self.combat {
-                    combat.reconcile(|combatant, _| !affected.contains(&combatant.object()));
+                    combat.remove_from_combat(|id| affected.contains(&id));
                 }
             }
             CombatActionKind::BecomeBlocked => {
                 if let Some(combat) = &mut self.combat {
                     for &object in affected {
-                        combat.mark_attacker_blocked(object);
+                        if combat.attacker(object).is_some() {
+                            combat.mark_attacker_blocked(object);
+                            self.characteristics.was_blocked_this_turn.insert(object);
+                        }
                     }
                 }
             }
@@ -6748,6 +6851,645 @@ fn substitute_chosen_x_in_static(
             substitute_chosen_x_in_condition(condition, resolved_x);
         }
         _ => {}
+    }
+}
+
+impl EffectWindow {
+    fn freeze_resolving_player_in_value_expr(
+        &self,
+        controller: SeatId,
+        expr: &mut ValueExpr,
+        force_non_world: bool,
+        clamp_zero: bool,
+    ) -> Result<(), EffectError> {
+        use crate::program::ResolvingPlayer;
+        let needs_freeze = (force_non_world && !expr.is_world_evaluable())
+            || expr.references_resolving_player(ResolvingPlayer::ActivePlayer)
+            || expr.references_resolving_player(ResolvingPlayer::DefendingPlayer);
+        if needs_freeze {
+            let mut resolved = self.resolve_value_expr(controller, expr)?;
+            if clamp_zero {
+                resolved = resolved.max(0.into());
+            }
+            *expr = ValueExpr::Literal(resolved);
+        }
+        Ok(())
+    }
+
+    fn freeze_resolving_player_in_resolution_condition(
+        &self,
+        controller: SeatId,
+        cond: &mut crate::program::ResolutionCondition,
+    ) -> Result<(), EffectError> {
+        self.freeze_resolving_player_in_value_expr(controller, &mut cond.left, false, false)?;
+        self.freeze_resolving_player_in_value_expr(controller, &mut cond.right, false, false)?;
+        Ok(())
+    }
+
+    /// Eagerly freeze any `ActivePlayer`/`DefendingPlayer` sub-expression or predicate inside a
+    /// `ConditionExpr` attached to a `TemporaryStatic` rule so CR 805.9 / 805.4d teammate choices
+    /// are preserved when the condition is evaluated later.
+    fn freeze_resolving_player_in_condition(
+        &self,
+        controller: SeatId,
+        entry: &crate::stack_window::StackEntry,
+        cond: &mut crate::toolbox::ConditionExpr,
+    ) -> Result<(), EffectError> {
+        use crate::program::ResolvingPlayer;
+        use crate::toolbox::ConditionExpr;
+        match cond {
+            ConditionExpr::Compare { left, right, .. } => {
+                self.freeze_resolving_player_in_value_expr(controller, left, false, false)?;
+                self.freeze_resolving_player_in_value_expr(controller, right, false, false)?;
+            }
+            ConditionExpr::Resolution(rc) => {
+                self.freeze_resolving_player_in_resolution_condition(controller, rc)?;
+            }
+            ConditionExpr::And(items) | ConditionExpr::Or(items) => {
+                for item in items {
+                    self.freeze_resolving_player_in_condition(controller, entry, item)?;
+                }
+            }
+            ConditionExpr::Not(inner) => {
+                self.freeze_resolving_player_in_condition(controller, entry, inner)?;
+            }
+            other => {
+                if other.references_resolving_player(ResolvingPlayer::ActivePlayer)
+                    || other.references_resolving_player(ResolvingPlayer::DefendingPlayer)
+                {
+                    let val = self.eval_condition_expr_at(
+                        controller,
+                        Some(entry),
+                        other,
+                        self.resolution_cursor(),
+                    )?;
+                    *other = ConditionExpr::Always(val);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Eagerly evaluate and freeze `ValueExpr`s, conditions, and `ActivePlayer`/`DefendingPlayer`
+    /// object/controller filters inside a `TemporaryStatic` ability so CR 805.9 / 805.4d teammate
+    /// choices are preserved when the static rule is later evaluated.
+    fn freeze_resolving_player_exprs_in_static(
+        &self,
+        controller: SeatId,
+        entry: &crate::stack_window::StackEntry,
+        ability: &mut crate::characteristics::StaticContinuousAbility,
+    ) -> Result<(), EffectError> {
+        use crate::characteristics::{
+            ActivatedCostScope, CastPermissionRule, CombatTargetRule, GrantedSpellKeyword,
+            ReplaceableEvent, SpellCostModifier, SpellDiscount, StaticContinuousAbility,
+            StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
+            StaticModifierRule, StaticReplacementAction, StaticRestriction, StaticUntapRule,
+            TriggerMultiplierEvent,
+        };
+        use crate::program::{ControllerFilter, ObjectFilter, ResolvingPlayer};
+        let chosen_active = self
+            .resolution_cursor()
+            .and_then(|c| c.chosen_active_player)
+            .or_else(|| self.resolving_player(ResolvingPlayer::ActivePlayer).ok());
+        let chosen_defending = self
+            .resolution_cursor()
+            .and_then(|c| c.chosen_defending_player)
+            .or_else(|| self.resolving_player(ResolvingPlayer::DefendingPlayer).ok());
+        let bind_filter = |filter: &mut ObjectFilter| {
+            if let Some(ap) = chosen_active
+                && filter.has_active_player()
+            {
+                *filter = filter.bind_active_player(ap);
+            }
+            if let Some(dp) = chosen_defending
+                && filter.has_defending_player()
+            {
+                *filter = filter.bind_defending_player(dp);
+            }
+        };
+        let bind_ctrl = |ctrl: &mut ControllerFilter| {
+            if let Some(ap) = chosen_active {
+                ctrl.bind_resolving_player(ResolvingPlayer::ActivePlayer, ap);
+            }
+            if let Some(dp) = chosen_defending {
+                ctrl.bind_resolving_player(ResolvingPlayer::DefendingPlayer, dp);
+            }
+        };
+        let bind_recipient = |rec: &mut StaticDamageRecipient| match rec {
+            StaticDamageRecipient::MatchingPermanent(f)
+            | StaticDamageRecipient::MatchingPermanentOrPlayer { permanent: f, .. } => {
+                bind_filter(f);
+            }
+            _ => {}
+        };
+        fn bind_activated_scope(
+            scope: &mut ActivatedCostScope,
+            bind_filter: &impl Fn(&mut ObjectFilter),
+        ) {
+            match scope {
+                ActivatedCostScope::PermanentFilter(f)
+                | ActivatedCostScope::Targeting(f)
+                | ActivatedCostScope::EquipTargeting(f)
+                | ActivatedCostScope::GraveyardCardFilter(f) => bind_filter(f),
+                ActivatedCostScope::PermanentAndTargeting { source, target } => {
+                    bind_filter(source);
+                    bind_filter(target);
+                }
+                ActivatedCostScope::CategoryOnPermanent { category, source } => {
+                    bind_activated_scope(category, bind_filter);
+                    bind_filter(source);
+                }
+                _ => {}
+            }
+        }
+        fn bind_replaceable_event(
+            ev: &mut ReplaceableEvent,
+            bind_filter: &impl Fn(&mut ObjectFilter),
+        ) {
+            match ev {
+                ReplaceableEvent::Explore { filter }
+                | ReplaceableEvent::AssembleContraption { filter }
+                | ReplaceableEvent::Untap { filter, .. }
+                | ReplaceableEvent::Destroy { filter }
+                | ReplaceableEvent::LeavesBattlefield { filter }
+                | ReplaceableEvent::EnterBattlefield { filter, .. }
+                | ReplaceableEvent::DestroyPermanent { filter, .. }
+                | ReplaceableEvent::Connive { filter }
+                | ReplaceableEvent::ZoneChange { filter, .. }
+                | ReplaceableEvent::CyclingDraw { filter, .. } => bind_filter(filter),
+                ReplaceableEvent::CreateTokens {
+                    filter: Some(f), ..
+                }
+                | ReplaceableEvent::PutCounters {
+                    selector: Some(f), ..
+                } => bind_filter(f),
+                _ => {}
+            }
+        }
+        fn bind_trigger_event(
+            ev: &mut TriggerMultiplierEvent,
+            bind_filter: &impl Fn(&mut ObjectFilter),
+            bind_ctrl: &impl Fn(&mut ControllerFilter),
+        ) {
+            match ev {
+                TriggerMultiplierEvent::Enters(f)
+                | TriggerMultiplierEvent::Dies(f)
+                | TriggerMultiplierEvent::LeavesBattlefield(f)
+                | TriggerMultiplierEvent::Attacks(f)
+                | TriggerMultiplierEvent::TurnedFaceUp(f)
+                | TriggerMultiplierEvent::DealtDamage(f) => bind_filter(f),
+                TriggerMultiplierEvent::SpellCastOrCopy(sf) => bind_filter(&mut sf.object),
+                TriggerMultiplierEvent::DealsDamage {
+                    source_controller, ..
+                } => bind_ctrl(source_controller),
+                TriggerMultiplierEvent::AnyOf(items) => {
+                    for item in items {
+                        bind_trigger_event(item, bind_filter, bind_ctrl);
+                    }
+                }
+                TriggerMultiplierEvent::Any
+                | TriggerMultiplierEvent::DungeonRoom
+                | TriggerMultiplierEvent::PlayerDraw
+                | TriggerMultiplierEvent::PlayerGainsLife(_) => {}
+            }
+        }
+        match ability {
+            StaticContinuousAbility::DamageRule { rule, .. } => match rule {
+                StaticDamageRule::ModifyDamage {
+                    source,
+                    recipient,
+                    op,
+                    ..
+                } => {
+                    if let Some(f) = source {
+                        bind_filter(f);
+                    }
+                    bind_recipient(recipient);
+                    if let StaticDamageOp::AddExpr(expr)
+                    | StaticDamageOp::FloorToExpr(expr)
+                    | StaticDamageOp::PreventUpToExpr(expr) = op
+                    {
+                        self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                    }
+                }
+                StaticDamageRule::ConditionalModifyDamage {
+                    condition,
+                    source,
+                    recipient,
+                    op,
+                    ..
+                } => {
+                    self.freeze_resolving_player_in_condition(controller, entry, condition)?;
+                    if let Some(f) = source {
+                        bind_filter(f);
+                    }
+                    bind_recipient(recipient);
+                    if let StaticDamageOp::AddExpr(expr)
+                    | StaticDamageOp::FloorToExpr(expr)
+                    | StaticDamageOp::PreventUpToExpr(expr) = op
+                    {
+                        self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                    }
+                }
+                StaticDamageRule::RedirectDamage { source, from, .. } => {
+                    if let Some(f) = source {
+                        bind_filter(f);
+                    }
+                    bind_recipient(from);
+                }
+                StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(f) => {
+                    bind_filter(f);
+                }
+                _ => {}
+            },
+            StaticContinuousAbility::Modifier { rule, .. } => {
+                let bind_sel =
+                    |sel: &mut crate::characteristics::PermanentSelector| -> Result<(), EffectError> {
+                        if let Some(cond) = sel.source_condition.as_mut() {
+                            self.freeze_resolving_player_in_condition(controller, entry, cond)?;
+                        }
+                        Ok(())
+                    };
+                match rule {
+                    StaticModifierRule::OthersEnterWithCountersExpr {
+                        selector, amount, ..
+                    } => {
+                        bind_sel(selector)?;
+                        self.freeze_resolving_player_in_value_expr(controller, amount, true, true)?;
+                    }
+                    StaticModifierRule::OthersEnterWithCounters { selector, .. }
+                    | StaticModifierRule::OthersEnterWithCopyOfEachCounterKindOnSelf { selector }
+                    | StaticModifierRule::ModifyCounters { selector, .. }
+                    | StaticModifierRule::IgnoreLegendForSelector(selector)
+                    | StaticModifierRule::CrewAndSaddlePowerBonus { selector, .. }
+                    | StaticModifierRule::OtherPermanentsEntryTap { selector, .. }
+                    | StaticModifierRule::ObjectsAreTokens(selector)
+                    | StaticModifierRule::HasAllCardNames(selector)
+                    | StaticModifierRule::HasTextBoxOfExiledWithSelf(selector)
+                    | StaticModifierRule::GraveyardCreaturesCanAttackAndBlock(selector)
+                    | StaticModifierRule::TopOfLibraryAlsoOnBattlefield(selector)
+                    | StaticModifierRule::CanAttackDuringOpponentsTurns(selector)
+                    | StaticModifierRule::CountsAsMultipleObjects { selector, .. }
+                    | StaticModifierRule::ObjectsAreMonoAndContinuous(selector)
+                    | StaticModifierRule::MakeAllChoicesFor(selector)
+                    | StaticModifierRule::TargetsChosenRandomly(selector)
+                    | StaticModifierRule::ToughnessBecomesLoyalty(selector)
+                    | StaticModifierRule::ShareAttachmentsWith(selector)
+                    | StaticModifierRule::ShareCountersAndStickersWith(selector) => {
+                        bind_sel(selector)?;
+                    }
+                    StaticModifierRule::TwiceLoyaltyPerTurn {
+                        boast_selector: selector,
+                        ..
+                    }
+                    | StaticModifierRule::StateBasedActionsDontApply { selector, .. } => {
+                        if let Some(sel) = selector.as_deref_mut() {
+                            bind_sel(sel)?;
+                        }
+                    }
+                    StaticModifierRule::CanBlockOrBeBlockedOnlyBy {
+                        selector, filter, ..
+                    } => {
+                        bind_sel(selector)?;
+                        bind_filter(filter);
+                    }
+                    StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
+                        self.freeze_resolving_player_in_resolution_condition(
+                            controller, condition,
+                        )?;
+                    }
+                    StaticModifierRule::ActivatedAbilityCost { scope, scale, .. } => {
+                        bind_activated_scope(scope, &bind_filter);
+                        if let Some(expr) = scale.as_deref_mut() {
+                            self.freeze_resolving_player_in_value_expr(
+                                controller, expr, false, true,
+                            )?;
+                        }
+                    }
+                    StaticModifierRule::AdditionalTrigger(trigger) => {
+                        bind_trigger_event(&mut trigger.event, &bind_filter, &bind_ctrl);
+                    }
+                    StaticModifierRule::HalveTokens { filter, .. } => {
+                        if let Some(f) = filter.as_deref_mut() {
+                            bind_filter(f);
+                        }
+                    }
+                    StaticModifierRule::StealCreatedTokens { token_filter, .. } => {
+                        if let Some(f) = token_filter.as_deref_mut() {
+                            bind_filter(f);
+                        }
+                    }
+                    StaticModifierRule::AssignAttackerCombatDamage { filter, .. }
+                    | StaticModifierRule::AsFilterEntersBecome { filter, .. }
+                    | StaticModifierRule::ModifyTokensFiltered { filter, .. }
+                    | StaticModifierRule::BonusTokenFiltered { filter, .. }
+                    | StaticModifierRule::AttachmentRestriction(filter)
+                    | StaticModifierRule::TapToRerollDie(filter)
+                    | StaticModifierRule::TapToModifyDieRoll { filter, .. } => bind_filter(filter),
+                    StaticModifierRule::SpendManaAsAnyColor {
+                        filter,
+                        ability_source,
+                        ..
+                    } => {
+                        if let Some(sf) = filter.as_deref_mut() {
+                            bind_filter(&mut sf.object);
+                        }
+                        if let Some(f) = ability_source.as_deref_mut() {
+                            bind_filter(f);
+                        }
+                    }
+                    StaticModifierRule::DoubleCreatedTokens
+                    | StaticModifierRule::DoublePlacedCounters
+                    | StaticModifierRule::DoubleActorPlacedCounters
+                    | StaticModifierRule::DevotionBonus(_)
+                    | StaticModifierRule::NotLegendaryIfToken
+                    | StaticModifierRule::DamageAsThoughWither
+                    | StaticModifierRule::AttackingPlayerChoosesBlockers
+                    | StaticModifierRule::DiscardFromHandAnyTimeAsInstant
+                    | StaticModifierRule::PayLifeInsteadOfManaSymbol { .. }
+                    | StaticModifierRule::DamageToControllerAsInfect
+                    | StaticModifierRule::UnspentManaLossCausesLifeLoss
+                    | StaticModifierRule::ActivateExhaustAsThoughNotActivated
+                    | StaticModifierRule::GainLifeFromRadiation
+                    | StaticModifierRule::AdditionalSelfPlusOneCounter
+                    | StaticModifierRule::OtherCreaturesEnterWithSourceCounters
+                    | StaticModifierRule::ModifyTokens { .. }
+                    | StaticModifierRule::ModifyTokenSubtype { .. }
+                    | StaticModifierRule::BonusTokenOnCreate { .. }
+                    | StaticModifierRule::HalveOpponentCounters
+                    | StaticModifierRule::AllPlayersAddMana
+                    | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                    | StaticModifierRule::ExileSelfIfWouldLeaveBattlefield
+                    | StaticModifierRule::PlayerIsSubtype { .. }
+                    | StaticModifierRule::ModifyLifeGain { .. }
+                    | StaticModifierRule::MaximumLifeTotal { .. }
+                    | StaticModifierRule::BecomesDayIfNeither
+                    | StaticModifierRule::ExtraEntryLoyalty
+                    | StaticModifierRule::AdditionalCreatureDeathTrigger
+                    | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
+                    | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
+                    | StaticModifierRule::IgnoreLegendRule
+                    | StaticModifierRule::RetainMana { .. }
+                    | StaticModifierRule::ConvertUnspentMana(_)
+                    | StaticModifierRule::ModifyMaxHandSize { .. }
+                    | StaticModifierRule::ThresholdDesignation(_)
+                    | StaticModifierRule::AdditionalBlockWhileMonarch
+                    | StaticModifierRule::PlanarDieBlankIsChaos
+                    | StaticModifierRule::PlanarDiePlaneswalkIsChaos
+                    | StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+                    | StaticModifierRule::StackIsFifo
+                    | StaticModifierRule::ReverseTurnPhases
+                    | StaticModifierRule::ReverseTurnOrder
+                    | StaticModifierRule::TokensBecomeCards { .. }
+                    | StaticModifierRule::ModifyDieRollResult { .. }
+                    | StaticModifierRule::DoubleDoublingEffects
+                    | StaticModifierRule::YouAreStartingPlayer
+                    | StaticModifierRule::ChooseAnyNumberOfModes { .. }
+                    | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
+                    | StaticModifierRule::ChecklistNodes { .. }
+                    | StaticModifierRule::CombatDamageUsesTheStack
+                    | StaticModifierRule::SequentialPhases
+                    | StaticModifierRule::PartyIsAlwaysFull
+                    | StaticModifierRule::AllGraveyardsAreAlsoYours
+                    | StaticModifierRule::TopOfLibraryIsFoodToken
+                    | StaticModifierRule::CountersAreAlsoPredefinedTokens { .. }
+                    | StaticModifierRule::YouChooseAllTargets
+                    | StaticModifierRule::SwapCoinFlipWithD20
+                    | StaticModifierRule::SwapD20WithCoinFlip
+                    | StaticModifierRule::UninstallDieResultToReplaceRoll
+                    | StaticModifierRule::CastFromGraveyardLifeLossManaOnly
+                    | StaticModifierRule::AdditionalCardPlay { .. }
+                    | StaticModifierRule::DayNightMarkerRule
+                    | StaticModifierRule::ChecklistCardTypes(_)
+                    | StaticModifierRule::ChecklistObjective { .. }
+                    | StaticModifierRule::GrantAdventureToHandCards { .. }
+                    | StaticModifierRule::RansomCost { .. }
+                    | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
+                    | StaticModifierRule::MayEnterStuckTo { .. }
+                    | StaticModifierRule::MayActivateAbilitiesFromHand { .. }
+                    | StaticModifierRule::CantCastSource { .. }
+                    | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
+                    | StaticModifierRule::ChangeAllChosenNumberInstancesInText
+                    | StaticModifierRule::EntersAsCopyOfXDifferentCreatures
+                    | StaticModifierRule::WhileSearchingLibraryAction { .. }
+                    | StaticModifierRule::SupplementalVariantRule { .. }
+                    | StaticModifierRule::TabletopHonorStaticRule { .. } => {}
+                }
+            }
+            StaticContinuousAbility::CostModifier { modifier, .. } => match modifier {
+                SpellCostModifier::Discount {
+                    matching, amount, ..
+                }
+                | SpellCostModifier::Increase {
+                    matching, amount, ..
+                } => {
+                    bind_filter(&mut matching.object);
+                    if let SpellDiscount::Dynamic(expr) = amount {
+                        self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                    }
+                }
+                SpellCostModifier::IncreaseMana { matching, .. }
+                | SpellCostModifier::DiscountHalfGeneric { matching, .. } => {
+                    bind_filter(&mut matching.object);
+                }
+                SpellCostModifier::DiscountMana {
+                    matching, scale, ..
+                } => {
+                    bind_filter(&mut matching.object);
+                    if let Some(expr) = scale.as_deref_mut() {
+                        self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                    }
+                }
+                SpellCostModifier::FirstSpellRule {
+                    filter,
+                    scaled_mana_discount,
+                    ..
+                } => {
+                    bind_filter(&mut filter.object);
+                    if let Some((_, expr)) = scaled_mana_discount.as_mut() {
+                        self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                    }
+                }
+                SpellCostModifier::AlternativeForMatching { filter, .. }
+                | SpellCostModifier::AlternativeForMatchingWithRider { filter, .. } => {
+                    bind_filter(&mut filter.object);
+                }
+                SpellCostModifier::KeywordCastCostDynamic { scale: expr, .. } => {
+                    self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                }
+                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. }
+                | SpellCostModifier::AdditionalExtraCost { filter, .. }
+                | SpellCostModifier::OptionalVariableManaForCounters { filter, .. } => {
+                    bind_filter(filter);
+                }
+                SpellCostModifier::IncreaseExceptType { .. }
+                | SpellCostModifier::MinimumSpellCost(_)
+                | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
+                | SpellCostModifier::ChosenTypeOneLessOfEachColor
+                | SpellCostModifier::FreeSubtypeCreatureSpells(_)
+                | SpellCostModifier::FreeColorlessHandSpellOnce
+                | SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce
+                | SpellCostModifier::NonartifactSpellsHaveImprovise
+                | SpellCostModifier::HighManaValueProtected { .. }
+                | SpellCostModifier::KeywordCastCost { .. } => {}
+            },
+            StaticContinuousAbility::CastPermission { permission, .. } => match permission {
+                CastPermissionRule::Flash { matching, .. }
+                | CastPermissionRule::GrantSpellKeyword { matching, .. }
+                | CastPermissionRule::GrantSpellCascade { matching, .. } => {
+                    bind_filter(&mut matching.object);
+                }
+                CastPermissionRule::GrantSpellAbility {
+                    matching, grant, ..
+                } => {
+                    bind_filter(&mut matching.object);
+                    if let GrantedSpellKeyword::Affinity(filter) = grant.as_mut() {
+                        bind_filter(filter);
+                    }
+                }
+                CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(sf)
+                | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(sf) => {
+                    bind_filter(&mut sf.object);
+                }
+                CastPermissionRule::PlayLibraryTopMatching { filter, .. }
+                | CastPermissionRule::SuspendFromHandAtManaValue { filter }
+                | CastPermissionRule::TapFilterForMana { filter, .. }
+                | CastPermissionRule::GraveyardMatching { filter, .. }
+                | CastPermissionRule::ExileMatching { filter, .. }
+                | CastPermissionRule::PlayLibraryTopFiltered { filter, .. }
+                | CastPermissionRule::GraveyardMatchingOwnTurn { filter, .. }
+                | CastPermissionRule::ExileMatchingExt { filter, .. }
+                | CastPermissionRule::CastAsThoughNamedCard { filter, .. } => {
+                    bind_filter(filter);
+                }
+                CastPermissionRule::ZoneCastExt(spec) => {
+                    bind_filter(&mut spec.filter);
+                    if let Some(expr) = spec.max_mv.as_deref_mut() {
+                        self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                    }
+                }
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
+                | CastPermissionRule::ExileSelfConditional { condition } => {
+                    self.freeze_resolving_player_in_resolution_condition(controller, condition)?;
+                }
+                _ => {}
+            },
+            StaticContinuousAbility::DrawRule { rule, .. } => match rule {
+                StaticDrawRule::MaxHandSizeExpr { value, .. } => {
+                    self.freeze_resolving_player_in_value_expr(controller, value, false, true)?;
+                }
+                StaticDrawRule::RevealFirstCardDrawn { filter, .. } => bind_filter(filter),
+                _ => {}
+            },
+            StaticContinuousAbility::UntapRule {
+                rule: StaticUntapRule::UntapCap { filter, .. },
+                ..
+            } => bind_filter(filter),
+            StaticContinuousAbility::Restriction { rule, .. } => match rule {
+                StaticRestriction::OthersEnterTappedAndAttacking {
+                    condition: Some(cond),
+                    ..
+                } => {
+                    self.freeze_resolving_player_in_condition(controller, entry, cond)?;
+                }
+                StaticRestriction::PreventMatchingActivations {
+                    player_condition: Some(cond),
+                    ..
+                }
+                | StaticRestriction::PreventMatchingNonManaActivations {
+                    player_condition: Some(cond),
+                    ..
+                } => {
+                    self.freeze_resolving_player_in_resolution_condition(controller, cond)?;
+                }
+                StaticRestriction::CantPlayLands {
+                    player_condition,
+                    filter,
+                    ..
+                } => {
+                    if let Some(cond) = player_condition.as_deref_mut() {
+                        self.freeze_resolving_player_in_resolution_condition(controller, cond)?;
+                    }
+                    if let Some(f) = filter.as_deref_mut() {
+                        bind_filter(f);
+                    }
+                }
+                StaticRestriction::ProhibitCasting {
+                    filter,
+                    player_condition,
+                    ..
+                } => {
+                    bind_filter(&mut filter.object);
+                    if let Some(cond) = player_condition.as_deref_mut() {
+                        self.freeze_resolving_player_in_resolution_condition(controller, cond)?;
+                    }
+                }
+                StaticRestriction::CantBeTargetedByExtended {
+                    source_filter,
+                    abilities_from_filter,
+                    ..
+                } => {
+                    if let Some(f) = source_filter.as_deref_mut() {
+                        bind_filter(f);
+                    }
+                    if let Some(f) = abilities_from_filter.as_deref_mut() {
+                        bind_filter(f);
+                    }
+                }
+                _ => {}
+            },
+            StaticContinuousAbility::ZoneEntryProhibition { filter, .. }
+            | StaticContinuousAbility::MustTargetFilter { filter, .. }
+            | StaticContinuousAbility::CostSacrificeRestriction { filter, .. } => {
+                bind_filter(filter);
+            }
+            StaticContinuousAbility::FlexibleCombatDamage { target_filter, .. } => {
+                bind_filter(target_filter);
+            }
+            StaticContinuousAbility::CastTargetRestriction {
+                forbidden_filter, ..
+            } => bind_filter(forbidden_filter),
+            StaticContinuousAbility::AlternativePowerCost { from_filter, .. } => {
+                bind_filter(from_filter);
+            }
+            StaticContinuousAbility::EventReplacement {
+                event,
+                condition,
+                action,
+                ..
+            } => {
+                bind_replaceable_event(event, &bind_filter);
+                if let Some(cond) = condition.as_deref_mut() {
+                    self.freeze_resolving_player_in_condition(controller, entry, cond)?;
+                }
+                match action {
+                    StaticReplacementAction::ModifyAmount { add, .. } => {
+                        self.freeze_resolving_player_in_value_expr(controller, add, false, false)?;
+                    }
+                    StaticReplacementAction::EnterThenSacrificeExcess { filter } => {
+                        bind_filter(filter);
+                    }
+                    _ => {}
+                }
+            }
+            StaticContinuousAbility::CombatTargetRule { rule, .. } => match rule {
+                CombatTargetRule::CanBlockAdditionalExpr(expr) => {
+                    self.freeze_resolving_player_in_value_expr(controller, expr, false, true)?;
+                }
+                CombatTargetRule::ControllerCantBeAttackedExceptBy { filter }
+                | CombatTargetRule::CanBlockAsThoughKeyword { filter, .. } => {
+                    bind_filter(filter);
+                }
+                _ => {}
+            },
+            StaticContinuousAbility::IgnorableStatic { inner, .. } => {
+                for sub in inner {
+                    self.freeze_resolving_player_exprs_in_static(controller, entry, sub)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 }
 

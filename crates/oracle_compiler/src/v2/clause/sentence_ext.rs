@@ -6090,6 +6090,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
         | SubjectRef::AnyTargetCounted { .. }
         | SubjectRef::TargetPlayer { .. }
         | SubjectRef::BothPairedCreatures
+        | SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | SubjectRef::LastChosenCard
         | SubjectRef::ExiledCardsUsedToCraft
         | SubjectRef::DroppedCards

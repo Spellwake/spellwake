@@ -924,11 +924,21 @@ impl EffectWindow {
                     .unwrap_or(0);
                 let n_u16 = u16::try_from(n).unwrap_or(u16::MAX);
                 if n_u16 > 0 {
+                    // CR 805.8: One effect causing multiple teammates to skip a turn skips only ONE
+                    // turn for that team.
+                    let mut seen_skip_teams = BTreeSet::new();
                     for seat in seats {
-                        if self.window.participants().contains(&seat) {
-                            let rem = self.skip_turns_remaining.entry(seat).or_insert(0);
-                            *rem = rem.saturating_add(n_u16);
+                        if !self.window.participants().contains(&seat) {
+                            continue;
                         }
+                        if self.table_variant.uses_shared_team_turns()
+                            && let Some(&team) = self.seat_teams.get(&seat)
+                            && !seen_skip_teams.insert(team)
+                        {
+                            continue;
+                        }
+                        let rem = self.skip_turns_remaining.entry(seat).or_insert(0);
+                        *rem = rem.saturating_add(n_u16);
                     }
                 }
             }
@@ -946,11 +956,21 @@ impl EffectWindow {
                     spec.duration,
                     crate::characteristics::ResolvedDuration::NoStatedDuration
                 ) {
+                    // CR 805.8: One effect causing multiple teammates to skip a step skips only ONE
+                    // step for that team.
+                    let mut seen_skip_teams = BTreeSet::new();
                     for seat in seats {
-                        if self.window.participants().contains(&seat) {
-                            let rem = self.skip_steps_remaining.entry((seat, *step)).or_insert(0);
-                            *rem = rem.saturating_add(1);
+                        if !self.window.participants().contains(&seat) {
+                            continue;
                         }
+                        if self.table_variant.uses_shared_team_turns()
+                            && let Some(&team) = self.seat_teams.get(&seat)
+                            && !seen_skip_teams.insert(team)
+                        {
+                            continue;
+                        }
+                        let rem = self.skip_steps_remaining.entry((seat, *step)).or_insert(0);
+                        *rem = rem.saturating_add(1);
                     }
                 } else if let Some(resolved_dur) =
                     self.resolve_duration(entry, spec.duration.clone())?
@@ -962,8 +982,17 @@ impl EffectWindow {
                         } => created_in_turn.saturating_add(1),
                         _ => self.current_turn_number,
                     };
+                    // CR 805.8: One effect causing multiple teammates to skip a step skips only ONE
+                    // step for that team, including timed one-shot step skips.
+                    let mut seen_skip_teams = BTreeSet::new();
                     for seat in seats {
                         if self.window.participants().contains(&seat) {
+                            if self.table_variant.uses_shared_team_turns()
+                                && let Some(&team) = self.seat_teams.get(&seat)
+                                && !seen_skip_teams.insert(team)
+                            {
+                                continue;
+                            }
                             let dur = match &resolved_dur {
                                 crate::characteristics::ResolvedDuration::ThroughNextTurn {
                                     created_in_turn,

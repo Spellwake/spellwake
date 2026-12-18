@@ -25,9 +25,7 @@ use spellwake_engine::{
     characteristics::{EvaluatedCharacteristics, ObjectCharacteristics},
     game::{DecisionReply, GameCommand, GameInput, RuleFrame},
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
-    priority::PriorityPhase,
     program::{CardType, ExileAction, Program, Supertype},
-    stack_window::WindowPhase,
     turn::TurnError,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1079,10 +1077,11 @@ pub fn probe_legal_surface(
     let mut out = LegalActionSurface::default();
     if !snapshot.decisions.is_empty()
         || scope.source.outcome().is_some()
-        || !matches!(
-            scope.source.execution().window().phase(),
-            WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == scope.binding.actor
-        )
+        || !scope
+            .source
+            .execution()
+            .window()
+            .has_priority(scope.binding.actor)
     {
         return out;
     }
@@ -1118,7 +1117,7 @@ pub fn probe_legal_surface(
 
         // CR 305.3 applies even to flash lands and lands played from other zones.
         // Leave the separate mana and spell probes available on opponents' turns.
-        if scope.source.execution().window().active_player() == scope.binding.actor
+        if scope.source.execution().is_active_seat(scope.binding.actor)
             && zone != PlayerZoneKind::Battlefield
             && zone != PlayerZoneKind::Stack
             && is_potential_land(object, native_char, native_prog)

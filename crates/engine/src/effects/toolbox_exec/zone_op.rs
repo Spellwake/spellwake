@@ -667,44 +667,125 @@ impl EffectWindow {
             });
         }
 
-        let required_exact_min = if spec.require_exact_min
-            && let ZoneSelection::Prompt { min, .. } = &spec.selection
-        {
-            let req = self
-                .resolve_value_expr_with_source(
-                    controller,
-                    min,
-                    self.resolution_cursor(),
-                    source_id,
-                )?
-                .to_usize()
-                .unwrap_or(0);
-            (req > 0).then_some(req)
+        let required_exact_min = if spec.require_exact_min {
+            match &spec.selection {
+                ZoneSelection::Prompt { min, .. } => {
+                    let req = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            min,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    (req > 0).then_some(req)
+                }
+                ZoneSelection::Random { count, .. } => {
+                    let req = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            count,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    (req > 0).then_some(req)
+                }
+                ZoneSelection::All => None,
+            }
         } else {
             None
         };
+
+        let remaining_compound_steps =
+            if spec.require_exact_min && !matches!(spec.destination, ZoneDest::RevealOnly) {
+                self.remaining_compound_cost_steps(entry, self.resolution_cursor(), index, None)?
+            } else {
+                Vec::new()
+            };
+        let has_remaining_compound = !remaining_compound_steps.is_empty();
 
         let mut search_exile_replacement: Option<(SeatId, bool, bool)> = None;
         let resumed_from_replacement = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_zone_op_selected.take());
-        let (mut selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) =
-            if let Some(saved) = resumed_from_replacement {
-                saved
-            } else {
-                match &spec.selection {
-                    ZoneSelection::All => (candidates, Vec::new()),
-                    ZoneSelection::Random { count, .. } => {
-                        let want = self
-                            .resolve_value_expr_with_source(
-                                controller,
-                                count,
-                                self.resolution_cursor(),
-                                source_id,
-                            )?
-                            .to_usize()
-                            .unwrap_or(0)
-                            .min(candidates.len());
+        let (mut selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) = if let Some(saved) =
+            resumed_from_replacement
+        {
+            saved
+        } else {
+            match &spec.selection {
+                ZoneSelection::All => (candidates, Vec::new()),
+                ZoneSelection::Random { count, .. } => {
+                    let raw_want = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            count,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    if spec.require_exact_min && raw_want > 0 && candidates.len() < raw_want {
+                        (Vec::new(), candidates)
+                    } else if has_remaining_compound && raw_want > 0 {
+                        // CR 118.3 / 608.2d / 701.9b: Pick random elements iteratively, re-filtering
+                        // at each step so the complete multi-card selection cannot strand any
+                        // remaining compound cost (e.g. `Discard two at random, Discard a land`).
+                        let mut chosen_set = BTreeSet::new();
+                        let mut picked = Vec::with_capacity(raw_want);
+                        let mut seed =
+                            self.revision ^ (index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                        let mut failed = false;
+                        for step in 0..raw_want {
+                            let rem_for_this_op = raw_want - 1 - step;
+                            let safe_pool: Vec<ObjectId> = candidates
+                                .iter()
+                                .copied()
+                                .filter(|id| {
+                                    if chosen_set.contains(id) {
+                                        return false;
+                                    }
+                                    let mut trial = chosen_set.clone();
+                                    trial.insert(*id);
+                                    let mut check_steps = Vec::with_capacity(
+                                        remaining_compound_steps.len()
+                                            + usize::from(rem_for_this_op > 0),
+                                    );
+                                    if rem_for_this_op > 0 {
+                                        check_steps.push(super::super::resolution_choices::CompoundCostStep::ZoneRemove {
+                                            candidates: candidates.clone(),
+                                            need: rem_for_this_op,
+                                            req_tapped: None,
+                                        });
+                                    }
+                                    check_steps.extend(remaining_compound_steps.iter().cloned());
+                                    self.can_complete_compound_steps(&check_steps, &trial, &[])
+                                })
+                                .collect();
+                            if safe_pool.is_empty() {
+                                failed = true;
+                                break;
+                            }
+                            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                            let idx = usize::try_from(seed % (safe_pool.len() as u64)).unwrap_or(0);
+                            let choice = safe_pool[idx];
+                            chosen_set.insert(choice);
+                            picked.push(choice);
+                        }
+                        if failed && spec.require_exact_min {
+                            (Vec::new(), candidates)
+                        } else {
+                            let rest: Vec<ObjectId> = candidates
+                                .into_iter()
+                                .filter(|id| !chosen_set.contains(id))
+                                .collect();
+                            (picked, rest)
+                        }
+                    } else {
+                        let want = raw_want.min(candidates.len());
                         let mut pool = candidates.clone();
                         let mut picked = Vec::with_capacity(want);
                         let mut seed =
@@ -717,165 +798,207 @@ impl EffectWindow {
                             let idx = usize::try_from(seed % (pool.len() as u64)).unwrap_or(0);
                             picked.push(pool.remove(idx));
                         }
-                        (picked, pool)
-                    }
-                    ZoneSelection::Prompt {
-                        chooser,
-                        min,
-                        max,
-                        constraint,
-                        category,
-                        hidden,
-                    } => {
-                        let searcher = self
-                            .eval_player_selector_at(
-                                controller,
-                                Some(entry),
-                                chooser,
-                                self.resolution_cursor(),
-                            )?
+                        let picked_set: BTreeSet<ObjectId> = picked.iter().copied().collect();
+                        let rest: Vec<ObjectId> = candidates
                             .into_iter()
-                            .next()
-                            .unwrap_or(controller);
-                        // CR 701.19 / 614.1a: Apply library-search replacements (Opposition Agent,
-                        // Aven Mindcensor) to `ZoneOp` searches over `QueryZone::Library`.
-                        let is_library_search = (*category == ChoiceCategory::Search || *hidden)
-                            && match &spec.source {
+                            .filter(|id| !picked_set.contains(id))
+                            .collect();
+                        (picked, rest)
+                    }
+                }
+                ZoneSelection::Prompt {
+                    chooser,
+                    min,
+                    max,
+                    constraint,
+                    category,
+                    hidden,
+                } => {
+                    let searcher = self
+                        .eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            chooser,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or(controller);
+                    // CR 701.19 / 614.1a: Apply library-search replacements (Opposition Agent,
+                    // Aven Mindcensor) to `ZoneOp` searches over `QueryZone::Library`.
+                    let is_library_search = (*category == ChoiceCategory::Search || *hidden)
+                        && match &spec.source {
+                            crate::toolbox::ObjectQuery::ZoneScan {
+                                zone: crate::toolbox::QueryZone::Library(_),
+                                slice: crate::toolbox::QuerySlice::All,
+                                ..
+                            } => true,
+                            crate::toolbox::ObjectQuery::Filtered { source, .. } => matches!(
+                                source.as_ref(),
                                 crate::toolbox::ObjectQuery::ZoneScan {
                                     zone: crate::toolbox::QueryZone::Library(_),
                                     slice: crate::toolbox::QuerySlice::All,
                                     ..
-                                } => true,
-                                crate::toolbox::ObjectQuery::Filtered { source, .. } => matches!(
-                                    source.as_ref(),
-                                    crate::toolbox::ObjectQuery::ZoneScan {
-                                        zone: crate::toolbox::QueryZone::Library(_),
-                                        slice: crate::toolbox::QuerySlice::All,
-                                        ..
-                                    }
-                                ),
-                                _ => false,
-                            };
-                        let actor = if is_library_search {
-                            let search_eval = self.evaluated_characteristics()?;
-                            if let Some(limit) =
-                                self.search_library_top_n_limit(&search_eval, searcher)?
-                            {
-                                let cards = self.window.cards();
-                                candidates.retain(|&id| {
-                                    if let Some(ObjectZone::Library(owner)) =
-                                        cards.get(id).map(GameObject::zone)
-                                    {
-                                        let lib = cards.library(owner);
-                                        lib[..lib.len().min(limit)].contains(&id)
-                                    } else {
-                                        true
-                                    }
-                                });
-                            }
-                            search_exile_replacement =
-                                self.search_library_exile_replacement(&search_eval, searcher)?;
-                            self.search_library_controller_override(&search_eval, searcher)?
-                                .unwrap_or(searcher)
-                        } else {
-                            searcher
+                                }
+                            ),
+                            _ => false,
                         };
-                        let raw_min = self
-                            .resolve_value_expr_with_source(
-                                controller,
-                                min,
-                                self.resolution_cursor(),
-                                source_id,
-                            )?
-                            .to_usize()
-                            .unwrap_or(0);
-                        let raw_max = self
-                            .resolve_value_expr_with_source(
-                                controller,
-                                max,
-                                self.resolution_cursor(),
-                                source_id,
-                            )?
-                            .to_usize()
-                            .unwrap_or(candidates.len());
-                        let clamped_max = raw_max.min(candidates.len());
-                        let clamped_min = raw_min.min(clamped_max);
-                        let reply = self
-                            .resolution_cursor_mut()
-                            .and_then(|c| c.pending_prompt_reply.take());
-                        let chosen = if let Some(PromptChoiceReply::Objects(ids)) = reply {
-                            if let Some(constraint) = *constraint
-                                && !self.satisfies_selection_constraint(&ids, constraint)?
-                            {
+                    let actor = if is_library_search {
+                        let search_eval = self.evaluated_characteristics()?;
+                        if let Some(limit) =
+                            self.search_library_top_n_limit(&search_eval, searcher)?
+                        {
+                            let cards = self.window.cards();
+                            candidates.retain(|&id| {
+                                if let Some(ObjectZone::Library(owner)) =
+                                    cards.get(id).map(GameObject::zone)
+                                {
+                                    let lib = cards.library(owner);
+                                    lib[..lib.len().min(limit)].contains(&id)
+                                } else {
+                                    true
+                                }
+                            });
+                        }
+                        search_exile_replacement =
+                            self.search_library_exile_replacement(&search_eval, searcher)?;
+                        self.search_library_controller_override(&search_eval, searcher)?
+                            .unwrap_or(searcher)
+                    } else {
+                        searcher
+                    };
+                    let raw_min = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            min,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    let raw_max = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            max,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(candidates.len());
+                    let all_candidates = candidates.clone();
+                    if has_remaining_compound && raw_min > 0 {
+                        let rem_for_this_op = raw_min - 1;
+                        candidates = candidates
+                            .iter()
+                            .copied()
+                            .filter(|&x| {
+                                let excluded = BTreeSet::from([x]);
+                                let mut check_steps = Vec::with_capacity(
+                                    remaining_compound_steps.len()
+                                        + usize::from(rem_for_this_op > 0),
+                                );
+                                if rem_for_this_op > 0 {
+                                    check_steps.push(
+                                        super::super::resolution_choices::CompoundCostStep::ZoneRemove {
+                                            candidates: candidates.clone(),
+                                            need: rem_for_this_op,
+                                            req_tapped: None,
+                                        },
+                                    );
+                                }
+                                check_steps.extend(remaining_compound_steps.iter().cloned());
+                                self.can_complete_compound_steps(&check_steps, &excluded, &[])
+                            })
+                            .collect();
+                    }
+                    let clamped_max = raw_max.min(candidates.len());
+                    let clamped_min = raw_min.min(clamped_max);
+                    let reply = self
+                        .resolution_cursor_mut()
+                        .and_then(|c| c.pending_prompt_reply.take());
+                    let chosen = if let Some(PromptChoiceReply::Objects(ids)) = reply {
+                        if let Some(constraint) = *constraint
+                            && !self.satisfies_selection_constraint(&ids, constraint)?
+                        {
+                            return Err(EffectError::SelectionOutsideDomain);
+                        }
+                        if has_remaining_compound {
+                            let excluded: BTreeSet<ObjectId> = ids.iter().copied().collect();
+                            if !self.can_complete_compound_steps(
+                                &remaining_compound_steps,
+                                &excluded,
+                                &[],
+                            ) {
                                 return Err(EffectError::SelectionOutsideDomain);
                             }
-                            self.record_choice_and_emit(
-                                entry,
-                                index,
-                                super::prompt::ChoiceEventMeta {
-                                    chooser: actor,
-                                    category: *category,
-                                    option_indices: Vec::new(),
-                                    chosen_count: ids.len(),
-                                },
-                                ctx.append,
-                            )?;
-                            ids
-                        } else if (spec.require_exact_min
-                            && raw_min > 0
-                            && (candidates.len() < raw_min || clamped_max < raw_min))
-                            || (matches!(spec.destination, ZoneDest::Exile { .. })
-                                && spec.bind_succeeded.is_some()
-                                && raw_min > 0
-                                && raw_min == raw_max
-                                && candidates.len() < raw_min)
-                            || (candidates.is_empty() && clamped_min == 0)
-                        {
-                            Vec::new()
-                        } else if clamped_min == clamped_max
-                            && clamped_min == candidates.len()
-                            && !(matches!(
-                                spec.destination,
-                                ZoneDest::Library {
-                                    position: LibraryOrderPos::Top | LibraryOrderPos::Bottom
-                                }
-                            ) && candidates.len() > 1)
-                            && match *constraint {
-                                None => true,
-                                Some(constraint) => {
-                                    self.satisfies_selection_constraint(&candidates, constraint)?
-                                }
-                            }
-                        {
-                            candidates.clone()
-                        } else {
-                            let frame = PromptChoiceFrame {
-                                revision: self.revision,
-                                entry: entry.id(),
-                                instruction: index,
+                        }
+                        self.record_choice_and_emit(
+                            entry,
+                            index,
+                            super::prompt::ChoiceEventMeta {
                                 chooser: actor,
                                 category: *category,
-                                domain: ResolvedPromptDomain::Objects {
-                                    candidates,
-                                    min: clamped_min,
-                                    max: clamped_max,
-                                    hidden: *hidden,
-                                },
-                            };
-                            if let Some(cur) = self.resolution_cursor_mut() {
-                                cur.pending_prompt_frame = Some(frame.clone());
+                                option_indices: Vec::new(),
+                                chosen_count: ids.len(),
+                            },
+                            ctx.append,
+                        )?;
+                        ids
+                    } else if (spec.require_exact_min
+                        && raw_min > 0
+                        && (candidates.len() < raw_min || clamped_max < raw_min))
+                        || (matches!(spec.destination, ZoneDest::Exile { .. })
+                            && spec.bind_succeeded.is_some()
+                            && raw_min > 0
+                            && raw_min == raw_max
+                            && candidates.len() < raw_min)
+                        || (candidates.is_empty() && clamped_min == 0)
+                    {
+                        Vec::new()
+                    } else if clamped_min == clamped_max
+                        && clamped_min == candidates.len()
+                        && !(matches!(
+                            spec.destination,
+                            ZoneDest::Library {
+                                position: LibraryOrderPos::Top | LibraryOrderPos::Bottom
                             }
-                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                        ) && candidates.len() > 1)
+                        && match *constraint {
+                            None => true,
+                            Some(constraint) => {
+                                self.satisfies_selection_constraint(&candidates, constraint)?
+                            }
+                        }
+                    {
+                        candidates.clone()
+                    } else {
+                        let frame = PromptChoiceFrame {
+                            revision: self.revision,
+                            entry: entry.id(),
+                            instruction: index,
+                            chooser: actor,
+                            category: *category,
+                            domain: ResolvedPromptDomain::Objects {
+                                candidates,
+                                min: clamped_min,
+                                max: clamped_max,
+                                hidden: *hidden,
+                            },
                         };
-                        let chosen_set: BTreeSet<ObjectId> = chosen.iter().copied().collect();
-                        let rest: Vec<ObjectId> = candidates
-                            .into_iter()
-                            .filter(|id| !chosen_set.contains(id))
-                            .collect();
-                        (chosen, rest)
-                    }
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_prompt_frame = Some(frame.clone());
+                        }
+                        return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                    };
+                    let chosen_set: BTreeSet<ObjectId> = chosen.iter().copied().collect();
+                    let rest: Vec<ObjectId> = all_candidates
+                        .into_iter()
+                        .filter(|id| !chosen_set.contains(id))
+                        .collect();
+                    (chosen, rest)
                 }
-            };
+            }
+        };
 
         let evaluated = self.evaluated_characteristics()?;
         let mut snapshots_by_id: BTreeMap<ObjectId, ObjectSnapshot> = selected
@@ -1238,7 +1361,7 @@ impl EffectWindow {
                                     combat.attacker(id).is_some() || combat.blocker(id).is_some()
                                 });
                                 if in_combat && let Some(combat) = &mut self.combat {
-                                    combat.reconcile(|combatant, _| combatant.object() != id);
+                                    combat.remove_from_combat(|obj| obj == id);
                                 }
                                 if let Some(before_obj) = self
                                     .window
@@ -2993,6 +3116,105 @@ impl EffectWindow {
                         }
                     }
 
+                    // Pre-settle any optional life-loss replacement for entering shocklands/boltlands
+                    // BEFORE moving them onto the battlefield or publishing entry triggers (CR 614.12a / 616.1g).
+                    for &(obj_id, dest) in &to_move {
+                        if let ObjectDestination::Battlefield { controller: seat } = dest
+                            && matches!(
+                                self.resolution_entry_choices.get(&obj_id),
+                                Some(crate::land::EntryChoice::PayLife(true))
+                            )
+                            && !self.entry_life_payment_settled_objects.contains(&obj_id)
+                            && let Some(front) = self.prospective_definition(obj_id)
+                        {
+                            let land_face = if front
+                                .has_type(crate::characteristics::CardType::Land)
+                            {
+                                front
+                            } else if let Some(back) = front.modal_back.as_deref().filter(|back| {
+                                back.has_type(crate::characteristics::CardType::Land)
+                            }) {
+                                back
+                            } else {
+                                front
+                            };
+                            let amount = land_face.permanent().and_then(|p| match p.entry_tap {
+                                Some(crate::land::EntryTap::UnlessPayLife(amt)) => Some(amt),
+                                _ => p.entry_tap_unless_pay_life,
+                            });
+                            if let Some(amount) = amount {
+                                let evaluated = self.evaluated_characteristics()?;
+                                if !self.entering_land_loses_printed_abilities(&evaluated, obj_id) {
+                                    let payer = self
+                                        .prospective_entry_controllers
+                                        .get(&obj_id)
+                                        .copied()
+                                        .unwrap_or(seat);
+                                    let cost: RulesInteger = i64::from(amount).into();
+                                    if !cost.is_positive()
+                                        || !self.can_pay_life_at(&evaluated, payer, &cost)
+                                    {
+                                        return Err(EffectError::InvalidCastResource);
+                                    }
+                                    if !self.pay_life_exile_top_active(&evaluated, payer, &cost) {
+                                        let declined = self
+                                            .entry_declined_life_replacements_by_object
+                                            .get(&obj_id)
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        let mut adjustments = BTreeMap::from([(
+                                            payer,
+                                            crate::life::LifeAdjustment::Lose(cost),
+                                        )]);
+                                        let outcome = self.restrict_life_gains(
+                                            &evaluated,
+                                            &mut adjustments,
+                                            &declined,
+                                            Some(payer),
+                                        )?;
+                                        if let Some((opt_player, opt_adj, candidate)) =
+                                            outcome.optional
+                                        {
+                                            let instruction_idx = self
+                                                .resolution_cursor()
+                                                .map_or(0, |c| c.instruction);
+                                            if let Some(cur) = self.resolution_cursor_mut() {
+                                                cur.pending_zone_op_selected =
+                                                    Some((selected.clone(), unchosen.clone()));
+                                                if let Some(batch) = replacement_batch {
+                                                    cur.pending_zone_op_batch =
+                                                        Some(Box::new(PendingZoneOpReplacement {
+                                                            batch,
+                                                            to_move,
+                                                            awaiting_confirm_optional: None,
+                                                        }));
+                                                }
+                                            }
+                                            self.pending_life_replacement = Some(Box::new(
+                                                super::super::event_replacement::PendingLifeReplacement {
+                                                    cause: crate::occurrence::EventCause::Instruction {
+                                                        entry: entry.id(),
+                                                        instruction: instruction_idx,
+                                                    },
+                                                    player: opt_player,
+                                                    adjustment: opt_adj,
+                                                    candidate,
+                                                    remaining: BTreeMap::new(),
+                                                    declined,
+                                                    entry_object: Some(obj_id),
+                                                },
+                                            ));
+                                            let frame = self
+                                                .pending_life_replacement_decision()
+                                                .ok_or(EffectError::InconsistentProgram)?;
+                                            return Ok(StepOutcome::Pending(frame));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     let before = self.rules_snapshot(None)?;
                     let mut face_up_origins = BTreeMap::new();
                     if let Some(kind) = *face_down {
@@ -3363,15 +3585,14 @@ impl EffectWindow {
                         }
                         if *attacking
                             && self.combat.is_some()
-                            && self
+                            && let Some(ctrl) = self
                                 .window
                                 .cards()
                                 .get(new_id)
                                 .and_then(GameObject::controller)
-                                == Some(self.window.active_player())
+                                .filter(|&ctrl| self.is_active_seat(ctrl))
                             && let Ok(current_eval) = self.evaluated_characteristics()
-                            && let Ok(defenders) =
-                                self.attack_destinations(self.window.active_player(), &current_eval)
+                            && let Ok(defenders) = self.attack_destinations(ctrl, &current_eval)
                         {
                             let preferred_seats: Option<Vec<SeatId>> =
                                 spec.attacking_defender.as_ref().and_then(|sel| {
@@ -3707,6 +3928,27 @@ impl EffectWindow {
             ) {
                 cur.results.last_destroyed_lki = destroyed_lki;
                 cur.destroyed_permanents = Some(moved_ids.len());
+            }
+            if matches!(
+                spec.destination,
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Sacrifice
+                }
+            ) {
+                if !moved_ids.is_empty() {
+                    cur.results.last_sacrifice = true;
+                    cur.results.last_sacrificed_creature = before_lki
+                        .first()
+                        .filter(|permanent| permanent.is_creature())
+                        .and_then(|permanent| permanent.power_toughness.as_ref())
+                        .map(|stats| stats.derived.clone());
+                    cur.results.last_sacrificed_mv =
+                        snapshots.first().map(|snap| snap.mana_value.clone());
+                } else if !spec.append_bindings {
+                    cur.results.last_sacrifice = false;
+                    cur.results.last_sacrificed_creature = None;
+                    cur.results.last_sacrificed_mv = None;
+                }
             }
             if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
                 for (oid, tlki) in target_lkis {

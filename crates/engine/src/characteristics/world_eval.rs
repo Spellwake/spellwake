@@ -630,6 +630,7 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                 ctx.name_rules,
                 ctx.combat,
                 Some(ctx.state),
+                Some(ctx.participants),
             );
             let target = RulesInteger::from(i64::from(*count));
             op.evaluate(&actual, &target)
@@ -713,30 +714,9 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
             min_count,
             min_damage,
         } => {
-            let allowed_players: Option<BTreeSet<SeatId>> =
-                recipient_player.as_deref().map(|sel| match sel {
-                    crate::toolbox::PlayerSelector::Resolving(
-                        crate::program::ResolvingPlayer::Controller,
-                    ) => BTreeSet::from([ctx.controller]),
-                    crate::toolbox::PlayerSelector::Group(
-                        crate::program::AffectedPlayers::EachOpponent,
-                    ) => ctx
-                        .participants
-                        .iter()
-                        .copied()
-                        .filter(|&p| p != ctx.controller)
-                        .collect(),
-                    crate::toolbox::PlayerSelector::Group(
-                        crate::program::AffectedPlayers::EachPlayer,
-                    ) => ctx.participants.iter().copied().collect(),
-                    crate::toolbox::PlayerSelector::Resolving(
-                        crate::program::ResolvingPlayer::ActivePlayer,
-                    ) => BTreeSet::from([ctx.active_player]),
-                    crate::toolbox::PlayerSelector::Resolving(
-                        crate::program::ResolvingPlayer::UniqueRelatedPlayer,
-                    ) => ctx.related_player.into_iter().collect(),
-                    _ => BTreeSet::new(),
-                });
+            let allowed_players: Option<BTreeSet<SeatId>> = recipient_player
+                .as_deref()
+                .map(|sel| eval_world_player_selector(ctx, sel).into_iter().collect());
             let allowed_objects: Option<BTreeSet<ObjectId>> =
                 recipient_object.as_deref().map(|q| match q {
                     crate::toolbox::ObjectQuery::Source => {
@@ -776,6 +756,7 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                 });
             count_matching_turn_damage_sources(
                 ctx.state,
+                ctx.participants,
                 ctx.objects,
                 ctx.controller,
                 ctx.source,
@@ -784,6 +765,8 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                 allowed_objects.as_ref(),
                 *combat_only,
                 *min_damage,
+                Some(ctx.active_player),
+                ctx.defending_player,
             ) >= usize::from(*min_count)
         }
         ConditionExpr::BoundBool(_)
@@ -800,7 +783,10 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
     }
 }
 
-fn resolve_world_player(ctx: &WorldEvalCtx<'_>, role: ResolvingPlayer) -> Option<SeatId> {
+pub(crate) fn resolve_world_player(
+    ctx: &WorldEvalCtx<'_>,
+    role: ResolvingPlayer,
+) -> Option<SeatId> {
     match role {
         ResolvingPlayer::Controller => Some(ctx.controller),
         ResolvingPlayer::ActivePlayer => Some(ctx.active_player),
@@ -842,7 +828,19 @@ fn resolve_world_player(ctx: &WorldEvalCtx<'_>, role: ResolvingPlayer) -> Option
             .get(&ctx.source)
             .and_then(|o| o.controller)
             .or(Some(ctx.controller)),
-        _ => None,
+        ResolvingPlayer::CombatDamageSourceController
+        | ResolvingPlayer::HighestEntrantController
+        | ResolvingPlayer::TriggeringAttackerController
+        | ResolvingPlayer::TargetSpellController
+        | ResolvingPlayer::ExiledTargetController
+        | ResolvingPlayer::DestructionTargetController
+        | ResolvingPlayer::TargetPlayer
+        | ResolvingPlayer::ChosenPlayer
+        | ResolvingPlayer::LoopPlayer
+        | ResolvingPlayer::RandomOpponent
+        | ResolvingPlayer::BoundObjectOwner(_)
+        | ResolvingPlayer::BoundObjectController(_)
+        | ResolvingPlayer::GiftRecipient => None,
     }
 }
 
@@ -1056,6 +1054,7 @@ pub(crate) fn matches_zone_move_record(
     rec: &super::ZoneMoveTurnRecord,
     controller: SeatId,
     opponents: &[SeatId],
+    seat_teams: &BTreeMap<SeatId, crate::variants::TeamId>,
 ) -> bool {
     let check = |clause: ObjectClause| {
         let ctrl_ok = match clause.controller {
@@ -1065,21 +1064,58 @@ pub(crate) fn matches_zone_move_record(
                 .previous_controller
                 .is_some_and(|seat| opponents.contains(&seat)),
             ControllerFilter::NotYou => rec.previous_controller != Some(controller),
+            ControllerFilter::YourTeam => rec
+                .previous_controller
+                .is_some_and(|seat| crate::variants::are_teammates(seat_teams, controller, seat)),
             ControllerFilter::OwnerYou => rec.owner == controller,
             ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
             ControllerFilter::Player(seat) => rec.previous_controller == Some(seat),
-            ControllerFilter::EnchantedPlayer => false,
-            _ => true,
+            ControllerFilter::EnchantedPlayer
+            | ControllerFilter::RelatedPlayer
+            | ControllerFilter::TargetPlayer
+            | ControllerFilter::TargetOpponent
+            | ControllerFilter::ActivePlayer
+            | ControllerFilter::DefendingPlayer
+            | ControllerFilter::FirstTargetController
+            | ControllerFilter::OpponentOf(_)
+            | ControllerFilter::OtherOpponent
+            | ControllerFilter::PlayerToLeft
+            | ControllerFilter::PlayerToRight
+            | ControllerFilter::PlayerToLeftOfLoopPlayer
+            | ControllerFilter::PlayerToRightOfLoopPlayer
+            | ControllerFilter::NextPlayerInDirection(_)
+            | ControllerFilter::ChallengeDeck
+            | ControllerFilter::ChallengeHeroes
+            | ControllerFilter::TargetPlayersTeam => false,
         };
         let owner_ok = match clause.owner {
             ControllerFilter::Any => true,
             ControllerFilter::You | ControllerFilter::OwnerYou => rec.owner == controller,
-            ControllerFilter::Opponent
-            | ControllerFilter::NotYou
-            | ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
+            ControllerFilter::NotYou => rec.owner != controller,
+            ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => {
+                opponents.contains(&rec.owner)
+            }
+            ControllerFilter::YourTeam => {
+                crate::variants::are_teammates(seat_teams, controller, rec.owner)
+            }
             ControllerFilter::Player(seat) => rec.owner == seat,
-            ControllerFilter::EnchantedPlayer => false,
-            _ => true,
+            ControllerFilter::EnchantedPlayer
+            | ControllerFilter::RelatedPlayer
+            | ControllerFilter::TargetPlayer
+            | ControllerFilter::TargetOpponent
+            | ControllerFilter::ActivePlayer
+            | ControllerFilter::DefendingPlayer
+            | ControllerFilter::FirstTargetController
+            | ControllerFilter::OpponentOf(_)
+            | ControllerFilter::OtherOpponent
+            | ControllerFilter::PlayerToLeft
+            | ControllerFilter::PlayerToRight
+            | ControllerFilter::PlayerToLeftOfLoopPlayer
+            | ControllerFilter::PlayerToRightOfLoopPlayer
+            | ControllerFilter::NextPlayerInDirection(_)
+            | ControllerFilter::ChallengeDeck
+            | ControllerFilter::ChallengeHeroes
+            | ControllerFilter::TargetPlayersTeam => false,
         };
         let token_ok = clause.token.is_none_or(|want| want == rec.is_token);
         ctrl_ok
@@ -1102,7 +1138,7 @@ fn resolve_world_affected_players(
     players: crate::program::AffectedPlayers,
 ) -> Vec<SeatId> {
     use crate::program::AffectedPlayers;
-    match players {
+    let mut seats: Vec<SeatId> = match players {
         AffectedPlayers::One(role) => resolve_world_player(ctx, role).into_iter().collect(),
         AffectedPlayers::EachPlayer => ctx.participants.to_vec(),
         AffectedPlayers::EachOtherPlayer => ctx
@@ -1115,7 +1151,10 @@ fn resolve_world_affected_players(
             .participants
             .iter()
             .copied()
-            .filter(|&p| !crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, p))
+            .filter(|&p| {
+                ctx.state
+                    .is_opponent_of(ctx.participants, ctx.controller, p)
+            })
             .collect(),
         AffectedPlayers::YourTeam => ctx
             .participants
@@ -1146,13 +1185,20 @@ fn resolve_world_affected_players(
                 ctx.participants
                     .iter()
                     .copied()
-                    .filter(|&p| !crate::variants::are_teammates(&ctx.state.seat_teams, base, p))
+                    .filter(|&p| ctx.state.is_opponent_of(ctx.participants, base, p))
                     .collect()
             } else {
                 Vec::new()
             }
         }
+    };
+    if ctx.state.range_of_influence.is_some() {
+        seats.retain(|&p| {
+            ctx.state
+                .seats_within_roi(ctx.participants, ctx.controller, p)
+        });
     }
+    seats
 }
 
 fn object_color_mask(colors: &BTreeSet<Color>) -> crate::program::ColorMask {
@@ -2133,8 +2179,11 @@ fn matches_world_clause_with_loop(
             })
         }),
         CombatFilter::AttackingControllerOrPlaneswalker => ctx.combat.is_some_and(|c| {
-            c.attacker(id)
-                .is_some_and(|a| a.defender() == ctx.controller)
+            c.attacker(id).is_some_and(|a| {
+                a.has_live_attacked_recipient()
+                    && !a.attacked_permanent_is_battle()
+                    && a.defender() == ctx.controller
+            })
         }),
         CombatFilter::AttackingOpponent => ctx.combat.is_some_and(|c| {
             c.attacker(id).is_some_and(|a| {
@@ -2142,8 +2191,11 @@ fn matches_world_clause_with_loop(
             })
         }),
         CombatFilter::AttackingOpponentOrPlaneswalker => ctx.combat.is_some_and(|c| {
-            c.attacker(id)
-                .is_some_and(|a| a.defender() != ctx.controller)
+            c.attacker(id).is_some_and(|a| {
+                a.has_live_attacked_recipient()
+                    && !a.attacked_permanent_is_battle()
+                    && a.defender() != ctx.controller
+            })
         }),
         CombatFilter::AttackingPlayer => ctx.combat.is_some_and(|c| {
             c.attacker(id)
@@ -2217,16 +2269,38 @@ fn matches_world_clause_with_loop(
             .combat
             .is_none_or(|c| c.attacker(id).is_none() && c.blocker(id).is_none()),
         CombatFilter::AttackingBattle => ctx.combat.is_some_and(|c| {
-            c.attacker(id)
-                .is_some_and(|a| a.defending_planeswalker().is_some())
+            c.attacker(id).is_some_and(|a| {
+                a.has_live_attacked_recipient()
+                    && a.defending_planeswalker().is_some_and(|def_id| {
+                        ctx.objects
+                            .get(&def_id)
+                            .is_some_and(|o| o.has_type(CardType::Battle))
+                    })
+            })
         }),
         CombatFilter::AttackingOwner => ctx.objects.get(&ctx.source).is_some_and(|src| {
-            ctx.combat
-                .is_some_and(|c| c.attacker(id).is_some_and(|a| a.defender() == src.owner))
+            ctx.combat.is_some_and(|c| {
+                c.attacker(id).is_some_and(|a| {
+                    a.has_live_attacked_recipient()
+                        && (a.defender() == src.owner
+                            || a.defending_planeswalker().is_some_and(|def_id| {
+                                ctx.objects
+                                    .get(&def_id)
+                                    .is_some_and(|o| o.controller == Some(src.owner))
+                            }))
+                })
+            })
         }),
         CombatFilter::AttackingOpponentOrPermanent => ctx.combat.is_some_and(|c| {
-            c.attacker(id)
-                .is_some_and(|a| a.defender() != ctx.controller)
+            c.attacker(id).is_some_and(|a| {
+                a.has_live_attacked_recipient()
+                    && (a.defender() != ctx.controller
+                        || a.defending_planeswalker().is_some_and(|def_id| {
+                            ctx.objects.get(&def_id).is_some_and(|o| {
+                                o.controller.is_some_and(|ctrl| ctrl != ctx.controller)
+                            })
+                        }))
+            })
         }),
     };
     if !combat_ok {
@@ -3952,7 +4026,9 @@ fn matches_world_clause_with_loop(
                 Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(restriction),
                 _ => None,
             })
-            .is_some_and(|restriction| restriction.permits(p, ctx.controller))
+            .is_some_and(|restriction| {
+                restriction.permits(p, ctx.controller, Some(&ctx.state.seat_teams))
+            })
     {
         return false;
     }
@@ -3961,7 +4037,11 @@ fn matches_world_clause_with_loop(
             matches!(
                 p.attachment_kind,
                 Some(crate::attachment::AttachmentKind::Aura(restriction))
-                    if restriction.permits(src, p.controller.unwrap_or(p.owner))
+                    if restriction.permits(
+                        src,
+                        p.controller.unwrap_or(p.owner),
+                        Some(&ctx.state.seat_teams),
+                    )
             )
         })
     {
@@ -3990,10 +4070,65 @@ fn matches_world_clause_with_loop(
     }
     if clause
         .flags
-        .contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
+        .contains(ObjectFilterFlags::DEALT_COMBAT_DAMAGE_TO_CONTROLLER_THIS_TURN)
+        && !ctx
+            .state
+            .has_dealt_combat_damage_to_player_this_turn(id, ctx.controller)
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::DRAWN_THIS_TURN)
+        && !ctx.state.objects_drawn_this_turn.contains(&id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CAST_FROM_OUTSIDE_HAND)
+        && !ctx.state.cast_summaries.get(&id).is_some_and(|summary| {
+            summary.cast_from_outside_hand || summary.cast_from_graveyard || summary.cast_from_exile
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLED_PERMANENT)
+        && !matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if ctx.objects.get(&host).is_some_and(|h| {
+                    h.zone == ObjectZone::Battlefield && h.controller == Some(ctx.controller)
+                })
+        )
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CONTROLLED_BY_CHOSEN_PLAYER)
+        && !ctx
+            .state
+            .entry_player_choices
+            .get(&ctx.source)
+            .copied()
+            .is_some_and(|seat| p.controller == Some(seat))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::HAS_AT_LEAST_ONE_TARGET)
+        || clause
+            .flags
+            .contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
         || clause
             .flags
             .contains(ObjectFilterFlags::TARGETS_CONTROLLED_PERMANENT)
+        || clause.flags.contains(ObjectFilterFlags::TARGETS_COMMANDER)
+        || clause
+            .extra_flags
+            .contains(crate::program::ExtraObjectFlags::TARGETS_SINGLE_PLAYER)
         || clause.flags.contains(ObjectFilterFlags::TARGETS_SOURCE)
         || clause.flags.contains(ObjectFilterFlags::EXCLUDE_TARGET)
         || clause.target_requirement.is_some()
@@ -4080,6 +4215,9 @@ fn matches_world_clause_with_loop(
         .flags
         .contains(ObjectFilterFlags::ATTACKING_OWNER_OR_OWNED_PERMANENT)
         && !ctx.combat.and_then(|c| c.attacker(id)).is_some_and(|a| {
+            if !a.has_live_attacked_recipient() {
+                return false;
+            }
             match a.defending_planeswalker() {
                 Some(pw_id) => ctx
                     .objects
@@ -4095,9 +4233,15 @@ fn matches_world_clause_with_loop(
         .flags
         .contains(ObjectFilterFlags::ATTACKING_LOOP_PLAYER)
         && !loop_player.or(ctx.related_player).is_some_and(|seat| {
-            ctx.combat
-                .and_then(|c| c.attacker(id))
-                .is_some_and(|a| a.defender() == seat)
+            ctx.combat.and_then(|c| c.attacker(id)).is_some_and(|a| {
+                a.has_live_attacked_recipient()
+                    && (a.defender() == seat
+                        || a.defending_planeswalker().is_some_and(|def_id| {
+                            ctx.objects
+                                .get(&def_id)
+                                .is_some_and(|o| o.controller == Some(seat))
+                        }))
+            })
         })
     {
         return false;
@@ -4295,6 +4439,12 @@ fn matches_world_clause_with_loop(
                             && rec.amount > 0
                             && rec.target_player == Some(seat)
                             && rec.source_subtypes.contains(&ct)
+                            && ctx.state.turn_damage_record_within_roi(
+                                ctx.participants,
+                                ctx.controller,
+                                rec,
+                                Some(ctx.objects),
+                            )
                     })
                     .map(|rec| rec.source)
                     .collect();
@@ -4577,7 +4727,16 @@ fn matches_world_clause_with_loop(
             }
             RelationReference::AnotherBattlefieldPermanent => {
                 for (oid, o) in ctx.objects {
-                    if *oid != id && o.zone == ObjectZone::Battlefield {
+                    if *oid != id
+                        && o.zone == ObjectZone::Battlefield
+                        && ctx.state.object_within_roi(
+                            ctx.participants,
+                            ctx.controller,
+                            o.object,
+                            o.controller,
+                            o.owner,
+                        )
+                    {
                         refs.push(o);
                     }
                 }
@@ -4588,6 +4747,13 @@ fn matches_world_clause_with_loop(
                         && o.zone == ObjectZone::Battlefield
                         && p.controller.is_some()
                         && o.controller == p.controller
+                        && ctx.state.object_within_roi(
+                            ctx.participants,
+                            ctx.controller,
+                            o.object,
+                            o.controller,
+                            o.owner,
+                        )
                     {
                         refs.push(o);
                     }
@@ -4602,7 +4768,15 @@ fn matches_world_clause_with_loop(
             }
             RelationReference::AnyTopLibraryCard => {
                 for top_id in ctx.cards.top_library_cards() {
-                    if let Some(o) = ctx.objects.get(&top_id) {
+                    if let Some(o) = ctx.objects.get(&top_id)
+                        && ctx.state.object_within_roi(
+                            ctx.participants,
+                            ctx.controller,
+                            o.object,
+                            o.controller,
+                            o.owner,
+                        )
+                    {
                         refs.push(o);
                     }
                 }
@@ -4639,12 +4813,26 @@ fn matches_world_clause_with_loop(
                     {
                         continue;
                     }
+                    if !ctx.state.object_within_roi(
+                        ctx.participants,
+                        ctx.controller,
+                        o.object,
+                        o.controller,
+                        o.owner,
+                    ) {
+                        continue;
+                    }
                     let ctrl_ok = match ref_ctrl {
                         ControllerFilter::Any => true,
                         ControllerFilter::You => o.controller == Some(ctx.controller),
-                        ControllerFilter::Opponent => {
-                            o.controller.is_some_and(|c| c != ctx.controller)
-                        }
+                        ControllerFilter::Opponent => o.controller.is_some_and(|c| {
+                            c != ctx.controller
+                                && !crate::variants::are_teammates(
+                                    &ctx.state.seat_teams,
+                                    ctx.controller,
+                                    c,
+                                )
+                        }),
                         ControllerFilter::Player(seat) => o.controller == Some(seat),
                         _ => false,
                     };
@@ -4666,10 +4854,22 @@ fn matches_world_clause_with_loop(
                     {
                         continue;
                     }
+                    if !ctx.state.object_within_roi(
+                        ctx.participants,
+                        ctx.controller,
+                        o.object,
+                        o.controller,
+                        o.owner,
+                    ) {
+                        continue;
+                    }
                     let owner_ok = match ref_owner {
                         ControllerFilter::Any => true,
                         ControllerFilter::You => gy_owner == ctx.controller,
-                        ControllerFilter::Opponent => gy_owner != ctx.controller,
+                        ControllerFilter::Opponent => {
+                            ctx.state
+                                .is_opponent_of(ctx.participants, ctx.controller, gy_owner)
+                        }
                         ControllerFilter::Player(seat) => gy_owner == seat,
                         _ => false,
                     };
@@ -4714,6 +4914,15 @@ pub(crate) fn matches_world_object_filter(
     filter: ObjectFilter,
     p: &ObjectCharacteristics,
 ) -> bool {
+    if !ctx.state.object_within_roi(
+        ctx.participants,
+        ctx.controller,
+        p.object,
+        p.controller,
+        p.owner,
+    ) {
+        return false;
+    }
     filter.any_clause(|&clause| matches_world_clause(ctx, clause, p))
 }
 
@@ -4724,6 +4933,15 @@ fn matches_world_object_filter_with_loop(
     filter: ObjectFilter,
     p: &ObjectCharacteristics,
 ) -> bool {
+    if !ctx.state.object_within_roi(
+        ctx.participants,
+        ctx.controller,
+        p.object,
+        p.controller,
+        p.owner,
+    ) {
+        return false;
+    }
     filter.any_clause(|&clause| matches_world_clause_with_loop(ctx, loop_player, clause, p))
 }
 
@@ -4991,10 +5209,10 @@ fn eval_world_object_stat(
 /// Evaluate a world-evaluable [`ValueExpr`] against a borrowed world cut.
 pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) -> RulesInteger {
     let opponents = || {
-        ctx.participants
-            .iter()
-            .copied()
-            .filter(|&p| p != ctx.controller)
+        ctx.participants.iter().copied().filter(|&p| {
+            ctx.state
+                .is_opponent_of(ctx.participants, ctx.controller, p)
+        })
     };
     match expr {
         ValueExpr::Literal(v) => v.clone(),
@@ -6514,7 +6732,12 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             PlayerStatExpr::MinLibrarySize => RulesInteger::from_usize(
                 ctx.participants
                     .iter()
-                    .map(|&p| ctx.cards.library(p).len())
+                    .copied()
+                    .filter(|&p| {
+                        ctx.state
+                            .seats_within_roi(ctx.participants, ctx.controller, p)
+                    })
+                    .map(|p| ctx.cards.library(p).len())
                     .min()
                     .unwrap_or(0),
             ),
@@ -6522,19 +6745,28 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .state
                 .life_lost_this_turn
                 .iter()
-                .filter(|(p, _)| **p != ctx.controller)
+                .filter(|(p, _)| {
+                    ctx.state
+                        .is_opponent_of(ctx.participants, ctx.controller, **p)
+                })
                 .fold(0.into(), |acc: RulesInteger, (_, v)| acc.plus(v)),
             PlayerStatExpr::OpponentLostLifeLastTurn => ctx
                 .state
                 .life_lost_last_turn
                 .iter()
-                .filter(|(p, _)| **p != ctx.controller)
+                .filter(|(p, _)| {
+                    ctx.state
+                        .is_opponent_of(ctx.participants, ctx.controller, **p)
+                })
                 .fold(0.into(), |acc: RulesInteger, (_, v)| acc.plus(v)),
             PlayerStatExpr::OpponentsCardsDrawnThisTurn => ctx
                 .state
                 .cards_drawn_this_turn_counts
                 .iter()
-                .filter(|(p, _)| **p != ctx.controller)
+                .filter(|(p, _)| {
+                    ctx.state
+                        .is_opponent_of(ctx.participants, ctx.controller, **p)
+                })
                 .fold(0.into(), |acc: RulesInteger, (_, v)| {
                     acc.plus(&i64::from(*v).into())
                 }),
@@ -6598,9 +6830,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .max();
                 i64::from(max.is_some_and(|(_, ours)| ours)).into()
             }
-            PlayerStatExpr::PlayerIsActivePlayer(role) => {
-                i64::from(resolve_world_player(ctx, *role) == Some(ctx.active_player)).into()
-            }
+            PlayerStatExpr::PlayerIsActivePlayer(role) => i64::from(
+                resolve_world_player(ctx, *role)
+                    .is_some_and(|seat| ctx.state.is_active_seat(ctx.active_player, seat)),
+            )
+            .into(),
             PlayerStatExpr::LastCoinFlipOutcome(_) => (-1).into(),
             PlayerStatExpr::DiscardedSharedCardTypeWithController(_) => 0.into(),
             PlayerStatExpr::AttackedBySourceLastCombat(_) => 0.into(),
@@ -6620,7 +6854,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 )
             }
             PlayerStatExpr::ControllerIsAttacking => i64::from(
-                ctx.active_player == ctx.controller
+                ctx.state.is_active_seat(ctx.active_player, ctx.controller)
                     && ctx.combat.is_some_and(|c| c.attackers().next().is_some()),
             )
             .into(),
@@ -6664,7 +6898,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .sum();
                 i64::try_from(total).unwrap_or(i64::MAX).into()
             }
-            PlayerStatExpr::ActivePlayerCount => RulesInteger::from_usize(ctx.participants.len()),
+            PlayerStatExpr::ActivePlayerCount => RulesInteger::from_usize(
+                ctx.participants
+                    .iter()
+                    .copied()
+                    .filter(|&p| {
+                        ctx.state
+                            .seats_within_roi(ctx.participants, ctx.controller, p)
+                    })
+                    .count(),
+            ),
             PlayerStatExpr::EmblemCount(role) => {
                 let Some(seat) = resolve_world_player(ctx, *role) else {
                     return 0.into();
@@ -7192,7 +7435,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 i64::from(ctx.state.loyalty_activators.contains(&ctx.controller)).into()
             }
             PlayerStatExpr::IsOwnMainPhase => i64::from(
-                ctx.active_player == ctx.controller
+                ctx.state.is_active_seat(ctx.active_player, ctx.controller)
                     && matches!(
                         ctx.step,
                         Some(crate::turn::Step::PrecombatMain | crate::turn::Step::PostcombatMain)
@@ -7438,7 +7681,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                 rec.previous_controller == Some(seat)
                                     || (rec.previous_controller.is_none() && rec.owner == seat)
                             })
-                            && matches_zone_move_record(**filter, rec, ctx.controller, &opp_vec)
+                            && matches_zone_move_record(
+                                **filter,
+                                rec,
+                                ctx.controller,
+                                &opp_vec,
+                                &ctx.state.seat_teams,
+                            )
                     })
                     .count();
                 RulesInteger::from_usize(count)
@@ -7452,7 +7701,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         count += records
                             .iter()
                             .filter(|rec| {
-                                matches_zone_move_record(**filter, rec, ctx.controller, &opp_vec)
+                                matches_zone_move_record(
+                                    **filter,
+                                    rec,
+                                    ctx.controller,
+                                    &opp_vec,
+                                    &ctx.state.seat_teams,
+                                )
                             })
                             .count();
                     }
@@ -7657,8 +7912,10 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             }
             PlayerStatExpr::IsInStep { step, player } => {
                 let step_ok = ctx.step == Some(*step);
-                let player_ok = player
-                    .is_none_or(|role| resolve_world_player(ctx, role) == Some(ctx.active_player));
+                let player_ok = player.is_none_or(|role| {
+                    resolve_world_player(ctx, role)
+                        .is_some_and(|seat| ctx.state.is_active_seat(ctx.active_player, seat))
+                });
                 i64::from(step_ok && player_ok).into()
             }
             PlayerStatExpr::IsInPhase { phase, player } => {
@@ -7681,14 +7938,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     ),
                     PhaseCheck::Ending => matches!(step, Step::End | Step::Cleanup),
                 });
-                let player_ok = player
-                    .is_none_or(|role| resolve_world_player(ctx, role) == Some(ctx.active_player));
+                let player_ok = player.is_none_or(|role| {
+                    resolve_world_player(ctx, role)
+                        .is_some_and(|seat| ctx.state.is_active_seat(ctx.active_player, seat))
+                });
                 i64::from(phase_ok && player_ok).into()
             }
             PlayerStatExpr::IsStartingPlayer(role) => {
                 let is_starting = resolve_world_player(ctx, *role)
                     .zip(ctx.state.starting_player_seat)
-                    .is_some_and(|(seat, start)| seat == start);
+                    .is_some_and(|(seat, start)| ctx.state.is_active_seat(start, seat));
                 i64::from(is_starting).into()
             }
             PlayerStatExpr::DraftNotedMaxNumber { player, card_name } => {
@@ -8048,7 +8307,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         count += records
                             .iter()
                             .filter(|rec| {
-                                matches_zone_move_record(**filter, rec, ctx.controller, &opp_vec)
+                                matches_zone_move_record(
+                                    **filter,
+                                    rec,
+                                    ctx.controller,
+                                    &opp_vec,
+                                    &ctx.state.seat_teams,
+                                )
                             })
                             .count();
                     }
@@ -8109,6 +8374,167 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .count();
                 RulesInteger::from_usize(count)
             }
+            PlayerStatExpr::PlayersMatchingAnchorComparison {
+                anchor,
+                opponents_only,
+                kind,
+            } => {
+                use crate::program::AnchorPlayerComparison;
+                let Some(seat) = resolve_world_player(ctx, *anchor) else {
+                    return 0.into();
+                };
+                let candidates: Vec<SeatId> = ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .filter(|&p| {
+                        ctx.state
+                            .seats_within_roi(ctx.participants, ctx.controller, p)
+                            && (!*opponents_only
+                                || ctx.state.is_opponent_of(ctx.participants, seat, p))
+                    })
+                    .collect();
+                let count_bf_type = |who: SeatId, ct: CardType| -> usize {
+                    ctx.objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(who)
+                                && o.has_type(ct)
+                        })
+                        .count()
+                };
+                let count_hand = |who: SeatId| -> usize {
+                    ctx.objects
+                        .values()
+                        .filter(|o| o.zone == ObjectZone::Hand(who))
+                        .count()
+                };
+                let count = match kind {
+                    AnchorPlayerComparison::MoreLands => {
+                        let base = count_bf_type(seat, CardType::Land);
+                        candidates
+                            .into_iter()
+                            .filter(|&p| count_bf_type(p, CardType::Land) > base)
+                            .count()
+                    }
+                    AnchorPlayerComparison::AtLeastTwoMoreLands => {
+                        let base = count_bf_type(seat, CardType::Land);
+                        candidates
+                            .into_iter()
+                            .filter(|&p| count_bf_type(p, CardType::Land) >= base + 2)
+                            .count()
+                    }
+                    AnchorPlayerComparison::MoreCreatures => {
+                        let base = count_bf_type(seat, CardType::Creature);
+                        candidates
+                            .into_iter()
+                            .filter(|&p| count_bf_type(p, CardType::Creature) > base)
+                            .count()
+                    }
+                    AnchorPlayerComparison::FewerCreatures => {
+                        let base = count_bf_type(seat, CardType::Creature);
+                        candidates
+                            .into_iter()
+                            .filter(|&p| count_bf_type(p, CardType::Creature) < base)
+                            .count()
+                    }
+                    AnchorPlayerComparison::MoreCardsInHand => {
+                        let base = count_hand(seat);
+                        candidates
+                            .into_iter()
+                            .filter(|&p| count_hand(p) > base)
+                            .count()
+                    }
+                    AnchorPlayerComparison::BelowHalfStartingLife => {
+                        let Some(life) = ctx.life else {
+                            return 0.into();
+                        };
+                        candidates
+                            .into_iter()
+                            .filter(|&p| {
+                                let Some(cur) = life.get(p) else {
+                                    return false;
+                                };
+                                let Some(start) = life.starting_total(p) else {
+                                    return false;
+                                };
+                                cur.times(&2.into()) < *start
+                            })
+                            .count()
+                    }
+                    AnchorPlayerComparison::AtMostHalfStartingLife => {
+                        let Some(life) = ctx.life else {
+                            return 0.into();
+                        };
+                        candidates
+                            .into_iter()
+                            .filter(|&p| {
+                                let Some(cur) = life.get(p) else {
+                                    return false;
+                                };
+                                let Some(start) = life.starting_total(p) else {
+                                    return false;
+                                };
+                                cur.times(&2.into()) <= *start
+                            })
+                            .count()
+                    }
+                    AnchorPlayerComparison::DealtCombatDamageThisTurn => candidates
+                        .into_iter()
+                        .filter(|p| ctx.state.players_dealt_combat_damage_this_turn.contains(p))
+                        .count(),
+                    AnchorPlayerComparison::DrewAtLeastThisTurn(min_cards) => {
+                        let min_v = u16::from(*min_cards);
+                        candidates
+                            .into_iter()
+                            .filter(|p| {
+                                ctx.state
+                                    .cards_drawn_this_turn_counts
+                                    .get(p)
+                                    .copied()
+                                    .unwrap_or(0)
+                                    >= min_v
+                            })
+                            .count()
+                    }
+                    AnchorPlayerComparison::LandsEnteredAtLeastThisTurn(min_lands) => {
+                        let min_v = u16::from(*min_lands);
+                        candidates
+                            .into_iter()
+                            .filter(|p| {
+                                ctx.state
+                                    .lands_entered_this_turn
+                                    .get(p)
+                                    .copied()
+                                    .unwrap_or(0)
+                                    >= min_v
+                            })
+                            .count()
+                    }
+                    AnchorPlayerComparison::AttackedByAnchorThisCombat => {
+                        let allowed: BTreeSet<SeatId> = candidates.into_iter().collect();
+                        ctx.combat
+                            .map(|c| {
+                                c.attackers()
+                                    .filter(|a| {
+                                        a.has_live_attacked_recipient()
+                                            && a.defending_planeswalker().is_none()
+                                            && allowed.contains(&a.defender())
+                                            && ctx
+                                                .objects
+                                                .get(&a.combatant().object())
+                                                .is_some_and(|o| o.controller == Some(seat))
+                                    })
+                                    .map(crate::combat::AttackingCreature::defender)
+                                    .collect::<BTreeSet<_>>()
+                                    .len()
+                            })
+                            .unwrap_or(0)
+                    }
+                };
+                RulesInteger::from_usize(count)
+            }
             PlayerStatExpr::OpponentsWithMoreLandsThanController => {
                 let my_lands = ctx
                     .objects
@@ -8143,7 +8569,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .participants
                     .iter()
                     .copied()
-                    .filter(|&p| p != seat)
+                    .filter(|&p| ctx.state.is_opponent_of(ctx.participants, seat, p))
                     .filter(|opp| ctx.state.players_dealt_damage_this_turn.contains(opp))
                     .count();
                 RulesInteger::from_usize(count)
@@ -8245,64 +8671,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 RulesInteger::from_usize(count)
             }
             PlayerStatExpr::PlayersBeingAttacked(players) => {
-                let allowed: BTreeSet<SeatId> = match players {
-                    crate::program::AffectedPlayers::BoundSlot(_) => BTreeSet::new(),
-                    crate::program::AffectedPlayers::StonedPlayers => ctx
-                        .participants
-                        .iter()
-                        .copied()
-                        .filter(|p| ctx.state.stoned_players.contains(p))
-                        .collect(),
-                    crate::program::AffectedPlayers::EachPlayer => {
-                        ctx.participants.iter().copied().collect()
-                    }
-                    crate::program::AffectedPlayers::EachOpponent => opponents().collect(),
-                    crate::program::AffectedPlayers::EachOtherPlayer => ctx
-                        .participants
-                        .iter()
-                        .copied()
-                        .filter(|&p| p != ctx.controller)
-                        .collect(),
-                    crate::program::AffectedPlayers::YourTeam => ctx
-                        .participants
-                        .iter()
-                        .copied()
-                        .filter(|&p| {
-                            crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, p)
-                        })
-                        .collect(),
-                    crate::program::AffectedPlayers::One(role) => {
-                        resolve_world_player(ctx, *role).into_iter().collect()
-                    }
-                    crate::program::AffectedPlayers::OpponentsOf(role) => {
-                        resolve_world_player(ctx, *role)
-                            .map(|base| {
-                                ctx.participants
-                                    .iter()
-                                    .copied()
-                                    .filter(|&p| {
-                                        !crate::variants::are_teammates(
-                                            &ctx.state.seat_teams,
-                                            base,
-                                            p,
-                                        )
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default()
-                    }
-                    crate::program::AffectedPlayers::EachPlayerExcept(role) => {
-                        resolve_world_player(ctx, *role)
-                            .map(|base| {
-                                ctx.participants
-                                    .iter()
-                                    .copied()
-                                    .filter(|&p| p != base)
-                                    .collect()
-                            })
-                            .unwrap_or_default()
-                    }
-                };
+                let allowed: BTreeSet<SeatId> = resolve_world_affected_players(ctx, *players)
+                    .into_iter()
+                    .collect();
                 let defenders: BTreeSet<SeatId> = ctx
                     .combat
                     .map(|c| {
@@ -8331,6 +8702,10 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .participants
                     .iter()
                     .copied()
+                    .filter(|&seat| {
+                        ctx.state
+                            .seats_within_roi(ctx.participants, ctx.controller, seat)
+                    })
                     .filter(|&seat| {
                         let seat_lands = ctx
                             .objects
@@ -8546,6 +8921,10 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .iter()
                     .copied()
                     .filter(|&seat| {
+                        ctx.state
+                            .seats_within_roi(ctx.participants, ctx.controller, seat)
+                    })
+                    .filter(|&seat| {
                         let seat_lands = ctx
                             .objects
                             .values()
@@ -8620,72 +8999,8 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     }
                 };
                 let mut total = RulesInteger::from(0);
-                match players {
-                    crate::program::AffectedPlayers::BoundSlot(_) => {}
-                    crate::program::AffectedPlayers::StonedPlayers => {
-                        for &seat in ctx.participants {
-                            if ctx.state.stoned_players.contains(&seat) {
-                                total = total.plus(&seat_count(seat));
-                            }
-                        }
-                    }
-                    crate::program::AffectedPlayers::EachPlayer => {
-                        for &seat in ctx.participants {
-                            total = total.plus(&seat_count(seat));
-                        }
-                    }
-                    crate::program::AffectedPlayers::EachOpponent => {
-                        for seat in opponents() {
-                            total = total.plus(&seat_count(seat));
-                        }
-                    }
-                    crate::program::AffectedPlayers::EachOtherPlayer => {
-                        for &seat in ctx.participants {
-                            if seat != ctx.controller {
-                                total = total.plus(&seat_count(seat));
-                            }
-                        }
-                    }
-                    crate::program::AffectedPlayers::YourTeam => {
-                        for &seat in ctx.participants {
-                            if crate::variants::are_teammates(
-                                &ctx.state.seat_teams,
-                                ctx.controller,
-                                seat,
-                            ) {
-                                total = total.plus(&seat_count(seat));
-                            }
-                        }
-                    }
-                    crate::program::AffectedPlayers::One(role) => {
-                        if let Some(seat) = resolve_world_player(ctx, *role) {
-                            total = total.plus(&seat_count(seat));
-                        }
-                    }
-                    crate::program::AffectedPlayers::OpponentsOf(role) => {
-                        if let Some(base) = resolve_world_player(ctx, *role) {
-                            for &seat in ctx.participants {
-                                if seat != base
-                                    && !crate::variants::are_teammates(
-                                        &ctx.state.seat_teams,
-                                        base,
-                                        seat,
-                                    )
-                                {
-                                    total = total.plus(&seat_count(seat));
-                                }
-                            }
-                        }
-                    }
-                    crate::program::AffectedPlayers::EachPlayerExcept(role) => {
-                        if let Some(base) = resolve_world_player(ctx, *role) {
-                            for &seat in ctx.participants {
-                                if seat != base {
-                                    total = total.plus(&seat_count(seat));
-                                }
-                            }
-                        }
-                    }
+                for seat in resolve_world_affected_players(ctx, *players) {
+                    total = total.plus(&seat_count(seat));
                 }
                 total
             }
@@ -9028,6 +9343,15 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::ControlsGreatestStat { filter: f, .. }
             | PlayerStatExpr::PlayerControlsMost { filter: f, .. } => {
                 !filter_uses_unavailable_prune_state(f)
+            }
+            PlayerStatExpr::PlayersMatchingAnchorComparison { anchor, kind, .. } => {
+                player_ok(*anchor)
+                    && !matches!(
+                        kind,
+                        crate::program::AnchorPlayerComparison::BelowHalfStartingLife
+                            | crate::program::AnchorPlayerComparison::AtMostHalfStartingLife
+                            | crate::program::AnchorPlayerComparison::AttackedByAnchorThisCombat
+                    )
             }
             PlayerStatExpr::PlayerHandSize(p)
             | PlayerStatExpr::PlayerLibrarySize(p)
@@ -9545,7 +9869,9 @@ pub(crate) fn matches_selector_extra_flags(
                 Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(restriction),
                 _ => None,
             })
-            .is_some_and(|restriction| restriction.permits(p, controller))
+            .is_some_and(|restriction| {
+                restriction.permits(p, controller, state.map(|s| &s.seat_teams))
+            })
     {
         return false;
     }
@@ -9554,7 +9880,11 @@ pub(crate) fn matches_selector_extra_flags(
             matches!(
                 p.attachment_kind,
                 Some(crate::attachment::AttachmentKind::Aura(restriction))
-                    if restriction.permits(src, p.controller.unwrap_or(p.owner))
+                    if restriction.permits(
+                        src,
+                        p.controller.unwrap_or(p.owner),
+                        state.map(|s| &s.seat_teams),
+                    )
             )
         })
     {
@@ -9657,9 +9987,10 @@ pub(crate) fn matches_object_filter_state_flags(
     }
     if flags.contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
         && !state.is_some_and(|st| {
-            st.battle_protectors
-                .get(&id)
-                .is_some_and(|&prot| prot != controller)
+            st.battle_protectors.get(&id).is_some_and(|&prot| {
+                prot != controller
+                    && !crate::variants::are_teammates(&st.seat_teams, controller, prot)
+            })
         })
     {
         return false;
@@ -9753,6 +10084,12 @@ pub(crate) fn matches_object_filter_state_flags(
                 combat_filter,
             } => st.turn_damage_records.iter().any(|rec| {
                 rec.target_object == Some(id)
+                    && st.turn_damage_record_within_roi(
+                        &st.roi_turn_start_seats,
+                        controller,
+                        rec,
+                        objects,
+                    )
                     && combat_filter.is_none_or(|want| rec.combat == want)
                     && (!controlled_by_you || rec.source_controller == Some(controller))
                     && (card_types.is_empty() || (rec.source_types.bits() & card_types.bits()) != 0)
@@ -10090,6 +10427,20 @@ fn eval_world_player_selector(
     ctx: &WorldEvalCtx<'_>,
     sel: &crate::toolbox::PlayerSelector,
 ) -> Vec<SeatId> {
+    let mut seats = eval_world_player_selector_inner(ctx, sel);
+    if ctx.state.range_of_influence.is_some() {
+        seats.retain(|&s| {
+            ctx.state
+                .seats_within_roi(ctx.participants, ctx.controller, s)
+        });
+    }
+    seats
+}
+
+fn eval_world_player_selector_inner(
+    ctx: &WorldEvalCtx<'_>,
+    sel: &crate::toolbox::PlayerSelector,
+) -> Vec<SeatId> {
     use crate::program::{AffectedPlayers, ResolvingPlayer};
     use crate::toolbox::PlayerSelector;
     match sel {
@@ -10098,7 +10449,7 @@ fn eval_world_player_selector(
             let owner = ctx
                 .objects
                 .get(&ctx.source)
-                .and_then(|o| o.controller)
+                .map(|o| o.owner)
                 .unwrap_or(ctx.controller);
             vec![owner]
         }
@@ -10729,6 +11080,13 @@ pub(crate) fn eval_tracked_player_stat(
 ) -> RulesInteger {
     use crate::mana::ManaType;
     use crate::program::TrackedPlayerStat;
+    if !matches!(
+        stat,
+        TrackedPlayerStat::PlayersLostGame | TrackedPlayerStat::CountPlayersMatching { .. }
+    ) && !state.seats_within_roi(participants, controller, seat)
+    {
+        return 0.into();
+    }
     match stat {
         TrackedPlayerStat::CreaturesLeftBattlefieldThisTurn => i64::from(
             state
@@ -10746,14 +11104,11 @@ pub(crate) fn eval_tracked_player_stat(
                 .unwrap_or(0),
         )
         .into(),
-        TrackedPlayerStat::EnergyPaidOrLostThisTurn => i64::from(
-            state
-                .energy_paid_or_lost_this_turn
-                .get(&seat)
-                .copied()
-                .unwrap_or(0),
-        )
-        .into(),
+        TrackedPlayerStat::EnergyPaidOrLostThisTurn => state
+            .energy_paid_or_lost_this_turn
+            .get(&seat)
+            .cloned()
+            .unwrap_or_else(|| 0.into()),
         TrackedPlayerStat::UnspentMana(color) => {
             if let Some(live_mana) = live_mana {
                 return match color {
@@ -10894,7 +11249,10 @@ pub(crate) fn eval_tracked_player_stat(
             let count = participants
                 .iter()
                 .filter(|&&p| {
-                    if opponents_only && p == seat {
+                    if !state.seats_within_roi(participants, controller, p) {
+                        return false;
+                    }
+                    if opponents_only && !state.is_opponent_of(participants, seat, p) {
                         return false;
                     }
                     let lhs = match metric {
@@ -10925,7 +11283,10 @@ pub(crate) fn eval_tracked_player_stat(
         TrackedPlayerStat::OpponentMaxTurnStat(stat) => {
             use crate::program::OpponentTurnStat;
             let mut max_val: RulesInteger = 0.into();
-            for &opp in participants.iter().filter(|&&p| p != seat) {
+            for &opp in participants.iter().filter(|&&p| {
+                state.seats_within_roi(participants, controller, p)
+                    && state.is_opponent_of(participants, seat, p)
+            }) {
                 let val: RulesInteger = match stat {
                     OpponentTurnStat::Discarded => i64::from(
                         state
@@ -11044,6 +11405,9 @@ pub(crate) fn eval_tracked_player_stat(
         } => {
             let mut sources = BTreeSet::new();
             for rec in &state.turn_damage_records {
+                if !state.turn_damage_record_within_roi(participants, controller, rec, None) {
+                    continue;
+                }
                 if combat_only && !rec.combat {
                     continue;
                 }
@@ -11087,16 +11451,18 @@ pub(crate) fn eval_tracked_player_stat(
                     .excess_damage_received_by_controller_this_turn
                     .iter()
                     .any(|(&ctrl, &mask)| {
-                        ctrl != seat
+                        state.seats_within_roi(participants, controller, ctrl)
+                            && state.is_opponent_of(participants, seat, ctrl)
                             && (card_types.is_empty() || (mask.bits() & card_types.bits()) != 0)
                     })
             } else {
-                state
-                    .excess_damage_received_by_controller_this_turn
-                    .get(&seat)
-                    .is_some_and(|&mask| {
-                        card_types.is_empty() || (mask.bits() & card_types.bits()) != 0
-                    })
+                state.seats_within_roi(participants, controller, seat)
+                    && state
+                        .excess_damage_received_by_controller_this_turn
+                        .get(&seat)
+                        .is_some_and(|&mask| {
+                            card_types.is_empty() || (mask.bits() & card_types.bits()) != 0
+                        })
             };
             i64::from(matched).into()
         }
@@ -11118,6 +11484,7 @@ pub(crate) fn eval_tracked_player_stat(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn matching_turn_damage_source_totals(
     state: &CharacteristicState,
+    participants: &[SeatId],
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     controller: SeatId,
     source_obj: ObjectId,
@@ -11125,9 +11492,14 @@ pub(crate) fn matching_turn_damage_source_totals(
     allowed_players: Option<&BTreeSet<SeatId>>,
     allowed_objects: Option<&BTreeSet<ObjectId>>,
     combat_only: bool,
+    active_player: Option<SeatId>,
+    defending_player: Option<SeatId>,
 ) -> BTreeMap<ObjectId, u32> {
     let mut totals_by_source: BTreeMap<ObjectId, u32> = BTreeMap::new();
     for rec in &state.turn_damage_records {
+        if !state.turn_damage_record_within_roi(participants, controller, rec, Some(objects)) {
+            continue;
+        }
         if combat_only && !rec.combat {
             continue;
         }
@@ -11147,7 +11519,17 @@ pub(crate) fn matching_turn_damage_source_totals(
                 continue;
             }
         }
-        if turn_damage_record_matches_filter(rec, objects, controller, source_obj, source_filter) {
+        if turn_damage_record_matches_filter(
+            state,
+            participants,
+            rec,
+            objects,
+            controller,
+            source_obj,
+            source_filter,
+            active_player,
+            defending_player,
+        ) {
             let entry = totals_by_source.entry(rec.source).or_insert(0);
             *entry = entry.saturating_add(rec.amount);
         }
@@ -11158,6 +11540,7 @@ pub(crate) fn matching_turn_damage_source_totals(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn count_matching_turn_damage_sources(
     state: &CharacteristicState,
+    participants: &[SeatId],
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     controller: SeatId,
     source_obj: ObjectId,
@@ -11166,9 +11549,12 @@ pub(crate) fn count_matching_turn_damage_sources(
     allowed_objects: Option<&BTreeSet<ObjectId>>,
     combat_only: bool,
     min_damage: u16,
+    active_player: Option<SeatId>,
+    defending_player: Option<SeatId>,
 ) -> usize {
     let totals_by_source = matching_turn_damage_source_totals(
         state,
+        participants,
         objects,
         controller,
         source_obj,
@@ -11176,6 +11562,8 @@ pub(crate) fn count_matching_turn_damage_sources(
         allowed_players,
         allowed_objects,
         combat_only,
+        active_player,
+        defending_player,
     );
     let threshold = u32::from(min_damage.max(1));
     totals_by_source
@@ -11190,6 +11578,7 @@ pub(crate) fn count_matching_turn_damage_sources(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn last_matching_turn_damage_source_controller(
     state: &CharacteristicState,
+    participants: &[SeatId],
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     controller: SeatId,
     source_obj: ObjectId,
@@ -11198,6 +11587,9 @@ pub(crate) fn last_matching_turn_damage_source_controller(
     combat_only: bool,
 ) -> Option<SeatId> {
     for rec in state.turn_damage_records.iter().rev() {
+        if !state.turn_damage_record_within_roi(participants, controller, rec, Some(objects)) {
+            continue;
+        }
         if combat_only && !rec.combat {
             continue;
         }
@@ -11207,19 +11599,34 @@ pub(crate) fn last_matching_turn_damage_source_controller(
         if !allowed_players.contains(&tp) {
             continue;
         }
-        if turn_damage_record_matches_filter(rec, objects, controller, source_obj, source_filter) {
+        if turn_damage_record_matches_filter(
+            state,
+            participants,
+            rec,
+            objects,
+            controller,
+            source_obj,
+            source_filter,
+            None,
+            None,
+        ) {
             return rec.source_controller;
         }
     }
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 fn turn_damage_record_matches_filter(
+    state: &CharacteristicState,
+    participants: &[SeatId],
     rec: &crate::characteristics::TurnDamageRecord,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     controller: SeatId,
     source_obj: ObjectId,
     filter: &ObjectFilter,
+    active_player: Option<SeatId>,
+    defending_player: Option<SeatId>,
 ) -> bool {
     filter.iter_clauses().any(|clause| {
         if !clause.any_types.is_empty() && (rec.source_types.bits() & clause.any_types.bits()) == 0
@@ -11237,6 +11644,9 @@ fn turn_damage_record_matches_filter(
         {
             return false;
         }
+        let owner = rec
+            .source_owner
+            .or_else(|| objects.get(&rec.source).map(|o| o.owner));
         match clause.controller {
             ControllerFilter::Any => {}
             ControllerFilter::You => {
@@ -11244,12 +11654,159 @@ fn turn_damage_record_matches_filter(
                     return false;
                 }
             }
-            ControllerFilter::Opponent => {
+            ControllerFilter::NotYou => {
                 if rec.source_controller.is_none_or(|c| c == controller) {
                     return false;
                 }
             }
-            _ => return false,
+            ControllerFilter::Opponent => {
+                if rec
+                    .source_controller
+                    .is_none_or(|c| !state.is_opponent_of(participants, controller, c))
+                {
+                    return false;
+                }
+            }
+            ControllerFilter::OpponentOf(Some(seat)) => {
+                if rec
+                    .source_controller
+                    .is_none_or(|c| !state.is_opponent_of(participants, seat, c))
+                {
+                    return false;
+                }
+            }
+            ControllerFilter::OwnerYou => {
+                if owner != Some(controller) {
+                    return false;
+                }
+            }
+            ControllerFilter::OwnerOpponent => {
+                if owner.is_none_or(|o| !state.is_opponent_of(participants, controller, o)) {
+                    return false;
+                }
+            }
+            ControllerFilter::Player(seat) => {
+                if rec.source_controller != Some(seat) {
+                    return false;
+                }
+            }
+            ControllerFilter::ActivePlayer => {
+                if active_player.is_none_or(|ap| rec.source_controller != Some(ap)) {
+                    return false;
+                }
+            }
+            ControllerFilter::DefendingPlayer => {
+                if defending_player.is_none_or(|dp| rec.source_controller != Some(dp)) {
+                    return false;
+                }
+            }
+            ControllerFilter::YourTeam => {
+                if rec.source_controller.is_none_or(|c| {
+                    !crate::variants::are_teammates(&state.seat_teams, controller, c)
+                }) {
+                    return false;
+                }
+            }
+            ControllerFilter::ChallengeDeck => {
+                if state
+                    .challenge_deck_seat
+                    .is_none_or(|cd| rec.source_controller != Some(cd))
+                {
+                    return false;
+                }
+            }
+            ControllerFilter::ChallengeHeroes => {
+                if state
+                    .challenge_deck_seat
+                    .is_none_or(|cd| rec.source_controller.is_none_or(|c| c == cd))
+                {
+                    return false;
+                }
+            }
+            ControllerFilter::RelatedPlayer
+            | ControllerFilter::TargetPlayer
+            | ControllerFilter::TargetOpponent
+            | ControllerFilter::FirstTargetController
+            | ControllerFilter::EnchantedPlayer
+            | ControllerFilter::OpponentOf(None)
+            | ControllerFilter::OtherOpponent
+            | ControllerFilter::PlayerToLeft
+            | ControllerFilter::PlayerToRight
+            | ControllerFilter::PlayerToLeftOfLoopPlayer
+            | ControllerFilter::PlayerToRightOfLoopPlayer
+            | ControllerFilter::NextPlayerInDirection(_)
+            | ControllerFilter::TargetPlayersTeam => return false,
+        }
+        match clause.owner {
+            ControllerFilter::Any => {}
+            ControllerFilter::You | ControllerFilter::OwnerYou => {
+                if owner != Some(controller) {
+                    return false;
+                }
+            }
+            ControllerFilter::NotYou => {
+                if owner.is_none_or(|o| o == controller) {
+                    return false;
+                }
+            }
+            ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => {
+                if owner.is_none_or(|o| !state.is_opponent_of(participants, controller, o)) {
+                    return false;
+                }
+            }
+            ControllerFilter::OpponentOf(Some(seat)) => {
+                if owner.is_none_or(|o| !state.is_opponent_of(participants, seat, o)) {
+                    return false;
+                }
+            }
+            ControllerFilter::Player(seat) => {
+                if owner != Some(seat) {
+                    return false;
+                }
+            }
+            ControllerFilter::ActivePlayer => {
+                if active_player.is_none_or(|ap| owner != Some(ap)) {
+                    return false;
+                }
+            }
+            ControllerFilter::DefendingPlayer => {
+                if defending_player.is_none_or(|dp| owner != Some(dp)) {
+                    return false;
+                }
+            }
+            ControllerFilter::YourTeam => {
+                if owner.is_none_or(|o| {
+                    !crate::variants::are_teammates(&state.seat_teams, controller, o)
+                }) {
+                    return false;
+                }
+            }
+            ControllerFilter::ChallengeDeck => {
+                if state.challenge_deck_seat.is_none_or(|cd| owner != Some(cd)) {
+                    return false;
+                }
+            }
+            ControllerFilter::ChallengeHeroes => {
+                if state
+                    .challenge_deck_seat
+                    .is_none_or(|cd| owner.is_none_or(|o| o == cd))
+                {
+                    return false;
+                }
+            }
+            ControllerFilter::RelatedPlayer
+            | ControllerFilter::TargetPlayer
+            | ControllerFilter::TargetOpponent
+            | ControllerFilter::FirstTargetController
+            | ControllerFilter::EnchantedPlayer
+            | ControllerFilter::OpponentOf(None)
+            | ControllerFilter::OtherOpponent
+            | ControllerFilter::PlayerToLeft
+            | ControllerFilter::PlayerToRight
+            | ControllerFilter::PlayerToLeftOfLoopPlayer
+            | ControllerFilter::PlayerToRightOfLoopPlayer
+            | ControllerFilter::NextPlayerInDirection(_)
+            | ControllerFilter::TargetPlayersTeam => return false,
         }
         match clause.source_relation {
             SourceRelation::Any => {}
@@ -11465,7 +12022,11 @@ pub(crate) fn objects_share_property(
                 && matches!(
                     cand.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(restriction))
-                        if restriction.permits(reference, cand.controller.unwrap_or(controller))
+                        if restriction.permits(
+                            reference,
+                            cand.controller.unwrap_or(controller),
+                            state.map(|s| &s.seat_teams),
+                        )
                 )
         }
         SharedObjectProperty::CanBeEnchantedBy => {
@@ -11473,7 +12034,11 @@ pub(crate) fn objects_share_property(
                 && matches!(
                     reference.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(restriction))
-                        if restriction.permits(cand, reference.controller.unwrap_or(controller))
+                        if restriction.permits(
+                            cand,
+                            reference.controller.unwrap_or(controller),
+                            state.map(|s| &s.seat_teams),
+                        )
                 )
         }
         SharedObjectProperty::AttackedTarget => combat.is_some_and(|c| {
@@ -11744,7 +12309,17 @@ pub(crate) fn matches_selector_extra_filter(
                 RelationReference::AnyTopLibraryCard => {
                     if let Some(c) = cards {
                         for top_id in c.top_library_cards() {
-                            if let Some(o) = objects.get(&top_id) {
+                            if let Some(o) = objects.get(&top_id)
+                                && state.is_none_or(|st| {
+                                    st.object_within_roi(
+                                        &st.roi_turn_start_seats,
+                                        controller,
+                                        o.object,
+                                        o.controller,
+                                        o.owner,
+                                    )
+                                })
+                            {
                                 refs.push(o);
                             }
                         }
@@ -11752,7 +12327,18 @@ pub(crate) fn matches_selector_extra_filter(
                 }
                 RelationReference::AnotherBattlefieldPermanent => {
                     for (oid, o) in objects {
-                        if *oid != id && o.zone == ObjectZone::Battlefield {
+                        if *oid != id
+                            && o.zone == ObjectZone::Battlefield
+                            && state.is_none_or(|st| {
+                                st.object_within_roi(
+                                    &st.roi_turn_start_seats,
+                                    controller,
+                                    o.object,
+                                    o.controller,
+                                    o.owner,
+                                )
+                            })
+                        {
                             refs.push(o);
                         }
                     }
@@ -11763,6 +12349,15 @@ pub(crate) fn matches_selector_extra_filter(
                             && o.zone == ObjectZone::Battlefield
                             && p.controller.is_some()
                             && o.controller == p.controller
+                            && state.is_none_or(|st| {
+                                st.object_within_roi(
+                                    &st.roi_turn_start_seats,
+                                    controller,
+                                    o.object,
+                                    o.controller,
+                                    o.owner,
+                                )
+                            })
                         {
                             refs.push(o);
                         }
@@ -11777,6 +12372,17 @@ pub(crate) fn matches_selector_extra_filter(
                         if o.zone != ObjectZone::Battlefield || (exclude_self && *oid == id) {
                             continue;
                         }
+                        if state.is_some_and(|st| {
+                            !st.object_within_roi(
+                                &st.roi_turn_start_seats,
+                                controller,
+                                o.object,
+                                o.controller,
+                                o.owner,
+                            )
+                        }) {
+                            continue;
+                        }
                         if let Some(ct) = card_type
                             && !o.current_types.contains(&ct)
                         {
@@ -11785,9 +12391,16 @@ pub(crate) fn matches_selector_extra_filter(
                         let ctrl_ok = match ref_ctrl {
                             ControllerFilter::Any => true,
                             ControllerFilter::You => o.controller == Some(controller),
-                            ControllerFilter::Opponent => {
-                                o.controller.is_some_and(|c| c != controller)
-                            }
+                            ControllerFilter::Opponent => o.controller.is_some_and(|c| {
+                                c != controller
+                                    && !state.is_some_and(|st| {
+                                        crate::variants::are_teammates(
+                                            &st.seat_teams,
+                                            controller,
+                                            c,
+                                        )
+                                    })
+                            }),
                             ControllerFilter::Player(seat) => o.controller == Some(seat),
                             _ => false,
                         };
@@ -11804,6 +12417,17 @@ pub(crate) fn matches_selector_extra_filter(
                         let ObjectZone::Graveyard(gy_owner) = o.zone else {
                             continue;
                         };
+                        if state.is_some_and(|st| {
+                            !st.object_within_roi(
+                                &st.roi_turn_start_seats,
+                                controller,
+                                o.object,
+                                o.controller,
+                                o.owner,
+                            )
+                        }) {
+                            continue;
+                        }
                         if let Some(ct) = card_type
                             && !o.current_types.contains(&ct)
                         {
@@ -11812,7 +12436,16 @@ pub(crate) fn matches_selector_extra_filter(
                         let owner_ok = match ref_owner {
                             ControllerFilter::Any => true,
                             ControllerFilter::You => gy_owner == controller,
-                            ControllerFilter::Opponent => gy_owner != controller,
+                            ControllerFilter::Opponent => {
+                                gy_owner != controller
+                                    && !state.is_some_and(|st| {
+                                        crate::variants::are_teammates(
+                                            &st.seat_teams,
+                                            controller,
+                                            gy_owner,
+                                        )
+                                    })
+                            }
                             ControllerFilter::Player(seat) => gy_owner == seat,
                             _ => false,
                         };
@@ -11883,6 +12516,7 @@ pub(crate) fn matches_turn_damage_record(
     controller: SeatId,
     ability_source: Option<ObjectId>,
     opponents: &[SeatId],
+    seat_teams: &BTreeMap<SeatId, crate::variants::TeamId>,
     source_names: Option<&spellwake_contracts::names::ObjectNames>,
 ) -> bool {
     let Some(filter) = filter else {
@@ -11903,10 +12537,64 @@ pub(crate) fn matches_turn_damage_record(
                 .source_controller
                 .is_some_and(|c| opponents.contains(&c)),
             ControllerFilter::NotYou => rec.source_controller != Some(controller),
+            ControllerFilter::YourTeam => rec
+                .source_controller
+                .is_some_and(|c| crate::variants::are_teammates(seat_teams, controller, c)),
+            ControllerFilter::OwnerYou => rec.source_owner == Some(controller),
+            ControllerFilter::OwnerOpponent => {
+                rec.source_owner.is_some_and(|o| opponents.contains(&o))
+            }
             ControllerFilter::Player(seat) => rec.source_controller == Some(seat),
-            _ => true,
+            ControllerFilter::RelatedPlayer
+            | ControllerFilter::TargetPlayer
+            | ControllerFilter::TargetOpponent
+            | ControllerFilter::ActivePlayer
+            | ControllerFilter::DefendingPlayer
+            | ControllerFilter::FirstTargetController
+            | ControllerFilter::EnchantedPlayer
+            | ControllerFilter::OpponentOf(_)
+            | ControllerFilter::OtherOpponent
+            | ControllerFilter::PlayerToLeft
+            | ControllerFilter::PlayerToRight
+            | ControllerFilter::PlayerToLeftOfLoopPlayer
+            | ControllerFilter::PlayerToRightOfLoopPlayer
+            | ControllerFilter::NextPlayerInDirection(_)
+            | ControllerFilter::ChallengeDeck
+            | ControllerFilter::ChallengeHeroes
+            | ControllerFilter::TargetPlayersTeam => false,
         };
-        if !ctrl_ok {
+        let owner_ok = match clause.owner {
+            ControllerFilter::Any => true,
+            ControllerFilter::You | ControllerFilter::OwnerYou => {
+                rec.source_owner == Some(controller)
+            }
+            ControllerFilter::NotYou => rec.source_owner != Some(controller),
+            ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => {
+                rec.source_owner.is_some_and(|o| opponents.contains(&o))
+            }
+            ControllerFilter::YourTeam => rec
+                .source_owner
+                .is_some_and(|o| crate::variants::are_teammates(seat_teams, controller, o)),
+            ControllerFilter::Player(seat) => rec.source_owner == Some(seat),
+            ControllerFilter::EnchantedPlayer
+            | ControllerFilter::RelatedPlayer
+            | ControllerFilter::TargetPlayer
+            | ControllerFilter::TargetOpponent
+            | ControllerFilter::ActivePlayer
+            | ControllerFilter::DefendingPlayer
+            | ControllerFilter::FirstTargetController
+            | ControllerFilter::OpponentOf(_)
+            | ControllerFilter::OtherOpponent
+            | ControllerFilter::PlayerToLeft
+            | ControllerFilter::PlayerToRight
+            | ControllerFilter::PlayerToLeftOfLoopPlayer
+            | ControllerFilter::PlayerToRightOfLoopPlayer
+            | ControllerFilter::NextPlayerInDirection(_)
+            | ControllerFilter::ChallengeDeck
+            | ControllerFilter::ChallengeHeroes
+            | ControllerFilter::TargetPlayersTeam => false,
+        };
+        if !ctrl_ok || !owner_ok {
             return false;
         }
         let mut compact_clause = clause;
@@ -12017,7 +12705,10 @@ fn eval_world_turn_event_query(
         .participants
         .iter()
         .copied()
-        .filter(|&p| p != ctx.controller)
+        .filter(|&p| {
+            ctx.state
+                .is_opponent_of(ctx.participants, ctx.controller, p)
+        })
         .collect();
     let per_seat = |seat: SeatId| -> RulesInteger {
         match &query.metric {
@@ -12079,15 +12770,21 @@ fn eval_world_turn_event_query(
                         .turn_damage_records
                         .iter()
                         .filter(|rec| {
-                            (*any_recipient || rec.target_player == Some(seat))
+                            ctx.state.turn_damage_record_within_roi(
+                                ctx.participants,
+                                ctx.controller,
+                                rec,
+                                Some(ctx.objects),
+                            ) && (*any_recipient || rec.target_player == Some(seat))
                                 && (!*combat_only || rec.combat)
                                 && (!*noncombat_only || !rec.combat)
                                 && matches_turn_damage_record(
                                     rec,
                                     source_filter.as_deref(),
-                                    seat,
+                                    ctx.controller,
                                     Some(ctx.source),
                                     &opponents,
+                                    &ctx.state.seat_teams,
                                     ctx.objects.get(&rec.source).map(|o| &o.current_names),
                                 )
                         })
@@ -12123,15 +12820,21 @@ fn eval_world_turn_event_query(
                     .turn_damage_records
                     .iter()
                     .filter(|rec| {
-                        rec.target_object == Some(target_id)
+                        ctx.state.turn_damage_record_within_roi(
+                            ctx.participants,
+                            ctx.controller,
+                            rec,
+                            Some(ctx.objects),
+                        ) && rec.target_object == Some(target_id)
                             && (!*combat_only || rec.combat)
                             && (!*noncombat_only || !rec.combat)
                             && matches_turn_damage_record(
                                 rec,
                                 source_filter.as_deref(),
-                                seat,
+                                ctx.controller,
                                 Some(ctx.source),
                                 &opponents,
+                                &ctx.state.seat_teams,
                                 ctx.objects.get(&rec.source).map(|o| &o.current_names),
                             )
                     })
@@ -12151,13 +12854,19 @@ fn eval_world_turn_event_query(
                     .turn_damage_records
                     .iter()
                     .filter(|rec| {
-                        rec.source_controller == Some(seat)
+                        ctx.state.turn_damage_record_within_roi(
+                            ctx.participants,
+                            ctx.controller,
+                            rec,
+                            Some(ctx.objects),
+                        ) && rec.source_controller == Some(seat)
                             && matches_turn_damage_record(
                                 rec,
                                 source_filter.as_deref(),
-                                seat,
+                                ctx.controller,
                                 Some(ctx.source),
                                 &opponents,
+                                &ctx.state.seat_teams,
                                 ctx.objects.get(&rec.source).map(|o| &o.current_names),
                             )
                     })
@@ -12199,7 +12908,13 @@ fn eval_world_turn_event_query(
                             && (from_zones.is_empty()
                                 || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
                             && filter.as_deref().is_none_or(|flt| {
-                                matches_zone_move_record(*flt, rec, seat, &opponents)
+                                matches_zone_move_record(
+                                    *flt,
+                                    rec,
+                                    ctx.controller,
+                                    &opponents,
+                                    &ctx.state.seat_teams,
+                                )
                             })
                     })
                     .count();
@@ -12213,7 +12928,13 @@ fn eval_world_turn_event_query(
                     .filter(|rec| {
                         rec.owner == seat
                             && filter.as_deref().is_none_or(|flt| {
-                                matches_zone_move_record(*flt, rec, seat, &opponents)
+                                matches_zone_move_record(
+                                    *flt,
+                                    rec,
+                                    ctx.controller,
+                                    &opponents,
+                                    &ctx.state.seat_teams,
+                                )
                             })
                     })
                     .count();
@@ -12270,7 +12991,15 @@ fn eval_world_turn_event_query(
                 };
                 let count = records
                     .iter()
-                    .filter(|rec| matches_zone_move_record(*filter.as_ref(), rec, seat, &opponents))
+                    .filter(|rec| {
+                        matches_zone_move_record(
+                            *filter.as_ref(),
+                            rec,
+                            ctx.controller,
+                            &opponents,
+                            &ctx.state.seat_teams,
+                        )
+                    })
                     .count();
                 RulesInteger::from_usize(count)
             }
@@ -12281,9 +13010,15 @@ fn eval_world_turn_event_query(
                 let count = records
                     .iter()
                     .filter(|rec| {
-                        filter
-                            .as_deref()
-                            .is_none_or(|flt| matches_zone_move_record(*flt, rec, seat, &opponents))
+                        filter.as_deref().is_none_or(|flt| {
+                            matches_zone_move_record(
+                                *flt,
+                                rec,
+                                ctx.controller,
+                                &opponents,
+                                &ctx.state.seat_teams,
+                            )
+                        })
                     })
                     .count();
                 RulesInteger::from_usize(count)
@@ -12295,9 +13030,15 @@ fn eval_world_turn_event_query(
                 let count = records
                     .iter()
                     .filter(|rec| {
-                        filter
-                            .as_deref()
-                            .is_none_or(|flt| matches_zone_move_record(*flt, rec, seat, &opponents))
+                        filter.as_deref().is_none_or(|flt| {
+                            matches_zone_move_record(
+                                *flt,
+                                rec,
+                                ctx.controller,
+                                &opponents,
+                                &ctx.state.seat_teams,
+                            )
+                        })
                     })
                     .count();
                 RulesInteger::from_usize(count)
@@ -12309,9 +13050,15 @@ fn eval_world_turn_event_query(
                 let count = records
                     .iter()
                     .filter(|rec| {
-                        filter
-                            .as_deref()
-                            .is_none_or(|flt| matches_zone_move_record(*flt, rec, seat, &opponents))
+                        filter.as_deref().is_none_or(|flt| {
+                            matches_zone_move_record(
+                                *flt,
+                                rec,
+                                ctx.controller,
+                                &opponents,
+                                &ctx.state.seat_teams,
+                            )
+                        })
                     })
                     .count();
                 RulesInteger::from_usize(count)
@@ -12510,7 +13257,7 @@ fn eval_world_turn_event_query(
                 });
                 i64::from(tapped).into()
             }
-            TurnEventMetric::VotedRelativeToController { .. }
+            TurnEventMetric::VotedRelativeToPlayer { .. }
             | TurnEventMetric::LastActionPairShares { .. } => 0.into(),
             TurnEventMetric::StepCountThisTurn(step) => {
                 i64::from(ctx.state.step_count_this_turn(*step)).into()

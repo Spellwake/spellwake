@@ -216,6 +216,9 @@ impl EffectWindow {
         actor: SeatId,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
+        if !self.target_within_range_of_influence(actor, host, evaluated) {
+            return false;
+        }
         match host {
             TargetRef::Player(player) => {
                 if !self.window.participants().contains(&player) {
@@ -227,8 +230,11 @@ impl EffectWindow {
                         crate::program::ControllerFilter::You
                         | crate::program::ControllerFilter::OwnerYou => player == actor,
                         crate::program::ControllerFilter::Opponent
-                        | crate::program::ControllerFilter::NotYou
-                        | crate::program::ControllerFilter::OwnerOpponent => player != actor,
+                        | crate::program::ControllerFilter::OwnerOpponent => {
+                            player != actor
+                                && !crate::variants::are_teammates(&self.seat_teams, actor, player)
+                        }
+                        crate::program::ControllerFilter::NotYou => player != actor,
                         crate::program::ControllerFilter::Any => true,
                         _ => false,
                     },
@@ -237,7 +243,7 @@ impl EffectWindow {
             }
             TargetRef::Object(host) => evaluated
                 .get(host)
-                .is_some_and(|view| enchant.permits(view, actor)),
+                .is_some_and(|view| enchant.permits(view, actor, Some(&self.seat_teams))),
             TargetRef::Stack(_) => false,
         }
     }
@@ -845,6 +851,11 @@ impl EffectWindow {
             Some(kind @ (AttachmentKind::Equipment | AttachmentKind::Fortification))
                 if attachment.has_type(CardType::Artifact) =>
             {
+                if !attachment.controller.is_some_and(|actor| {
+                    self.target_within_range_of_influence(actor, host, evaluated)
+                }) {
+                    return false;
+                }
                 let target = if kind == AttachmentKind::Equipment {
                     CardType::Creature
                 } else {

@@ -551,13 +551,19 @@ fn populate_cast_offers(
     metadata: &NativeProjectionMetadata,
     projected: &mut NativeProjectedSnapshot,
 ) -> Result<(), NativeProjectionError> {
+    // CR 805.6 shared-priority policy:
+    // - `turn.priority_seat_ids` exposes `unpassed_priority_holders()` (seats that still owe a Pass).
+    // - Cast/activation offers use `window().has_priority(actor)` (matching `legal_surface` and
+    //   `cast_batch`), because any living teammate on the priority team may still cast/activate
+    //   even after passing—doing so resets `current_team_passes` via `PriorityRound::record_action`.
     if metadata.disclosure != NativeDisclosure::LiveParticipant
         || scope.source.outcome().is_some()
         || !projected.snapshot.decisions.is_empty()
-        || !projected.snapshot.turn.as_ref().is_some_and(|t| {
-            t.priority_seat_ids
-                .contains(&projected.snapshot.viewer_seat_id)
-        })
+        || !scope
+            .source
+            .execution()
+            .window()
+            .has_priority(scope.binding.actor)
     {
         return Ok(());
     }
@@ -924,11 +930,20 @@ impl Projection<'_, '_> {
         }
         let turn = if let Some(turn) = source.turn() {
             let position = turn.position();
+            // CR 805.6 shared-priority policy: expose unpassed priority holders so UIs and AI
+            // know which teammates still owe a Pass (while `populate_cast_offers` and command
+            // translation continue honoring `window().has_priority(actor)` for pass-resetting acts).
             let priority_seat_ids = match source.execution().window().phase() {
-                WindowPhase::Priority(PriorityPhase::Ready { holder })
+                WindowPhase::Priority(PriorityPhase::Ready { .. })
                     if source.outcome().is_none() && source.pending_decision().is_none() =>
                 {
-                    vec![self.app_seat(holder)?]
+                    source
+                        .execution()
+                        .window()
+                        .unpassed_priority_holders()
+                        .into_iter()
+                        .map(|seat| self.app_seat(seat))
+                        .collect::<Result<Vec<_>, _>>()?
                 }
                 WindowPhase::Opening
                 | WindowPhase::TurnWork
@@ -938,6 +953,12 @@ impl Projection<'_, '_> {
                 | WindowPhase::AllTargetsIllegal(_)
                 | WindowPhase::StepEnded => vec![],
             };
+            let active_seat_ids = source
+                .execution()
+                .active_team_seats()
+                .into_iter()
+                .map(|seat| self.app_seat(seat))
+                .collect::<Result<Vec<_>, _>>()?;
             Some(PlayerTurn {
                 number: RulesCount::try_from(position.number.to_string())
                     .map_err(|_| NativeProjectionError::InvalidSnapshot)?,
@@ -946,14 +967,7 @@ impl Projection<'_, '_> {
                     spellwake_engine::day_night::DayNight::Day => Some(PlayerDayNight::Day),
                     spellwake_engine::day_night::DayNight::Night => Some(PlayerDayNight::Night),
                 },
-                active_seat_ids: source
-                    .execution()
-                    .window()
-                    .active_participant()
-                    .map(|seat| self.app_seat(seat))
-                    .transpose()?
-                    .into_iter()
-                    .collect(),
+                active_seat_ids,
                 priority_seat_ids,
                 phase: phase(position.step.phase()),
                 step: step(position.step),

@@ -190,7 +190,7 @@ pub(super) fn compile(
             let n=threshold.parse::<u8>().ok().filter(|v|*v>0)?;
             let mut effect=body(consequence,&card.name,vocabulary)?;
             effect.instructions.insert(0,Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::OpponentLifeLoss(n)))));
-            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(n)),effect));
+            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(n)),effect));
         } else if let Some((threshold,consequence))=line.strip_prefix("Whenever a card is put into an opponent's graveyard from anywhere, if this enchantment has ")
             .and_then(|text|text.split_once(" or more quest counters on it, you may have that player lose ")) {
             let threshold=u8::try_from(amount(threshold)?).ok().filter(|n|*n>0)?;
@@ -531,6 +531,7 @@ pub(super) fn compile(
                 op: spellwake_engine::toolbox::ObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::TurnFaceUp),
                 bind_mutated: None,
                 bind_succeeded: None,
+                require_exact_min: false,
             }))])));
         } else if let Some((kind,effect))=line.strip_prefix("Whenever a ").and_then(|s|s.split_once(" you control dies, "))
             && let Some(kind)=vocabulary.resolve_label(kind) {

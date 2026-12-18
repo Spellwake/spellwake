@@ -2095,7 +2095,6 @@ pub(crate) struct RulesView<'a> {
     pub(crate) combat: Option<&'a CombatState>,
     pub(crate) step: Option<crate::turn::Step>,
     pub(crate) turn: Option<&'a TurnScheduler>,
-    pub(crate) range_of_influence: Option<u8>,
     pub(crate) teams: &'a BTreeMap<SeatId, crate::variants::TeamId>,
 }
 impl RulesView<'_> {
@@ -2122,6 +2121,13 @@ impl RulesView<'_> {
         for object in self.evaluated.objects.values().filter(|object| {
             object.zone == ObjectZone::Battlefield
                 && object.has_type(crate::program::CardType::Artifact)
+                && self.characteristics.object_within_roi(
+                    self.window.participants(),
+                    controller,
+                    object.object,
+                    object.controller,
+                    object.owner,
+                )
         }) {
             let Some(physical) = self.cards.get(object.object) else {
                 return false;
@@ -2617,8 +2623,8 @@ pub(crate) struct TriggerState {
     delayed_copy_waiting: BTreeMap<TriggerInstanceId, (SeatId, StackEntryId, DelayedCopyAction)>,
     delayed_copy_steps: Vec<(SeatId, StackEntryId, crate::turn::Step, DelayedCopyAction)>,
     earthbent_returns: BTreeMap<ObjectId, (SupportedAppearance, SeatId)>,
-    speed_triggered_turn: Option<(u64, SeatId)>,
-    current_speed_turn: Option<(u64, SeatId)>,
+    speed_triggered_turn: BTreeSet<(u64, SeatId)>,
+    current_speed_turn: Option<(u64, Vec<SeatId>)>,
     declared_attackers_this_turn: BTreeSet<ObjectId>,
     once_this_turn: BTreeMap<
         (
@@ -2658,7 +2664,7 @@ impl Default for TriggerState {
             delayed_copy_waiting: BTreeMap::new(),
             delayed_copy_steps: Vec::new(),
             earthbent_returns: BTreeMap::new(),
-            speed_triggered_turn: None,
+            speed_triggered_turn: BTreeSet::new(),
             current_speed_turn: None,
             declared_attackers_this_turn: BTreeSet::new(),
             once_this_turn: BTreeMap::new(),
@@ -3124,9 +3130,13 @@ impl TriggerState {
             bound_env_objects,
         });
     }
-    pub(crate) fn expire_delayed_event_triggers_at_cleanup(&mut self, active: SeatId, turn: u64) {
+    pub(crate) fn expire_delayed_event_triggers_at_cleanup(
+        &mut self,
+        active_team: &[SeatId],
+        turn: u64,
+    ) {
         self.delayed_event_triggers
-            .retain(|delay| !delay.expires.expires_at_cleanup(active, turn));
+            .retain(|delay| !delay.expires.expires_at_cleanup_for_team(active_team, turn));
     }
     pub(crate) fn expire_delayed_event_triggers_at_end_of_combat(&mut self) {
         self.delayed_event_triggers
@@ -3166,7 +3176,16 @@ impl TriggerState {
         self.next_wave = next;
     }
     pub(crate) fn enter_speed_turn(&mut self, number: u64, active: SeatId) {
-        self.current_speed_turn = Some((number, active));
+        match &mut self.current_speed_turn {
+            Some((turn_no, seats)) if *turn_no == number => {
+                if !seats.contains(&active) {
+                    seats.push(active);
+                }
+            }
+            _ => {
+                self.current_speed_turn = Some((number, vec![active]));
+            }
+        }
     }
     pub(crate) fn speed_waiting(&self) -> &BTreeMap<TriggerInstanceId, SeatId> {
         &self.speed_waiting
@@ -4953,7 +4972,10 @@ impl TriggerState {
                         | DelayedStepAction::Cast { .. }
                         | DelayedStepAction::Unearth(_) => position.step == Step::End,
                         DelayedStepAction::Rebound(_) => {
-                            position.step == Step::Upkeep && *active == delay.controller
+                            position.step == Step::Upkeep
+                                && after
+                                    .characteristics
+                                    .is_active_seat(*active, delay.controller)
                         }
                         DelayedStepAction::DelaySpellTick { .. } => false,
                         DelayedStepAction::ExecuteBody {
@@ -4967,8 +4989,13 @@ impl TriggerState {
                             let turn_ok = min_turn.is_none_or(|min| position.number >= min)
                                 && max_turn.is_none_or(|max| position.number <= max);
                             let owner_ok = match step_owner {
-                                Some(seat) => *active == *seat,
-                                None => !*own_step_only || *active == delay.controller,
+                                Some(seat) => after.characteristics.is_active_seat(*active, *seat),
+                                None => {
+                                    !*own_step_only
+                                        || after
+                                            .characteristics
+                                            .is_active_seat(*active, delay.controller)
+                                }
                             };
                             step.matches(position.step) && turn_ok && owner_ok
                         }
@@ -4979,7 +5006,7 @@ impl TriggerState {
                 if position.step == Step::Upkeep {
                     for delay in &self.delayed_steps {
                         if let DelayedStepAction::DelaySpellTick { owner, .. } = delay.action
-                            && *active == owner
+                            && after.characteristics.is_active_seat(*active, owner)
                         {
                             ready.push(delay.clone());
                         }
@@ -5118,28 +5145,48 @@ impl TriggerState {
                 }
             }
         }
-        if let Some(turn_id @ (_, active)) = self.current_speed_turn {
-            let speed = before
-                .characteristics
-                .speed
-                .get(&active)
-                .copied()
-                .unwrap_or(0);
-            if (1..4).contains(&speed) && self.speed_triggered_turn != Some(turn_id) {
-                let causes=event.occurrences.iter().filter_map(|row|matches!(&row.value,RulesOccurrence::LifeChanged(change) if change.kind==crate::life::LifeChangeKind::Loss && change.player!=active).then_some(row.id)).collect::<Vec<_>>();
-                if !causes.is_empty() {
-                    let instance = TriggerInstanceId(self.next_instance);
-                    self.next_instance = self
-                        .next_instance
-                        .checked_add(1)
-                        .ok_or(TriggerError::InstanceIdentityExhausted)?;
-                    self.speed_triggered_turn = Some(turn_id);
-                    self.speed_waiting.insert(instance, active);
-                    discoveries.push(RulesRecord::SpeedTriggerDiscovered {
-                        instance,
-                        controller: active,
-                        causes,
-                    });
+        if let Some((turn_no, active_seats)) = self.current_speed_turn.clone() {
+            for active in active_seats {
+                let turn_id = (turn_no, active);
+                let speed = before
+                    .characteristics
+                    .speed
+                    .get(&active)
+                    .copied()
+                    .unwrap_or(0);
+                if (1..4).contains(&speed) && !self.speed_triggered_turn.contains(&turn_id) {
+                    let causes = event
+                        .occurrences
+                        .iter()
+                        .filter_map(|row| {
+                            matches!(
+                                &row.value,
+                                RulesOccurrence::LifeChanged(change)
+                                    if change.kind == crate::life::LifeChangeKind::Loss
+                                        && player_matches(
+                                            PlayerRelation::Opponent,
+                                            active,
+                                            change.player,
+                                            after,
+                                        )
+                            )
+                            .then_some(row.id)
+                        })
+                        .collect::<Vec<_>>();
+                    if !causes.is_empty() {
+                        let instance = TriggerInstanceId(self.next_instance);
+                        self.next_instance = self
+                            .next_instance
+                            .checked_add(1)
+                            .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                        self.speed_triggered_turn.insert(turn_id);
+                        self.speed_waiting.insert(instance, active);
+                        discoveries.push(RulesRecord::SpeedTriggerDiscovered {
+                            instance,
+                            controller: active,
+                            causes,
+                        });
+                    }
                 }
             }
         }
@@ -5147,7 +5194,8 @@ impl TriggerState {
             for row in &event.occurrences {
                 let action = match &row.value {
                     RulesOccurrence::StepBegan { position, active }
-                        if *active == monarch && position.step == crate::turn::Step::End =>
+                        if after.characteristics.is_active_seat(*active, monarch)
+                            && position.step == crate::turn::Step::End =>
                     {
                         Some(None)
                     }
@@ -5191,7 +5239,10 @@ impl TriggerState {
                 else {
                     continue;
                 };
-                if emblem.controller != *active {
+                if !after
+                    .characteristics
+                    .is_active_seat(*active, emblem.controller)
+                {
                     continue;
                 }
                 let instance = TriggerInstanceId(self.next_instance);

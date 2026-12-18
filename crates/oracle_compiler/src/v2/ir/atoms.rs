@@ -1711,6 +1711,11 @@ pub enum SubjectRef {
         another: bool,
     },
     Player(PlayerRef),
+    /// Strictly-typed `the player or planeswalker (it's|it is|that creature is) attacking`
+    /// (and with `include_battles: true`, `the player, planeswalker, or battle ... is attacking`).
+    AttackedPlayerOrPlaneswalker {
+        include_battles: bool,
+    },
     BothPairedCreatures,
     HandOf(PlayerRef),
     OneOfThem(ValueExpr),

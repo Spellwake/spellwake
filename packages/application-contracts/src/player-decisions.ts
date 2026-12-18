@@ -247,6 +247,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     prices:z.array(z.strictObject({defender:playerTargetSchema,generic:rulesCountSchema,whitePhyrexian:rulesCountSchema})).max(PLAYER_ITEMS).optional(),
     cappedDefenders: z.array(identifierSchema).max(6).refine(xs=>uniquePlayerValues(xs,id=>id)).optional(),
     singleAttacker: z.boolean().optional(),
+    allowRestart: z.boolean().optional(),
     choices: z
       .array(attacker)
       .max(PLAYER_ITEMS)
@@ -257,6 +258,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     kind: z.literal("blockers"),
     defendingSeatId: identifierSchema.optional(),
     singleBlocker: z.boolean().optional(),
+    allowRestart: z.boolean().optional(),
     choices: z
       .array(blocker)
       .max(PLAYER_ITEMS)
@@ -1048,6 +1050,7 @@ function allows(
         )
       );
     case "attackers":
+      if (r.kind === "decline") return d.allowRestart === true;
       return (
         r.kind === "attackers" &&
         [...new Set(r.assignments.flatMap(a => a.band === undefined ? [] : [a.band]))].every(band => {
@@ -1071,6 +1074,7 @@ function allows(
         )
       );
     case "blockers":
+      if (r.kind === "decline") return d.allowRestart === true;
       return (
         r.kind === "blockers" &&
         (!d.singleBlocker || r.assignments.filter((a) => a.attackers.length > 0).length <= 1) &&

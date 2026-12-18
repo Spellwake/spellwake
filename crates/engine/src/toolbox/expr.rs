@@ -818,6 +818,70 @@ impl ConditionExpr {
         }
     }
 
+    /// Whether this condition references `ResolvingPlayer::DefendingPlayer` or
+    /// `ControllerFilter::DefendingPlayer`.
+    #[must_use]
+    pub fn references_defending_player(&self) -> bool {
+        self.references_resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
+    }
+
+    /// Whether this condition references `role` (or its matching `ControllerFilter`).
+    #[must_use]
+    pub fn references_resolving_player(&self, role: crate::program::ResolvingPlayer) -> bool {
+        match self {
+            Self::Always(_)
+            | Self::BoundBool(_)
+            | Self::RoomDoorUnlocked(_)
+            | Self::ClassLevel { .. }
+            | Self::PreviousTurnCasts(_)
+            | Self::TriggeringAbilityNotMana
+            | Self::ControlsMeldPair
+            | Self::AnyOpponentLostLifeAtLeast(_)
+            | Self::AttachedHostMatches(_)
+            | Self::SelectorCount { .. }
+            | Self::TargetIsPlayer => false,
+            Self::ControlsSameNameCount { filter, .. } => filter.has_resolving_player_role(role),
+            Self::PlayerCount { selector, .. } => selector.references_resolving_player(role),
+            Self::Compare { left, right, .. } => {
+                left.references_resolving_player(role) || right.references_resolving_player(role)
+            }
+            Self::Resolution(cond) => {
+                cond.left.references_resolving_player(role)
+                    || cond.right.references_resolving_player(role)
+            }
+            Self::NonEmpty(q)
+            | Self::HasTag { query: q, .. }
+            | Self::ObjectHasBoundCounterKind { query: q, .. }
+            | Self::EachCouldExchangeBlockers { subject: q, .. }
+            | Self::AllShareCardType { subject: q }
+            | Self::AnyObjectHasActivatedAbility { query: q, .. } => {
+                q.references_resolving_player(role)
+            }
+            Self::AllMatch { query, filter, .. }
+            | Self::AnyMatch { query, filter }
+            | Self::SpellWouldDestroy {
+                subject: query,
+                filter,
+            } => query.references_resolving_player(role) || filter.has_resolving_player_role(role),
+            Self::And(cs) | Self::Or(cs) => cs.iter().any(|c| c.references_resolving_player(role)),
+            Self::Not(c) => c.references_resolving_player(role),
+            Self::TurnDamageSources {
+                source_filter,
+                recipient_player,
+                recipient_object,
+                ..
+            } => {
+                source_filter.has_resolving_player_role(role)
+                    || recipient_player
+                        .as_deref()
+                        .is_some_and(|p| p.references_resolving_player(role))
+                    || recipient_object
+                        .as_deref()
+                        .is_some_and(|o| o.references_resolving_player(role))
+            }
+        }
+    }
+
     /// Whether this condition reads state tied to a battlefield source permanent.
     #[must_use]
     pub fn uses_source(&self) -> bool {

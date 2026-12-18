@@ -15,6 +15,7 @@ impl EffectWindow {
         parent: ManaParent,
         tap: bool,
         discard_hand: bool,
+        pay_life: Option<RulesInteger>,
         was_land: bool,
         output: ManaOutput,
         spend: &[crate::mana::ManaSpend],
@@ -118,6 +119,18 @@ impl EffectWindow {
                         StatusReason::ManaAbilityCost,
                     ))
                 },
+            )?;
+        }
+        if let Some(cost_life) = pay_life {
+            next.pay_life_at_cut(
+                actor,
+                cost_life,
+                EventCause::ManaAbilityCost {
+                    source: source.id(),
+                    ability,
+                },
+                None,
+                &mut append,
             )?;
         }
         if discard_hand {

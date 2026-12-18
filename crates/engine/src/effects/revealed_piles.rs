@@ -568,11 +568,14 @@ impl EffectWindow {
                     ..
                 }
             ) && self.combat.is_some()
-                && self.window.cards().get(id).and_then(GameObject::controller)
-                    == Some(self.window.active_player())
+                && let Some(ctrl) = self
+                    .window
+                    .cards()
+                    .get(id)
+                    .and_then(GameObject::controller)
+                    .filter(|&ctrl| self.is_active_seat(ctrl))
                 && let Ok(current_eval) = self.evaluated_characteristics()
-                && let Ok(defenders) =
-                    self.attack_destinations(self.window.active_player(), &current_eval)
+                && let Ok(defenders) = self.attack_destinations(ctrl, &current_eval)
                 && let Some((&target, &seat)) = defenders.first_key_value()
             {
                 let _ = self.put_attacking_at(id, seat, target);

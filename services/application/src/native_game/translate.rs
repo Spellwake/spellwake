@@ -2731,7 +2731,10 @@ impl NativeScope<'_> {
             ) || matches!(
                 frame,
                 RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
-            ) =>
+            ) || self
+                .source
+                .execution()
+                .has_staged_team_combat_declarations() =>
             {
                 DecisionReply::RedeclareAttackers
             }

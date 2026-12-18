@@ -23311,7 +23311,7 @@ pub(super) fn try_lower_optional_cost_reduction_pair(
         v2::Cost::RemoveCounters {
             kind,
             count: v2::ValueExpr::Var(v2::VarName::X),
-            subject: Some(v2::SubjectRef::Group(filter)),
+            subject: Some(v2::SubjectRef::Group(filter) | v2::SubjectRef::Counted { filter, .. }),
             all: false,
         } if matches!(
             scale_expr,

@@ -584,10 +584,7 @@ impl EffectWindow {
                 let evaluated = self.evaluated_characteristics()?;
                 let mut all_paid = !seats.is_empty();
                 for seat in seats {
-                    if !cost.is_positive()
-                        || (!evaluated.life_and_creature_costs_prohibited()
-                            && self.can_pay_life_at(&evaluated, seat, &cost))
-                    {
+                    if !cost.is_positive() || self.can_pay_life_at(&evaluated, seat, &cost) {
                         if cost.is_positive() {
                             self.pay_life_at_cut(
                                 seat,
@@ -2189,7 +2186,16 @@ impl EffectWindow {
                 let before = self.rules_snapshot(None)?;
                 let current = &before.view().evaluated;
                 let mut created_occs = Vec::new();
+                // CR 805.8: If one effect gives multiple teammates an extra turn, it gives that
+                // team only ONE extra turn.
+                let mut seen_extra_teams = BTreeSet::new();
                 for player in seats {
+                    if self.table_variant.uses_shared_team_turns()
+                        && let Some(&team) = self.seat_teams.get(&player)
+                        && !seen_extra_teams.insert(team)
+                    {
+                        continue;
+                    }
                     let skip_extra_turn = current.objects.values().any(|perm| {
                             let Some(ctrl) = perm.controller else {
                                 return false;
@@ -2246,7 +2252,7 @@ impl EffectWindow {
                 }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::EndTurn) => {
-                if !seats.contains(&self.window.active_player()) {
+                if !seats.iter().any(|s| self.is_active_seat(*s)) {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
@@ -3381,6 +3387,7 @@ impl EffectWindow {
                 self.revealed_companions.clear();
                 self.used_companion_action.clear();
                 self.characteristics.turns_started_by_seat.clear();
+                self.characteristics.roi_turn_start_seats = self.window.participants().to_vec();
                 self.characteristics
                     .turns_started_by_seat
                     .insert(self.window.active_player(), 1);

@@ -39,6 +39,7 @@ fn is_supported_inline_player_selector(sel: &crate::toolbox::PlayerSelector) -> 
                     | AffectedPlayers::EachPlayerExcept(_)
             )
             | crate::toolbox::PlayerSelector::EachOtherOpponent
+            | crate::toolbox::PlayerSelector::EachDefendingPlayer
     )
 }
 
@@ -640,13 +641,13 @@ pub(crate) struct PendingTurnReplacement {
 /// Suspended optional life-change replacement awaiting `DecisionReply::OptionalEffect`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingLifeReplacement {
-    pub(super) entry: StackEntryId,
-    pub(super) instruction: usize,
+    pub(super) cause: EventCause,
     pub(super) player: SeatId,
     pub(super) adjustment: LifeAdjustment,
     pub(super) candidate: EventBodyReplacement,
     pub(super) remaining: BTreeMap<SeatId, LifeAdjustment>,
     pub(super) declined: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
+    pub(super) entry_object: Option<ObjectId>,
 }
 
 /// Result of inspecting active life replacements for a batch of player life adjustments.
@@ -1137,9 +1138,11 @@ impl EffectWindow {
                 return;
             }
             let player_ok = match player {
-                AffectedPlayers::One(ResolvingPlayer::Controller) => active_player == ctrl,
+                AffectedPlayers::One(ResolvingPlayer::Controller) => {
+                    self.characteristics.is_active_seat(active_player, ctrl)
+                }
                 AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
-                    active_player != ctrl
+                    !self.characteristics.is_active_seat(active_player, ctrl)
                 }
                 AffectedPlayers::EachPlayer => true,
                 _ => false,
@@ -1375,16 +1378,64 @@ impl EffectWindow {
             return Err(EffectError::WrongOptionalEffectFrame);
         };
         let mut append = RulesJournal::default();
+        if matches!(next.pending_work, Some(PendingWork::LandPlay(_))) {
+            match choice {
+                OptionalEffectChoice::Take => {
+                    next.execute_inline_replacement_body(
+                        &work.candidate,
+                        work.cause.clone(),
+                        &mut append,
+                    )?;
+                    if let Some(PendingWork::LandPlay(land_work)) = &mut next.pending_work {
+                        land_work.life_payment_settled = true;
+                    }
+                }
+                OptionalEffectChoice::Decline => {
+                    if let Some(PendingWork::LandPlay(land_work)) = &mut next.pending_work {
+                        land_work
+                            .declined_life_replacements
+                            .insert((work.candidate.source, work.candidate.ability));
+                    }
+                }
+                _ => return Err(EffectError::IllegalOptionalEffect),
+            }
+            let (state, result, more) = next.progress_land_play()?.into_parts();
+            append.append(more);
+            return Ok(RuleProgress::new(state, result, append));
+        }
+        if let Some(entry_obj) = work.entry_object {
+            match choice {
+                OptionalEffectChoice::Take => {
+                    next.execute_inline_replacement_body(
+                        &work.candidate,
+                        work.cause.clone(),
+                        &mut append,
+                    )?;
+                    next.entry_life_payment_settled_objects.insert(entry_obj);
+                }
+                OptionalEffectChoice::Decline => {
+                    next.entry_declined_life_replacements_by_object
+                        .entry(entry_obj)
+                        .or_default()
+                        .insert((work.candidate.source, work.candidate.ability));
+                }
+                _ => return Err(EffectError::IllegalOptionalEffect),
+            }
+            return next.progress_rules(
+                DamageJournal::default(),
+                vec![],
+                vec![],
+                DrawJournal::default(),
+                append,
+            );
+        }
         let mut remaining = work.remaining;
         let mut declined = work.declined;
         match choice {
             OptionalEffectChoice::Take => {
                 next.execute_inline_replacement_body(
                     &work.candidate,
-                    EventCause::Instruction {
-                        entry: work.entry,
-                        instruction: work.instruction,
-                    },
+                    work.cause.clone(),
                     &mut append,
                 )?;
             }
@@ -1395,13 +1446,25 @@ impl EffectWindow {
             _ => return Err(EffectError::IllegalOptionalEffect),
         }
         if !remaining.is_empty() {
-            next.adjust_players_at_cut_with_declined(
-                work.entry,
-                work.instruction,
-                remaining,
-                declined,
-                &mut append,
-            )?;
+            match work.cause {
+                EventCause::Instruction { entry, instruction } => {
+                    next.adjust_players_at_cut_with_declined(
+                        entry,
+                        instruction,
+                        remaining,
+                        declined,
+                        &mut append,
+                    )?;
+                }
+                other_cause => {
+                    next.adjust_players_with_cause_and_declined(
+                        other_cause,
+                        remaining,
+                        declined,
+                        &mut append,
+                    )?;
+                }
+            }
         }
         next.progress_rules(
             DamageJournal::default(),
@@ -1634,7 +1697,7 @@ impl EffectWindow {
             .unwrap_or(0);
         let is_first_in_draw_step = self.current_step == Some(crate::turn::Step::Draw)
             && draw_step_draws_so_far == 0
-            && self.window.active_player() == player;
+            && self.is_active_seat(player);
         let is_first_extra_draw_this_turn = !self
             .extra_draws_this_turn
             .get(&player)
@@ -6090,7 +6153,6 @@ impl EffectWindow {
                             let mut total_paid = RulesInteger::from(0);
                             for seat in seats {
                                 if cost.is_positive()
-                                    && !evaluated.life_and_creature_costs_prohibited()
                                     && self.can_pay_life_at(&evaluated, seat, &cost)
                                 {
                                     self.pay_life_at_cut(
@@ -6491,15 +6553,21 @@ impl EffectWindow {
                     if val.is_positive() {
                         let seats =
                             self.resolve_inline_players_env(&spec.players, rep, inline_env)?;
+                        let effect_controller = self
+                            .window
+                            .resolving()
+                            .map(crate::stack_window::StackEntry::controller)
+                            .or(Some(rep.controller));
                         for seat in seats {
                             if self.window.participants().contains(&seat) {
-                                let journal = self.draw_at_cuts(
+                                let journal = self.draw_inline_with_collectors(
                                     seat,
                                     val.clone(),
                                     DrawOrigin::Instruction {
                                         entry: synthetic_entry,
                                         instruction: synthetic_index,
                                     },
+                                    effect_controller,
                                     append,
                                 )?;
                                 for event in &journal.events {
@@ -9255,11 +9323,30 @@ impl EffectWindow {
                         crate::characteristics::TurnDamageRecord {
                             source: src_id,
                             source_controller: Some(src_ctrl),
+                            source_owner: self
+                                .window
+                                .cards()
+                                .get(src_id)
+                                .map(GameObject::owner)
+                                .or_else(|| src_view.map(|v| v.owner))
+                                .or_else(|| {
+                                    self.departed_damage_sources
+                                        .get(&src_id)
+                                        .map(|dep| dep.object.owner())
+                                }),
+                            source_protector: self
+                                .characteristics
+                                .battle_protectors
+                                .get(&src_id)
+                                .copied(),
                             source_types,
                             source_colors,
                             source_subtypes,
                             target_player: Some(seat),
                             target_object: None,
+                            target_object_controller: None,
+                            target_object_owner: None,
+                            target_object_protector: None,
                             combat: false,
                             amount: dmg_u32,
                         },
@@ -9395,11 +9482,34 @@ impl EffectWindow {
                         crate::characteristics::TurnDamageRecord {
                             source: src_id,
                             source_controller: Some(src_ctrl),
+                            source_owner: self
+                                .window
+                                .cards()
+                                .get(src_id)
+                                .map(GameObject::owner)
+                                .or_else(|| src_view.map(|v| v.owner))
+                                .or_else(|| {
+                                    self.departed_damage_sources
+                                        .get(&src_id)
+                                        .map(|dep| dep.object.owner())
+                                }),
+                            source_protector: self
+                                .characteristics
+                                .battle_protectors
+                                .get(&src_id)
+                                .copied(),
                             source_types,
                             source_colors,
                             source_subtypes,
                             target_player: None,
                             target_object: Some(obj),
+                            target_object_controller: target_view.controller,
+                            target_object_owner: Some(target_view.owner),
+                            target_object_protector: self
+                                .characteristics
+                                .battle_protectors
+                                .get(&obj)
+                                .copied(),
                             combat: false,
                             amount: amount
                                 .to_usize()

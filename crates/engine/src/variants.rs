@@ -16,6 +16,15 @@ pub const TWO_HEADED_GIANT_STARTING_LIFE: i64 = 30;
 /// Default shared team starting life total in Three-Headed Giant (3v3, 15 per head).
 pub const THREE_HEADED_GIANT_STARTING_LIFE: i64 = 45;
 
+/// Standard poison counter loss threshold (CR 704.5c).
+pub const STANDARD_POISON_LOSS_THRESHOLD: i64 = 10;
+
+/// Shared team poison counter loss threshold in Two-Headed Giant (CR 810.8d).
+pub const TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD: i64 = 15;
+
+/// Shared team poison counter loss threshold in Three-Headed Giant (CR 810.8d scaling).
+pub const THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD: i64 = 20;
+
 /// Default starting life total for the revealed King in Kingdoms (5–6p).
 pub const KINGDOMS_KING_STARTING_LIFE: i64 = 50;
 
@@ -77,6 +86,18 @@ impl TableVariant {
             Self::TwoHeadedGiant => Some(TWO_HEADED_GIANT_STARTING_LIFE),
             Self::ThreeHeadedGiant => Some(THREE_HEADED_GIANT_STARTING_LIFE),
             Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => None,
+        }
+    }
+
+    /// Poison counter loss threshold for this variant (CR 704.5c / CR 810.8d).
+    #[must_use]
+    pub const fn poison_loss_threshold(self) -> i64 {
+        match self {
+            Self::TwoHeadedGiant => TWO_HEADED_GIANT_POISON_LOSS_THRESHOLD,
+            Self::ThreeHeadedGiant => THREE_HEADED_GIANT_POISON_LOSS_THRESHOLD,
+            Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => {
+                STANDARD_POISON_LOSS_THRESHOLD
+            }
         }
     }
 
@@ -242,6 +263,33 @@ impl SharedTeamTurnState {
             consecutive_team_passes: 0,
         };
         state.reset_priority_round(active_team);
+        Ok(state)
+    }
+
+    /// Derive a live view of shared-team turn & priority state directly from authoritative
+    /// `StackWindow` state so callers never observe stale priority-team snapshots.
+    pub(crate) fn from_live_window(
+        seats: &[SeatId],
+        seat_to_team: BTreeMap<SeatId, TeamId>,
+        active_team: TeamId,
+        priority_team: Option<TeamId>,
+        current_team_passes: BTreeSet<SeatId>,
+        consecutive_team_passes: usize,
+    ) -> Result<Self, VariantError> {
+        let mut state = Self::new(seats, seat_to_team, active_team)?;
+        if let Some(p_team) = priority_team {
+            if let Some(idx) = state.priority_order.iter().position(|&t| t == p_team) {
+                state.priority_team_index = idx;
+                state.consecutive_team_passes =
+                    consecutive_team_passes.min(state.priority_order.len());
+            }
+            state.current_team_passes = current_team_passes;
+        } else {
+            state.priority_order.clear();
+            state.priority_team_index = 0;
+            state.current_team_passes.clear();
+            state.consecutive_team_passes = 0;
+        }
         Ok(state)
     }
 

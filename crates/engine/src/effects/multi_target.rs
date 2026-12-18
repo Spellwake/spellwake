@@ -922,7 +922,7 @@ impl EffectWindow {
                             .is_ok_and(|ops| ops.contains(&seat))
                 }
                 PlayerTargetFilter::OpponentWhoseTurnItIs => {
-                    seat == self.window.active_player()
+                    self.is_active_seat(seat)
                         && !crate::variants::are_teammates(&self.seat_teams, actor, seat)
                         && self
                             .opponents_of(actor)
@@ -952,15 +952,32 @@ impl EffectWindow {
                             .is_ok_and(|ops| ops.contains(&seat));
                     opp_ok
                         && source_ctx.id.is_some_and(|src| {
-                            self.combat_damaged_players_by_source
-                                .get(&src)
-                                .is_some_and(|damaged| damaged.contains(&seat))
-                                || (!combat_only
-                                    && self.characteristics.turn_damage_records.iter().any(|rec| {
-                                        rec.source == src
-                                            && rec.target_player == Some(seat)
-                                            && rec.amount > 0
-                                    }))
+                            if self.range_of_influence.is_some() {
+                                self.characteristics.turn_damage_records.iter().any(|rec| {
+                                    rec.source == src
+                                        && rec.target_player == Some(seat)
+                                        && rec.amount > 0
+                                        && (!combat_only || rec.combat)
+                                        && self.characteristics.turn_damage_record_within_roi(
+                                            self.window.participants(),
+                                            actor,
+                                            rec,
+                                            None,
+                                        )
+                                })
+                            } else {
+                                self.combat_damaged_players_by_source
+                                    .get(&src)
+                                    .is_some_and(|damaged| damaged.contains(&seat))
+                                    || (!combat_only
+                                        && self.characteristics.turn_damage_records.iter().any(
+                                            |rec| {
+                                                rec.source == src
+                                                    && rec.target_player == Some(seat)
+                                                    && rec.amount > 0
+                                            },
+                                        ))
+                            }
                         })
                 }
                 PlayerTargetFilter::DealtDamageBySourcePreviously {

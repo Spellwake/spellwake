@@ -499,12 +499,15 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         match self
             .check_split_second(&evaluated)
+            .and_then(|()| self.check_global_cast_restrictions(caster, &evaluated, None))
             .and_then(|()| self.validate_legendary_spell_cast(card.id(), caster, &evaluated))
             .and_then(|()| self.check_chosen_name_cast_restriction(prospective, &evaluated))
         {
             Ok(()) => {}
             Err(
                 EffectError::SplitSecond
+                | EffectError::OpponentActionProhibited
+                | EffectError::SpellCastLimitReached
                 | EffectError::LegendarySpellPrerequisite
                 | EffectError::ChosenNameProhibitsCasting,
             ) => {
@@ -533,7 +536,7 @@ impl EffectWindow {
             return Ok(None);
         }
         if program.cast_during_own_combat
-            && (caster != self.window.active_player()
+            && (!self.is_active_seat(caster)
                 || self
                     .current_step
                     .is_none_or(|s| s.phase() != crate::turn::Phase::Combat))
@@ -560,7 +563,8 @@ impl EffectWindow {
                 )
         ) && (!self
             .opponents_of(caster)?
-            .contains(&self.window.active_player())
+            .iter()
+            .any(|s| self.is_active_seat(*s))
             || self
                 .current_step
                 .is_none_or(|step| step.phase() != crate::turn::Phase::Combat))
