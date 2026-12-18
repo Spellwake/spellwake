@@ -433,6 +433,7 @@ export const playerPublicPropertiesSchema = z.strictObject({
       (xs) => uniquePlayerValues(xs, (x) => x) && !xs.includes("colourless"),
     ),
   renowned: z.boolean().optional(),
+  abilitiesRemoved: z.boolean().optional(),
   keywords: z
     .array(playerKeywordSchema)
     .max(playerKeywordSchema.options.length)

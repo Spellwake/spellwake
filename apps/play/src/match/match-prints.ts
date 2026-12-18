@@ -22,7 +22,14 @@ export function matchPrint(
     | "squareCorners"
     | "layout"
   > & {
-    set?: Pick<PrintingSummary["set"], "code">;
+    rarity?: string | null | undefined;
+    language?: string | null | undefined;
+    frameEffects?: readonly string[] | null | undefined;
+    isUniversesBeyond?: boolean | null | undefined;
+    set?: {
+      code?: string | null | undefined;
+      iconSvgUrl?: string | null | undefined;
+    };
     collectorNumber?: string | null | undefined;
     backImageRef?: string | null | undefined;
     typeLine?: string | null | undefined;
@@ -30,8 +37,12 @@ export function matchPrint(
 ) {
   const borderColor = parseBorderColor(printing.borderColor);
   const treatment = parseCardTreatment(printing.finish, printing.promoTypes);
-  const setCode = printing.set?.code;
+  const setCode = printing.set?.code ?? null;
+  const setIconUrl =
+    printing.set?.iconSvgUrl ??
+    (setCode ? `https://svgs.scryfall.io/sets/${setCode.toLowerCase()}.svg` : null);
   const url = scryfallImage(printing.externalPrintingRef, "normal");
+  const artCropUrl = scryfallImage(printing.externalPrintingRef, "art_crop");
   const backUrl = resolveBackFaceUrl({
     backImageRef: printing.backImageRef,
     externalPrintingRef: printing.externalPrintingRef,
@@ -39,11 +50,18 @@ export function matchPrint(
     imageUrl: url,
   });
   return {
+    externalPrintingRef: printing.externalPrintingRef,
     setCode,
+    setIconUrl,
+    rarity: printing.rarity ?? null,
+    language: printing.language ?? null,
+    frameEffects: printing.frameEffects ?? null,
+    isUniversesBeyond: printing.isUniversesBeyond === true,
     layout: printing.layout,
     typeLine: printing.typeLine ?? null,
     collectorNumber: printing.collectorNumber,
     url,
+    artCropUrl,
     backUrl,
     finish: printing.finish,
     promoTypes: printing.promoTypes,
@@ -52,7 +70,7 @@ export function matchPrint(
       ...treatment,
       originalFrame: treatment.originalFrame ?? originalFoilFrame(
         treatment.finish,
-        setCode,
+        setCode ?? undefined,
         printing.layout,
         printing.collectorNumber,
       ),
@@ -61,23 +79,31 @@ export function matchPrint(
   };
 }
 
-export type MatchPrints = ReadonlyMap<string, ReturnType<typeof matchPrint>>;
+export type MatchPrint = ReturnType<typeof matchPrint>;
+export type MatchPrints = ReadonlyMap<string, MatchPrint>;
 
 export function customMatchPrint(
   finish: string,
   url: string,
   backUrl: string | null = null,
   metadata?: { layout: string; typeLine: string },
-): ReturnType<typeof matchPrint> {
+): MatchPrint {
   const treatment = parseCardTreatment(finish);
   return {
+    externalPrintingRef: "",
     url,
+    artCropUrl: null,
     backUrl,
     finish,
     promoTypes: undefined,
     layout: metadata?.layout,
     typeLine: metadata?.typeLine ?? null,
-    setCode: undefined,
+    setCode: null,
+    setIconUrl: null,
+    rarity: null,
+    language: null,
+    frameEffects: null,
+    isUniversesBeyond: false,
     collectorNumber: undefined,
     squareCorners: false,
     treatment: { ...treatment, originalFrame: treatment.originalFrame ?? null },

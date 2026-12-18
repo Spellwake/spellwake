@@ -172,19 +172,24 @@ export function inlineStaticAssetUrl(url: string | null | undefined): Promise<st
 
 async function inlineArtUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
-  if (!url.startsWith("blob:")) return url;
-  const response = await fetch(url);
-  if (!response.ok) return null;
-  const blob = await response.blob();
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error("Failed to inline blob art URL"));
-    };
-    reader.onerror = () => reject(new Error("Failed to read blob art URL"));
-    reader.readAsDataURL(blob);
-  });
+  if (url.startsWith("data:")) return url;
+  if (url.startsWith("blob:")) {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("Failed to inline blob art URL"));
+      };
+      reader.onerror = () => reject(new Error("Failed to read blob art URL"));
+      reader.readAsDataURL(blob);
+    });
+  }
+  // SVG-in-<img> rasterization blocks external http(s)/relative <image href="...">
+  // requests. Inline remote/static artwork URLs (e.g. Scryfall art_crop) as cached data URLs.
+  return inlineStaticAssetUrl(url);
 }
 
 /** Portrait uploads may already include the bleed, unlike landscape art crops. */
@@ -285,7 +290,7 @@ async function resolveInlineArtInput(
     ]);
     return { ...input, artUrl, embeddedFontCss };
   }
-  const [faceArt, secondaryArt, composited, embeddedFontCss, copyrightIconUrl] = await Promise.all([
+  const [faceArt, secondaryArt, composited, embeddedFontCss, copyrightIconUrl, setSymbolUrl] = await Promise.all([
     inlinePrimaryArt(input),
     input.secondaryFace ? inlineArtUrl(input.secondaryFace.artUrl) : Promise.resolve(null),
     resolveCompositedLayer(input, frameAssetBaseUrl),
@@ -293,6 +298,7 @@ async function resolveInlineArtInput(
       ? Promise.resolve(input.embeddedFontCss)
       : loadEmbeddedFontCss(fontBaseUrl),
     inlineStaticAssetUrl(resolveCollectorIcon(input.collector)),
+    input.setSymbolUrl ? inlineStaticAssetUrl(input.setSymbolUrl) : Promise.resolve(null),
     preloadManaSymbolsForCardInput(input),
   ]);
   return {
@@ -300,6 +306,7 @@ async function resolveInlineArtInput(
     compositedFrameUrl: composited.compositedFrameUrl,
     compositedFrameGeometry: composited.compositedFrameGeometry,
     embeddedFontCss,
+    setSymbolUrl: setSymbolUrl ?? input.setSymbolUrl ?? null,
     collector: { ...input.collector, copyrightIconUrl },
     face: faceArt,
     ...(input.secondaryFace
@@ -330,7 +337,7 @@ export async function renderCardFrameToCanvas(
   // data-URL encoding and multi-megabyte SVG decoding.
   if (input.kind !== "stack_trigger" && input.compositedFrameUrl === undefined) {
     const spec = resolveCardFrameSpec(input);
-    const [faceArt, secondaryArt, frameCanvas, fontRules, copyrightIconUrl] =
+    const [faceArt, secondaryArt, frameCanvas, fontRules, copyrightIconUrl, setSymbolUrl] =
       await Promise.all([
         inlinePrimaryArt(input),
         input.secondaryFace
@@ -346,6 +353,7 @@ export async function renderCardFrameToCanvas(
           ? Promise.resolve(null)
           : loadEmbeddedFontRules(options.fontBaseUrl),
         inlineStaticAssetUrl(resolveCollectorIcon(input.collector)),
+        input.setSymbolUrl ? inlineStaticAssetUrl(input.setSymbolUrl) : Promise.resolve(null),
         preloadManaSymbolsForCardInput(input),
       ]);
 
@@ -355,6 +363,7 @@ export async function renderCardFrameToCanvas(
         compositedFrameUrl: FRAME_LAYER_SENTINEL,
         compositedFrameGeometry: spec.geometry,
         embeddedFontCss: null,
+        setSymbolUrl: setSymbolUrl ?? input.setSymbolUrl ?? null,
         collector: { ...input.collector, copyrightIconUrl },
         face: faceArt,
         ...(input.secondaryFace

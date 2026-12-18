@@ -2095,6 +2095,8 @@ impl Projection<'_, '_> {
                 })
                 .transpose()?,
             renowned: source.execution().renowned_objects().contains(&id),
+            abilities_removed: current.abilities.cast_abilities_removed
+                || current.abilities.layer6_all_removed,
             card_types: current
                 .current_types
                 .iter()

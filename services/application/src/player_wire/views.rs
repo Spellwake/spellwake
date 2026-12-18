@@ -266,6 +266,9 @@ pub struct PlayerPublicProperties {
     pub colors: Vec<ManaColor>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub renowned: bool,
+    /// True when a continuous effect removed printed abilities (Layer 6 AbilityRemoval::All/NonMana or CR 305.7 basic land overwrite).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub abilities_removed: bool,
     pub keywords: Vec<PlayerKeyword>,
     #[serde(deserialize_with = "nullable_rules")]
     pub power: Option<RulesInteger>,
