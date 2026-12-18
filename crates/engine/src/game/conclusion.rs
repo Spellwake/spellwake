@@ -159,9 +159,7 @@ impl GameState {
             .iter()
             .copied()
             .filter(|&player| {
-                if self.execution.table_variant().uses_shared_team_turns()
-                    && !self.execution.seat_teams().is_empty()
-                {
+                if !self.execution.seat_teams().is_empty() {
                     !crate::variants::are_teammates(self.execution.seat_teams(), player, winner)
                 } else {
                     player != winner

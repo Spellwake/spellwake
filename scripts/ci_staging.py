@@ -46,9 +46,18 @@ def evidence(repo, tree, key, get=api):
             and run["status"] == "completed" and run["conclusion"] == "success"
             and run["run_attempt"] == 1 and timedelta(0) <= age <= timedelta(hours=24)):
         return None
-    artifacts = get(f"actions/runs/{run['id']}/artifacts")["artifacts"]
-    if any(a["name"] == key and a["expired"] is False for a in artifacts):
-        return run["id"]
+    page = 1
+    seen = 0
+    while True:
+        resp = get(f"actions/runs/{run['id']}/artifacts?per_page=100&page={page}")
+        artifacts = resp.get("artifacts", [])
+        if any(a["name"] == key and a["expired"] is False for a in artifacts):
+            return run["id"]
+        seen += len(artifacts)
+        total = resp.get("total_count")
+        if not artifacts or len(artifacts) < 100 or (isinstance(total, int) and seen >= total):
+            break
+        page += 1
     return None
 
 

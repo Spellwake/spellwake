@@ -4799,6 +4799,15 @@ fn numeric_for_recipient(
             battlefield,
             name_rules,
         ),
+        NumericExpression::Eval(_) if value.is_per_recipient() => numeric(
+            world,
+            value,
+            recipient,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        ),
         NumericExpression::Add(lhs, rhs) => numeric_for_recipient(
             world,
             lhs,

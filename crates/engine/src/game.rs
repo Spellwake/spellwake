@@ -3881,6 +3881,10 @@ impl GameState {
             } => {
                 facts.check_journal.append(checks);
                 facts.draw_journal.append(draws);
+                facts
+                    .draw_journal
+                    .events
+                    .extend(state.take_inline_replacement_draw_events());
                 facts.damage_journal.append(journal);
                 facts.combat_declarations.extend(declarations);
                 facts.combat_assignments.extend(assignments);
@@ -4001,6 +4005,10 @@ impl GameState {
             } => {
                 facts.check_journal.append(checks);
                 facts.draw_journal.append(draws);
+                facts
+                    .draw_journal
+                    .events
+                    .extend(state.take_inline_replacement_draw_events());
                 facts.damage_journal.append(journal);
                 facts.combat_declarations.extend(declarations);
                 facts.combat_assignments.extend(assignments);

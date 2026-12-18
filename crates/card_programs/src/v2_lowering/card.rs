@@ -4245,11 +4245,48 @@ fn lower_face_v2_inner(
                         }
                     )
                 );
+                let is_cond_unprev = matches!(
+                    &spell_exec_effects[idx_unprev + 1],
+                    v2::Effect::BranchCondition {
+                        then_body,
+                        else_body,
+                        ..
+                    } if else_body.is_empty()
+                        && matches!(
+                            then_body.as_slice(),
+                            [v2::Effect::ApplyContinuous {
+                                effect,
+                                duration: v2::Duration::UntilEndOfTurn,
+                            }] if matches!(
+                                effect.as_ref(),
+                                v2::StaticAbility::RuleRestriction {
+                                    subject: None,
+                                    rule: v2::RuleRestrictionKind::DamageCantBePrevented,
+                                    condition: None,
+                                }
+                            )
+                        )
+                );
                 if is_self_dmg && is_unprev {
                     program
                         .printed_keywords
                         .insert(KeywordAbility::DamageCannotBePrevented);
                     spell_exec_effects.remove(idx_unprev + 1);
+                } else if is_self_dmg && is_cond_unprev {
+                    // CR 615.12: Conditional "If X is 5 or more, ... the damage can't be
+                    // prevented" (e.g. Banefire) applies only to damage dealt by this spell
+                    // (never globally to unrelated damage later in the turn) and must evaluate
+                    // before the spell deals its damage.
+                    if let v2::Effect::BranchCondition { then_body, .. } =
+                        &mut spell_exec_effects[idx_unprev + 1]
+                        && let [v2::Effect::ApplyContinuous { effect, .. }] =
+                            then_body.as_mut_slice()
+                        && let v2::StaticAbility::RuleRestriction { subject, .. } = effect.as_mut()
+                    {
+                        *subject = Some(v2::SubjectRef::SelfObject);
+                    }
+                    spell_exec_effects.swap(idx_unprev, idx_unprev + 1);
+                    idx_unprev += 2;
                 } else {
                     idx_unprev += 1;
                 }

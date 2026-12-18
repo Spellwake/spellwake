@@ -1177,6 +1177,7 @@ impl EffectWindow {
                             env: ExecEnv::new(),
                             pending_prompt_frame: None,
                             pending_prompt_reply: None,
+                            chosen_team_life_recipients: BTreeMap::new(),
                             pending_zone_op_selected: None,
                             pending_zone_op_batch: None,
                             pending_zone_op_entry_frame: None,
@@ -2362,6 +2363,16 @@ impl EffectWindow {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        Some(crate::program::LinkedExileGroup::Primary) => {
+                            if let Some(list) = self.characteristics.linked_exiles.get(&src) {
+                                out.extend(list.iter().copied().filter(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                }));
                             }
                         }
                         Some(g) => {

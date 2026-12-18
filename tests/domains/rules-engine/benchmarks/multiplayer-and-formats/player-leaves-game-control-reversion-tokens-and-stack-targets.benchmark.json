@@ -1,0 +1,539 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/player-leaves-game-control-reversion-tokens-and-stack-targets",
+  "title": "CR 800.4 Player Leaves the Game: Real Control Magic Reversion, Stack Target Fizzle, Genesis Chamber Token Ownership, and Multi-Defender Mountainwalk",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.2",
+        "summary": "The player who creates a token is its owner."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell are illegal on resolution, the spell fails to resolve and none of its effects happen."
+      },
+      {
+        "rule": "702.14c",
+        "summary": "Landwalk checks only lands controlled by the specific defending player being attacked."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves the game, all objects they own leave, control effects giving them control end, and their spells cease to exist."
+      },
+      {
+        "rule": "802.2a",
+        "summary": "In Attack Multiple Players, evasion checks only the player that creature is attacking."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 800.4 & CR 802.2a multiplayer suite with real cast Control Magic reversion and Genesis Chamber token ownership.",
+    "scope_notes": "Casts Control Magic live in Step 1 so control reversion is genuinely exercised when the thief leaves."
+  },
+  "required_capabilities": [
+    "combat.multi-defender-landwalk",
+    "multiplayer.player-leaves-game",
+    "multiplayer.token-ownership",
+    "stack.illegal-target-fizzle"
+  ],
+  "cards": {
+    "control_magic": {
+      "name": "Control Magic",
+      "oracle_id": "cd0d7141-46d2-4aa3-bc77-6b3b4513803e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nYou control enchanted creature."
+    },
+    "genesis_chamber": {
+      "name": "Genesis Chamber",
+      "oracle_id": "150ab025-5cc3-4468-a724-bbba8838445d",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever a nontoken creature enters, if this artifact is untapped, that creature's controller creates a 1/1 colorless Myr artifact creature token."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_helix": {
+      "name": "Lightning Helix",
+      "oracle_id": "800c258a-cfc4-4a54-a667-065ea8dea69e",
+      "mana_cost": "{R}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Helix deals 3 damage to any target and you gain 3 life."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "mountain_goat": {
+      "name": "Mountain Goat",
+      "oracle_id": "031cd561-d9b1-4a0e-bc38-bc09e80563c3",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goat",
+      "oracle_text": "Mountainwalk (This creature can't be blocked as long as defending player controls a Mountain.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "cast-control-magic-reverts-to-owner-when-thief-leaves",
+      "name": "Grizzly Bears stolen by cast Control Magic reverts to A when thief B leaves the game (CR 800.4a)",
+      "summary": "In 3-player FFA, B casts Control Magic stealing A's Grizzly Bears (verified controlled by B), then B leaves the game and Grizzly Bears reverts to A.",
+      "rules": [
+        "800.4a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cm_b",
+            "card": "control_magic",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Control Magic targeting A's Grizzly Bears",
+            "source": "cm_b",
+            "target": "bear_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Control Magic"
+          },
+          "checkpoint": {
+            "id": "after-stolen",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "bear_a",
+                "controller": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "b",
+            "description": "Player B leaves the 3-player game"
+          },
+          "checkpoint": {
+            "id": "after-thief-leaves",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "b",
+                "alive": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bear_a",
+                "controller": "a"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cast-control-magic-reverts",
+          "rules": [
+            "800.4a"
+          ],
+          "description": "Control Magic leaves with B and the stolen permanent reverts to A."
+        }
+      ]
+    },
+    {
+      "id": "lightning-helix-fizzles-when-target-player-leaves",
+      "name": "Lightning Helix targeting B fizzles without gaining A 3 life when B leaves before resolution (CR 800.4a / 608.2b)",
+      "summary": "A casts Lightning Helix targeting B; B leaves the game before resolution; Helix fizzles and A remains at 30 life.",
+      "rules": [
+        "800.4a",
+        "608.2b"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 40,
+            "mana_pool": {
+              "R": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 10,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "helix",
+            "card": "lightning_helix",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Helix targeting B",
+            "source": "helix",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "b",
+            "description": "B leaves while Helix is on the stack"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve stack after B leaves"
+          },
+          "checkpoint": {
+            "id": "after-helix-fizzle",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 30
+              },
+              {
+                "kind": "object-zone",
+                "object": "helix",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dead-player-illegal-target",
+          "rules": [
+            "800.4a",
+            "608.2b"
+          ],
+          "description": "Spell targeting a departed player fails to resolve and grants no life gain."
+        }
+      ]
+    },
+    {
+      "id": "genesis-chamber-myr-token-survives-when-chamber-owner-leaves",
+      "name": "Myr token created under B's control by A's Genesis Chamber survives when A leaves (CR 800.4a / 111.2)",
+      "summary": "A controls Genesis Chamber; B casts Grizzly Bears creating a Myr token owned by B; A leaves and B's Myr token remains.",
+      "rules": [
+        "800.4a",
+        "111.2"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "chamber_a",
+            "card": "genesis_chamber",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Grizzly Bears triggering A's Genesis Chamber",
+            "source": "bear_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears and Myr token creation"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "a",
+            "description": "Player A leaves the 3-player game"
+          },
+          "checkpoint": {
+            "id": "after-chamber-leaves",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "a",
+                "alive": false
+              },
+              {
+                "kind": "token-count",
+                "controller": "b",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "token-owner-is-creator",
+          "rules": [
+            "800.4a",
+            "111.2"
+          ],
+          "description": "Tokens created under B's control are owned by B and remain when A leaves."
+        }
+      ]
+    },
+    {
+      "id": "mountainwalk-checks-only-the-defending-player-in-multiplayer",
+      "name": "Mountain Goat attacking C (Plains only) is blockable even though B controls a Mountain (CR 802.2a / 702.14c)",
+      "summary": "In 3-player FFA, B has a Mountain while C has only a Plains and Grizzly Bears; A attacks C with Mountain Goat and C legally blocks.",
+      "rules": [
+        "802.2a",
+        "702.14c"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "goat_a",
+            "card": "mountain_goat",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mtn_b",
+            "card": "mountain",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pln_c",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_c",
+            "card": "grizzly_bears",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks C with Mountain Goat",
+            "attackers": [
+              {
+                "attacker": "goat_a",
+                "target": "c"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "c",
+            "description": "C blocks Mountain Goat with Grizzly Bears",
+            "blockers": [
+              {
+                "blocker": "bear_c",
+                "attacker": "goat_a"
+              }
+            ]
+          },
+          "checkpoint": {
+            "id": "after-multi-landwalk-block",
+            "assertions": [
+              {
+                "kind": "combat-blocked-status",
+                "object": "goat_a",
+                "blocked": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "landwalk-checks-defending-player-only",
+          "rules": [
+            "802.2a",
+            "702.14c"
+          ],
+          "description": "Mountainwalk checks only lands controlled by the specific player being attacked."
+        }
+      ]
+    }
+  ]
+}

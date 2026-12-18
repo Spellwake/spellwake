@@ -40979,6 +40979,7 @@ fn try_fuse_prevent_damage_shield_followup(
                     DamagePreventFollowup::PutCountersOnRecipient {
                         kind: ek,
                         per_prevented: true,
+                        use_attempted: false,
                     }
                 } else if let Some(folded) = fold_prevented_damage_loop_effects(expr, body) {
                     let mut rewritten = folded;
@@ -41287,6 +41288,7 @@ fn try_fuse_prevent_damage_static_followup(
                 DamagePreventFollowup::PutCountersOnRecipient {
                     kind: ek,
                     per_prevented: true,
+                    use_attempted: false,
                 }
             }
             v2::Effect::MutateObject {
@@ -41296,8 +41298,8 @@ fn try_fuse_prevent_damage_static_followup(
                         kind,
                         count:
                             v2::ValueExpr::PriorActionCount(
-                                v2::PriorActionKind::DamagePreventedThisWay
-                                | v2::PriorActionKind::ThatMany,
+                                prior_kind @ (v2::PriorActionKind::DamagePreventedThisWay
+                                | v2::PriorActionKind::ThatMany),
                             ),
                     },
                 duration: v2::Duration::Instant | v2::Duration::Permanent,
@@ -41309,6 +41311,7 @@ fn try_fuse_prevent_damage_static_followup(
                 DamagePreventFollowup::PutCountersOnRecipient {
                     kind: ek,
                     per_prevented: true,
+                    use_attempted: matches!(prior_kind, v2::PriorActionKind::ThatMany),
                 }
             }
             v2::Effect::BranchCondition {
@@ -41364,6 +41367,7 @@ fn try_fuse_prevent_damage_static_followup(
                     DamagePreventFollowup::PutCountersOnRecipient {
                         kind: ek,
                         per_prevented: true,
+                        use_attempted: false,
                     }
                 } else {
                     let mut rewritten = then_body.clone();

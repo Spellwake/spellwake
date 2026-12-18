@@ -1750,6 +1750,8 @@ pub enum RelatedExileGroup {
 pub enum LinkedExileGroup {
     FiendHunter,
     Helvault,
+    /// Primary ability-linked exile group stored on `characteristics.linked_exiles` (CR 607.2a).
+    Primary,
     /// Generalized source-linked exile returned when the source leaves the battlefield.
     SourceLinked,
     /// Exile link created by a Champion ETB ability (CR 702.72).
@@ -2123,6 +2125,9 @@ pub enum TemporaryRuleKind {
         extra: Option<Box<ZoneReplacementExtra>>,
     },
     DamageCantBePrevented,
+    /// CR 615.12: Damage dealt by the resolving spell or ability's source cannot be prevented
+    /// this turn (e.g. Banefire X >= 5), without disabling prevention for unrelated sources.
+    SourceDamageCantBePrevented,
     /// CR 702.179: Temporary/permanent speed cap override (`Max speed is N`).
     MaxSpeedCap(u8),
     /// Temporary exile replacement when matching permanents die or leave the battlefield,
@@ -2339,6 +2344,7 @@ impl TemporaryRuleKind {
             }
             Self::TemporaryZoneReplacement { .. }
             | Self::DamageCantBePrevented
+            | Self::SourceDamageCantBePrevented
             | Self::MaxSpeedCap(_) => false,
         }
     }
@@ -2745,7 +2751,9 @@ impl TemporaryRuleKind {
                         .as_deref()
                         .is_some_and(crate::toolbox::ConditionExpr::uses_target)
             }
-            Self::DamageCantBePrevented | Self::MaxSpeedCap(_) => false,
+            Self::DamageCantBePrevented
+            | Self::SourceDamageCantBePrevented
+            | Self::MaxSpeedCap(_) => false,
             Self::IgnoreShroudForPlayer { .. } => false,
             Self::PayCostAnyTimeAsInstant { action, .. } => matches!(
                 action,
@@ -2812,6 +2820,9 @@ pub enum CastTimingRestriction {
     /// Enforce `inner` only when the spell is cast via flashback or an alternative cost
     /// (for example, Light Up the Night: "If you cast this spell this way, X can't be 0.").
     WhenAlternativeCast(Box<CastTimingRestriction>),
+    /// CR 106.6: Spend only mana produced by sources with this trait to cast this spell
+    /// (e.g. Myr Superion: `ManaSourceTrait::Creature`).
+    SpendOnlyManaFromTrait(crate::program::ManaSourceTrait),
     All(Vec<CastTimingRestriction>),
     /// Cast if at least one of the listed restrictions is satisfied.
     Any(Vec<CastTimingRestriction>),
@@ -2854,6 +2865,7 @@ impl CastTimingRestriction {
             | Self::DuringOwnStep(_)
             | Self::DuringOpponentsStep(_)
             | Self::XNonZero
+            | Self::SpendOnlyManaFromTrait(_)
             | Self::AfterCombat
             | Self::NotDuringControllersFirstNTurns(_) => Ok(()),
         }
@@ -11720,7 +11732,8 @@ impl ExecutableBody {
                 }
                 None
             }
-            TemporaryRuleKind::DamageCantBePrevented => None,
+            TemporaryRuleKind::DamageCantBePrevented
+            | TemporaryRuleKind::SourceDamageCantBePrevented => None,
             TemporaryRuleKind::ExileReplacement {
                 subject,
                 players,

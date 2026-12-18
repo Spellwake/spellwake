@@ -1076,30 +1076,57 @@ impl EffectWindow {
                             && forced_target.is_none()
                             && forced_target_player.is_none()
                             && !target_entry.targets().targets().is_empty()
-                            && copy_controllers.len() == 1
+                            && !copy_controllers.is_empty()
                             && let Some(mut copy_src) = if live_target_entry.is_some() {
                                 self.capture_copy_source(target_id, 0.into()).ok()
                             } else {
                                 lki_copy_source.clone()
                             }
                         {
-                            let copy_seat = copy_controllers[0];
-                            let effective_copies = if is_spell {
-                                self.copy_spell_count(copy_seat, copies)?
+                            let total_copies = if copy_controllers.len() == 1 {
+                                let copy_seat = copy_controllers[0];
+                                let effective_copies = if is_spell {
+                                    self.copy_spell_count(copy_seat, copies)?
+                                } else {
+                                    copies
+                                };
+                                if effective_copies == 0 {
+                                    self.advance_instruction()?;
+                                    return Ok(StepOutcome::Continue);
+                                }
+                                copy_src.copy_exceptions = exceptions.clone();
+                                self.start_copy_run_for_controller(
+                                    entry.id(),
+                                    copy_src,
+                                    effective_copies,
+                                    (copy_seat != entry.controller()).then_some(copy_seat),
+                                )?;
+                                effective_copies
                             } else {
-                                copies
+                                let mut player_queue = std::collections::VecDeque::new();
+                                for copy_seat in copy_controllers {
+                                    let effective_copies = if is_spell {
+                                        self.copy_spell_count(copy_seat, copies)?
+                                    } else {
+                                        copies
+                                    };
+                                    for _ in 0..effective_copies {
+                                        player_queue.push_back(copy_seat);
+                                    }
+                                }
+                                let queued = player_queue.len();
+                                if queued == 0 {
+                                    self.advance_instruction()?;
+                                    return Ok(StepOutcome::Continue);
+                                }
+                                copy_src.copy_exceptions = exceptions.clone();
+                                self.start_mandatory_multi_player_copy_run(
+                                    entry.id(),
+                                    copy_src,
+                                    player_queue,
+                                )?;
+                                queued
                             };
-                            if effective_copies == 0 {
-                                self.advance_instruction()?;
-                                return Ok(StepOutcome::Continue);
-                            }
-                            copy_src.copy_exceptions = exceptions.clone();
-                            self.start_copy_run_for_controller(
-                                entry.id(),
-                                copy_src,
-                                effective_copies,
-                                (copy_seat != entry.controller()).then_some(copy_seat),
-                            )?;
                             if self.progress_copy_run(entry, index, ctx.append)? {
                                 return Ok(StepOutcome::Pending(
                                     crate::effects::EffectDecision::CopyTargets(
@@ -1110,7 +1137,7 @@ impl EffectWindow {
                             if let Some(cursor) = self.resolution_cursor_mut() {
                                 cursor.results.last_action_succeeded = true;
                                 cursor.results.last_action_count =
-                                    Some(RulesInteger::from_usize(effective_copies));
+                                    Some(RulesInteger::from_usize(total_copies));
                             }
                             return Ok(StepOutcome::Continue);
                         }

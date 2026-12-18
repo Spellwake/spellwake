@@ -2426,8 +2426,24 @@ impl NumericExpression {
     /// Whether this expression depends on the individual recipient permanent.
     #[must_use]
     pub fn is_per_recipient(&self) -> bool {
+        fn eval_references_recipient_source(expr: &crate::program::ValueExpr) -> bool {
+            use crate::program::{ObjectFilterFlags, ValueExpr};
+            match expr {
+                ValueExpr::CountOtherSharingSourceSubtype => true,
+                ValueExpr::Count { filter, .. } => filter.any_clause(|c| {
+                    c.flags
+                        .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_SOURCE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::SHARES_COLOR_WITH_SOURCE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_SOURCE)
+                }),
+                _ => false,
+            }
+        }
         match self {
             Self::PerRecipient(_) => true,
+            Self::Eval(expr) => eval_references_recipient_source(expr),
             Self::Add(lhs, rhs) => lhs.is_per_recipient() || rhs.is_per_recipient(),
             Self::Scale { expr, .. } | Self::Cap { expr, .. } => expr.is_per_recipient(),
             _ => false,

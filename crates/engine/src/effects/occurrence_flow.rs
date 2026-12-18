@@ -1645,14 +1645,14 @@ impl EffectWindow {
         }
         let before = self.rules_snapshot(turn)?;
         self.debit_restricted_mana(payment.payer, &payment.restricted_mana)?;
-        let spent = self.spend_mana_lots(
+        let (spent, spent_with_types) = self.spend_mana_lots_with_types(
             payment.payer,
             &payment.spend,
             &payment.restricted_mana,
             Some(&payment.from_lots),
         )?;
         let (spent_traits, spent_sources) =
-            self.consume_mana_source_traits(payment.payer, &payment.spend);
+            self.consume_mana_source_traits(payment.payer, &payment.spend, &spent_with_types);
         self.window.record_cast_mana_summary(
             payment.source,
             &payment.spend,
@@ -2665,9 +2665,17 @@ impl EffectWindow {
                     {
                         // The first impossible draw is replaced. Later draws never occur.
                         journal.events.pop();
+                        self.window = window;
                         if !self.player_cannot_win(&before_evaluated, player)? {
-                            self.won_by_effect = Some((player, source));
+                            let _ = self.record_effect_win(
+                                player,
+                                source,
+                                EventCause::Draw { player, origin },
+                                None,
+                                append,
+                            )?;
                         }
+                        return Ok(journal);
                     } else if matches!(journal.events.last(), Some(DrawEvent::EmptyLibrary { .. }))
                         && let Some((source, kind, count)) = before_evaluated
                             .objects

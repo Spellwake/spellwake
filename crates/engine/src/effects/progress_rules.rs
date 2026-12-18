@@ -3854,6 +3854,28 @@ impl EffectWindow {
                     self.damage_state.prevention_disallowed_this_turn = true;
                     return Ok(());
                 }
+                TemporaryRuleKind::SourceDamageCantBePrevented => {
+                    let src_id = match entry.kind() {
+                        StackKind::CardSpell(id) => Some(crate::damage::DamageSourceId::Object(*id)),
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => {
+                            Some(crate::damage::DamageSourceId::Object(source.id()))
+                        }
+                        StackKind::SpellCopy { .. } | StackKind::DelayedCopy { .. } => {
+                            Some(crate::damage::DamageSourceId::SpellCopy(entry.id()))
+                        }
+                        StackKind::Emblem { emblem, .. } => {
+                            Some(crate::damage::DamageSourceId::Emblem(*emblem))
+                        }
+                        StackKind::Monarch | StackKind::Speed => None,
+                    };
+                    if let Some(src_id) = src_id {
+                        self.damage_state
+                            .unpreventable_sources_this_turn
+                            .insert(src_id);
+                    }
+                    return Ok(());
+                }
                 TemporaryRuleKind::PreventDamageShield {
                     amount: None,
                     source: None,

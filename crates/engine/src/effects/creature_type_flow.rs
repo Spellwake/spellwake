@@ -8219,10 +8219,12 @@ impl EffectWindow {
                 EventValueKind::LastNonlandDiscarded => {
                     Ok(i64::from(cursor.map_or(0, |c| c.results.last_nonland_discarded)).into())
                 }
-                EventValueKind::DamagePreventedThisWay => Ok(cursor.map_or_else(
-                    || 0.into(),
-                    |c| c.results.damage_prevented_this_resolution.clone(),
-                )),
+                EventValueKind::DamagePreventedThisWay | EventValueKind::DamageAttemptedThisWay => {
+                    Ok(cursor.map_or_else(
+                        || 0.into(),
+                        |c| c.results.damage_prevented_this_resolution.clone(),
+                    ))
+                }
                 EventValueKind::DamageDealtThisResolution => Ok(cursor.map_or_else(
                     || 0.into(),
                     |c| c.results.damage_dealt_this_resolution.clone(),

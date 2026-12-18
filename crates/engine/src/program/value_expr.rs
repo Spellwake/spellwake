@@ -1123,6 +1123,8 @@ pub enum EventValueKind {
     AdditionalCostPaid,
     /// Total damage prevented during the current resolution (e.g. "if damage is prevented this way").
     DamagePreventedThisWay,
+    /// Total damage that would have been dealt before a prevention effect applied (CR 615.12 "that many").
+    DamageAttemptedThisWay,
     /// Total damage dealt during the current resolution (e.g. "equal to the damage dealt this way").
     DamageDealtThisResolution,
     /// Total excess damage dealt during the current resolution (e.g. "equal to the excess damage dealt this way").
@@ -5494,6 +5496,7 @@ impl ValueExpr {
                 }
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
+                | EventValueKind::DamageAttemptedThisWay
                 | EventValueKind::DamageDealtThisResolution
                 | EventValueKind::ExcessDamageDealtThisResolution
                 | EventValueKind::DistinctCardTypesInLastMoved
@@ -5826,6 +5829,7 @@ impl ValueExpr {
                 }
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
+                | EventValueKind::DamageAttemptedThisWay
                 | EventValueKind::DamageDealtThisResolution
                 | EventValueKind::ExcessDamageDealtThisResolution
                 | EventValueKind::DistinctCardTypesInLastMoved

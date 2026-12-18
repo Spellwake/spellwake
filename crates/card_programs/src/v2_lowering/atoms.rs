@@ -7628,9 +7628,72 @@ fn lower_group_filter_to_query(
     if let Some(target) = scan_filter_player_target(filter) {
         acc.register_target(target, v2::TargetCount::Exact(1))?;
     }
+    if (filter.zones.is_empty() || filter.zones.iter().all(|z| z.zone == v2::ZoneKind::Exile))
+        && filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+    {
+        let (mut cleaned, _) = split_among_prior_cards(filter);
+        cleaned.zones.clear();
+        cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+        let exclude_last_moved = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+            && ctx.last_moved_binding.is_some();
+        if exclude_last_moved {
+            cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        }
+        let mut ef = lower_object_filter(&cleaned, ctx)?;
+        let ef_excludes_last_moved = ef.iter_clauses().any(|c| {
+            c.flags
+                .contains(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED)
+        });
+        if ef_excludes_last_moved
+            && ctx.last_moved_binding.is_some()
+            && let EngineObjectFilter::Clause(ref mut clause) = ef
+        {
+            clause.flags = clause
+                .flags
+                .difference(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED);
+        }
+        let q = ObjectQuery::Filtered {
+            source: Box::new(ObjectQuery::LinkedExile {
+                group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+            }),
+            filter: Box::new(ef),
+        };
+        if (exclude_last_moved || ef_excludes_last_moved)
+            && let Some(b) = ctx.last_moved_binding
+        {
+            return Ok(ObjectQuery::difference(q, ObjectQuery::Bound(b)));
+        }
+        return Ok(q);
+    }
+
     let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
     if had_among_prior && stripped_prior.zones.is_empty() {
-        let ef = lower_object_filter(&stripped_prior, ctx)?;
+        let mut ef = lower_object_filter(&stripped_prior, ctx)?;
+        let all_exiled_with_self = ef.iter_clauses().next().is_some()
+            && ef.iter_clauses().all(|c| {
+                c.flags
+                    .contains(spellwake_engine::program::ObjectFilterFlags::EXILED_WITH_SELF)
+            });
+        if all_exiled_with_self {
+            let ef_excludes_last_moved = ef.iter_clauses().any(|c| {
+                c.flags
+                    .contains(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED)
+            });
+            if let EngineObjectFilter::Clause(ref mut clause) = ef {
+                clause.flags = clause.flags.difference(
+                    spellwake_engine::program::ObjectFilterFlags::EXILED_WITH_SELF
+                        .union(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED),
+                );
+            }
+            let q = ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                filter: Box::new(ef),
+            };
+            if ef_excludes_last_moved && let Some(b) = ctx.last_moved_binding {
+                return Ok(ObjectQuery::difference(q, ObjectQuery::Bound(b)));
+            }
+            return Ok(q);
+        }
         if let Some(binding) = ctx.last_moved_binding {
             return Ok(ObjectQuery::BoundFiltered {
                 binding,

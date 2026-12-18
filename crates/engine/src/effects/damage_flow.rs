@@ -72,6 +72,7 @@ pub(super) enum DamageFollowup {
         subject: Option<ObjectId>,
         target: Option<TargetRef>,
         prevented: RulesInteger,
+        attempted: Option<RulesInteger>,
     },
     LibraryTop {
         player: SeatId,
@@ -1210,6 +1211,10 @@ impl EffectWindow {
                     .is_some_and(|keywords| {
                         keywords.contains(&KeywordAbility::DamageCannotBePrevented)
                     })
+                    || self
+                        .damage_state
+                        .unpreventable_sources_this_turn
+                        .contains(&input.source.id())
             })
             .map(|input| input.source.id())
             .collect();
@@ -3703,12 +3708,14 @@ impl EffectWindow {
                     subject,
                     target,
                     prevented,
+                    attempted,
                 } => {
-                    self.execute_inline_replacement_body_with_target(
+                    self.execute_inline_replacement_body_with_target_and_attempted(
                         &replacement,
                         subject,
                         target,
                         Some(prevented),
+                        attempted,
                         cause,
                         append,
                     )?;

@@ -7255,6 +7255,44 @@ fn lower_grant_play_subject_query(
             });
         }
         strip_prior_preds(&mut cleaned, &mut from_prior, &mut from_exiled_this_way);
+        if cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            && (cleaned.zones.is_empty()
+                || cleaned.zones.iter().all(|z| z.zone == v2::ZoneKind::Exile))
+        {
+            cleaned.zones.clear();
+            cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            let exclude_last_moved = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                && ctx.last_moved_binding.is_some();
+            if exclude_last_moved {
+                cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+            }
+            effect::register_filter_player_targets(&cleaned, acc, ctx)?;
+            let mut ef = filter::lower_object_filter(&cleaned, ctx)?;
+            let ef_excludes_last_moved = ef.iter_clauses().any(|c| {
+                c.flags
+                    .contains(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED)
+            });
+            if ef_excludes_last_moved
+                && ctx.last_moved_binding.is_some()
+                && let EngineObjectFilter::Clause(ref mut clause) = ef
+            {
+                clause.flags = clause
+                    .flags
+                    .difference(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED);
+            }
+            let q = ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::LinkedExile {
+                    group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+                }),
+                filter: Box::new(ef),
+            };
+            if (exclude_last_moved || ef_excludes_last_moved)
+                && let Some(b) = ctx.last_moved_binding
+            {
+                return Ok(ObjectQuery::difference(q, ObjectQuery::Bound(b)));
+            }
+            return Ok(q);
+        }
         if from_prior && cleaned.zones.is_empty() {
             effect::register_filter_player_targets(&cleaned, acc, ctx)?;
             let ef = filter::lower_object_filter(&cleaned, ctx)?;
@@ -14082,10 +14120,14 @@ fn lower_mutation_source_and_selection(
                 let ef_no_ex =
                     atoms::lower_object_filter_resolving_attached_target(&f_no_ex, acc, ctx)?;
                 if ef_no_ex == EngineObjectFilter::any() {
-                    ObjectQuery::LinkedExile { group: None }
+                    ObjectQuery::LinkedExile {
+                        group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+                    }
                 } else {
                     ObjectQuery::Filtered {
-                        source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                        source: Box::new(ObjectQuery::LinkedExile {
+                            group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+                        }),
                         filter: Box::new(ef_no_ex),
                     }
                 }

@@ -1086,14 +1086,47 @@ pub enum DamagePreventFollowup {
     PutCountersOnRecipient {
         kind: crate::effects::CounterKind,
         per_prevented: bool,
+        /// CR 615.12: When true ("that many"), scales by attempted damage even if unpreventable;
+        /// when false ("for each damage prevented this way"), scales strictly by actual prevented.
+        use_attempted: bool,
     },
     RemoveCountersFromSource {
         kind: crate::effects::CounterKind,
         per_prevented: bool,
+        /// CR 615.12: When true ("that many"), scales by attempted damage even if unpreventable;
+        /// when false ("for each damage prevented this way"), scales strictly by actual prevented.
+        use_attempted: bool,
     },
     InlineBody(Box<crate::program::ExecutableBody>),
     /// Deal damage equal to the prevented amount to the source permanent's controller.
     DealPreventedToSourceController,
+}
+
+impl DamagePreventFollowup {
+    /// CR 615.12: Whether this prevention followup still executes when damage can't be prevented.
+    #[must_use]
+    pub fn applies_when_unpreventable(&self) -> bool {
+        matches!(
+            self,
+            Self::InlineBody(_)
+                | Self::PutCountersOnRecipient {
+                    per_prevented: false,
+                    ..
+                }
+                | Self::PutCountersOnRecipient {
+                    use_attempted: true,
+                    ..
+                }
+                | Self::RemoveCountersFromSource {
+                    per_prevented: false,
+                    ..
+                }
+                | Self::RemoveCountersFromSource {
+                    use_attempted: true,
+                    ..
+                }
+        )
+    }
 }
 
 /// Replacement operation applied by [`StaticDamageRule::ModifyDamage`].

@@ -8538,6 +8538,7 @@ impl EffectWindow {
                 };
                 Ok(crate::characteristics::eval_world_condition(&ctx, cond))
             }
+            R::SpendOnlyManaFromTrait(_) => Ok(true),
             R::WhenAlternativeCast(inner) => {
                 if via_alternative {
                     self.cast_timing_satisfied_with_x(

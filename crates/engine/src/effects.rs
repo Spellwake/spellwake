@@ -3041,6 +3041,7 @@ struct ResolutionCursor {
     pub(crate) env: crate::toolbox::ExecEnv,
     pub(crate) pending_prompt_frame: Option<crate::toolbox::PromptChoiceFrame>,
     pub(crate) pending_prompt_reply: Option<crate::toolbox::PromptChoiceReply>,
+    pub(crate) chosen_team_life_recipients: BTreeMap<crate::variants::TeamId, SeatId>,
     pub(crate) pending_zone_op_selected: Option<(Vec<ObjectId>, Vec<ObjectId>)>,
     pub(crate) pending_zone_op_batch: Option<Box<PendingZoneOpReplacement>>,
     pub(crate) pending_zone_op_entry_frame: Option<EntryChoiceFrame>,
@@ -3099,6 +3100,7 @@ impl ResolutionCursor {
             env,
             pending_prompt_frame: None,
             pending_prompt_reply: None,
+            chosen_team_life_recipients: BTreeMap::new(),
             pending_zone_op_selected: None,
             pending_zone_op_batch: None,
             pending_zone_op_entry_frame: None,
@@ -6477,6 +6479,9 @@ impl EffectWindow {
     }
     pub(crate) fn take_end_turn_jump(&mut self) -> bool {
         std::mem::take(&mut self.ending_turn)
+    }
+    pub(crate) fn take_inline_replacement_draw_events(&mut self) -> Vec<crate::draw::DrawEvent> {
+        std::mem::take(&mut self.inline_replacement_draw_events)
     }
     pub(crate) fn take_end_combat_phase_jump(&mut self) -> bool {
         std::mem::take(&mut self.ending_combat_phase)
@@ -14387,6 +14392,45 @@ impl EffectWindow {
             entry,
             &payment.restricted_mana,
         )?;
+        // CR 106.6: Enforce spell-level "Spend only mana produced by <source trait> to cast this
+        // spell" restrictions (e.g. Myr Superion: creature-produced mana only).
+        if let Some(spell_prog) = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| e.id() == entry)
+            .and_then(|e| self.window.spell_object(e))
+            .and_then(|id| self.copiable_program(id))
+            && let Some(timing) = &spell_prog.cast_timing
+        {
+            fn collect_required_mana_traits(
+                r: &crate::program::CastTimingRestriction,
+                out: &mut Vec<crate::program::ManaSourceTrait>,
+            ) {
+                match r {
+                    crate::program::CastTimingRestriction::SpendOnlyManaFromTrait(t) => {
+                        out.push(*t);
+                    }
+                    crate::program::CastTimingRestriction::All(items) => {
+                        for item in items {
+                            collect_required_mana_traits(item, out);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut required_traits = Vec::new();
+            collect_required_mana_traits(timing, &mut required_traits);
+            if !required_traits.is_empty() {
+                self.validate_spend_requires_traits(
+                    actor,
+                    &spend,
+                    &payment.restricted_mana,
+                    payment.mana.as_ref().map(|m| &m.from_lots),
+                    &required_traits,
+                )?;
+            }
+        }
         if let Some((x_allowed, x_max_one_per_color, x_symbols, chosen_x)) = self
             .window
             .entries()
@@ -17632,6 +17676,7 @@ impl EffectWindow {
                 next.prepend_promised_gift_instruction(entry);
                 next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
                     revealed_piles: None,
+                    chosen_team_life_recipients: BTreeMap::new(),
                     compound_cost_end: None,
                     chosen_opponent: None,
                     chosen_defending_player: None,
@@ -17929,6 +17974,7 @@ impl EffectWindow {
             env,
             pending_prompt_frame: None,
             pending_prompt_reply: None,
+            chosen_team_life_recipients: BTreeMap::new(),
             pending_zone_op_selected: None,
             pending_zone_op_batch: None,
             pending_zone_op_entry_frame: None,

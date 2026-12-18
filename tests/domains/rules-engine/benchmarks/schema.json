@@ -46,6 +46,10 @@
         "blocked"
       ]
     },
+    "strict_mode": {
+      "const": true,
+      "description": "When true, enforces zero prose/assertion sniffing and full strict operand, choice, and schema validation."
+    },
     "execution_receipt": {
       "type": [
         "object",
@@ -196,6 +200,84 @@
               "string",
               "null"
             ]
+          },
+          "loyalty": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defense": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layout": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "mana_cost",
+                "type_line",
+                "oracle_text"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mana_cost": {
+                  "type": "string"
+                },
+                "type_line": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "oracle_text": {
+                  "type": "string"
+                },
+                "power": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "toughness": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "loyalty": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "defense": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "color_indicator": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -265,15 +347,83 @@
                     "life": {
                       "type": "integer"
                     },
+                    "starting_life": {
+                      "type": "integer"
+                    },
                     "mana_pool": {
                       "type": "object",
                       "additionalProperties": {
                         "type": "integer",
                         "minimum": 0
                       }
+                    },
+                    "team": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "speed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4
                     }
                   }
                 }
+              },
+              "variant": {
+                "type": "string",
+                "enum": [
+                  "standard_ffa",
+                  "two_headed_giant",
+                  "three_headed_giant",
+                  "emperor",
+                  "kingdoms",
+                  "archenemy"
+                ]
+              },
+              "table_variant": {
+                "type": "string",
+                "enum": [
+                  "standard_ffa",
+                  "two_headed_giant",
+                  "three_headed_giant",
+                  "emperor",
+                  "kingdoms",
+                  "archenemy"
+                ]
+              },
+              "range_of_influence": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "teams": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "emperor": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "emperors"
+                ],
+                "properties": {
+                  "emperors": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              "commander_format": {
+                "type": "boolean"
               },
               "active_player": {
                 "type": "string",
@@ -345,6 +495,16 @@
                     },
                     "phased_out": {
                       "type": "boolean"
+                    },
+                    "is_commander": {
+                      "type": "boolean"
+                    },
+                    "commander": {
+                      "type": "boolean"
+                    },
+                    "entered_turn": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "attached_to": {
                       "type": "string",
@@ -457,6 +617,75 @@
                         "type": "string"
                       }
                     },
+                    "x_value": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "choice": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "boolean"
+                      ]
+                    },
+                    "choices": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "attackers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "blockers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "assignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "cards": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "discard": {
+                      "type": "string"
+                    },
+                    "exile": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
+                    },
+                    "modes": {
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "integer",
+                          "string"
+                        ]
+                      }
+                    },
+                    "split_half": {
+                      "type": "string"
+                    },
+                    "cast_as": {
+                      "type": "string"
+                    },
                     "description": {
                       "type": "string",
                       "minLength": 4
@@ -525,7 +754,14 @@
                               "token-count",
                               "token-stats",
                               "sba-not-sacrificed",
-                              "sba-sacrificed"
+                              "sba-sacrificed",
+                              "player-poison",
+                              "player-monarch",
+                              "day-night",
+                              "emblem-count",
+                              "face-down-revealed",
+                              "face-down-exile-viewer",
+                              "state-unchanged"
                             ]
                           }
                         }

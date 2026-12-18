@@ -61,6 +61,7 @@ use spellwake_engine::{
     targets::TargetRef,
     toolbox::{ContinuousPayload, PromptChoiceReply, ResolvedPromptDomain},
     turn::{Step, TurnStage, TurnStart},
+    variants::{EmperorState, TableVariant, TeamId},
 };
 
 #[path = "../../../crates/engine/test_support/creature_vocabulary.rs"]
@@ -119,24 +120,43 @@ fn sanitize_token_type_line(raw: &str) -> String {
     }
 }
 
+fn fnv1a64_bytes(data: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in data {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
 fn compile_benchmark_card(card_val: &Value) -> Result<Program, String> {
     let vocab = benchmark_vocab();
     let oid = card_val.get("oracle_id").and_then(Value::as_str);
     let requested_name = card_val.get("name").and_then(Value::as_str).unwrap_or("");
-    let cache_key = if let Some(oid) = oid {
+    let pinned_catalog = oid.and_then(|id| oracle_faces_catalog().get(id));
+    let cache_key = if let Some(oid) = oid
+        && pinned_catalog.is_some()
+    {
         format!("oid:{oid}:{requested_name}")
     } else {
+        // P0 #4: Hash inline card payload fields so two packs supplying different inline
+        // text/stats/faces for the same oracle_id (not in oracle_faces_catalog) never collide.
+        let payload = serde_json::json!([
+            requested_name,
+            card_val.get("layout"),
+            card_val.get("mana_cost"),
+            card_val.get("type_line"),
+            card_val.get("oracle_text"),
+            card_val.get("power"),
+            card_val.get("toughness"),
+            card_val.get("loyalty"),
+            card_val.get("defense"),
+            card_val.get("faces"),
+        ]);
+        let payload_hash = fnv1a64_bytes(payload.to_string().as_bytes());
         format!(
-            "inline:{}:{}:{}",
-            card_val.get("name").and_then(Value::as_str).unwrap_or(""),
-            card_val
-                .get("type_line")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-            card_val
-                .get("oracle_text")
-                .and_then(Value::as_str)
-                .unwrap_or("")
+            "inline:{}:{requested_name}:{payload_hash:016x}",
+            oid.unwrap_or("none")
         )
     };
     if let Ok(guard) = compiled_program_cache().lock()
@@ -145,9 +165,7 @@ fn compile_benchmark_card(card_val: &Value) -> Result<Program, String> {
         return cached.clone();
     }
 
-    let mut input: CustomCardCompileInput = if let Some(oid) = oid
-        && let Some(pinned) = oracle_faces_catalog().get(oid)
-    {
+    let mut input: CustomCardCompileInput = if let Some(pinned) = pinned_catalog {
         if pinned.faces.len() == 2
             && !requested_name.is_empty()
             && pinned.faces[1].name.eq_ignore_ascii_case(requested_name)
@@ -159,6 +177,58 @@ fn compile_benchmark_card(card_val: &Value) -> Result<Program, String> {
             }
         } else {
             pinned.clone()
+        }
+    } else if let Some(faces_arr) = card_val.get("faces").and_then(Value::as_array)
+        && !faces_arr.is_empty()
+    {
+        let layout = card_val
+            .get("layout")
+            .and_then(Value::as_str)
+            .unwrap_or("transform")
+            .to_owned();
+        let faces: Vec<CustomCardFaceRules> = faces_arr
+            .iter()
+            .map(|f| CustomCardFaceRules {
+                name: f
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Face")
+                    .to_owned(),
+                mana_cost: f
+                    .get("mana_cost")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                type_line: sanitize_token_type_line(
+                    f.get("type_line").and_then(Value::as_str).unwrap_or(""),
+                ),
+                oracle_text: f
+                    .get("oracle_text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                power: f.get("power").and_then(Value::as_str).map(str::to_owned),
+                toughness: f
+                    .get("toughness")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                loyalty: f.get("loyalty").and_then(Value::as_str).map(str::to_owned),
+                defense: f.get("defense").and_then(Value::as_str).map(str::to_owned),
+                color_indicator: f
+                    .get("color_indicator")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    }),
+            })
+            .collect();
+        CustomCardCompileInput {
+            layout,
+            rarity: "common".to_owned(),
+            faces,
+            set_plugin: None,
         }
     } else {
         let name = card_val
@@ -824,6 +894,7 @@ struct StepHint {
     search_choice: Option<String>,
     choice: Option<String>,
     choices: Vec<String>,
+    structured_choices: BTreeMap<String, Value>,
     chosen_type: Option<String>,
     explicit_empty_choices: bool,
     chosen_color: Option<String>,
@@ -833,7 +904,7 @@ struct StepHint {
 }
 
 impl StepHint {
-    fn from_action(action: &Value) -> Self {
+    fn from_action_with_mode(action: &Value, strict_mode: bool) -> Self {
         let mut targets = Vec::new();
         if let Some(arr) = action.get("targets").and_then(Value::as_array) {
             for v in arr {
@@ -851,6 +922,7 @@ impl StepHint {
             }
         }
         let mut choices = Vec::new();
+        let mut structured_choices = BTreeMap::new();
         let mut explicit_empty_choices = false;
         if let Some(arr) = action.get("choices").and_then(Value::as_array) {
             if arr.is_empty() {
@@ -864,7 +936,8 @@ impl StepHint {
                 }
             }
         } else if let Some(obj) = action.get("choices").and_then(Value::as_object) {
-            for v in obj.values() {
+            for (k, v) in obj {
+                structured_choices.insert(k.clone(), v.clone());
                 if let Some(s) = v.as_str() {
                     choices.push(s.to_owned());
                 } else if let Some(inner) = v.as_object() {
@@ -910,11 +983,15 @@ impl StepHint {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned(),
-            description: action
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned(),
+            description: if strict_mode {
+                String::new()
+            } else {
+                action
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            },
             source: action
                 .get("source")
                 .and_then(Value::as_str)
@@ -931,6 +1008,7 @@ impl StepHint {
                 .map(str::to_owned),
             choice,
             choices,
+            structured_choices,
             chosen_type: action
                 .get("chosen_type")
                 .and_then(Value::as_str)
@@ -1030,6 +1108,14 @@ struct BenchmarkSession {
     copy_target_cursor: usize,
     number_choice_cursor: usize,
     cleanup_just_rotated_to_turn: Option<u64>,
+    last_step_state_unchanged: Option<bool>,
+    face_down_revealed_cards: BTreeSet<CardId>,
+    active_structured_choices: BTreeMap<String, Value>,
+    consumed_choice_keys: BTreeSet<String>,
+    consumed_copy_target_seats: BTreeSet<String>,
+    command_trace: Vec<String>,
+    event_trace: Vec<String>,
+    strict_mode: bool,
 }
 
 #[derive(Clone, Default)]
@@ -1044,7 +1130,16 @@ struct CastVariantOverride {
 }
 
 impl BenchmarkSession {
+    #[allow(dead_code)]
     fn from_case(cards_map: &serde_json::Map<String, Value>, case: &Value) -> Result<Self, String> {
+        Self::from_case_with_mode(cards_map, case, false)
+    }
+
+    fn from_case_with_mode(
+        cards_map: &serde_json::Map<String, Value>,
+        case: &Value,
+        strict_mode: bool,
+    ) -> Result<Self, String> {
         let init = case
             .get("initial_state")
             .ok_or_else(|| "missing initial_state".to_owned())?;
@@ -1066,11 +1161,16 @@ impl BenchmarkSession {
             .filter_map(|p| p.get("life").and_then(Value::as_i64))
             .max()
             .unwrap_or(20);
-        let default_starting_life: i64 = if max_init_life > 20 || players_arr.len() > 2 {
-            40
-        } else {
-            20
-        };
+        let variant_default_life = init
+            .get("table_variant")
+            .and_then(Value::as_str)
+            .and_then(|k| TableVariant::from_profile_key(k).default_starting_life());
+        let default_starting_life: i64 =
+            variant_default_life.unwrap_or(if max_init_life > 20 || players_arr.len() > 2 {
+                40
+            } else {
+                20
+            });
 
         for (idx, p) in players_arr.iter().enumerate() {
             let pid = p
@@ -1151,7 +1251,9 @@ impl BenchmarkSession {
             .and_then(Value::as_array)
             .ok_or_else(|| "missing initial_state.objects".to_owned())?;
 
-        let case_prose_low = {
+        let case_prose_low = if strict_mode {
+            String::new()
+        } else {
             let mut buf = String::new();
             if let Some(s) = case.get("summary").and_then(Value::as_str) {
                 buf.push_str(s);
@@ -1176,7 +1278,7 @@ impl BenchmarkSession {
             buf.to_ascii_lowercase()
         };
         let mut command_zone_asserted_aliases: BTreeSet<String> = BTreeSet::new();
-        if let Some(steps) = case.get("steps").and_then(Value::as_array) {
+        if !strict_mode && let Some(steps) = case.get("steps").and_then(Value::as_array) {
             for st in steps {
                 if let Some(asrs) = st
                     .get("checkpoint")
@@ -1397,8 +1499,8 @@ impl BenchmarkSession {
                         .get("commander")
                         .and_then(Value::as_bool)
                         .unwrap_or(false)
-                    || alias_low.contains("commander")
-                    || prose_designates_commander);
+                    || (!strict_mode
+                        && (alias_low.contains("commander") || prose_designates_commander)));
             if is_commander {
                 commander_cards.insert(cid);
             }
@@ -1548,8 +1650,9 @@ impl BenchmarkSession {
             || case_json.contains("laelia")
             || case_json.contains("pregame-reveal-companion")
             || case_json.contains("Companion");
-        let skip_all_padding =
-            checks_deck_loss || case_json.to_ascii_lowercase().contains("empty library");
+        let skip_all_padding = strict_mode
+            || checks_deck_loss
+            || case_json.to_ascii_lowercase().contains("empty library");
         if !skip_all_padding {
             for (s_idx, &seat) in seats.iter().enumerate() {
                 if skip_padding_for_explicit_library && explicit_library_owners.contains(&seat) {
@@ -1569,6 +1672,17 @@ impl BenchmarkSession {
         battlefield_entries.sort_by_key(|&(ts, orig, _)| (ts, orig));
         let initial_battlefield_order: Vec<CardId> =
             battlefield_entries.into_iter().map(|(_, _, c)| c).collect();
+        let initial_world_cohorts: Vec<Vec<CardId>> = initial_battlefield_order
+            .iter()
+            .copied()
+            .filter(|cid| {
+                programs.get(cid).is_some_and(|p| {
+                    p.supertypes
+                        .contains(&spellwake_engine::program::Supertype::World)
+                })
+            })
+            .map(|cid| vec![cid])
+            .collect();
 
         let vocab = benchmark_vocab();
         let names = Arc::new(NameRules::literal_names());
@@ -1595,9 +1709,37 @@ impl BenchmarkSession {
             names,
         );
         seed.life = starting_life;
+        seed.initial_world_cohorts = initial_world_cohorts;
+        if let Some(tv_key) = init.get("table_variant").and_then(Value::as_str) {
+            seed.table_variant = TableVariant::from_profile_key(tv_key);
+        }
+        if let Some(teams_obj) = init.get("teams").and_then(Value::as_object) {
+            for (pid, tid_val) in teams_obj {
+                let seat = *players
+                    .get(pid)
+                    .ok_or_else(|| format!("unknown player '{pid}' in initial_state.teams"))?;
+                let tid = tid_val
+                    .as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(|| format!("invalid u8 team id for '{pid}'"))?;
+                seed.seat_teams.insert(seat, TeamId(tid));
+            }
+        }
+        if let Some(roi) = init.get("range_of_influence").and_then(Value::as_u64) {
+            let roi_u8 = u8::try_from(roi)
+                .map_err(|_| format!("range_of_influence {roi} exceeds u8::MAX"))?;
+            seed.range_of_influence = Some(roi_u8);
+        }
+        if seed.table_variant == TableVariant::Emperor {
+            seed.emperor = Some(
+                EmperorState::new(&seed.seats)
+                    .map_err(|e| format!("invalid Emperor seat layout (need 6 seats): {e:?}"))?,
+            );
+        }
 
         let mut post_seed_err: Option<String> = None;
-        let first_step_expects_upkeep_trigger = step == Step::Upkeep
+        let first_step_expects_upkeep_trigger = !strict_mode
+            && step == Step::Upkeep
             && case
                 .get("steps")
                 .and_then(Value::as_array)
@@ -1619,7 +1761,8 @@ impl BenchmarkSession {
                             || d.contains("time counter")
                             || d.contains("suspend"))
                 });
-        let first_step_expects_main_trigger = step == Step::PrecombatMain
+        let first_step_expects_main_trigger = !strict_mode
+            && step == Step::PrecombatMain
             && case
                 .get("steps")
                 .and_then(Value::as_array)
@@ -1647,7 +1790,8 @@ impl BenchmarkSession {
                                 || d.contains("meld"))
                     }
                 });
-        let first_step_expects_end_step_trigger = step == Step::End
+        let first_step_expects_end_step_trigger = !strict_mode
+            && step == Step::End
             && case
                 .get("steps")
                 .and_then(Value::as_array)
@@ -1758,7 +1902,17 @@ impl BenchmarkSession {
                     }
                     game.set_commander_color_identities(identities);
                 }
-                if case_prose_low.contains("max speed") || case_prose_low.contains("speed 4") {
+                for p in players_arr {
+                    if let Some(pid) = p.get("id").and_then(Value::as_str)
+                        && let Some(&seat) = players.get(pid)
+                        && let Some(spd) = p.get("speed").and_then(Value::as_u64)
+                    {
+                        game.seed_player_speed(seat, spd as u8);
+                    }
+                }
+                if !strict_mode
+                    && (case_prose_low.contains("max speed") || case_prose_low.contains("speed 4"))
+                {
                     for (pname, &seat) in &players {
                         let p_low = pname.to_ascii_lowercase();
                         if case_prose_low.contains(&format!("player {p_low}'s speed is 4"))
@@ -1774,9 +1928,13 @@ impl BenchmarkSession {
                         }
                     }
                 }
+                let explicit_commander_format =
+                    init.get("commander_format").and_then(Value::as_bool) == Some(true)
+                        || init.get("variant").and_then(Value::as_str) == Some("commander");
                 if default_starting_life == 40
                     || !commander_cards.is_empty()
-                    || case_json.contains("\"903.")
+                    || explicit_commander_format
+                    || (!strict_mode && case_json.contains("\"903."))
                 {
                     game.set_commander_format(true);
                 }
@@ -2241,6 +2399,14 @@ impl BenchmarkSession {
             copy_target_cursor: 0,
             number_choice_cursor: 0,
             cleanup_just_rotated_to_turn: None,
+            last_step_state_unchanged: None,
+            face_down_revealed_cards: BTreeSet::new(),
+            active_structured_choices: BTreeMap::new(),
+            consumed_choice_keys: BTreeSet::new(),
+            consumed_copy_target_seats: BTreeSet::new(),
+            command_trace: Vec::new(),
+            event_trace: Vec::new(),
+            strict_mode,
         };
         if first_step_expects_upkeep_trigger
             || first_step_expects_main_trigger
@@ -2288,7 +2454,7 @@ impl BenchmarkSession {
     }
 
     fn restore_initial_mana_if_emptied(&mut self, actor: SeatId) {
-        if self.case_asserts_zero_mana.contains(&actor) {
+        if self.strict_mode || self.case_asserts_zero_mana.contains(&actor) {
             return;
         }
         if !self.mana_pool_snapshot(actor).is_empty() {
@@ -2700,17 +2866,21 @@ impl BenchmarkSession {
             }
         }
         for ev in &cand.draw_journal().events {
+            self.event_trace.push(format!("draw:{ev:?}"));
             if let DrawEvent::Drawn { player, .. } = ev {
                 *self.cards_drawn.entry(*player).or_insert(0) += 1;
             }
         }
         let cards = cand.state().execution().window().cards();
         for tt in cand.turn_transitions() {
+            self.event_trace
+                .push(format!("turn:{:?}->{:?}", tt.from, tt.to));
             if tt.from.is_none_or(|f| f.number != tt.to.number) {
                 self.turn_order_seen.push(tt.active_after);
             }
         }
         for rec in &cand.rules_journal().records {
+            self.event_trace.push(format!("rule:{rec:?}"));
             match rec {
                 RulesRecord::TriggerDiscovered(wait) => {
                     if let Some(cid) = wait.source.object.card_id() {
@@ -2721,6 +2891,11 @@ impl BenchmarkSession {
                 RulesRecord::Event(ev) => {
                     for occ in &ev.occurrences {
                         match &occ.value {
+                            RulesOccurrence::FaceDownRevealed { object } => {
+                                if let Some(cid) = object.card_id() {
+                                    self.face_down_revealed_cards.insert(cid);
+                                }
+                            }
                             RulesOccurrence::ZoneChange(change)
                                 if matches!(
                                     &change.reason,
@@ -2828,6 +3003,7 @@ impl BenchmarkSession {
                 }
                 _ => (None, None),
             };
+        let trace_entry = format!("{actor:?}:{command:?}");
         let cand = self
             .game
             .advance(GameInput {
@@ -2836,6 +3012,7 @@ impl BenchmarkSession {
                 command,
             })
             .map_err(|e| format!("{e:?}"))?;
+        self.command_trace.push(trace_entry);
         if let Some(subs) = cast_subs {
             self.last_cast_substitutions = subs;
         }
@@ -2899,7 +3076,18 @@ impl BenchmarkSession {
             if let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
                 self.game.execution().window().phase()
             {
-                if holder == actor {
+                let shared_team_priority = self
+                    .game
+                    .execution()
+                    .table_variant()
+                    .uses_shared_team_turns()
+                    && !self.game.execution().seat_teams().is_empty()
+                    && spellwake_engine::variants::are_teammates(
+                        self.game.execution().seat_teams(),
+                        holder,
+                        actor,
+                    );
+                if holder == actor || shared_team_priority {
                     return Ok(());
                 }
                 self.pass_priority()?;
@@ -3150,17 +3338,30 @@ impl BenchmarkSession {
         None
     }
 
+    fn structured_choice(&self, hint: Option<&StepHint>, key: &str) -> Option<Value> {
+        hint.and_then(|h| h.structured_choices.get(key))
+            .or_else(|| self.active_structured_choices.get(key))
+            .cloned()
+    }
+
+    fn mark_choice_consumed(&mut self, key: &str) {
+        self.consumed_choice_keys.insert(key.to_owned());
+    }
+
     fn pick_entry_choice(
-        &self,
+        &mut self,
         rule: EntryTap,
         chooser: SeatId,
         eligible_reveals: &[ObjectId],
         card_names: &[spellwake_contracts::names::EnglishCardName],
         hint: Option<&StepHint>,
     ) -> EntryChoice {
-        let desc_low = hint
-            .map(|h| h.description.to_ascii_lowercase())
-            .unwrap_or_default();
+        let desc_low = if self.strict_mode {
+            String::new()
+        } else {
+            hint.map(|h| h.description.to_ascii_lowercase())
+                .unwrap_or_default()
+        };
         match rule {
             EntryTap::ReadAhead { final_chapter } => {
                 let mut ch = 1u8;
@@ -3282,6 +3483,12 @@ impl BenchmarkSession {
                         .position(|l| desc_low.contains(&l.to_ascii_lowercase()))
                         .unwrap_or(0);
                     EntryChoice::OptionIndex(idx as u8)
+                } else if let Some(pay) = self
+                    .structured_choice(hint, "shock_pay_life")
+                    .and_then(|v| v.as_bool())
+                {
+                    self.mark_choice_consumed("shock_pay_life");
+                    EntryChoice::PayLife(pay)
                 } else {
                     EntryChoice::PayLife(
                         !desc_low.contains("decline") && !desc_low.contains("don't pay"),
@@ -3345,9 +3552,12 @@ impl BenchmarkSession {
         };
         let chooser = pending.chooser();
         let mut dec_id = pending.id();
-        let desc_low = hint
-            .map(|h| h.description.to_ascii_lowercase())
-            .unwrap_or_default();
+        let desc_low = if self.strict_mode {
+            String::new()
+        } else {
+            hint.map(|h| h.description.to_ascii_lowercase())
+                .unwrap_or_default()
+        };
 
         let choice = match pending.frame() {
             RuleFrame::Checks(check) => match check {
@@ -3357,6 +3567,28 @@ impl BenchmarkSession {
                 CheckDecision::CleanupDiscard(domain) | CheckDecision::CleanupSelect(domain) => {
                     let take = domain.required().min(domain.domain().len());
                     let mut chosen = Vec::new();
+                    if let Some(arr) = self
+                        .structured_choice(hint, "discard")
+                        .and_then(|v| v.as_array().cloned())
+                    {
+                        self.mark_choice_consumed("discard");
+                        for v in &arr {
+                            if chosen.len() >= take {
+                                break;
+                            }
+                            if let Some(alias) = v.as_str() {
+                                let obj = self.object_of(alias)?;
+                                if !domain.domain().contains(&obj.id()) {
+                                    return Err(format!(
+                                        "structured discard alias '{alias}' not in CleanupDiscard domain"
+                                    ));
+                                }
+                                if !chosen.contains(&obj.id()) {
+                                    chosen.push(obj.id());
+                                }
+                            }
+                        }
+                    }
                     if let Some(h) = hint {
                         for alias in h.all_target_aliases() {
                             if chosen.len() >= take {
@@ -3408,23 +3640,37 @@ impl BenchmarkSession {
                     DecisionReply::Discard(chosen)
                 }
                 CheckDecision::ReturnCommanders(domain) => {
-                    let wants_command_zone = desc_low.contains("command zone")
-                        || desc_low.contains("903.9a")
-                        || desc_low.contains("returns to command");
-                    if !wants_command_zone
-                        && (desc_low.contains("decline")
-                            || desc_low.contains("leave it in")
-                            || desc_low.contains("leaves it in")
-                            || desc_low.contains("stays in graveyard")
-                            || desc_low.contains("stays in exile")
-                            || desc_low.contains("otherworldly")
-                            || desc_low.contains("ephemerate")
-                            || desc_low.contains("blink")
-                            || desc_low.contains("exiles ragnarok"))
+                    if let Some(ret) = self
+                        .structured_choice(hint, "return_commander")
+                        .and_then(|v| v.as_bool())
                     {
-                        DecisionReply::ReturnCommanders(vec![])
-                    } else {
+                        self.mark_choice_consumed("return_commander");
+                        if ret {
+                            DecisionReply::ReturnCommanders(domain.domain().to_vec())
+                        } else {
+                            DecisionReply::ReturnCommanders(vec![])
+                        }
+                    } else if self.strict_mode {
                         DecisionReply::ReturnCommanders(domain.domain().to_vec())
+                    } else {
+                        let wants_command_zone = desc_low.contains("command zone")
+                            || desc_low.contains("903.9a")
+                            || desc_low.contains("returns to command");
+                        if !wants_command_zone
+                            && (desc_low.contains("decline")
+                                || desc_low.contains("leave it in")
+                                || desc_low.contains("leaves it in")
+                                || desc_low.contains("stays in graveyard")
+                                || desc_low.contains("stays in exile")
+                                || desc_low.contains("otherworldly")
+                                || desc_low.contains("ephemerate")
+                                || desc_low.contains("blink")
+                                || desc_low.contains("exiles ragnarok"))
+                        {
+                            DecisionReply::ReturnCommanders(vec![])
+                        } else {
+                            DecisionReply::ReturnCommanders(domain.domain().to_vec())
+                        }
                     }
                 }
                 CheckDecision::Legend(frame) => {
@@ -4131,6 +4377,24 @@ impl BenchmarkSession {
                             .map(|h| (h, true))
                             .collect()
                     };
+                    let mut trigger_keys_used = Vec::new();
+                    for (key, val) in [
+                        (
+                            "trigger_target",
+                            self.structured_choice(hint, "trigger_target"),
+                        ),
+                        ("target", self.structured_choice(hint, "target")),
+                    ] {
+                        if let Some(alias) = val.as_ref().and_then(Value::as_str)
+                            && picked.len() < max
+                            && let Ok(tr) = self.resolve_target(alias)
+                            && frame.domain().contains(&tr)
+                            && !picked.contains(&tr)
+                        {
+                            trigger_keys_used.push(key);
+                            picked.push(tr);
+                        }
+                    }
                     for (h, allow_prose) in sources {
                         for alias in h.all_target_aliases() {
                             if let Ok(tr) = self.resolve_target(alias)
@@ -4201,6 +4465,9 @@ impl BenchmarkSession {
                         {
                             picked.push(tr);
                         }
+                    }
+                    for key in trigger_keys_used {
+                        self.mark_choice_consumed(key);
                     }
                     for &tr in frame.domain() {
                         if picked.len() >= min {
@@ -4306,6 +4573,28 @@ impl BenchmarkSession {
                         .extend(picked.iter().copied());
                     DecisionReply::TriggerPermanentTargets(picked)
                 } else {
+                    if let Some((key, alias)) = self
+                        .structured_choice(hint, "trigger_target")
+                        .and_then(|v| v.as_str().map(|s| ("trigger_target", s.to_owned())))
+                        .or_else(|| {
+                            self.structured_choice(hint, "target")
+                                .and_then(|v| v.as_str().map(|s| ("target", s.to_owned())))
+                        })
+                        && let Ok(tr) = self.resolve_target(&alias)
+                        && frame.domain().contains(&tr)
+                    {
+                        self.mark_choice_consumed(key);
+                        self.chosen_trigger_targets_this_step.push(tr);
+                        return self
+                            .try_advance(
+                                chooser,
+                                GameCommand::Reply {
+                                    decision: dec_id,
+                                    choice: DecisionReply::TriggerTarget(tr),
+                                },
+                            )
+                            .map(|()| true);
+                    }
                     if self.current_step_expects_rejection {
                         let source_oid = self
                             .game
@@ -4581,13 +4870,39 @@ impl BenchmarkSession {
             RuleFrame::OptionalEffect(frame) => {
                 self.last_choice_accepted = Some(chooser);
                 if let Some(offer) = frame.exile_cast() {
-                    let decline = desc_low.contains("decline")
-                        || desc_low.contains("not cast")
-                        || desc_low.contains("is offered a free cast");
+                    let structured_madness =
+                        if offer.ability == spellwake_engine::effects::ExileCastAbility::Madness {
+                            self.structured_choice(hint, "madness_cast")
+                                .and_then(|v| v.as_bool())
+                        } else {
+                            None
+                        };
+                    if structured_madness.is_some() {
+                        self.mark_choice_consumed("madness_cast");
+                    }
+                    let decline = if let Some(cast_it) = structured_madness {
+                        !cast_it
+                    } else if self.strict_mode {
+                        false
+                    } else {
+                        desc_low.contains("decline")
+                            || desc_low.contains("not cast")
+                            || desc_low.contains("is offered a free cast")
+                    };
                     if decline && frame.options().contains(&OptionalEffectChoice::Decline) {
                         DecisionReply::OptionalEffect(OptionalEffectChoice::Decline)
                     } else {
+                        let structured_target = self
+                            .structured_choice(hint, "target")
+                            .and_then(|v| v.as_str().map(str::to_owned));
                         let target = offer.targets.as_deref().and_then(|ts| {
+                            if let Some(ref t_alias) = structured_target
+                                && let Ok(tr) = self.resolve_target(t_alias)
+                                && ts.contains(&tr)
+                            {
+                                self.mark_choice_consumed("target");
+                                return Some(tr);
+                            }
                             self.pick_target_from_hint(ts, hint)
                                 .or_else(|| ts.first().copied())
                         });
@@ -4723,6 +5038,16 @@ impl BenchmarkSession {
                                 mana_abilities: Vec::new(),
                             },
                         }
+                    }
+                } else if let Some(sylvan_take) = self
+                    .structured_choice(hint, "sylvan_draw")
+                    .and_then(|v| v.as_bool())
+                {
+                    self.mark_choice_consumed("sylvan_draw");
+                    if sylvan_take && frame.options().contains(&OptionalEffectChoice::Take) {
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+                    } else {
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline)
                     }
                 } else {
                     let chooser_label = self
@@ -4950,7 +5275,35 @@ impl BenchmarkSession {
                                     })
                                 })
                         };
-                        if decline && !pool.is_empty() {
+                        if let Some(donor_val) = self.structured_choice(hint, "copy_donor") {
+                            self.mark_choice_consumed("copy_donor");
+                            if donor_val.is_null() {
+                                DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(
+                                    None,
+                                ))
+                            } else if let Some(alias) = donor_val.as_str() {
+                                let obj = self.object_of(alias)?;
+                                if pool.contains(&obj.id()) {
+                                    DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(
+                                        Some(obj.id()),
+                                    ))
+                                } else if let Some(&(aura, _)) =
+                                    battlefield_donors.iter().find(|&&(a, _)| a == obj.id())
+                                {
+                                    DecisionReply::ZoneReplacement(
+                                        ZoneReplacementReply::EntryCopyFromPermanent(aura),
+                                    )
+                                } else {
+                                    return Err(format!(
+                                        "structured copy_donor '{alias}' not in EntryCopy domain"
+                                    ));
+                                }
+                            } else {
+                                return Err(format!(
+                                    "structured copy_donor must be string alias or null, got {donor_val}"
+                                ));
+                            }
+                        } else if decline && !pool.is_empty() {
                             DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(None))
                         } else if let Some(picked) = hint
                             .and_then(copy_phrase_donor)
@@ -5195,6 +5548,59 @@ impl BenchmarkSession {
                 let dom = frame.domain();
                 let need = frame.required().min(dom.len());
                 let mut selected = Vec::new();
+                if let Some(st_map) = self
+                    .structured_choice(hint, "show_and_tell")
+                    .and_then(|v| v.as_object().cloned())
+                    && let Some(chooser_name) = self.seat_names.get(&chooser).cloned()
+                    && let Some(alias) = st_map.get(&chooser_name).and_then(Value::as_str)
+                {
+                    let oid = self.object_of(alias)?.id();
+                    if dom.contains(&oid) {
+                        self.mark_choice_consumed("show_and_tell");
+                        selected.push(oid);
+                    }
+                }
+                if selected.len() < need
+                    && let Some(kp_alias) = self
+                        .structured_choice(hint, "knowledge_pool_cast")
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                    && let Ok(oid) = self.object_of(&kp_alias).map(GameObject::id)
+                    && dom.contains(&oid)
+                    && !selected.contains(&oid)
+                {
+                    self.mark_choice_consumed("knowledge_pool_cast");
+                    selected.push(oid);
+                }
+                if selected.len() < need
+                    && let Some(ex_alias) = self
+                        .structured_choice(hint, "exile")
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                    && let Ok(oid) = self.object_of(&ex_alias).map(GameObject::id)
+                    && dom.contains(&oid)
+                    && !selected.contains(&oid)
+                {
+                    self.mark_choice_consumed("exile");
+                    selected.push(oid);
+                }
+                if selected.len() < need
+                    && let Some(arr) = self
+                        .structured_choice(hint, "discard")
+                        .and_then(|v| v.as_array().cloned())
+                {
+                    for v in &arr {
+                        if selected.len() >= need {
+                            break;
+                        }
+                        if let Some(alias) = v.as_str()
+                            && let Ok(oid) = self.object_of(alias).map(GameObject::id)
+                            && dom.contains(&oid)
+                            && !selected.contains(&oid)
+                        {
+                            self.mark_choice_consumed("discard");
+                            selected.push(oid);
+                        }
+                    }
+                }
                 for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
                     for alias in h.all_target_aliases() {
                         if selected.len() >= need {
@@ -5270,10 +5676,34 @@ impl BenchmarkSession {
                         }
                     }
                 }
-                let target = self
-                    .pick_target_from_hint(frame.domain(), hint)
-                    .or_else(|| frame.domain().first().copied())
-                    .ok_or_else(|| "empty LinkedAuraChoice domain".to_owned())?;
+                let structured_aura_target = self
+                    .structured_choice(hint, "aura_attach")
+                    .and_then(|v| v.as_object().cloned())
+                    .and_then(|map| {
+                        let host_alias = self
+                            .alias_of_object(frame.object())
+                            .and_then(|a| map.get(&a).and_then(Value::as_str).map(str::to_owned))
+                            .or_else(|| {
+                                (map.len() == 1)
+                                    .then(|| {
+                                        map.values()
+                                            .next()
+                                            .and_then(Value::as_str)
+                                            .map(str::to_owned)
+                                    })
+                                    .flatten()
+                            })?;
+                        let tr = self.resolve_target(&host_alias).ok()?;
+                        frame.domain().contains(&tr).then_some(tr)
+                    });
+                let target = if let Some(tr) = structured_aura_target {
+                    self.mark_choice_consumed("aura_attach");
+                    tr
+                } else {
+                    self.pick_target_from_hint(frame.domain(), hint)
+                        .or_else(|| frame.domain().first().copied())
+                        .ok_or_else(|| "empty LinkedAuraChoice domain".to_owned())?
+                };
                 DecisionReply::LinkedAuraChoice(target)
             }
             RuleFrame::TokenAuraChoice(frame) => {
@@ -5419,6 +5849,48 @@ impl BenchmarkSession {
             }
             RuleFrame::CopyTargets(frame) => {
                 self.last_choice_accepted = Some(chooser);
+                if let Some(ct_map) = self
+                    .structured_choice(hint, "copy_targets")
+                    .and_then(|v| v.as_object().cloned())
+                    && let Some(chooser_name) = self.seat_names.get(&chooser).cloned()
+                    && let Some(alias) = ct_map.get(&chooser_name).and_then(Value::as_str)
+                {
+                    let tr = self.resolve_target(alias)?;
+                    self.consumed_copy_target_seats.insert(chooser_name);
+                    if ct_map
+                        .keys()
+                        .all(|k| self.consumed_copy_target_seats.contains(k))
+                    {
+                        self.mark_choice_consumed("copy_targets");
+                    }
+                    let orig_target = self
+                        .game
+                        .execution()
+                        .window()
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == frame.original())
+                        .and_then(|e| {
+                            e.targets()
+                                .targets()
+                                .get(frame.target_ordinal())
+                                .map(|t| t.choice().target)
+                        });
+                    let ct_choice = if Some(tr) == orig_target {
+                        CopyTargetChoice::Retain
+                    } else {
+                        CopyTargetChoice::Change(tr)
+                    };
+                    return self
+                        .try_advance(
+                            chooser,
+                            GameCommand::Reply {
+                                decision: dec_id,
+                                choice: DecisionReply::CopyTargets(ct_choice),
+                            },
+                        )
+                        .map(|()| true);
+                }
                 let orig_target = self
                     .game
                     .execution()
@@ -5805,6 +6277,61 @@ impl BenchmarkSession {
                         };
                         let mut sel = Vec::new();
                         let cap = if wants_zero { 0 } else { (*max).max(*min) };
+                        let mut prompt_keys_used: Vec<&'static str> = Vec::new();
+                        if let Some(st_map) = self
+                            .structured_choice(hint, "show_and_tell")
+                            .and_then(|v| v.as_object().cloned())
+                            && let Some(chooser_name) = self.seat_names.get(&chooser).cloned()
+                            && let Some(alias) = st_map.get(&chooser_name).and_then(Value::as_str)
+                            && sel.len() < cap
+                        {
+                            let oid = self.object_of(alias)?.id();
+                            if candidates.contains(&oid) {
+                                prompt_keys_used.push("show_and_tell");
+                                sel.push(oid);
+                            }
+                        }
+                        if sel.len() < cap
+                            && let Some(kp_alias) = self
+                                .structured_choice(hint, "knowledge_pool_cast")
+                                .and_then(|v| v.as_str().map(str::to_owned))
+                            && let Ok(oid) = self.object_of(&kp_alias).map(GameObject::id)
+                            && candidates.contains(&oid)
+                            && !sel.contains(&oid)
+                        {
+                            prompt_keys_used.push("knowledge_pool_cast");
+                            sel.push(oid);
+                        }
+                        if sel.len() < cap
+                            && let Some(ex_alias) = self
+                                .structured_choice(hint, "exile")
+                                .and_then(|v| v.as_str().map(str::to_owned))
+                            && let Ok(oid) = self.object_of(&ex_alias).map(GameObject::id)
+                            && candidates.contains(&oid)
+                            && !sel.contains(&oid)
+                        {
+                            prompt_keys_used.push("exile");
+                            sel.push(oid);
+                        }
+                        if sel.len() < cap
+                            && let Some(arr) = self
+                                .structured_choice(hint, "discard")
+                                .and_then(|v| v.as_array().cloned())
+                        {
+                            for v in &arr {
+                                if sel.len() >= cap {
+                                    break;
+                                }
+                                if let Some(alias) = v.as_str()
+                                    && let Ok(oid) = self.object_of(alias).map(GameObject::id)
+                                    && candidates.contains(&oid)
+                                    && !sel.contains(&oid)
+                                {
+                                    prompt_keys_used.push("discard");
+                                    sel.push(oid);
+                                }
+                            }
+                        }
                         // Pass 1: Explicit structured aliases across both `hint` and
                         // `self.last_step_hint` before prose description scanning (for discard
                         // prompts, skip `last_step_hint` targets and future-referenced hand cards).
@@ -5838,6 +6365,9 @@ impl BenchmarkSession {
                                     sel.push(obj.id());
                                 }
                             }
+                        }
+                        for key in prompt_keys_used {
+                            self.consumed_choice_keys.insert(key.to_owned());
                         }
                         // Pass 2: Prose scanning fallback when structured aliases did not fill `cap`.
                         for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
@@ -6027,7 +6557,77 @@ impl BenchmarkSession {
                         candidates, min, ..
                     } => {
                         let need = usize::from(*min).min(candidates.len());
-                        PromptChoiceReply::Players(candidates[..need].to_vec())
+                        if let Some(picked_val) = self
+                            .structured_choice(hint, "team_life_recipient")
+                            .or_else(|| self.structured_choice(hint, "choose_player"))
+                        {
+                            let choice_key = if self
+                                .structured_choice(hint, "team_life_recipient")
+                                .is_some()
+                            {
+                                "team_life_recipient"
+                            } else {
+                                "choose_player"
+                            };
+                            let mut chosen = Vec::new();
+                            if let Some(pid) = picked_val.as_str() {
+                                let seat = self.seat_of(pid)?;
+                                if !candidates.contains(&seat) {
+                                    return Err(format!(
+                                        "{choice_key} '{pid}' is not in candidates {candidates:?}"
+                                    ));
+                                }
+                                chosen.push(seat);
+                                self.mark_choice_consumed(choice_key);
+                            } else if let Some(arr) = picked_val.as_array() {
+                                for v in arr {
+                                    if let Some(pid) = v.as_str() {
+                                        let seat = self.seat_of(pid)?;
+                                        if candidates.contains(&seat) && !chosen.contains(&seat) {
+                                            chosen.push(seat);
+                                            if chosen.len() == need {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                                if chosen.len() < need {
+                                    return Err(format!(
+                                        "{choice_key} did not contain {need} eligible candidates"
+                                    ));
+                                }
+                                self.mark_choice_consumed(choice_key);
+                            } else if let Some(map) = picked_val.as_object() {
+                                let chooser_name =
+                                    self.seat_names.get(&chooser).cloned().unwrap_or_default();
+                                if let Some(pid) = map.get(&chooser_name).and_then(Value::as_str) {
+                                    let seat = self.seat_of(pid)?;
+                                    if !candidates.contains(&seat) {
+                                        return Err(format!(
+                                            "{choice_key}[{chooser_name}] '{pid}' is not in candidates {candidates:?}"
+                                        ));
+                                    }
+                                    chosen.push(seat);
+                                    self.consumed_copy_target_seats
+                                        .insert(format!("{choice_key}:{chooser_name}"));
+                                    if map.keys().all(|k| {
+                                        self.consumed_copy_target_seats
+                                            .contains(&format!("{choice_key}:{k}"))
+                                    }) {
+                                        self.mark_choice_consumed(choice_key);
+                                    }
+                                } else {
+                                    return Err(format!(
+                                        "{choice_key} missing entry for chooser '{chooser_name}'"
+                                    ));
+                                }
+                            } else {
+                                return Err(format!("{choice_key} has invalid value type"));
+                            }
+                            PromptChoiceReply::Players(chosen)
+                        } else {
+                            PromptChoiceReply::Players(candidates[..need].to_vec())
+                        }
                     }
                     ResolvedPromptDomain::Options {
                         labels, min, max, ..
@@ -6953,7 +7553,26 @@ impl BenchmarkSession {
             RuleFrame::Proliferate(frame) => {
                 let domain_vec: Vec<TargetRef> = frame.domain().keys().copied().collect();
                 let mut picked = Vec::new();
-                if let Some(t) = self.pick_target_from_hint(&domain_vec, hint) {
+                if let Some(arr) = self
+                    .structured_choice(hint, "proliferate")
+                    .and_then(|v| v.as_array().cloned())
+                {
+                    self.mark_choice_consumed("proliferate");
+                    for v in &arr {
+                        let alias = v
+                            .as_str()
+                            .ok_or_else(|| "proliferate choice must be string alias".to_owned())?;
+                        let tr = self.resolve_target(alias)?;
+                        if !domain_vec.contains(&tr) {
+                            return Err(format!(
+                                "structured proliferate target '{alias}' not in Proliferate domain"
+                            ));
+                        }
+                        if !picked.contains(&tr) {
+                            picked.push(tr);
+                        }
+                    }
+                } else if let Some(t) = self.pick_target_from_hint(&domain_vec, hint) {
                     picked.push(t);
                 } else {
                     picked = domain_vec;
@@ -6964,53 +7583,158 @@ impl BenchmarkSession {
                 use spellwake_engine::effects::PileChoice;
                 match frame.choice() {
                     PileChoice::Divide(domain) => {
-                        // Look for explicit pile 1 aliases in the step description
-                        // (e.g. "pile 1 (a_lib_1, a_lib_2) and pile 2 (...)").
-                        let raw_desc = hint.map(|h| h.description.as_str()).unwrap_or("");
-                        let prev_desc = self
-                            .last_step_hint
-                            .as_ref()
-                            .map(|h| h.description.as_str())
-                            .unwrap_or("");
-                        let combined = format!("{raw_desc} {prev_desc}");
-                        let mut pile1: Vec<ObjectId> = Vec::new();
-                        let low = combined.to_ascii_lowercase();
-                        if let Some(p1_idx) = low.find("pile 1") {
-                            let after = &combined[p1_idx + 6..];
-                            let end = after
-                                .to_ascii_lowercase()
-                                .find("pile 2")
-                                .unwrap_or(after.len());
-                            let slice = &after[..end];
-                            for &oid in domain {
-                                if let Some(al) = self.alias_of_object(oid)
-                                    && slice.contains(&al)
-                                {
-                                    pile1.push(oid);
-                                }
+                        if let Some(expected_splitter) = self
+                            .structured_choice(hint, "pile_splitter")
+                            .and_then(|v| v.as_str().map(str::to_owned))
+                        {
+                            self.mark_choice_consumed("pile_splitter");
+                            let want_seat = self.seat_of(&expected_splitter)?;
+                            if chooser != want_seat {
+                                return Err(format!(
+                                    "pile_splitter mismatch: engine selected {chooser:?}, expected {want_seat:?} ({expected_splitter})"
+                                ));
                             }
                         }
-                        if pile1.is_empty() && !domain.is_empty() {
-                            pile1.push(domain[0]);
+                        if let Some(split) = self
+                            .structured_choice(hint, "pile_split")
+                            .and_then(|v| v.as_array().cloned())
+                        {
+                            if split.len() != 2 {
+                                return Err(format!(
+                                    "pile_split must have exactly 2 piles, got {}",
+                                    split.len()
+                                ));
+                            }
+                            let p1_aliases = split[0]
+                                .as_array()
+                                .ok_or_else(|| "pile_split[0] must be an array".to_owned())?;
+                            let p2_aliases = split[1]
+                                .as_array()
+                                .ok_or_else(|| "pile_split[1] must be an array".to_owned())?;
+                            self.mark_choice_consumed("pile_split");
+                            let mut seen = BTreeSet::new();
+                            let mut pile1 = Vec::new();
+                            for v in p1_aliases {
+                                let alias = v.as_str().ok_or_else(|| {
+                                    "pile_split[0] alias must be string".to_owned()
+                                })?;
+                                let oid = domain
+                                    .iter()
+                                    .copied()
+                                    .find(|&id| self.alias_of_object(id).as_deref() == Some(alias))
+                                    .ok_or_else(|| {
+                                        format!(
+                                            "pile_split[0] alias '{alias}' not in RevealedPiles domain"
+                                        )
+                                    })?;
+                                if !seen.insert(oid) {
+                                    return Err(format!(
+                                        "pile_split duplicate alias '{alias}' across piles"
+                                    ));
+                                }
+                                pile1.push(oid);
+                            }
+                            for v in p2_aliases {
+                                let alias = v.as_str().ok_or_else(|| {
+                                    "pile_split[1] alias must be string".to_owned()
+                                })?;
+                                let oid = domain
+                                    .iter()
+                                    .copied()
+                                    .find(|&id| self.alias_of_object(id).as_deref() == Some(alias))
+                                    .ok_or_else(|| {
+                                        format!(
+                                            "pile_split[1] alias '{alias}' not in RevealedPiles domain"
+                                        )
+                                    })?;
+                                if !seen.insert(oid) {
+                                    return Err(format!(
+                                        "pile_split duplicate alias '{alias}' across piles"
+                                    ));
+                                }
+                            }
+                            if seen.len() != domain.len() {
+                                return Err(format!(
+                                    "pile_split must partition all {} revealed cards, got {}",
+                                    domain.len(),
+                                    seen.len()
+                                ));
+                            }
+                            DecisionReply::SelectResolution(pile1)
+                        } else {
+                            let raw_desc = if self.strict_mode {
+                                ""
+                            } else {
+                                hint.map(|h| h.description.as_str()).unwrap_or("")
+                            };
+                            let prev_desc = if self.strict_mode {
+                                ""
+                            } else {
+                                self.last_step_hint
+                                    .as_ref()
+                                    .map(|h| h.description.as_str())
+                                    .unwrap_or("")
+                            };
+                            let combined = format!("{raw_desc} {prev_desc}");
+                            let mut pile1: Vec<ObjectId> = Vec::new();
+                            let low = combined.to_ascii_lowercase();
+                            if let Some(p1_idx) = low.find("pile 1") {
+                                let after = &combined[p1_idx + 6..];
+                                let end = after
+                                    .to_ascii_lowercase()
+                                    .find("pile 2")
+                                    .unwrap_or(after.len());
+                                let slice = &after[..end];
+                                for &oid in domain {
+                                    if let Some(al) = self.alias_of_object(oid)
+                                        && slice.contains(&al)
+                                    {
+                                        pile1.push(oid);
+                                    }
+                                }
+                            }
+                            if pile1.is_empty() && !domain.is_empty() {
+                                pile1.push(domain[0]);
+                            }
+                            DecisionReply::SelectResolution(pile1)
                         }
-                        DecisionReply::SelectResolution(pile1)
                     }
                     PileChoice::Take { .. } => {
-                        let raw_desc = hint.map(|h| h.description.as_str()).unwrap_or("");
-                        let prev_desc = self
-                            .last_step_hint
-                            .as_ref()
-                            .map(|h| h.description.as_str())
-                            .unwrap_or("");
-                        let low = format!("{raw_desc} {prev_desc}").to_ascii_lowercase();
-                        let pick = if low.contains("puts pile 2 into hand")
-                            || low.contains("chooses pile 2")
+                        if let Some(choice_num) = self
+                            .structured_choice(hint, "pile_choice")
+                            .and_then(|v| v.as_u64())
                         {
-                            2
+                            self.mark_choice_consumed("pile_choice");
+                            let idx = u8::try_from(choice_num)
+                                .map_err(|_| "invalid pile_choice".to_owned())?;
+                            if idx != 1 && idx != 2 {
+                                return Err(format!("pile_choice must be 1 or 2, got {idx}"));
+                            }
+                            DecisionReply::ChoosePile(idx)
                         } else {
-                            1
-                        };
-                        DecisionReply::ChoosePile(pick)
+                            let raw_desc = if self.strict_mode {
+                                ""
+                            } else {
+                                hint.map(|h| h.description.as_str()).unwrap_or("")
+                            };
+                            let prev_desc = if self.strict_mode {
+                                ""
+                            } else {
+                                self.last_step_hint
+                                    .as_ref()
+                                    .map(|h| h.description.as_str())
+                                    .unwrap_or("")
+                            };
+                            let low = format!("{raw_desc} {prev_desc}").to_ascii_lowercase();
+                            let pick = if low.contains("puts pile 2 into hand")
+                                || low.contains("chooses pile 2")
+                            {
+                                2
+                            } else {
+                                1
+                            };
+                            DecisionReply::ChoosePile(pick)
+                        }
                     }
                     PileChoice::BottomOrder(domain) | PileChoice::GraveyardOrder(domain) => {
                         DecisionReply::OrderResolutionGraveyard(domain.clone())
@@ -7043,46 +7767,78 @@ impl BenchmarkSession {
                         DecisionReply::DrawReplacement(DrawReplacementChoice::Source(picked))
                     }
                     DrawReplacementDomain::LandKind => {
-                        let mut ordered_choices: Vec<DrawReplacementChoice> = Vec::new();
-                        let mut scan_idx = 0usize;
-                        while scan_idx < desc_low.len() {
-                            let rest = &desc_low[scan_idx..];
-                            let next_nonland = rest.find("nonland");
-                            let next_land = ["choosing land", "chooses land", "choose land"]
-                                .iter()
-                                .filter_map(|pat| rest.find(pat))
-                                .min();
-                            match (next_nonland, next_land) {
-                                (Some(nl), Some(l)) if nl < l => {
-                                    ordered_choices.push(DrawReplacementChoice::Nonland);
-                                    scan_idx += nl + "nonland".len();
+                        if let Some(ab_val) = self.structured_choice(hint, "abundance") {
+                            self.mark_choice_consumed("abundance");
+                            let picked_str = if let Some(s) = ab_val.as_str() {
+                                self.abundance_choices_made += 1;
+                                Some(s.to_owned())
+                            } else if let Some(arr) = ab_val.as_array() {
+                                let idx = self.abundance_choices_made;
+                                self.abundance_choices_made += 1;
+                                arr.get(idx)
+                                    .or_else(|| arr.last())
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned)
+                            } else {
+                                None
+                            };
+                            let choice = match picked_str
+                                .as_deref()
+                                .map(str::to_ascii_lowercase)
+                                .as_deref()
+                            {
+                                Some("land") => DrawReplacementChoice::Land,
+                                Some("nonland") => DrawReplacementChoice::Nonland,
+                                Some("draw") => DrawReplacementChoice::Draw,
+                                other => {
+                                    return Err(format!(
+                                        "invalid structured abundance choice: {other:?}"
+                                    ));
                                 }
-                                (_, Some(l)) => {
-                                    ordered_choices.push(DrawReplacementChoice::Land);
-                                    scan_idx += l + "choose land".len();
-                                }
-                                (Some(nl), None) => {
-                                    ordered_choices.push(DrawReplacementChoice::Nonland);
-                                    scan_idx += nl + "nonland".len();
-                                }
-                                (None, None) => break,
-                            }
-                        }
-                        let choice = if let Some(picked) =
-                            ordered_choices.get(self.abundance_choices_made)
-                        {
-                            self.abundance_choices_made += 1;
-                            picked.clone()
-                        } else if let Some(last) = ordered_choices.last() {
-                            self.abundance_choices_made += 1;
-                            last.clone()
-                        } else if desc_low.contains("abundance") {
-                            self.abundance_choices_made += 1;
-                            DrawReplacementChoice::Land
+                            };
+                            DecisionReply::DrawReplacement(choice)
                         } else {
-                            DrawReplacementChoice::Draw
-                        };
-                        DecisionReply::DrawReplacement(choice)
+                            let mut ordered_choices: Vec<DrawReplacementChoice> = Vec::new();
+                            let mut scan_idx = 0usize;
+                            while scan_idx < desc_low.len() {
+                                let rest = &desc_low[scan_idx..];
+                                let next_nonland = rest.find("nonland");
+                                let next_land = ["choosing land", "chooses land", "choose land"]
+                                    .iter()
+                                    .filter_map(|pat| rest.find(pat))
+                                    .min();
+                                match (next_nonland, next_land) {
+                                    (Some(nl), Some(l)) if nl < l => {
+                                        ordered_choices.push(DrawReplacementChoice::Nonland);
+                                        scan_idx += nl + "nonland".len();
+                                    }
+                                    (_, Some(l)) => {
+                                        ordered_choices.push(DrawReplacementChoice::Land);
+                                        scan_idx += l + "choose land".len();
+                                    }
+                                    (Some(nl), None) => {
+                                        ordered_choices.push(DrawReplacementChoice::Nonland);
+                                        scan_idx += nl + "nonland".len();
+                                    }
+                                    (None, None) => break,
+                                }
+                            }
+                            let choice = if let Some(picked) =
+                                ordered_choices.get(self.abundance_choices_made)
+                            {
+                                self.abundance_choices_made += 1;
+                                picked.clone()
+                            } else if let Some(last) = ordered_choices.last() {
+                                self.abundance_choices_made += 1;
+                                last.clone()
+                            } else if desc_low.contains("abundance") {
+                                self.abundance_choices_made += 1;
+                                DrawReplacementChoice::Land
+                            } else {
+                                DrawReplacementChoice::Draw
+                            };
+                            DecisionReply::DrawReplacement(choice)
+                        }
                     }
                     DrawReplacementDomain::Miracle { .. } => DecisionReply::DrawReplacement(
                         DrawReplacementChoice::Miracle(!desc_low.contains("decline")),
@@ -7494,11 +8250,24 @@ impl BenchmarkSession {
                         _ => None,
                     })
                     .collect();
-                let chosen = self
-                    .pick_object_from_hint(&obj_ids, hint)
-                    .map(spellwake_engine::damage::DamageSourceId::Object)
-                    .or_else(|| frame.sources().first().copied())
-                    .ok_or_else(|| "empty DamageSourceChoice".to_owned())?;
+                let chosen = if let Some(alias) = self
+                    .structured_choice(hint, "damage_source")
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                {
+                    self.mark_choice_consumed("damage_source");
+                    let obj = self.object_of(&alias)?;
+                    if !obj_ids.contains(&obj.id()) {
+                        return Err(format!(
+                            "structured damage_source '{alias}' not in DamageSourceChoice domain"
+                        ));
+                    }
+                    spellwake_engine::damage::DamageSourceId::Object(obj.id())
+                } else {
+                    self.pick_object_from_hint(&obj_ids, hint)
+                        .map(spellwake_engine::damage::DamageSourceId::Object)
+                        .or_else(|| frame.sources().first().copied())
+                        .ok_or_else(|| "empty DamageSourceChoice".to_owned())?
+                };
                 self.last_choice_accepted = Some(chooser);
                 DecisionReply::ChooseDamageSource(chosen)
             }
@@ -7763,7 +8532,7 @@ impl BenchmarkSession {
 
     #[allow(clippy::too_many_arguments)]
     fn build_cast_command(
-        &self,
+        &mut self,
         actor: SeatId,
         prog: &Program,
         spell_obj: ObjectId,
@@ -7774,11 +8543,15 @@ impl BenchmarkSession {
         action: &Value,
         variant: Option<&CastVariantOverride>,
     ) -> GameCommand {
-        let desc_low = action
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let desc_low = if self.strict_mode {
+            String::new()
+        } else {
+            action
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        };
         let ab_hint = action
             .get("ability")
             .and_then(Value::as_str)
@@ -7792,6 +8565,33 @@ impl BenchmarkSession {
             hybrid_choices,
             ..Default::default()
         };
+        if let Some(ch_obj) = action.get("choices").and_then(Value::as_object) {
+            if ch_obj.get("alt_cost").and_then(Value::as_bool) == Some(true) {
+                cp.use_alternative = true;
+                self.mark_choice_consumed("alt_cost");
+            }
+            if let Some(ex_alias) = ch_obj.get("exile").and_then(Value::as_str) {
+                let is_exile_hand_alt = matches!(
+                    &prog.conditional_cost,
+                    Some(ConditionalCastCost::ExileHandCards { .. })
+                );
+                let has_cast_exile = is_exile_hand_alt
+                    || matches!(
+                        &prog.conditional_cost,
+                        Some(ConditionalCastCost::Alternative { .. })
+                    )
+                    || !prog.extra_cast_costs.is_empty();
+                if has_cast_exile && let Ok(obj) = self.object_of(ex_alias) {
+                    if is_exile_hand_alt {
+                        cp.objects
+                            .push(CastResource::ExileHandForAlternative(obj.id()));
+                    } else {
+                        cp.objects.push(CastResource::ExtraCost(obj.id()));
+                    }
+                    self.mark_choice_consumed("exile");
+                }
+            }
+        }
 
         if (desc_low.contains("pay 2 life") || desc_low.contains("defiler"))
             && let Ok(eval) = self.game.execution().evaluated_characteristics()
@@ -8403,7 +9203,13 @@ impl BenchmarkSession {
         }
 
         // ExileHandForAlternative / ConditionalCastCost::Alternative ExileObjects (e.g. Force of Will).
-        if cp.use_alternative {
+        let already_supplied_exile = cp.objects.iter().any(|r| {
+            matches!(
+                r,
+                CastResource::ExileHandForAlternative(_) | CastResource::ExtraCost(_)
+            )
+        });
+        if cp.use_alternative && !already_supplied_exile {
             if let Some(ConditionalCastCost::ExileHandCards { count, color, .. }) =
                 &eff_prog.conditional_cost
             {
@@ -10249,11 +11055,15 @@ impl BenchmarkSession {
             .get(&card_id)
             .ok_or_else(|| format!("missing program for '{alias}'"))?
             .clone();
-        let desc_low = action
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let desc_low = if self.strict_mode {
+            String::new()
+        } else {
+            action
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        };
         if prog.cast_while_searching_library && !self.is_pending_library_search() {
             for _ in 0..64 {
                 if self.is_pending_library_search()
@@ -10275,14 +11085,23 @@ impl BenchmarkSession {
             self.pass_until_actor_has_priority(actor)?;
         }
         let spell_obj = self.object_of(alias)?.id();
-        let chosen_x = parse_x_from_text(&desc_low);
+        let chosen_x = if self.strict_mode {
+            action.get("x_value").and_then(Value::as_i64)
+        } else {
+            action
+                .get("x_value")
+                .and_then(Value::as_i64)
+                .or_else(|| parse_x_from_text(&desc_low))
+        };
         let mut targets = Vec::new();
         if let Some(t) = action.get("target").and_then(Value::as_str) {
             targets.push(self.resolve_target_for_spell(t, &prog, &desc_low)?);
-        } else if matches!(
-            &prog.kind,
-            ProgramKind::Spell(s) if s.body.target != BodyTarget::None
-        ) {
+        } else if !self.strict_mode
+            && matches!(
+                &prog.kind,
+                ProgramKind::Spell(s) if s.body.target != BodyTarget::None
+            )
+        {
             for cand_alias in self.aliases.keys() {
                 if cand_alias != alias
                     && desc_low.contains(&cand_alias.to_ascii_lowercase())
@@ -10410,7 +11229,7 @@ impl BenchmarkSession {
             .get("actor")
             .and_then(Value::as_str)
             .unwrap_or("game");
-        let hint = StepHint::from_action(action);
+        let hint = StepHint::from_action_with_mode(action, self.strict_mode);
         let desc = hint.description.as_str();
         if kind == "cast-spell" {
             let desc_low = desc.to_ascii_lowercase();
@@ -10470,9 +11289,19 @@ impl BenchmarkSession {
                 {
                     return Ok(());
                 }
-                if self.game.execution().window().active_player() != actor
-                    && !self.current_step_expects_rejection
-                {
+                let actor_is_active = self.game.execution().window().active_player() == actor
+                    || (self
+                        .game
+                        .execution()
+                        .table_variant()
+                        .uses_shared_team_turns()
+                        && !self.game.execution().seat_teams().is_empty()
+                        && spellwake_engine::variants::are_teammates(
+                            self.game.execution().seat_teams(),
+                            self.game.execution().window().active_player(),
+                            actor,
+                        ));
+                if !actor_is_active && !self.current_step_expects_rejection {
                     let start_turn = self.game.turn().map(|t| t.position().number).unwrap_or(0);
                     for _ in 0..256 {
                         if self.game.outcome().is_some()
@@ -14172,10 +15001,11 @@ impl BenchmarkSession {
                     self.finish_cast_recovery(actor, false)?;
                 }
                 let desc_low = desc.to_ascii_lowercase();
-                let loop_until_draw = desc_low.contains("neither player intervenes")
-                    || desc_low.contains("repeats without bound")
-                    || desc_low.contains("ends the game in a draw")
-                    || desc_low.contains("mandatory loop");
+                let loop_until_draw = !self.strict_mode
+                    && (desc_low.contains("neither player intervenes")
+                        || desc_low.contains("repeats without bound")
+                        || desc_low.contains("ends the game in a draw")
+                        || desc_low.contains("mandatory loop"));
                 if loop_until_draw {
                     for _ in 0..32 {
                         if self.game.outcome().is_some()
@@ -14191,6 +15021,26 @@ impl BenchmarkSession {
                     }
                 } else if self.game.pending_decision().is_some() {
                     self.handle_pending_decision(Some(&hint))?;
+                } else if self.strict_mode {
+                    if !self.game.pending_eliminations().is_empty() {
+                        return Err(format!(
+                            "pass-priority in strict_mode blocked by pending_eliminations: {:?}",
+                            self.game.pending_eliminations()
+                        ));
+                    }
+                    let pass_actor = if actor_str == "game" {
+                        match self.game.execution().window().phase() {
+                            WindowPhase::Priority(PriorityPhase::Ready { holder }) => holder,
+                            other => {
+                                return Err(format!(
+                                    "pass-priority in strict_mode expected priority, got {other:?}"
+                                ));
+                            }
+                        }
+                    } else {
+                        self.seat_of(actor_str)?
+                    };
+                    self.try_advance(pass_actor, GameCommand::Pass)?;
                 } else {
                     self.pass_priority()?;
                 }
@@ -14355,13 +15205,19 @@ impl BenchmarkSession {
                                 attacker_aliases.push(s.to_owned());
                             }
                         } else if let Some(obj) = av.as_object() {
-                            if let Some(s) = obj.get("attacker").and_then(Value::as_str)
+                            if let Some(s) = obj
+                                .get("attacker")
+                                .or_else(|| obj.get("object"))
+                                .and_then(Value::as_str)
                                 && !attacker_aliases.iter().any(|a| a == s)
                             {
                                 attacker_aliases.push(s.to_owned());
                             }
                             if inferred_defender_str.is_none()
-                                && let Some(t) = obj.get("target").and_then(Value::as_str)
+                                && let Some(t) = obj
+                                    .get("target")
+                                    .or_else(|| obj.get("defender"))
+                                    .and_then(Value::as_str)
                             {
                                 inferred_defender_str = Some(t.to_owned());
                             }
@@ -14384,7 +15240,9 @@ impl BenchmarkSession {
                     }
                 }
                 let desc_low_att = desc.to_ascii_lowercase();
+                let explicit_attackers_field = action.get("attackers").is_some();
                 if attacker_aliases.is_empty()
+                    && !explicit_attackers_field
                     && !desc_low_att.contains("no attackers")
                     && !desc_low_att.contains("declares 0")
                     && let RuleFrame::Combat(CombatDecision::Attackers(att_frame)) = pending.frame()
@@ -16057,6 +16915,11 @@ impl BenchmarkSession {
                     } else {
                         return Err(format!("unknown game-result '{res_str}'"));
                     }
+                } else {
+                    return Err(
+                        "game-result assertion missing valid 'winner' or 'result' operand"
+                            .to_owned(),
+                    );
                 }
             }
             "player-cards-drawn" => {
@@ -16596,6 +17459,113 @@ impl BenchmarkSession {
                     return Err(format!("sba-sacrificed({alias}): still on battlefield"));
                 }
             }
+            "player-poison" => {
+                let pid = asrt
+                    .get("player")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "player-poison missing player".to_owned())?;
+                let want = asrt
+                    .get("counters")
+                    .or_else(|| asrt.get("expected"))
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| "player-poison missing counters".to_owned())?;
+                let seat = self.seat_of(pid)?;
+                let got = ri_i64(&self.game.execution().poison_counters(seat));
+                if got != want {
+                    return Err(format!("player-poison({pid}): expected {want}, got {got}"));
+                }
+            }
+            "player-monarch" => {
+                if asrt.get("player").is_none() {
+                    return Err("player-monarch missing 'player' key".to_owned());
+                }
+                let want_seat = match asrt.get("player").and_then(Value::as_str) {
+                    Some(pid) => Some(self.seat_of(pid)?),
+                    None => None,
+                };
+                let got_seat = self.game.execution().monarch();
+                if got_seat != want_seat {
+                    return Err(format!(
+                        "player-monarch: expected {want_seat:?}, got {got_seat:?}"
+                    ));
+                }
+            }
+            "day-night" => {
+                let want = asrt
+                    .get("state")
+                    .or_else(|| asrt.get("expected"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "day-night missing state".to_owned())?;
+                let got = format!("{:?}", self.game.execution().day_night()).to_ascii_uppercase();
+                if got != want.to_ascii_uppercase() {
+                    return Err(format!("day-night: expected {want}, got {got}"));
+                }
+            }
+            "emblem-count" => {
+                let pid = asrt
+                    .get("player")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "emblem-count missing player".to_owned())?;
+                let want = asrt
+                    .get("count")
+                    .or_else(|| asrt.get("expected"))
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| "emblem-count missing count".to_owned())?
+                    as usize;
+                let seat = self.seat_of(pid)?;
+                let got = self
+                    .game
+                    .execution()
+                    .emblems()
+                    .filter(|e| e.controller == seat)
+                    .count();
+                if got != want {
+                    return Err(format!("emblem-count({pid}): expected {want}, got {got}"));
+                }
+            }
+            "face-down-revealed" => {
+                let alias =
+                    obj_alias.ok_or_else(|| "face-down-revealed missing object".to_owned())?;
+                let want_revealed = asrt
+                    .get("revealed")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| "face-down-revealed missing revealed bool".to_owned())?;
+                let cid = *self
+                    .aliases
+                    .get(alias)
+                    .ok_or_else(|| format!("face-down-revealed: unknown alias '{alias}'"))?;
+                let got_revealed = self.face_down_revealed_cards.contains(&cid);
+                if got_revealed != want_revealed {
+                    return Err(format!(
+                        "face-down-revealed({alias}): expected {want_revealed}, got {got_revealed}"
+                    ));
+                }
+            }
+            "face-down-exile-viewer" => {
+                let alias =
+                    obj_alias.ok_or_else(|| "face-down-exile-viewer missing object".to_owned())?;
+                if asrt.get("viewer").is_none() {
+                    return Err("face-down-exile-viewer missing 'viewer' key".to_owned());
+                }
+                let want_viewer = match asrt.get("viewer").and_then(Value::as_str) {
+                    Some(pid) => Some(self.seat_of(pid)?),
+                    None => None,
+                };
+                let obj = self
+                    .object_of(alias)
+                    .or_else(|_| self.physical_object_of(alias))?;
+                let got_viewer = self.game.execution().face_down_exile_viewer(obj.id());
+                if got_viewer != want_viewer {
+                    return Err(format!(
+                        "face-down-exile-viewer({alias}): expected {want_viewer:?}, got {got_viewer:?}"
+                    ));
+                }
+            }
+            "state-unchanged" => {
+                if self.last_step_state_unchanged != Some(true) {
+                    return Err("state-unchanged: GameState mutated during step".to_owned());
+                }
+            }
             "mana-pool" => {
                 let pid = asrt
                     .get("player")
@@ -16955,6 +17925,14 @@ impl BenchmarkSession {
             copy_target_cursor: 0,
             number_choice_cursor: 0,
             cleanup_just_rotated_to_turn: None,
+            last_step_state_unchanged: None,
+            face_down_revealed_cards: BTreeSet::new(),
+            active_structured_choices: BTreeMap::new(),
+            consumed_choice_keys: BTreeSet::new(),
+            consumed_copy_target_seats: BTreeSet::new(),
+            command_trace: Vec::new(),
+            event_trace: Vec::new(),
+            strict_mode: self.strict_mode,
         };
         for _ in 0..(count * 128) {
             if sim.turn_order_seen.len() >= count
@@ -16977,7 +17955,23 @@ impl BenchmarkSession {
     }
 
     fn run_case(cards_map: &serde_json::Map<String, Value>, case: &Value) -> Result<(), String> {
-        let mut session = Self::from_case(cards_map, case)?;
+        Self::run_case_with_mode(cards_map, case, false)
+    }
+
+    fn run_case_with_mode(
+        cards_map: &serde_json::Map<String, Value>,
+        case: &Value,
+        strict_mode: bool,
+    ) -> Result<(), String> {
+        Self::run_case_returning_session(cards_map, case, strict_mode).map(|_| ())
+    }
+
+    fn run_case_returning_session(
+        cards_map: &serde_json::Map<String, Value>,
+        case: &Value,
+        strict_mode: bool,
+    ) -> Result<Self, String> {
+        let mut session = Self::from_case_with_mode(cards_map, case, strict_mode)?;
         let steps = case
             .get("steps")
             .and_then(Value::as_array)
@@ -17000,18 +17994,24 @@ impl BenchmarkSession {
                             .and_then(|cid| session.programs.get(cid))
                             .is_some_and(|p| p.cast_while_searching_library))
             });
-            let cp_inspects_stack = step
-                .get("checkpoint")
-                .and_then(|cp| cp.get("assertions"))
-                .and_then(Value::as_array)
-                .is_some_and(|arr| {
-                    arr.iter().any(|a| {
-                        matches!(
-                            a.get("kind").and_then(Value::as_str),
-                            Some("stack-contains" | "stack-order" | "stack-count" | "stack-empty")
-                        )
-                    })
-                });
+            let cp_inspects_stack = !strict_mode
+                && step
+                    .get("checkpoint")
+                    .and_then(|cp| cp.get("assertions"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|arr| {
+                        arr.iter().any(|a| {
+                            matches!(
+                                a.get("kind").and_then(Value::as_str),
+                                Some(
+                                    "stack-contains"
+                                        | "stack-order"
+                                        | "stack-count"
+                                        | "stack-empty"
+                                )
+                            )
+                        })
+                    });
             let next_acts_on_stack = next_action.is_some_and(|na| {
                 matches!(
                     na.get("kind").and_then(Value::as_str),
@@ -17048,17 +18048,22 @@ impl BenchmarkSession {
                         matches!(p.to_ascii_uppercase().as_str(), "UNTAP" | "UPKEEP" | "DRAW")
                     })
             });
-            session.next_step_hint = next_action.map(StepHint::from_action);
-            session.upcoming_step_descriptions = steps[(step_idx + 1)..]
-                .iter()
-                .take(8)
-                .filter_map(|s| {
-                    s.get("action")
-                        .and_then(|a| a.get("description"))
-                        .and_then(Value::as_str)
-                        .map(str::to_ascii_lowercase)
-                })
-                .collect();
+            session.next_step_hint =
+                next_action.map(|na| StepHint::from_action_with_mode(na, strict_mode));
+            session.upcoming_step_descriptions = if strict_mode {
+                Vec::new()
+            } else {
+                steps[(step_idx + 1)..]
+                    .iter()
+                    .take(8)
+                    .filter_map(|s| {
+                        s.get("action")
+                            .and_then(|a| a.get("description"))
+                            .and_then(Value::as_str)
+                            .map(str::to_ascii_lowercase)
+                    })
+                    .collect()
+            };
             session.next_step_is_assign_damage = next_action
                 .and_then(|na| na.get("kind").and_then(Value::as_str))
                 == Some("assign-combat-damage");
@@ -17101,10 +18106,11 @@ impl BenchmarkSession {
             session.copy_target_cursor = 0;
             session.number_choice_cursor = 0;
             session.future_referenced_aliases.clear();
-            if let Some(aserts) = step
-                .get("checkpoint")
-                .and_then(|cp| cp.get("assertions"))
-                .and_then(Value::as_array)
+            if !strict_mode
+                && let Some(aserts) = step
+                    .get("checkpoint")
+                    .and_then(|cp| cp.get("assertions"))
+                    .and_then(Value::as_array)
             {
                 for a in aserts {
                     if a.get("kind").and_then(Value::as_str) == Some("object-zone")
@@ -17157,14 +18163,21 @@ impl BenchmarkSession {
                     }
                 }
             }
-            session.current_step_expects_rejection = step
-                .get("checkpoint")
-                .and_then(|cp| cp.get("assertions"))
-                .and_then(Value::as_array)
-                .is_some_and(|arr| {
-                    arr.iter()
-                        .any(|a| a.get("kind").and_then(Value::as_str) == Some("action-rejected"))
-                });
+            session.current_step_expects_rejection = if strict_mode {
+                matches!(
+                    action.get("kind").and_then(Value::as_str),
+                    Some("attempt-illegal-cast" | "attempt-illegal-activation")
+                )
+            } else {
+                step.get("checkpoint")
+                    .and_then(|cp| cp.get("assertions"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|arr| {
+                        arr.iter().any(|a| {
+                            a.get("kind").and_then(Value::as_str) == Some("action-rejected")
+                        })
+                    })
+            };
             let stack_copies_before: BTreeSet<spellwake_engine::stack_window::StackEntryId> =
                 session
                     .game
@@ -17190,9 +18203,29 @@ impl BenchmarkSession {
                 })
                 .map(GameObject::id)
                 .collect();
+            let step_hint = StepHint::from_action_with_mode(action, strict_mode);
+            if !step_hint.structured_choices.is_empty() {
+                if strict_mode {
+                    let unused: Vec<&String> = session
+                        .active_structured_choices
+                        .keys()
+                        .filter(|k| !session.consumed_choice_keys.contains(*k))
+                        .collect();
+                    if !unused.is_empty() {
+                        return Err(format!(
+                            "before step {step_num}: unconsumed structured choices from earlier step: {unused:?}"
+                        ));
+                    }
+                }
+                session.active_structured_choices = step_hint.structured_choices.clone();
+                session.consumed_choice_keys.clear();
+                session.consumed_copy_target_seats.clear();
+            }
+            let game_before = session.game.clone();
             session
                 .execute_action(action)
                 .map_err(|e| format!("step {step_num} ({}): {e}", action["kind"]))?;
+            session.last_step_state_unchanged = Some(session.game == game_before);
             let new_tokens: Vec<ObjectId> = session
                 .game
                 .execution()
@@ -17246,7 +18279,9 @@ impl BenchmarkSession {
                         }
                     }
                 }
-                if let Some(desc_str) = action.get("description").and_then(Value::as_str) {
+                if !strict_mode
+                    && let Some(desc_str) = action.get("description").and_then(Value::as_str)
+                {
                     for raw_tok in desc_str.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     {
                         if !raw_tok.is_empty() && raw_tok.contains('_') {
@@ -17335,7 +18370,9 @@ impl BenchmarkSession {
                         }
                     }
                 }
-                if let Some(desc_str) = action.get("description").and_then(Value::as_str) {
+                if !strict_mode
+                    && let Some(desc_str) = action.get("description").and_then(Value::as_str)
+                {
                     for raw_tok in desc_str.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     {
                         if !raw_tok.is_empty() && raw_tok.contains('_') {
@@ -17355,7 +18392,17 @@ impl BenchmarkSession {
                 }
             }
         }
-        Ok(())
+        if strict_mode {
+            let unused: Vec<&String> = session
+                .active_structured_choices
+                .keys()
+                .filter(|k| !session.consumed_choice_keys.contains(*k))
+                .collect();
+            if !unused.is_empty() {
+                return Err(format!("unconsumed structured choices: {unused:?}"));
+            }
+        }
+        Ok(session)
     }
 }
 
@@ -17849,6 +18896,7 @@ struct ParallelCaseTask {
     case_idx: usize,
     bench_id: String,
     case_id: String,
+    strict_mode: bool,
     cards_map: Arc<serde_json::Map<String, Value>>,
     case: Value,
 }
@@ -17889,13 +18937,21 @@ fn run_parallel_benchmark_tasks(
                     };
                     let outcome = if catch_panics {
                         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            BenchmarkSession::run_case(&task.cards_map, &task.case)
+                            BenchmarkSession::run_case_with_mode(
+                                &task.cards_map,
+                                &task.case,
+                                task.strict_mode,
+                            )
                         })) {
                             Ok(res) => res,
                             Err(_) => Err("PANIC".to_owned()),
                         }
                     } else {
-                        BenchmarkSession::run_case(&task.cards_map, &task.case)
+                        BenchmarkSession::run_case_with_mode(
+                            &task.cards_map,
+                            &task.case,
+                            task.strict_mode,
+                        )
                     };
                     local.push((
                         task.file_idx,
@@ -17937,6 +18993,10 @@ fn passing_declarative_benchmarks_pass_live_engine() {
             .and_then(Value::as_str)
             .unwrap_or("?")
             .to_owned();
+        let strict_mode = doc
+            .get("strict_mode")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let cards_map = Arc::new(
             doc.get("cards")
                 .and_then(Value::as_object)
@@ -17958,6 +19018,7 @@ fn passing_declarative_benchmarks_pass_live_engine() {
                 case_idx,
                 bench_id: bench_id.clone(),
                 case_id,
+                strict_mode,
                 cards_map: Arc::clone(&cards_map),
                 case: case.clone(),
             });
@@ -18005,6 +19066,10 @@ fn audit_all_declarative_benchmarks() {
             .and_then(Value::as_str)
             .unwrap_or("?")
             .to_owned();
+        let strict_mode = doc
+            .get("strict_mode")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let cards_map = Arc::new(
             doc.get("cards")
                 .and_then(Value::as_object)
@@ -18028,6 +19093,7 @@ fn audit_all_declarative_benchmarks() {
                 case_idx,
                 bench_id: bench_id.clone(),
                 case_id,
+                strict_mode,
                 cards_map: Arc::clone(&cards_map),
                 case: case.clone(),
             });
@@ -18112,6 +19178,10 @@ fn run_single_benchmark_case(rel_file: &str, case_id: &str) {
             let path = benchmarks_root().join(&rel_file);
             let raw = std::fs::read_to_string(&path).expect("read benchmark json");
             let doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
+            let strict_mode = doc
+                .get("strict_mode")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let cards_map = doc
                 .get("cards")
                 .and_then(Value::as_object)
@@ -18123,7 +19193,7 @@ fn run_single_benchmark_case(rel_file: &str, case_id: &str) {
                 .iter()
                 .find(|c| c.get("id").and_then(Value::as_str) == Some(case_id.as_str()))
                 .unwrap_or_else(|| panic!("missing case '{case_id}' in {rel_file}"));
-            if let Err(err) = BenchmarkSession::run_case(cards_map, case) {
+            if let Err(err) = BenchmarkSession::run_case_with_mode(cards_map, case, strict_mode) {
                 panic!("{rel_file}::{case_id} failed: {err}");
             }
         })
@@ -18458,6 +19528,332 @@ fn cr_616_1_resolving_spell_with_competing_graveyard_replacements_prompts_select
                     panic!("resolution exit CR 616.1 ({first_choice} -> {expected_zone}) failed: {err}");
                 }
             }
+        })
+        .expect("spawn thread");
+    handle.join().expect("thread join");
+}
+
+#[test]
+#[ignore = "Explicit draft qualification gate; invoke with SPELLWAKE_QUALIFY_BENCHMARKS=<comma_separated_prefixes_or_ALL>"]
+fn qualify_selected_benchmarks_strict() {
+    let filter_raw = std::env::var("SPELLWAKE_QUALIFY_BENCHMARKS").expect(
+        "SPELLWAKE_QUALIFY_BENCHMARKS must be set to comma-separated benchmark id prefixes or ALL",
+    );
+    let prefixes: Vec<String> = filter_raw
+        .split(',')
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    assert!(
+        !prefixes.is_empty(),
+        "SPELLWAKE_QUALIFY_BENCHMARKS cannot be empty"
+    );
+
+    let select_all = prefixes.len() == 1 && prefixes[0].eq_ignore_ascii_case("ALL");
+    let mut matched_by_prefix: BTreeMap<String, usize> =
+        prefixes.iter().map(|p| (p.clone(), 0usize)).collect();
+    let files = discover_benchmark_files();
+    let mut tasks = Vec::new();
+    let mut matched_files = 0usize;
+
+    for (file_idx, path) in files.into_iter().enumerate() {
+        let raw = std::fs::read_to_string(&path).expect("read benchmark json");
+        let doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
+        let bench_id = doc
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_owned();
+        let matched = if select_all {
+            true
+        } else {
+            let mut hit = false;
+            for p in &prefixes {
+                if bench_id == *p || bench_id.starts_with(p) {
+                    *matched_by_prefix.entry(p.clone()).or_insert(0) += 1;
+                    hit = true;
+                }
+            }
+            hit
+        };
+        if !matched {
+            continue;
+        }
+        matched_files += 1;
+        let strict_mode = doc
+            .get("strict_mode")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let cards_map = Arc::new(
+            doc.get("cards")
+                .and_then(Value::as_object)
+                .expect("cards")
+                .clone(),
+        );
+        let cases = doc.get("cases").and_then(Value::as_array).expect("cases");
+        for (case_idx, case) in cases.iter().enumerate() {
+            let case_id = case
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned();
+            tasks.push(ParallelCaseTask {
+                file_idx,
+                case_idx,
+                bench_id: bench_id.clone(),
+                case_id,
+                strict_mode,
+                cards_map: Arc::clone(&cards_map),
+                case: case.clone(),
+            });
+        }
+    }
+    if !select_all {
+        let unmatched: Vec<&String> = matched_by_prefix
+            .iter()
+            .filter(|(_, c)| **c == 0)
+            .map(|(p, _)| p)
+            .collect();
+        assert!(
+            unmatched.is_empty(),
+            "Unmatched SPELLWAKE_QUALIFY_BENCHMARKS selectors: {unmatched:?}"
+        );
+    }
+    assert!(
+        !tasks.is_empty(),
+        "SPELLWAKE_QUALIFY_BENCHMARKS matched 0 cases"
+    );
+    let total_cases = tasks.len();
+    let results = run_parallel_benchmark_tasks(tasks, false);
+    let failures: Vec<String> = results
+        .into_iter()
+        .filter_map(|(_, _, bench_id, cid, res)| {
+            res.err().map(|e| format!("{bench_id}::{cid}: {e}"))
+        })
+        .collect();
+    eprintln!(
+        "qualify_selected_benchmarks_strict: executed {matched_files} files / {total_cases} cases ({} failures)",
+        failures.len()
+    );
+    assert!(
+        failures.is_empty(),
+        "{} draft benchmark case(s) failed:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn negative_control_seven_new_assertions_and_game_result_reject_mutations() {
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let cards: serde_json::Map<String, Value> = serde_json::from_value(serde_json::json!({
+                "bear": {
+                    "name": "Grizzly Bears",
+                    "mana_cost": "{1}{G}",
+                    "type_line": "Creature \u{2014} Bear",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2"
+                },
+                "bolt": {
+                    "name": "Lightning Bolt",
+                    "mana_cost": "{R}",
+                    "type_line": "Instant",
+                    "oracle_text": "Lightning Bolt deals 3 damage to any target."
+                }
+            }))
+            .expect("cards");
+            let case = serde_json::json!({
+                "id": "mutation-base",
+                "initial_state": {
+                    "players": [
+                        { "id": "a", "life": 20, "mana_pool": { "R": 1 } },
+                        { "id": "b", "life": 20 }
+                    ],
+                    "active_player": "a",
+                    "phase_step": "PRECOMBAT_MAIN",
+                    "objects": [
+                        { "alias": "bear", "card": "bear", "owner": "b", "controller": "b", "zone": "BATTLEFIELD" },
+                        { "alias": "bolt", "card": "bolt", "owner": "a", "controller": "a", "zone": "HAND" }
+                    ]
+                },
+                "steps": []
+            });
+            let mut session =
+                BenchmarkSession::from_case_with_mode(&cards, &case, true).expect("init session");
+
+            // 1. player-poison: passes on 0, fails on 99 with "player-poison("
+            session
+                .check_assertion(&serde_json::json!({"kind": "player-poison", "player": "a", "counters": 0}))
+                .expect("player-poison 0 passes");
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "player-poison", "player": "a", "counters": 99}))
+                .expect_err("mutated player-poison must fail");
+            assert!(err.starts_with("player-poison("), "unexpected err: {err}");
+
+            // 2. player-monarch: passes on null, fails on "a" with "player-monarch:"
+            session
+                .check_assertion(&serde_json::json!({"kind": "player-monarch", "player": null}))
+                .expect("player-monarch null passes");
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "player-monarch", "player": "a"}))
+                .expect_err("mutated player-monarch must fail");
+            assert!(err.starts_with("player-monarch:"), "unexpected err: {err}");
+
+            // 3. day-night: passes on NEITHER, fails on NIGHT with "day-night:"
+            session
+                .check_assertion(&serde_json::json!({"kind": "day-night", "state": "NEITHER"}))
+                .expect("day-night NEITHER passes");
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "day-night", "state": "NIGHT"}))
+                .expect_err("mutated day-night must fail");
+            assert!(err.starts_with("day-night:"), "unexpected err: {err}");
+
+            // 4. emblem-count: passes on 0, fails on 99 with "emblem-count("
+            session
+                .check_assertion(&serde_json::json!({"kind": "emblem-count", "player": "a", "count": 0}))
+                .expect("emblem-count 0 passes");
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "emblem-count", "player": "a", "count": 99}))
+                .expect_err("mutated emblem-count must fail");
+            assert!(err.starts_with("emblem-count("), "unexpected err: {err}");
+
+            // 5. face-down-revealed: passes on false before reveal, fails on true with "face-down-revealed("
+            session
+                .check_assertion(&serde_json::json!({"kind": "face-down-revealed", "object": "bear", "revealed": false}))
+                .expect("face-down-revealed false passes");
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "face-down-revealed", "object": "bear", "revealed": true}))
+                .expect_err("mutated face-down-revealed must fail");
+            assert!(err.starts_with("face-down-revealed("), "unexpected err: {err}");
+
+            // 6. face-down-exile-viewer: passes on null, fails on "a" with "face-down-exile-viewer("
+            session
+                .check_assertion(&serde_json::json!({"kind": "face-down-exile-viewer", "object": "bear", "viewer": null}))
+                .expect("face-down-exile-viewer null passes");
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "face-down-exile-viewer", "object": "bear", "viewer": "a"}))
+                .expect_err("mutated face-down-exile-viewer must fail");
+            assert!(err.starts_with("face-down-exile-viewer("), "unexpected err: {err}");
+
+            // 7. state-unchanged: fails after real state-mutating step with "state-unchanged:"
+            let game_before = session.game.clone();
+            session
+                .execute_action(&serde_json::json!({
+                    "kind": "cast-spell",
+                    "actor": "a",
+                    "source": "bolt",
+                    "target": "b",
+                    "description": "step"
+                }))
+                .expect("cast bolt");
+            session.last_step_state_unchanged = Some(session.game == game_before);
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "state-unchanged"}))
+                .expect_err("state-unchanged after cast must fail");
+            assert!(err.starts_with("state-unchanged:"), "unexpected err: {err}");
+
+            // Bonus: game-result with missing/invalid operand must fail loudly (no silent pass)
+            let err = session
+                .check_assertion(&serde_json::json!({"kind": "game-result", "draw": true}))
+                .expect_err("game-result without winner/result must fail");
+            assert!(err.contains("game-result"), "unexpected err: {err}");
+        })
+        .expect("spawn thread");
+    handle.join().expect("thread join");
+}
+
+#[test]
+fn strict_mode_prose_stripping_produces_identical_game_state_and_inline_cache_isolates_payloads() {
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            // 1. Verify P0 #4 inline card cache payload hashing prevents collisions on shared unknown oracle_id.
+            let fake_oid = "00000000-0000-4000-8000-000000000099";
+            let c1 = serde_json::json!({
+                "name": "Test Bear",
+                "oracle_id": fake_oid,
+                "mana_cost": "{1}{G}",
+                "type_line": "Creature \u{2014} Bear",
+                "oracle_text": "",
+                "power": "2",
+                "toughness": "2"
+            });
+            let c2 = serde_json::json!({
+                "name": "Test Bear",
+                "oracle_id": fake_oid,
+                "mana_cost": "{1}{G}",
+                "type_line": "Creature \u{2014} Bear",
+                "oracle_text": "Flying",
+                "power": "3",
+                "toughness": "4"
+            });
+            let p1 = compile_benchmark_card(&c1).expect("compile c1");
+            let p2 = compile_benchmark_card(&c2).expect("compile c2");
+            assert_ne!(
+                p1, p2,
+                "inline card cache must not collide across different payloads"
+            );
+
+            // 2. Verify strict_mode produces identical command traces, event traces, and GameState
+            //    when ALL prose (name, summary, descriptions, checkpoint ids) is stripped on a real
+            //    multi-decision Wave 1 scenario (Fact or Fiction pile split + choice under RoI).
+            let pack_path = benchmarks_root()
+                .join("multiplayer-and-formats")
+                .join("range-of-influence-and-win-loss-scoping.benchmark.json");
+            let pack_val: Value = serde_json::from_str(
+                &std::fs::read_to_string(&pack_path).expect("read RoI FoF pack"),
+            )
+            .expect("parse RoI FoF pack");
+            let cards = pack_val["cards"].as_object().expect("cards").clone();
+            let rich_case = pack_val["cases"]
+                .as_array()
+                .expect("cases")
+                .iter()
+                .find(|c| {
+                    c["id"]
+                        .as_str()
+                        .is_some_and(|id| id.contains("fact-or-fiction"))
+                })
+                .expect("fact-or-fiction case")
+                .clone();
+            let mut stripped_case = rich_case.clone();
+            stripped_case["name"] = Value::String("x".to_owned());
+            stripped_case["summary"] = Value::String("x".to_owned());
+            if let Some(steps) = stripped_case["steps"].as_array_mut() {
+                for st in steps {
+                    if let Some(act) = st.get_mut("action").and_then(Value::as_object_mut) {
+                        act.insert("description".to_owned(), Value::String("x".to_owned()));
+                    }
+                    if let Some(cp) = st.get_mut("checkpoint").and_then(Value::as_object_mut) {
+                        cp.insert("id".to_owned(), Value::String("x".to_owned()));
+                    }
+                }
+            }
+
+            let sess_rich = BenchmarkSession::run_case_returning_session(&cards, &rich_case, true)
+                .expect("rich strict pass");
+            let sess_stripped =
+                BenchmarkSession::run_case_returning_session(&cards, &stripped_case, true)
+                    .expect("stripped strict pass");
+            assert!(
+                sess_rich.command_trace.len() >= 4 && !sess_rich.event_trace.is_empty(),
+                "trace-equivalence test must exercise multi-command/decision resolution"
+            );
+            assert_eq!(
+                sess_rich.command_trace, sess_stripped.command_trace,
+                "strict_mode command trace must be invariant under prose stripping"
+            );
+            assert_eq!(
+                sess_rich.event_trace, sess_stripped.event_trace,
+                "strict_mode event trace must be invariant under prose stripping"
+            );
+            assert_eq!(
+                sess_rich.game, sess_stripped.game,
+                "strict_mode final GameState must be invariant under prose stripping"
+            );
         })
         .expect("spawn thread");
     handle.join().expect("thread join");

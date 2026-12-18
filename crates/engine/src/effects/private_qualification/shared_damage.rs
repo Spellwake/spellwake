@@ -53,6 +53,7 @@ impl EffectWindow {
         next.window = gate.clone();
         next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
             pending_zone_op_entry_frame: None,
+            chosen_team_life_recipients: BTreeMap::new(),
             compound_cost_end: None,
             revealed_piles: None,
             chosen_opponent: None,

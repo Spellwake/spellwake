@@ -386,6 +386,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     matches!(
                         rule.as_ref(),
                         crate::program::TemporaryRuleKind::DamageCantBePrevented
+                            | crate::program::TemporaryRuleKind::SourceDamageCantBePrevented
                     ) || matches!(
                         rule.as_ref(),
                         crate::program::TemporaryRuleKind::TemporaryStatic {
@@ -531,6 +532,7 @@ pub(super) struct InlineReplacementEnv {
     pub(super) entry_redirect: Option<crate::program::PublicZoneDestination>,
     pub(super) tag_instance_id: Option<u64>,
     pub(super) chosen_x: Option<RulesInteger>,
+    pub(super) attempted_damage: Option<RulesInteger>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -2076,24 +2078,65 @@ impl EffectWindow {
         )
     }
 
-    pub(super) fn execute_inline_replacement_body_with_target(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn execute_inline_replacement_body_with_target_and_attempted(
         &mut self,
         rep: &EventBodyReplacement,
         subject: Option<ObjectId>,
         target: Option<TargetRef>,
         event_amount: Option<RulesInteger>,
+        attempted_damage: Option<RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        self.execute_inline_replacement_body_with_target_and_snapshot(
-            rep,
+        let key = (rep.source, rep.ability);
+        if !self.active_event_replacements.insert(key) {
+            return Ok(());
+        }
+        let mut resolved_target = target;
+        for active in &mut self.temporary_rules {
+            if !active.consumed
+                && active.source_object == rep.source
+                && matches!(
+                    &active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryStatic {
+                        ability: ab,
+                        one_shot: true,
+                        ..
+                    } if ab.id() == rep.ability
+                )
+            {
+                if resolved_target.is_none() {
+                    resolved_target = active.target;
+                }
+                active.consumed = true;
+                break;
+            }
+        }
+        let mut inline_env = InlineReplacementEnv {
             subject,
-            target,
-            None,
-            event_amount,
+            target: resolved_target,
+            attempted_damage,
+            ..InlineReplacementEnv::default()
+        };
+        if let Some(id) = subject {
+            inline_env.last_moved.push(id);
+            inline_env
+                .bindings
+                .insert(crate::toolbox::BindingId::LAST_MOVED, vec![id]);
+        }
+        let mut steps = 0usize;
+        let result = self.run_inline_replacement_instructions(
+            &rep.body.instructions,
+            rep,
+            event_amount.as_ref(),
             cause,
             append,
-        )
+            &mut inline_env,
+            &mut steps,
+        );
+        self.active_event_replacements.remove(&key);
+        result
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4675,6 +4718,12 @@ impl EffectWindow {
             ValueExpr::EventValue(EventValueKind::DamagePreventedThisWay) => {
                 Ok(event_amount.cloned().unwrap_or_else(|| 0.into()))
             }
+            ValueExpr::EventValue(EventValueKind::DamageAttemptedThisWay) => Ok(inline_env
+                .attempted_damage
+                .as_ref()
+                .or(event_amount)
+                .cloned()
+                .unwrap_or_else(|| 0.into())),
             ValueExpr::EventValue(EventValueKind::LastActionCount) => {
                 if let Some(count) = inline_env.last_action_count {
                     Ok(RulesInteger::from_usize(count))
@@ -6119,21 +6168,29 @@ impl EffectWindow {
                                 inline_env,
                             )?;
                             if val.is_positive() {
+                                let evaluated = self.evaluated_characteristics()?;
+                                let cant_change = self.life_total_cant_change_players(&evaluated);
+                                let loss_prohibited = self.life_loss_prohibitions();
                                 let mut adjustments: BTreeMap<_, _> = BTreeMap::new();
                                 let mut total_lost: RulesInteger = 0.into();
                                 for p in &seats {
-                                    adjustments.insert(*p, LifeAdjustment::Lose(val.clone()));
-                                    total_lost = total_lost.plus(&val);
+                                    if !cant_change.contains(p) && !loss_prohibited.contains(p) {
+                                        adjustments.insert(*p, LifeAdjustment::Lose(val.clone()));
+                                        total_lost = total_lost.plus(&val);
+                                    }
                                 }
                                 let gain_amt = if *per_loss { total_lost } else { val.clone() };
-                                let gainers = self.resolve_inline_players(gain_to, rep)?;
-                                let gainers = if gainers.is_empty() {
-                                    vec![rep.controller]
-                                } else {
-                                    gainers
-                                };
-                                for g in gainers {
-                                    adjustments.insert(g, LifeAdjustment::Gain(gain_amt.clone()));
+                                if gain_amt.is_positive() {
+                                    let gainers = self.resolve_inline_players(gain_to, rep)?;
+                                    let gainers = if gainers.is_empty() {
+                                        vec![rep.controller]
+                                    } else {
+                                        gainers
+                                    };
+                                    for g in gainers {
+                                        adjustments
+                                            .insert(g, LifeAdjustment::Gain(gain_amt.clone()));
+                                    }
                                 }
                                 if !adjustments.is_empty() {
                                     self.adjust_players_at_cut(
@@ -6257,8 +6314,13 @@ impl EffectWindow {
                                 if self.window.participants().contains(&winner)
                                     && !self.player_cannot_win(&evaluated, winner)?
                                 {
-                                    self.won_by_effect =
-                                        Some((winner, rep.source.unwrap_or(ObjectId::SENTINEL)));
+                                    let _ = self.record_effect_win(
+                                        winner,
+                                        rep.source.unwrap_or(ObjectId::SENTINEL),
+                                        cause.clone(),
+                                        None,
+                                        append,
+                                    )?;
                                 }
                             }
                         }
@@ -7124,6 +7186,13 @@ impl EffectWindow {
                             match rule.as_ref() {
                                 crate::program::TemporaryRuleKind::DamageCantBePrevented => {
                                     self.damage_state.prevention_disallowed_this_turn = true;
+                                }
+                                crate::program::TemporaryRuleKind::SourceDamageCantBePrevented => {
+                                    if let Some(src) = rep.source {
+                                        self.damage_state
+                                            .unpreventable_sources_this_turn
+                                            .insert(crate::damage::DamageSourceId::Object(src));
+                                    }
                                 }
                                 crate::program::TemporaryRuleKind::TemporaryStatic {
                                     ability,

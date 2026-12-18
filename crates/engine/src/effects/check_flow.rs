@@ -852,6 +852,7 @@ impl EffectWindow {
             self.characteristics
                 .clear_object_state_track_key("noted_number_this_turn");
             self.damage_state.prevention_disallowed_this_turn = false;
+            self.damage_state.unpreventable_sources_this_turn.clear();
             self.damage_state.turn_preventions.clear();
             self.damage_state.expire_reflecting_shields();
             self.flash_through_cleanup.clear();

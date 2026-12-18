@@ -117,7 +117,7 @@ impl EffectWindow {
 
     /// Apply one simultaneous departure with at least two surviving participants.
     /// The enclosing transaction has already emitted the losses while the table was intact.
-    pub(super) fn apply_player_departures(
+    pub(crate) fn apply_player_departures(
         &mut self,
         players: &BTreeSet<SeatId>,
         turn: Option<&TurnScheduler>,
@@ -302,5 +302,86 @@ impl EffectWindow {
         )?;
         self.triggers.retain_waiting_for(self.window.participants());
         Ok(())
+    }
+
+    /// Record an effect stating `winner` wins the game.
+    ///
+    /// Under limited Range of Influence (CR 104.3h / CR 801.14), if any active opponent is outside
+    /// `winner`'s range of influence, all active opponents within `winner`'s range of influence
+    /// lose the game instead and the game continues (`Ok(false)`). Otherwise records the
+    /// game-ending effect win (`Ok(true)`).
+    /// Record a spell or ability effect stating `winner` wins the game.
+    ///
+    /// Under CR 801.14 (limited Range of Influence), an effect stating that a player wins the game
+    /// causes all of that player's opponents within their range of influence to lose the game
+    /// instead — honoring teammate membership (including Emperor), `player_cannot_lose`, loss
+    /// replacements, and `PlayerLost` publication. Returns `Ok(true)` if the game now ends as a
+    /// win for `winner`, or `Ok(false)` if at least one opponent remains in the game and
+    /// resolution/play continues.
+    pub(crate) fn record_effect_win(
+        &mut self,
+        winner: SeatId,
+        source: ObjectId,
+        cause: EventCause,
+        turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<bool, EffectError> {
+        if self.range_of_influence().is_some() {
+            let is_opponent = |seat_teams: &BTreeMap<SeatId, crate::variants::TeamId>,
+                               player: SeatId| {
+                if !seat_teams.is_empty() {
+                    !crate::variants::are_teammates(seat_teams, player, winner)
+                } else {
+                    player != winner
+                }
+            };
+            let in_range_opponents: Vec<SeatId> = self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&player| {
+                    is_opponent(self.seat_teams(), player)
+                        && self.seats_within_range_of_influence(winner, player)
+                })
+                .collect();
+            let evaluated = self.evaluated_characteristics()?;
+            let mut losing = BTreeSet::new();
+            for seat in in_range_opponents {
+                if self.window.participants().contains(&seat)
+                    && !self.player_cannot_lose(&evaluated, seat, false)?
+                    && !self.try_replace_player_loss(&evaluated, seat, cause.clone(), append)?
+                {
+                    losing.insert(seat);
+                }
+            }
+            if !losing.is_empty() {
+                let before = self.rules_snapshot(turn)?;
+                let mut loss_occs = Vec::with_capacity(losing.len());
+                for &seat in &losing {
+                    loss_occs.push(RulesOccurrence::PlayerLost {
+                        player: seat,
+                        reasons: [PlayerLossReason::Effect].into(),
+                    });
+                }
+                self.emit_from(cause, &before, turn, append, |_, _, _| Ok(loss_occs))?;
+                self.apply_player_departures(&losing, turn, append)?;
+                self.state_based_losses
+                    .retain(|seat| !losing.contains(seat));
+            }
+            let any_opponent_remains = self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .any(|player| is_opponent(self.seat_teams(), player));
+            if any_opponent_remains {
+                return Ok(false);
+            }
+            self.won_by_effect = Some((winner, source));
+            return Ok(true);
+        }
+        self.won_by_effect = Some((winner, source));
+        Ok(true)
     }
 }

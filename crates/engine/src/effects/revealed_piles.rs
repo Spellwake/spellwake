@@ -227,7 +227,39 @@ impl EffectWindow {
             opp
         } else {
             match opponents.as_slice() {
-                [] => return Ok(None),
+                [] => {
+                    // CR 801.5c: If an effect states that an opponent does something and no
+                    // opponent is within the affected player's range of influence, the opponent
+                    // closest to the affected player's left in turn order does it instead.
+                    let nearest_left = if self.range_of_influence.is_some() {
+                        let participants = self.window.participants();
+                        participants
+                            .iter()
+                            .position(|&s| s == player)
+                            .and_then(|pos| {
+                                let len = participants.len();
+                                (1..len).find_map(|offset| {
+                                    let cand = participants[(pos + offset) % len];
+                                    let is_opp = if !self.seat_teams.is_empty() {
+                                        !crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            player,
+                                            cand,
+                                        )
+                                    } else {
+                                        cand != player
+                                    };
+                                    is_opp.then_some(cand)
+                                })
+                            })
+                    } else {
+                        None
+                    };
+                    match nearest_left {
+                        Some(opp) => opp,
+                        None => return Ok(None),
+                    }
+                }
                 [only] => *only,
                 _ => match self
                     .resolution_cursor()

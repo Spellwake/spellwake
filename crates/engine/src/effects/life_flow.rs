@@ -1283,12 +1283,18 @@ impl EffectWindow {
         amount: &RulesInteger,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        let losses = self
+        let before = self.rules_snapshot(None)?;
+        let cant_change = self.life_total_cant_change_players(&before.view().evaluated);
+        let cant_lose = self.life_loss_prohibitions();
+        let losses: BTreeMap<SeatId, LifeAdjustment> = self
             .opponents_of(controller)?
             .into_iter()
+            .filter(|player| !cant_change.contains(player) && !cant_lose.contains(player))
             .map(|player| (player, LifeAdjustment::Lose(amount.clone())))
             .collect();
-        let before = self.rules_snapshot(None)?;
+        if losses.is_empty() {
+            return Ok(());
+        }
         let changed = self
             .life
             .apply_adjustments(&losses)

@@ -500,6 +500,7 @@ struct PreventFollowupContext {
     damage_source_controller: SeatId,
     bound_target: Option<TargetRef>,
     prevented: RulesInteger,
+    attempted: RulesInteger,
 }
 
 impl EffectWindow {
@@ -543,18 +544,22 @@ impl EffectWindow {
         followup: crate::characteristics::DamagePreventFollowup,
         ctx: PreventFollowupContext,
     ) {
-        if !ctx.prevented.is_positive() {
+        let runs_on_unpreventable = followup.applies_when_unpreventable();
+        if !ctx.prevented.is_positive() && !(runs_on_unpreventable && ctx.attempted.is_positive()) {
             return;
         }
         match followup {
             crate::characteristics::DamagePreventFollowup::PutCountersOnRecipient {
                 kind,
                 per_prevented,
+                use_attempted,
             } => {
-                let count = if per_prevented {
-                    ctx.prevented
-                } else {
+                let count = if !per_prevented {
                     1.into()
+                } else if use_attempted {
+                    ctx.attempted
+                } else {
+                    ctx.prevented
                 };
                 followups.push_back(DamageFollowup::PutCounters {
                     target: ctx.target_recipient,
@@ -565,12 +570,15 @@ impl EffectWindow {
             crate::characteristics::DamagePreventFollowup::RemoveCountersFromSource {
                 kind,
                 per_prevented,
+                use_attempted,
             } => {
                 if let Some(object) = ctx.source_object {
-                    let count = if per_prevented {
-                        ctx.prevented
-                    } else {
+                    let count = if !per_prevented {
                         1.into()
+                    } else if use_attempted {
+                        ctx.attempted
+                    } else {
+                        ctx.prevented
                     };
                     followups.push_back(DamageFollowup::RemoveCounters {
                         object,
@@ -606,6 +614,7 @@ impl EffectWindow {
                     subject,
                     target: ctx.bound_target,
                     prevented: ctx.prevented,
+                    attempted: Some(ctx.attempted),
                 });
             }
             crate::characteristics::DamagePreventFollowup::DealPreventedToSourceController => {
@@ -1083,18 +1092,11 @@ impl EffectWindow {
                         crate::characteristics::StaticDamageOp::PreventAndFollowup {
                             mode: crate::characteristics::DamagePreventMode::NoneReflect,
                             ..
-                        } | crate::characteristics::StaticDamageOp::PreventAndFollowup {
-                            followup: crate::characteristics::DamagePreventFollowup::InlineBody(_)
-                                | crate::characteristics::DamagePreventFollowup::PutCountersOnRecipient {
-                                    per_prevented: false,
-                                    ..
-                                }
-                                | crate::characteristics::DamagePreventFollowup::RemoveCountersFromSource {
-                                    per_prevented: false,
-                                    ..
-                                },
-                            ..
                         }
+                    ) && !matches!(
+                        op,
+                        crate::characteristics::StaticDamageOp::PreventAndFollowup { followup, .. }
+                            if followup.applies_when_unpreventable()
                     ) && !component.can_prevent_damage()
                     {
                         continue;
@@ -1499,18 +1501,11 @@ impl EffectWindow {
                             crate::characteristics::StaticDamageOp::PreventAndFollowup {
                                 mode: crate::characteristics::DamagePreventMode::NoneReflect,
                                 ..
-                            } | crate::characteristics::StaticDamageOp::PreventAndFollowup {
-                                followup: crate::characteristics::DamagePreventFollowup::InlineBody(_)
-                                    | crate::characteristics::DamagePreventFollowup::PutCountersOnRecipient {
-                                        per_prevented: false,
-                                        ..
-                                    }
-                                    | crate::characteristics::DamagePreventFollowup::RemoveCountersFromSource {
-                                        per_prevented: false,
-                                        ..
-                                    },
-                                ..
                             }
+                        ) && !matches!(
+                            op,
+                            crate::characteristics::StaticDamageOp::PreventAndFollowup { followup, .. }
+                                if followup.applies_when_unpreventable()
                         ) && !component.can_prevent_damage()
                         {
                             continue;
@@ -1679,9 +1674,14 @@ impl EffectWindow {
                     half_round_down,
                     recipient,
                     combat_only,
+                    followup,
                     ..
                 } => {
-                    if self.damage_state.prevention_disallowed_this_turn
+                    let has_unpreventable_followup = followup.as_deref().is_some_and(
+                        crate::characteristics::DamagePreventFollowup::applies_when_unpreventable,
+                    );
+                    if (self.damage_state.prevention_disallowed_this_turn
+                        && !has_unpreventable_followup)
                         || (*combat_only && batch.kind() != DamageKind::Combat)
                         || amount.as_ref().is_some_and(|expr| {
                             !matches!(
@@ -1737,7 +1737,7 @@ impl EffectWindow {
                         .components()
                         .filter(|component| component.remaining().is_positive())
                     {
-                        if !component.can_prevent_damage() {
+                        if !component.can_prevent_damage() && !has_unpreventable_followup {
                             continue;
                         }
                         if *half_round_down
@@ -2898,7 +2898,8 @@ impl EffectWindow {
                         };
                         let actual_prevented = Self::allocations_total(&allocations);
                         prevented_total = prevented_total.plus(&actual_prevented);
-                        let prevented = if is_none_reflect || unpreventable_followup {
+                        // CR 615.12: When damage can't be prevented, 0 damage is actually prevented.
+                        let prevented = if is_none_reflect {
                             rem.clone()
                         } else {
                             actual_prevented
@@ -2930,6 +2931,7 @@ impl EffectWindow {
                                 damage_source_controller: damage_source_ctrl,
                                 bound_target: None,
                                 prevented,
+                                attempted: rem,
                             },
                         );
                         if is_none_reflect {
@@ -3117,6 +3119,7 @@ impl EffectWindow {
                             subject: damage_source_object,
                             target: None,
                             prevented: replaced,
+                            attempted: None,
                         });
                         None
                     }
@@ -3686,7 +3689,8 @@ impl EffectWindow {
                         };
                         let actual_prevented = Self::allocations_total(&allocations);
                         prevented_total = prevented_total.plus(&actual_prevented);
-                        let prevented = if is_none_reflect || unpreventable_followup {
+                        // CR 615.12: When damage can't be prevented, 0 damage is actually prevented.
+                        let prevented = if is_none_reflect {
                             rem.clone()
                         } else {
                             actual_prevented
@@ -3718,6 +3722,7 @@ impl EffectWindow {
                                 damage_source_controller: damage_source_ctrl,
                                 bound_target: None,
                                 prevented,
+                                attempted: rem,
                             },
                         );
                         if is_none_reflect {
@@ -3899,6 +3904,7 @@ impl EffectWindow {
                             subject: damage_source_object,
                             target: None,
                             prevented: replaced,
+                            attempted: None,
                         });
                         None
                     }
@@ -3968,18 +3974,29 @@ impl EffectWindow {
                         ))
                     })
                     .ok_or(DamageError::InapplicableEffect)?;
+                let can_prevent = work
+                    .batch
+                    .component(attempt)
+                    .is_some_and(crate::damage::DamageComponent::can_prevent_damage);
                 let prevented = match shield_amount {
                     Some(cap) => rem.clone().min(cap),
                     None if half_round_down => rem.nonnegative_half_rounded_down(),
                     None => rem.clone(),
                 };
                 let leave = rem.minus(&prevented);
-                let allocations = work.batch.limit_damage(application, eligible, leave)?;
+                let allocations = if !can_prevent {
+                    work.batch
+                        .consume_non_preventing_application(application, &eligible)?;
+                    Vec::new()
+                } else {
+                    work.batch.limit_damage(application, eligible, leave)?
+                };
                 let actual_prevented = Self::allocations_total(&allocations);
                 prevented_total = prevented_total.plus(&actual_prevented);
                 let stage = work.batch.stage();
                 if let Some(f) = followup
-                    && actual_prevented.is_positive()
+                    && (actual_prevented.is_positive()
+                        || (f.applies_when_unpreventable() && prevented.is_positive()))
                 {
                     let damage_source_object = work.batch.component(attempt).and_then(|c| match &c
                         .attempt()
@@ -4005,6 +4022,7 @@ impl EffectWindow {
                             damage_source_object,
                             damage_source_controller: damage_source_ctrl,
                             bound_target,
+                            attempted: prevented.clone(),
                             prevented: actual_prevented,
                         },
                     );

@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/spellskite-retargeting-legal-and-illegal-controls",
+  "title": "CR 115.7a Stack Target Redirection: Spellskite Legal and Illegal Target Controls",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.7a",
+        "summary": "Changing a spell's target to Spellskite succeeds when Spellskite is a legal target and leaves the target unchanged when Spellskite is not a legal target."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "A resolving ability performs as much of its effect as possible; when Spellskite is not a legal target for the targeted spell, the target remains unchanged."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 115.7a and 608.2c stack redirection benchmark with paired legal and illegal target controls.",
+    "scope_notes": "Validates Spellskite redirecting Lightning Bolt from B to Spellskite (legal target) and failing to redirect Lava Spike targeting player B (illegal target control)."
+  },
+  "required_capabilities": [
+    "stack.retarget-spellskite"
+  ],
+  "cards": {
+    "lava_spike": {
+      "name": "Lava Spike",
+      "oracle_id": "2837888c-bfa8-4955-9334-0605ad409f7e",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery — Arcane",
+      "oracle_text": "Lava Spike deals 3 damage to target player or planeswalker."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "spellskite": {
+      "name": "Spellskite",
+      "oracle_id": "e0aa6ce0-ca31-433b-ac6c-32b8675cdb71",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature — Phyrexian Horror",
+      "oracle_text": "{U/P}: Change a target of target spell or ability to this creature. ({U/P} can be paid with either {U} or 2 life.)",
+      "power": "0",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "spellskite-redirects-bolt-from-b-to-itself",
+      "name": "Spellskite redirects Lightning Bolt targeting B onto Spellskite (0/4 survives with 3 damage) (CR 115.7a)",
+      "summary": "A bolts B; B activates Spellskite targeting bolt_a; B stays at 20 and Spellskite takes 3 damage.",
+      "rules": [
+        "115.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "skite_b",
+            "card": "spellskite",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "b",
+            "description": "B activates Spellskite targeting Bolt on stack",
+            "source": "skite_b",
+            "target": "bolt_a"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Spellskite redirect then Bolt"
+          },
+          "checkpoint": {
+            "id": "after-skite",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "skite_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "skite_b",
+                "damage": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spellskite-absorbs-bolt",
+          "rules": [
+            "115.7a"
+          ],
+          "description": "Spellskite changes Bolt's target to itself."
+        }
+      ]
+    },
+    {
+      "id": "spellskite-cannot-redirect-lava-spike-illegal-target",
+      "name": "Spellskite activates legally targeting Lava Spike but cannot change its target because Spellskite is not a player or planeswalker (CR 115.7a, 608.2c)",
+      "summary": "A casts Lava Spike targeting B; B activates Spellskite targeting Lava Spike; Spellskite's ability resolves without changing the target and B takes 3 damage.",
+      "rules": [
+        "115.7a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spike_a",
+            "card": "lava_spike",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "skite_b",
+            "card": "spellskite",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lava Spike targeting B",
+            "source": "spike_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "b",
+            "description": "B legally activates Spellskite targeting Lava Spike on stack",
+            "source": "skite_b",
+            "target": "spike_a"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spellskite resolves with no target change and Lava Spike deals 3 damage to B"
+          },
+          "checkpoint": {
+            "id": "after-illegal-redirect",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "skite_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "skite_b",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spellskite-illegal-target-unchanged",
+          "rules": [
+            "115.7a",
+            "608.2c"
+          ],
+          "description": "Spellskite can target Lava Spike on the stack, but cannot change its target to an illegal target."
+        }
+      ]
+    }
+  ]
+}

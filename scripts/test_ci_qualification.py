@@ -57,8 +57,28 @@ class StagingTests(unittest.TestCase):
             return self.branch
         if path.startswith("actions/workflows/rust.yml/runs?"):
             return {"workflow_runs": [self.run_data]}
-        self.assertEqual(path, "actions/runs/42/artifacts")
-        return {"artifacts": [self.artifact]}
+        self.assertEqual(path, "actions/runs/42/artifacts?per_page=100&page=1")
+        return {"total_count": 1, "artifacts": [self.artifact]}
+
+    def test_artifact_pagination_finds_artifact_past_first_page(self):
+        page1 = [{"name": f"other-{i}", "expired": False} for i in range(100)]
+        page2 = [self.artifact]
+        calls = []
+
+        def paged_get(path):
+            calls.append(path)
+            if path == "branches/staging":
+                return self.branch
+            if path.startswith("actions/workflows/rust.yml/runs?"):
+                return {"workflow_runs": [self.run_data]}
+            if path == "actions/runs/42/artifacts?per_page=100&page=1":
+                return {"total_count": 101, "artifacts": page1}
+            if path == "actions/runs/42/artifacts?per_page=100&page=2":
+                return {"total_count": 101, "artifacts": page2}
+            raise AssertionError(f"unexpected path {path}")
+
+        self.assertEqual(staging.evidence("repo", "tree", "key", paged_get), 42)
+        self.assertIn("actions/runs/42/artifacts?per_page=100&page=2", calls)
 
     def test_only_current_protected_tree(self):
         self.assertEqual(staging.evidence("repo", "tree", "key", self.get), 42)
