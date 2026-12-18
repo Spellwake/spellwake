@@ -75,7 +75,7 @@ impl Default for AiTierCatalog {
                 timeout: Duration::from_secs(45),
             },
             advanced: AiTierModelConfig {
-                model: "gpt-6.2-astra".to_owned(),
+                model: "gpt-6.3-astra".to_owned(),
                 effort: ReasoningEffort::XHigh,
                 timeout: Duration::from_secs(105),
             },
@@ -85,7 +85,7 @@ impl Default for AiTierCatalog {
 
 impl AiTierCatalog {
     /// Load tier model/effort overrides from environment variables, falling back to
-    /// the verified two-tier defaults (`gpt-6.1-terra` medium / `gpt-6.2-astra` xhigh).
+    /// the verified two-tier defaults (`gpt-6.1-terra` medium / `gpt-6.3-astra` xhigh).
     pub fn from_env() -> Self {
         let mut catalog = Self::default();
         if let Ok(model) = std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
@@ -141,6 +141,10 @@ pub struct AiModelRequest {
     pub prompt: String,
     pub schema: Value,
     pub cache_key: String,
+    /// Optional per-request reasoning effort override (used by dynamic effort routing and benchmarks).
+    pub effort_override: Option<ReasoningEffort>,
+    /// Optional per-request model override (used by Jev triage gating and multi-model benchmarks).
+    pub model_override: Option<String>,
 }
 
 /// Output from one AI model decision call.
@@ -237,10 +241,16 @@ impl OpenAiResponsesProvider {
 impl AiDecisionProvider for OpenAiResponsesProvider {
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
         let tier_cfg = self.catalog.for_tier(request.tier);
+        let model = request
+            .model_override
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&tier_cfg.model);
+        let effort = request.effort_override.unwrap_or(tier_cfg.effort);
         let started = Instant::now();
         let body = json!({
-            "model": tier_cfg.model,
-            "reasoning": { "effort": tier_cfg.effort.as_str() },
+            "model": model,
+            "reasoning": { "effort": effort.as_str() },
             "prompt_cache_key": request.cache_key,
             "input": [
                 {
@@ -291,11 +301,190 @@ impl AiDecisionProvider for OpenAiResponsesProvider {
 
         Ok(AiModelResponse {
             raw_json,
-            model: tier_cfg.model.clone(),
-            effort: tier_cfg.effort,
+            model: model.to_owned(),
+            effort,
             usage,
             latency_ms,
         })
+    }
+}
+
+/// Direct Google Gemini API provider supporting Gemini models (`gemini-4-neon`, etc.)
+/// with structured JSON output and configurable thinking level.
+pub struct GeminiResponsesProvider {
+    client: reqwest::blocking::Client,
+    base_url: String,
+    api_key: String,
+    catalog: AiTierCatalog,
+}
+
+impl GeminiResponsesProvider {
+    /// Construct a direct Gemini API provider.
+    /// # Errors
+    /// Rejects empty API keys, invalid base URLs, or HTTP client setup errors.
+    pub fn new(
+        api_key: String,
+        base_url: Option<String>,
+        catalog: AiTierCatalog,
+    ) -> Result<Self, AiProviderError> {
+        let key = api_key.trim().to_owned();
+        if key.is_empty() {
+            return Err(AiProviderError::Configuration("missing Gemini API key"));
+        }
+        let base = base_url
+            .unwrap_or_else(|| "https://generativelanguage.googleapis.com/v1beta".to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        reqwest::Url::parse(&base)
+            .map_err(|_| AiProviderError::Configuration("invalid Gemini base URL"))?;
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("spellwake-ai-runtime/1")
+            .build()
+            .map_err(|_| AiProviderError::Configuration("HTTP client init failed"))?;
+        Ok(Self {
+            client,
+            base_url: base,
+            api_key: key,
+            catalog,
+        })
+    }
+}
+
+fn gemini_thinking_level(effort: ReasoningEffort) -> &'static str {
+    match effort {
+        ReasoningEffort::Low => "LOW",
+        ReasoningEffort::Medium => "MEDIUM",
+        ReasoningEffort::High
+        | ReasoningEffort::XHigh
+        | ReasoningEffort::Max
+        | ReasoningEffort::Ultra => "HIGH",
+    }
+}
+
+impl AiDecisionProvider for GeminiResponsesProvider {
+    fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
+        let tier_cfg = self.catalog.for_tier(request.tier);
+        let model = request
+            .model_override
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&tier_cfg.model);
+        let effort = request.effort_override.unwrap_or(tier_cfg.effort);
+        let started = Instant::now();
+        let endpoint = format!("{}/models/{model}:generateContent", self.base_url);
+
+        let (system_text, user_text) = match request.prompt.split_once("\n\nSTATE:\n") {
+            Some((sys, state)) => (sys.trim(), format!("STATE:\n{state}")),
+            None => ("", request.prompt.clone()),
+        };
+
+        let mut body = json!({
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [{ "text": user_text }]
+                }
+            ],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "thinkingConfig": {
+                    "thinkingLevel": gemini_thinking_level(effort)
+                }
+            }
+        });
+        if !system_text.is_empty() {
+            body["systemInstruction"] = json!({
+                "parts": [{ "text": system_text }]
+            });
+        }
+
+        let response = self
+            .client
+            .post(&endpoint)
+            .header("x-goog-api-key", &self.api_key)
+            .timeout(tier_cfg.timeout)
+            .json(&body)
+            .send()
+            .map_err(|err| {
+                if err.is_timeout() {
+                    AiProviderError::Timeout
+                } else {
+                    AiProviderError::Transport("gemini request send failed".to_owned())
+                }
+            })?;
+
+        let status = response.status().as_u16();
+        if status == 408 || status == 429 || status >= 500 {
+            return Err(AiProviderError::RetryableHttp(status));
+        }
+        if !(200..300).contains(&status) {
+            return Err(AiProviderError::HttpStatus(status));
+        }
+
+        let payload: Value = response
+            .json()
+            .map_err(|_| AiProviderError::MalformedResponse("gemini response body was not JSON"))?;
+        let raw_json = extract_gemini_output_text(&payload).ok_or(
+            AiProviderError::MalformedResponse("missing gemini output text"),
+        )?;
+        let usage = extract_gemini_usage(&payload);
+        let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+        Ok(AiModelResponse {
+            raw_json,
+            model: model.to_owned(),
+            effort,
+            usage,
+            latency_ms,
+        })
+    }
+}
+
+fn extract_gemini_output_text(payload: &Value) -> Option<String> {
+    let candidates = payload.get("candidates")?.as_array()?;
+    for cand in candidates {
+        let Some(parts) = cand
+            .get("content")
+            .and_then(|c| c.get("parts"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for part in parts {
+            if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            if let Some(text) = part.get("text").and_then(Value::as_str)
+                && !text.trim().is_empty()
+            {
+                return Some(text.trim().to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn extract_gemini_usage(payload: &Value) -> AiUsage {
+    let Some(u) = payload.get("usageMetadata").and_then(Value::as_object) else {
+        return AiUsage::default();
+    };
+    AiUsage {
+        input_tokens: u
+            .get("promptTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        cached_input_tokens: u
+            .get("cachedContentTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        output_tokens: u
+            .get("candidatesTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        reasoning_tokens: u
+            .get("thoughtsTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
     }
 }
 
@@ -380,6 +569,12 @@ impl CodexCliProvider {
 impl AiDecisionProvider for CodexCliProvider {
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
         let tier_cfg = self.catalog.for_tier(request.tier);
+        let model = request
+            .model_override
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&tier_cfg.model);
+        let effort = request.effort_override.unwrap_or(tier_cfg.effort);
         let started = Instant::now();
         let call_dir = self.scratch_root.join(Uuid::new_v4().to_string());
         fs::create_dir_all(&call_dir)
@@ -399,12 +594,9 @@ impl AiDecisionProvider for CodexCliProvider {
             .arg("--skip-git-repo-check")
             .arg("--json")
             .arg("--model")
-            .arg(&tier_cfg.model)
+            .arg(model)
             .arg("-c")
-            .arg(format!(
-                "model_reasoning_effort=\"{}\"",
-                tier_cfg.effort.as_str()
-            ))
+            .arg(format!("model_reasoning_effort=\"{}\"", effort.as_str()))
             .arg("--output-schema")
             .arg(&schema_path)
             .arg("-o")
@@ -452,8 +644,8 @@ impl AiDecisionProvider for CodexCliProvider {
 
         Ok(AiModelResponse {
             raw_json,
-            model: tier_cfg.model.clone(),
-            effort: tier_cfg.effort,
+            model: model.to_owned(),
+            effort,
             usage,
             latency_ms,
         })
@@ -527,11 +719,178 @@ impl AiDecisionProvider for StaticScriptedProvider {
     }
 }
 
+/// Antigravity CLI (`agy`) session provider for zero-API-credit Gemini/Claude models
+/// (e.g. `gemini-4-neon`, `gemini-4-carbon`, `claude-sonnet-5-5`) using the logged-in
+/// Antigravity CLI session with strict `--json-schema` structured output.
+pub struct AntigravityCliProvider {
+    cli_path: PathBuf,
+    fixed_cwd: PathBuf,
+    scratch_root: PathBuf,
+    catalog: AiTierCatalog,
+}
+
+impl AntigravityCliProvider {
+    /// Construct an Antigravity CLI session provider.
+    /// # Errors
+    /// Fails if the `agy` executable cannot be prepared or scratch directories fail.
+    pub fn new(cli_path: PathBuf, catalog: AiTierCatalog) -> Result<Self, AiProviderError> {
+        let fixed_cwd = std::env::temp_dir().join("spellwake-agy-empty-cwd");
+        fs::create_dir_all(&fixed_cwd)
+            .map_err(|_| AiProviderError::Configuration("failed to create fixed agy cwd"))?;
+        let scratch_root = std::env::temp_dir().join("spellwake-ai-agy-calls");
+        fs::create_dir_all(&scratch_root)
+            .map_err(|_| AiProviderError::Configuration("failed to create agy scratch dir"))?;
+        Ok(Self {
+            cli_path,
+            fixed_cwd,
+            scratch_root,
+            catalog,
+        })
+    }
+}
+
+fn agy_effort_str(effort: ReasoningEffort) -> &'static str {
+    match effort {
+        ReasoningEffort::Low => "low",
+        ReasoningEffort::Medium => "medium",
+        ReasoningEffort::High => "high",
+        ReasoningEffort::XHigh => "xhigh",
+        ReasoningEffort::Max | ReasoningEffort::Ultra => "max",
+    }
+}
+
+fn extract_agy_json_reply(stdout: &[u8]) -> Option<(String, AiUsage)> {
+    let text = String::from_utf8_lossy(stdout).trim().to_owned();
+    if text.is_empty() {
+        return None;
+    }
+    let val: Value = serde_json::from_str(&text).ok()?;
+    let usage = val
+        .get("usage")
+        .and_then(Value::as_object)
+        .map(|u| AiUsage {
+            input_tokens: u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0),
+            cached_input_tokens: u
+                .get("cached_input_tokens")
+                .or_else(|| u.get("cache_read_input_tokens"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            output_tokens: u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0),
+            reasoning_tokens: u
+                .get("reasoning_tokens")
+                .or_else(|| u.get("thoughts_tokens"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        })
+        .unwrap_or_default();
+
+    // Handle either direct structured JSON output or envelope `{ result | response | text }`.
+    if val.get("action").is_some() || val.get("wake").is_some() {
+        return Some((text, usage));
+    }
+    for key in [
+        "result",
+        "response",
+        "text",
+        "output_text",
+        "structured_output",
+    ] {
+        if let Some(inner) = val.get(key) {
+            if let Some(s) = inner.as_str()
+                && !s.trim().is_empty()
+            {
+                return Some((s.trim().to_owned(), usage));
+            }
+            if inner.is_object()
+                && let Ok(serialized) = serde_json::to_string(inner)
+            {
+                return Some((serialized, usage));
+            }
+        }
+    }
+    Some((text, usage))
+}
+
+impl AiDecisionProvider for AntigravityCliProvider {
+    fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
+        let tier_cfg = self.catalog.for_tier(request.tier);
+        let model = request
+            .model_override
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&tier_cfg.model);
+        let effort = request.effort_override.unwrap_or(tier_cfg.effort);
+        let started = Instant::now();
+
+        let call_dir = self.scratch_root.join(Uuid::new_v4().to_string());
+        fs::create_dir_all(&call_dir)
+            .map_err(|_| AiProviderError::Transport("failed to create agy call dir".to_owned()))?;
+        let schema_path = call_dir.join("schema.json");
+        let cleanup = TempDirGuard(&call_dir);
+
+        let schema_bytes = serde_json::to_vec(&request.schema)
+            .map_err(|_| AiProviderError::MalformedResponse("failed to encode agy schema"))?;
+        fs::write(&schema_path, schema_bytes)
+            .map_err(|_| AiProviderError::Transport("failed to write agy schema".to_owned()))?;
+
+        let output = Command::new(&self.cli_path)
+            .current_dir(&self.fixed_cwd)
+            .arg("--disable-slash-commands")
+            .arg("--model")
+            .arg(model)
+            .arg("--effort")
+            .arg(agy_effort_str(effort))
+            .arg("--output-format")
+            .arg("json")
+            .arg("--json-schema")
+            .arg(&schema_path)
+            .arg(format!("-p={}", request.prompt))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .map_err(|e| AiProviderError::Transport(format!("agy spawn failed: {e}")))?;
+
+        if !output.status.success() {
+            let stderr_tail = String::from_utf8_lossy(&output.stderr);
+            let snippet: String = stderr_tail
+                .chars()
+                .rev()
+                .take(300)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            return Err(AiProviderError::Transport(format!(
+                "agy exited with status {:?}: {}",
+                output.status.code(),
+                snippet.trim()
+            )));
+        }
+
+        let (raw_json, usage) = extract_agy_json_reply(&output.stdout).ok_or(
+            AiProviderError::MalformedResponse("agy returned empty or non-JSON output"),
+        )?;
+        let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        drop(cleanup);
+
+        Ok(AiModelResponse {
+            raw_json,
+            model: model.to_owned(),
+            effort,
+            usage,
+            latency_ms,
+        })
+    }
+}
+
 /// Supported runtime AI decision provider kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiProviderKind {
     ChatGpt,
     OpenAi,
+    Gemini,
+    Antigravity,
     Codex,
     CloudflareWorker,
 }
@@ -542,6 +901,8 @@ impl AiProviderKind {
         match self {
             Self::ChatGpt => "chatgpt",
             Self::OpenAi => "openai",
+            Self::Gemini => "gemini",
+            Self::Antigravity => "antigravity",
             Self::Codex => "codex",
             Self::CloudflareWorker => "cloudflare-worker",
         }
@@ -552,6 +913,8 @@ impl AiProviderKind {
         match raw.trim().to_ascii_lowercase().as_str() {
             "chatgpt" | "codex-app-server" => Some(Self::ChatGpt),
             "openai" => Some(Self::OpenAi),
+            "gemini" => Some(Self::Gemini),
+            "antigravity" | "agy" => Some(Self::Antigravity),
             "codex" => Some(Self::Codex),
             "cloudflare-worker" | "worker" => Some(Self::CloudflareWorker),
             _ => None,
@@ -598,7 +961,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
     let catalog = AiTierCatalog::from_env();
     let kind = match explicit {
         Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
-            "SPELLWAKE_AI_PROVIDER must be 'chatgpt', 'codex', 'openai', or 'cloudflare-worker'",
+            "SPELLWAKE_AI_PROVIDER must be 'chatgpt', 'codex', 'openai', 'gemini', 'antigravity', or 'cloudflare-worker'",
         ))?,
         None if worker_url_set => AiProviderKind::CloudflareWorker,
         None => AiProviderKind::ChatGpt,
@@ -627,6 +990,30 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
             let base_url = std::env::var("SPELLWAKE_AI_OPENAI_BASE_URL").ok();
             Ok(Some(std::sync::Arc::new(OpenAiResponsesProvider::new(
                 api_key, base_url, catalog,
+            )?)))
+        }
+        AiProviderKind::Gemini => {
+            let api_key = std::env::var("SPELLWAKE_AI_GEMINI_API_KEY")
+                .or_else(|_| std::env::var("GEMINI_API_KEY"))
+                .map_err(|_| {
+                    AiProviderError::Configuration(
+                        "SPELLWAKE_AI_GEMINI_API_KEY or GEMINI_API_KEY required for gemini provider",
+                    )
+                })?;
+            let base_url = std::env::var("SPELLWAKE_AI_GEMINI_BASE_URL").ok();
+            Ok(Some(std::sync::Arc::new(GeminiResponsesProvider::new(
+                api_key, base_url, catalog,
+            )?)))
+        }
+        AiProviderKind::Antigravity => {
+            let cli_path = std::env::var("SPELLWAKE_AI_AGY_CLI")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "agy".to_owned());
+            Ok(Some(std::sync::Arc::new(AntigravityCliProvider::new(
+                PathBuf::from(cli_path),
+                catalog,
             )?)))
         }
         AiProviderKind::Codex => {
@@ -691,7 +1078,7 @@ mod tests {
         let defaults = AiTierCatalog::default();
         assert_eq!(defaults.normal.model, "gpt-6.1-terra");
         assert_eq!(defaults.normal.effort, ReasoningEffort::Medium);
-        assert_eq!(defaults.advanced.model, "gpt-6.2-astra");
+        assert_eq!(defaults.advanced.model, "gpt-6.3-astra");
         assert_eq!(defaults.advanced.effort, ReasoningEffort::XHigh);
     }
 

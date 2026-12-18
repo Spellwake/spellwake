@@ -13,16 +13,23 @@ use super::{
         PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, fallback_command,
         mana_color_name,
     },
-    compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_snapshot},
+    compact::{
+        AiActionPlan, QueuedFollowUp, compact_prompt_with_knowledge,
+        compact_reply_schema_for_snapshot, resolve_queued_follow_up,
+    },
     knowledge::SeatKnowledgeView,
     langfuse::{
         AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
     },
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
-    opening::opening_command,
-    provider::{AiDecisionProvider, AiModelRequest},
-    scheduler::{AiScheduler, ScheduleDecision},
+    opening::{forced_opening_command, opening_command},
+    provider::{AiDecisionProvider, AiModelRequest, AiTierCatalog},
+    scheduler::{AiScheduler, ScheduleDecision, StateSummary, WakeCondition},
+    triage::{
+        DecisionComplexity, JevTriageConfig, JevTriageGate, TriageDecision,
+        classify_boundary_complexity, dynamic_effort_enabled, effort_for_complexity,
+    },
 };
 use crate::{
     ApiResponse,
@@ -37,7 +44,7 @@ use crate::{
     },
 };
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
@@ -63,6 +70,12 @@ pub struct AiRuntimeService {
     runtime: Arc<NativeGameRuntime>,
     registry: Arc<AiControllerRegistry>,
     provider: Arc<dyn AiDecisionProvider>,
+    triage_gate: Option<JevTriageGate>,
+    tier_catalog: AiTierCatalog,
+    dynamic_effort: bool,
+    local_mulligan: bool,
+    lifecycle_backend: Option<BackendClient>,
+    driver_backend: Option<BackendClient>,
     langfuse_config: Option<LangfuseConfig>,
     langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
     active_tasks: Mutex<HashMap<Uuid, Option<ActiveAiGameRow>>>,
@@ -78,15 +91,48 @@ impl AiRuntimeService {
         provider: Arc<dyn AiDecisionProvider>,
     ) -> Self {
         let langfuse_config = LangfuseConfig::from_env(&config.runner_label);
+        let triage_gate =
+            JevTriageConfig::from_env().map(|cfg| JevTriageGate::new(Arc::clone(&provider), cfg));
+        let tier_catalog = AiTierCatalog::from_env();
+        let dynamic_effort = dynamic_effort_enabled();
+        let local_mulligan = matches!(
+            std::env::var("SPELLWAKE_AI_LOCAL_MULLIGAN")
+                .ok()
+                .map(|v| v.trim().to_ascii_lowercase())
+                .as_deref(),
+            Some("1" | "true" | "yes" | "on")
+        );
+        let backend_cfg =
+            BackendConfig::new(&config.supabase_base, &config.supabase_secret_key).ok();
+        let lifecycle_backend = backend_cfg.clone().and_then(|cfg| {
+            BackendClient::new(cfg, "spellwake-ai-lifecycle", Duration::from_secs(30)).ok()
+        });
+        let driver_backend = backend_cfg.and_then(|cfg| {
+            BackendClient::new(cfg, "spellwake-ai-driver", Duration::from_secs(60)).ok()
+        });
         Self {
             config,
             runtime,
             registry,
             provider,
+            triage_gate,
+            tier_catalog,
+            dynamic_effort,
+            local_mulligan,
+            lifecycle_backend,
+            driver_backend,
             langfuse_config,
             langfuse: OnceLock::new(),
             active_tasks: Mutex::new(HashMap::new()),
             wake: Arc::new(Notify::new()),
+        }
+    }
+
+    fn resolve_opening_command(&self, snapshot: &PlayerSnapshot) -> Option<PlayerCommand> {
+        if self.local_mulligan {
+            opening_command(snapshot)
+        } else {
+            forced_opening_command(snapshot)
         }
     }
 
@@ -196,16 +242,7 @@ impl AiRuntimeService {
     /// Execute one synchronous provisioning and active-game discovery pass.
     /// Useful for both the background supervisor loop and integration tests.
     pub fn reconcile_once(self: &Arc<Self>, shutdown: &watch::Receiver<bool>) {
-        let Ok(backend_cfg) =
-            BackendConfig::new(&self.config.supabase_base, &self.config.supabase_secret_key)
-        else {
-            return;
-        };
-        let Ok(backend) = BackendClient::new(
-            backend_cfg,
-            "spellwake-ai-lifecycle",
-            Duration::from_secs(30),
-        ) else {
+        let Some(backend) = self.lifecycle_backend.clone() else {
             return;
         };
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
@@ -482,15 +519,8 @@ impl AiRuntimeService {
         seats: &[ActiveAiSeatRow],
         state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
     ) -> DriverStep {
-        let Ok(backend_cfg) =
-            BackendConfig::new(&self.config.supabase_base, &self.config.supabase_secret_key)
-        else {
+        let Some(backend) = self.driver_backend.clone() else {
             return DriverStep::Finished;
-        };
-        let Ok(backend) =
-            BackendClient::new(backend_cfg, "spellwake-ai-driver", Duration::from_secs(60))
-        else {
-            return DriverStep::WaitingForOther;
         };
         let repository = NativeSourceRepository::new(backend);
         let view_req = PlayerViewRequest {
@@ -689,10 +719,10 @@ impl AiRuntimeService {
             };
             let snapshot = &view.snapshot;
 
-            // Opening hand decisions (Keep / Mulligan / London Bottom) use handle-bearing
-            // `Choose` actions, so they require the verified `native_view_v1` receipt published
-            // by `controller_view_for_step` above.
-            if let Some(command) = opening_command(snapshot) {
+            // Opening hand decisions: auto-resolve only truly forced 1-option keeps by
+            // default so the LLM makes genuine color-aware mulligan/bottom decisions
+            // (or run the full local heuristic when `SPELLWAKE_AI_LOCAL_MULLIGAN=true`).
+            if let Some(command) = self.resolve_opening_command(snapshot) {
                 return match self.runtime.controller_command_fresh(
                     &repository,
                     self.registry.secrets(),
@@ -732,6 +762,11 @@ impl AiRuntimeService {
             // so we NEVER silently skip any legal land play, spell from any zone, activated ability,
             // or special action. Commits viewlessly.
             if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
+                if let Ok(mut map) = state_map.lock()
+                    && let Some(st) = map.get_mut(&seat.seat_id)
+                {
+                    st.clear_queue();
+                }
                 let cmd = PlayerCommand {
                     request_id: Uuid::new_v4(),
                     basis: snapshot.basis.clone(),
@@ -747,6 +782,57 @@ impl AiRuntimeService {
                     return DriverStep::Progressed;
                 }
             }
+
+            // Interruptible main-phase follow-up queue: if the AI previously authored a
+            // multi-step main-phase sequence and the turn, main phase, stack, and opponent
+            // state are completely unchanged, execute the next verified step with 0 LLM calls.
+            if let Some(step) = self.try_execute_queued_follow_up(
+                &repository,
+                &proof,
+                seat,
+                snapshot,
+                &view.affordances,
+                &view_req,
+                state_map,
+            ) {
+                return step;
+            }
+
+            // Optional Jev fast triage gate on non-main priority windows: strictly fail-open.
+            let complexity_hint = if let Some(gate) = &self.triage_gate
+                && JevTriageGate::is_eligible(snapshot, &view.affordances)
+            {
+                match gate.evaluate(snapshot, &view.affordances) {
+                    TriageDecision::Pass => {
+                        let cmd = PlayerCommand {
+                            request_id: Uuid::new_v4(),
+                            basis: snapshot.basis.clone(),
+                            action: PlayerAction::Pass {},
+                        };
+                        if let Ok(ApiResponse::Success { .. }) =
+                            self.runtime.controller_command_viewless(
+                                &repository,
+                                self.registry.secrets(),
+                                &proof,
+                                &self.config.host_owner,
+                                &cmd,
+                            )
+                        {
+                            tracing::debug!(
+                                game = %game_id,
+                                seat = %seat.seat_id,
+                                triage_model = gate.model(),
+                                "Jev triage gate passed priority window"
+                            );
+                            return DriverStep::Progressed;
+                        }
+                        None
+                    }
+                    TriageDecision::Wake(complexity) => Some(complexity),
+                }
+            } else {
+                None
+            };
 
             let own_recent = state_map
                 .lock()
@@ -766,6 +852,7 @@ impl AiRuntimeService {
                 &view.knowledge,
                 &own_recent,
                 &view_req,
+                complexity_hint,
                 state_map,
             ) {
                 DriverStep::Progressed
@@ -841,7 +928,7 @@ impl AiRuntimeService {
             };
         }
 
-        if let Some(command) = opening_command(snapshot) {
+        if let Some(command) = self.resolve_opening_command(snapshot) {
             return match self.runtime.controller_command_fresh(
                 &repository,
                 self.registry.secrets(),
@@ -936,12 +1023,138 @@ impl AiRuntimeService {
                     &view.knowledge,
                     &own_recent,
                     &view_req,
+                    None,
                     state_map,
                 ) {
                     DriverStep::Progressed
                 } else {
                     DriverStep::WaitingForOther
                 }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn try_execute_queued_follow_up(
+        &self,
+        repository: &NativeSourceRepository,
+        proof: &crate::controller_possession::PossessedController,
+        seat: &ActiveAiSeatRow,
+        snapshot: &PlayerSnapshot,
+        affordances: &PriorityAffordances,
+        view_req: &PlayerViewRequest,
+        state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
+    ) -> Option<DriverStep> {
+        let next_step = {
+            let mut map = state_map.lock().ok()?;
+            let st = map.get_mut(&seat.seat_id)?;
+            if st.follow_up.is_empty() {
+                return None;
+            }
+            if !st.queue_still_safe(snapshot) {
+                st.clear_queue();
+                return None;
+            }
+            st.follow_up.pop_front()?
+        };
+
+        let Some(cmd) = resolve_queued_follow_up(&next_step, snapshot, affordances) else {
+            if let Ok(mut map) = state_map.lock()
+                && let Some(st) = map.get_mut(&seat.seat_id)
+            {
+                st.clear_queue();
+            }
+            return None;
+        };
+
+        let (plan, pending_color) = auto_tap_plan_with_affordances(
+            AiActionPlan::Single(Box::new(cmd)),
+            snapshot,
+            affordances,
+            &snapshot.basis,
+        );
+        let action_summary = summarize_plan(&plan);
+        let commit_result = match &plan {
+            AiActionPlan::Single(c) => self.runtime.controller_command_fresh(
+                repository,
+                self.registry.secrets(),
+                proof,
+                &self.config.host_owner,
+                c,
+            ),
+            AiActionPlan::CastBatch(cmds) => self.runtime.controller_cast_batch(
+                repository,
+                self.registry.secrets(),
+                proof,
+                &self.config.host_owner,
+                cmds,
+            ),
+        };
+
+        match commit_result {
+            Ok(ApiResponse::Success { .. }) => {
+                let (queue_finished, deferred_grant) = if let Ok(mut map) = state_map.lock() {
+                    let st = map.entry(seat.seat_id).or_default();
+                    st.pending_mana_color = pending_color;
+                    st.push_recent(format!("queued:{action_summary}"));
+                    let empty = st.follow_up.is_empty();
+                    let grant = if empty {
+                        st.deferred_pass_grant.take()
+                    } else {
+                        None
+                    };
+                    (empty, grant)
+                } else {
+                    (true, None)
+                };
+
+                if queue_finished {
+                    if let Some((wake, max_skips)) = deferred_grant {
+                        let post_snap = self
+                            .runtime
+                            .controller_lightweight_snapshot(
+                                repository,
+                                self.registry.secrets(),
+                                proof,
+                                view_req,
+                            )
+                            .ok()
+                            .flatten();
+                        if let Ok(mut map) = state_map.lock()
+                            && let Some(st) = map.get_mut(&seat.seat_id)
+                        {
+                            if let Some(post) = post_snap {
+                                st.scheduler
+                                    .record_model_acceptance(true, wake, max_skips, &post);
+                            } else {
+                                st.scheduler.revoke();
+                            }
+                        }
+                    }
+                } else if let Some(post) = self
+                    .runtime
+                    .controller_lightweight_snapshot(
+                        repository,
+                        self.registry.secrets(),
+                        proof,
+                        view_req,
+                    )
+                    .ok()
+                    .flatten()
+                    && let Ok(mut map) = state_map.lock()
+                    && let Some(st) = map.get_mut(&seat.seat_id)
+                {
+                    st.update_queue_baseline(&post);
+                }
+                Some(DriverStep::Progressed)
+            }
+            _ => {
+                if let Ok(mut map) = state_map.lock()
+                    && let Some(st) = map.get_mut(&seat.seat_id)
+                {
+                    st.clear_queue();
+                }
+                None
             }
         }
     }
@@ -957,6 +1170,7 @@ impl AiRuntimeService {
         knowledge: &SeatKnowledgeView,
         own_recent: &[String],
         view_req: &PlayerViewRequest,
+        complexity_hint: Option<DecisionComplexity>,
         state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
     ) -> bool {
         let schema = compact_reply_schema_for_snapshot(snapshot);
@@ -985,6 +1199,15 @@ impl AiRuntimeService {
         let langfuse = self.langfuse();
         let mut feedback: Option<String> = None;
 
+        let base_effort = self.tier_catalog.for_tier(seat.ai_tier).effort;
+        let effective_effort = if self.dynamic_effort {
+            let complexity = complexity_hint
+                .unwrap_or_else(|| classify_boundary_complexity(snapshot, affordances));
+            Some(effort_for_complexity(seat.ai_tier, base_effort, complexity))
+        } else {
+            None
+        };
+
         let boundary_started = std::time::Instant::now();
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
             let Ok((prompt, codec)) = compact_prompt_with_knowledge(
@@ -997,6 +1220,12 @@ impl AiRuntimeService {
                 return false;
             };
             let logged_prompt = langfuse.is_some().then(|| prompt.clone());
+            // On retries after rejection, escalate back to full tier effort.
+            let attempt_effort = if attempt == 0 {
+                effective_effort
+            } else {
+                Some(base_effort)
+            };
             let req = AiModelRequest {
                 tier: seat.ai_tier,
                 game_id: snapshot.basis.game_id,
@@ -1005,6 +1234,8 @@ impl AiRuntimeService {
                 prompt,
                 schema: schema.clone(),
                 cache_key: cache_key.clone(),
+                effort_override: attempt_effort,
+                model_override: None,
             };
             let response = match self.provider.decide(&req) {
                 Ok(resp) => resp,
@@ -1158,18 +1389,20 @@ impl AiRuntimeService {
                             delegate_pass: Some(expanded.delegate_pass),
                         });
                     }
-                    let post_snap = if expanded.delegate_pass && expanded.max_skips > 0 {
-                        match self.runtime.controller_view(
-                            repository,
-                            self.registry.secrets(),
-                            proof,
-                            view_req,
-                        ) {
-                            Ok(crate::native_game::NativeViewOutcome::Snapshot(snapshot)) => {
-                                Some(snapshot)
-                            }
-                            _ => None,
-                        }
+                    let has_follow_up = !expanded.follow_up.is_empty();
+                    let need_post_snap =
+                        has_follow_up || (expanded.delegate_pass && expanded.max_skips > 0);
+                    // Zero-Storage lightweight in-memory snapshot instead of full `controller_view`.
+                    let post_snap = if need_post_snap {
+                        self.runtime
+                            .controller_lightweight_snapshot(
+                                repository,
+                                self.registry.secrets(),
+                                proof,
+                                view_req,
+                            )
+                            .ok()
+                            .flatten()
                     } else {
                         None
                     };
@@ -1177,17 +1410,35 @@ impl AiRuntimeService {
                         let st = map.entry(seat.seat_id).or_default();
                         st.pending_mana_color = pending_color;
                         st.push_recent(action_summary);
-                        if !expanded.delegate_pass || expanded.max_skips == 0 {
+                        if has_follow_up {
+                            if let Some(post) = post_snap {
+                                st.install_queue(
+                                    expanded.follow_up,
+                                    &post,
+                                    if expanded.delegate_pass && expanded.max_skips > 0 {
+                                        Some((expanded.wake, expanded.max_skips))
+                                    } else {
+                                        None
+                                    },
+                                );
+                            } else {
+                                st.clear_queue();
+                            }
                             st.scheduler.revoke();
-                        } else if let Some(post) = post_snap {
-                            st.scheduler.record_model_acceptance(
-                                expanded.delegate_pass,
-                                expanded.wake,
-                                expanded.max_skips,
-                                &post,
-                            );
                         } else {
-                            st.scheduler.revoke();
+                            st.clear_queue();
+                            if !expanded.delegate_pass || expanded.max_skips == 0 {
+                                st.scheduler.revoke();
+                            } else if let Some(post) = post_snap {
+                                st.scheduler.record_model_acceptance(
+                                    expanded.delegate_pass,
+                                    expanded.wake,
+                                    expanded.max_skips,
+                                    &post,
+                                );
+                            } else {
+                                st.scheduler.revoke();
+                            }
                         }
                     }
                     return true;
@@ -1279,6 +1530,59 @@ struct SeatDriverState {
     scheduler: AiScheduler,
     recent: VecDeque<String>,
     pending_mana_color: Option<ManaColor>,
+    follow_up: VecDeque<QueuedFollowUp>,
+    queue_baseline: Option<StateSummary>,
+    deferred_pass_grant: Option<(BTreeSet<WakeCondition>, u32)>,
+}
+
+impl SeatDriverState {
+    fn clear_queue(&mut self) {
+        self.follow_up.clear();
+        self.queue_baseline = None;
+        self.deferred_pass_grant = None;
+    }
+
+    fn install_queue(
+        &mut self,
+        steps: Vec<QueuedFollowUp>,
+        post_snap: &PlayerSnapshot,
+        deferred_grant: Option<(BTreeSet<WakeCondition>, u32)>,
+    ) {
+        self.follow_up = steps.into();
+        self.queue_baseline = Some(StateSummary::from_snapshot(post_snap));
+        self.deferred_pass_grant = deferred_grant;
+    }
+
+    fn update_queue_baseline(&mut self, post_snap: &PlayerSnapshot) {
+        self.queue_baseline = Some(StateSummary::from_snapshot(post_snap));
+    }
+
+    /// Guardrail verifying that nothing unexpected changed between queued main-phase plays.
+    fn queue_still_safe(&self, snapshot: &PlayerSnapshot) -> bool {
+        if !snapshot.decisions.is_empty() || !snapshot.stack.is_empty() {
+            return false;
+        }
+        let Some(base) = &self.queue_baseline else {
+            return false;
+        };
+        let Some(turn) = &snapshot.turn else {
+            return false;
+        };
+        if !turn.active_seat_ids.contains(&snapshot.viewer_seat_id)
+            || !matches!(
+                turn.phase,
+                PlayerPhase::PrecombatMain | PlayerPhase::PostcombatMain
+            )
+        {
+            return false;
+        }
+        let current = StateSummary::from_snapshot(snapshot);
+        current.turn_number == base.turn_number
+            && current.phase == base.phase
+            && current.life_sig == base.life_sig
+            && current.board_sig == base.board_sig
+            && current.hand_sig == base.hand_sig
+    }
 }
 
 fn pending_mana_color_command(

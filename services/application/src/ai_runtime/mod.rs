@@ -17,11 +17,13 @@ pub mod provider;
 pub mod quota;
 pub mod scheduler;
 pub mod screenshot;
+pub mod triage;
 pub mod worker_provider;
 
 pub use affordances::{
     CastableSpell, ManaSourceInfo, ParsedManaCost, PriorityAffordances, auto_tap_plan,
-    diagnose_rejection, fallback_command, probe_priority_affordances,
+    diagnose_rejection, fallback_command, order_mana_sources_preserving_instants,
+    probe_priority_affordances,
 };
 pub use codex_app_server::{CodexAppServerConfig, CodexAppServerProvider, HOSTED_CODEX_EXECUTABLE};
 pub use codex_vision::{
@@ -46,11 +48,16 @@ pub use limited_driver::{
 };
 pub use provider::{
     AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiProviderKind,
-    AiTierCatalog, AiTierModelConfig, AiUsage, CodexCliProvider, OpenAiResponsesProvider,
-    ReasoningEffort, StaticScriptedProvider, provider_from_env,
+    AiTierCatalog, AiTierModelConfig, AiUsage, AntigravityCliProvider, CodexCliProvider,
+    GeminiResponsesProvider, OpenAiResponsesProvider, ReasoningEffort, StaticScriptedProvider,
+    provider_from_env,
 };
 pub use quota::{AiQuotaStatus, AiTier, SetAiTierRequest};
 pub use scheduler::{AiScheduler, PassGrant, ScheduleDecision, WakeCondition, WakeReason};
+pub use triage::{
+    DecisionComplexity, JevTriageConfig, JevTriageGate, TriageDecision,
+    classify_boundary_complexity, dynamic_effort_enabled, effort_for_complexity,
+};
 pub use worker_provider::{
     AI_WORKER_DECIDE_PATH, AI_WORKER_GAME_SEAT_HEADER, AI_WORKER_PROBE_PATH,
     AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AI_WORKER_SCREENSHOT_PATH,

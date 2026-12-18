@@ -168,6 +168,12 @@ impl CodexAppServerProvider {
 impl AiDecisionProvider for CodexAppServerProvider {
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
         let tier_cfg = self.catalog.for_tier(request.tier);
+        let model = request
+            .model_override
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&tier_cfg.model);
+        let effort = request.effort_override.unwrap_or(tier_cfg.effort);
         let started = Instant::now();
         let slot = self.slot_index(request.game_id, request.seat_id, request.tier);
         let mut guard = self.sessions[slot]
@@ -192,8 +198,8 @@ impl AiDecisionProvider for CodexAppServerProvider {
             let deadline = Instant::now() + tier_cfg.timeout;
             session.run_decision(
                 seat_key,
-                &tier_cfg.model,
-                tier_cfg.effort.as_str(),
+                model,
+                effort.as_str(),
                 turn_input,
                 &request.schema,
                 &self.fixed_cwd,
@@ -204,8 +210,8 @@ impl AiDecisionProvider for CodexAppServerProvider {
         match result {
             Ok((raw_json, usage)) => Ok(AiModelResponse {
                 raw_json,
-                model: tier_cfg.model.clone(),
-                effort: tier_cfg.effort,
+                model: model.to_owned(),
+                effort,
                 usage,
                 latency_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             }),

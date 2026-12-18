@@ -149,6 +149,157 @@ export function createSpellwakeSdk(bridge, context) {
       };
     },
 
+    getDeckRemaining() {
+      const s = context.compactState || {};
+      return s.own_library_remaining && typeof s.own_library_remaining === "object"
+        ? { ...s.own_library_remaining }
+        : {};
+    },
+
+    getManaOpen() {
+      const s = context.compactState || {};
+      return {
+        you: s.mana_available && typeof s.mana_available === "object" ? { ...s.mana_available } : {},
+        opponents: s.opp_mana_open && typeof s.opp_mana_open === "object" ? { ...s.opp_mana_open } : {},
+      };
+    },
+
+    /**
+     * Exact deterministic MTG combat simulator (zero strategic bias).
+     * Accepts attacker handle array (or { attacker, blockers } pairings) and
+     * computes First Strike / Double Strike, Deathtouch, Trample, Lifelink,
+     * Indestructible, Flying/Reach legality, and Menace checks.
+     */
+    calcCombat(plan) {
+      const s = context.compactState || {};
+      const byId = Object.create(null);
+      for (const list of [s.your_board, s.ally_board, s.opp_board]) {
+        if (!Array.isArray(list)) continue;
+        for (const perm of list) {
+          if (perm && typeof perm.id === "string") byId[perm.id] = perm;
+        }
+      }
+      const parsePt = (perm) => {
+        const pt = typeof perm?.pt === "string" ? perm.pt : "";
+        const [pStr, tStr] = pt.split("/");
+        const p = Number.parseInt(pStr, 10);
+        const t = Number.parseInt(tStr, 10);
+        const dmg = Number.parseInt(String(perm?.dmg ?? "0"), 10) || 0;
+        const kws = new Set((Array.isArray(perm?.kw) ? perm.kw : []).map((k) => String(k).toLowerCase()));
+        return {
+          id: perm?.id ?? "",
+          card: perm?.card ?? "",
+          power: Number.isFinite(p) ? p : 0,
+          toughness: Number.isFinite(t) ? t : 0,
+          marked: dmg,
+          kws,
+        };
+      };
+      const pairs = Array.isArray(plan)
+        ? plan.map((item) =>
+            typeof item === "string"
+              ? { attacker: item, blockers: [] }
+              : { attacker: item.attacker, blockers: Array.isArray(item.blockers) ? item.blockers : [] },
+          )
+        : [];
+      let damageToDefender = 0;
+      let attackerLifegain = 0;
+      let blockerLifegain = 0;
+      const deadAttackers = [];
+      const deadBlockers = [];
+      const illegalBlocks = [];
+      const perAttacker = [];
+
+      for (const pair of pairs) {
+        const atkPerm = byId[pair.attacker];
+        if (!atkPerm) continue;
+        const atk = parsePt(atkPerm);
+        const blks = pair.blockers.map((id) => byId[id]).filter(Boolean).map(parsePt);
+        for (const blk of blks) {
+          if (atk.kws.has("flying") && !blk.kws.has("flying") && !blk.kws.has("reach")) {
+            illegalBlocks.push({ attacker: atk.id, blocker: blk.id, reason: "missing_flying_or_reach" });
+          }
+        }
+        if (atk.kws.has("menace") && blks.length === 1) {
+          illegalBlocks.push({ attacker: atk.id, blocker: blks[0].id, reason: "menace_requires_two_blockers" });
+        }
+        if (blks.length === 0) {
+          const hits = atk.kws.has("double strike") ? 2 : 1;
+          const dealt = Math.max(0, atk.power) * hits;
+          damageToDefender += dealt;
+          if (atk.kws.has("lifelink")) attackerLifegain += dealt;
+          perAttacker.push({ attacker: atk.id, unblocked: true, damageToDefender: dealt, attackerDies: false, deadBlockers: [] });
+          continue;
+        }
+        let atkDmgTaken = atk.marked;
+        let atkDeathtouched = false;
+        const blkDmg = blks.map((b) => b.marked);
+        const blkDeathtouched = blks.map(() => false);
+        const atkDead = () => !atk.kws.has("indestructible") && (atkDeathtouched || atkDmgTaken >= atk.toughness);
+        const blkDead = (i) => !blks[i].kws.has("indestructible") && (blkDeathtouched[i] || blkDmg[i] >= blks[i].toughness);
+
+        const resolveStep = (isFirstStrike) => {
+          const atkStrikes = isFirstStrike
+            ? atk.kws.has("first strike") || atk.kws.has("double strike")
+            : !atk.kws.has("first strike") || atk.kws.has("double strike");
+          const atkAlive = !atkDead();
+          let trampleOverflow = 0;
+          if (atkAlive && atkStrikes && atk.power > 0) {
+            let rem = atk.power;
+            for (let i = 0; i < blks.length && rem > 0; i += 1) {
+              if (blkDead(i)) continue;
+              const lethal = atk.kws.has("deathtouch") ? 1 : Math.max(0, blks[i].toughness - blkDmg[i]);
+              const assign = i === blks.length - 1 && !atk.kws.has("trample") ? rem : Math.min(rem, lethal);
+              blkDmg[i] += assign;
+              if (assign > 0 && atk.kws.has("deathtouch")) blkDeathtouched[i] = true;
+              rem -= assign;
+            }
+            if (rem > 0 && atk.kws.has("trample")) {
+              trampleOverflow += rem;
+            }
+            if (atk.kws.has("lifelink")) attackerLifegain += atk.power;
+          }
+          for (let i = 0; i < blks.length; i += 1) {
+            const b = blks[i];
+            const bStrikes = isFirstStrike
+              ? b.kws.has("first strike") || b.kws.has("double strike")
+              : !b.kws.has("first strike") || b.kws.has("double strike");
+            if (!blkDead(i) && bStrikes && b.power > 0) {
+              atkDmgTaken += b.power;
+              if (b.kws.has("deathtouch")) atkDeathtouched = true;
+              if (b.kws.has("lifelink")) blockerLifegain += b.power;
+            }
+          }
+          damageToDefender += trampleOverflow;
+        };
+
+        const anyFirst = atk.kws.has("first strike") || atk.kws.has("double strike") || blks.some((b) => b.kws.has("first strike") || b.kws.has("double strike"));
+        if (anyFirst) resolveStep(true);
+        resolveStep(false);
+
+        const aDies = atkDead();
+        if (aDies) deadAttackers.push(atk.id);
+        const dBlks = [];
+        for (let i = 0; i < blks.length; i += 1) {
+          if (blkDead(i)) {
+            deadBlockers.push(blks[i].id);
+            dBlks.push(blks[i].id);
+          }
+        }
+        perAttacker.push({ attacker: atk.id, unblocked: false, attackerDies: aDies, deadBlockers: dBlks });
+      }
+
+      return {
+        damageToDefender,
+        attackerLifegain,
+        blockerLifegain,
+        deadAttackers,
+        deadBlockers,
+        illegalBlocks,
+        perAttacker,
+      };
+    },
+
     getNotes() {
       return context.notes && typeof context.notes === "object"
         ? { ...context.notes }
@@ -314,15 +465,18 @@ On each turn, respond with JSON matching { "mode": "code" | "decision", "code": 
   Available SDK methods:
   - spellwake.getState() -> { gameId, seatId, tier, boundary, basis, state, context }
   - spellwake.getBoardSummary() -> { turn, players, stack, yourBoard, allyBoard, oppBoard, hand, yourGy, oppGy, exile, command, manaPool, manaAvailable }
+  - spellwake.getManaOpen() -> { you, opponents } (exact untapped mana and opponent open mana summary)
+  - spellwake.getDeckRemaining() -> unordered map of cards remaining in your own deck (zero library-order disclosure)
+  - spellwake.calcCombat([{ attacker, blockers: [...] }]) -> exact MTG combat math (First/Double Strike, Deathtouch, Trample, Lifelink, Flying/Reach, Menace, exact deaths & damage to defender)
   - spellwake.getReveals() -> { knownOppHand, visibleLibrary, historicalReveals } (all revealed opponent cards & visible library positions you lawfully know)
   - spellwake.getHistory() -> { publicHistory, ownRecent, previousRejection }
-  - spellwake.getNotes() / await spellwake.setNotes(obj) -> read/persist your cross-turn strategic scratchpad across turns (remember revealed cards, suspected combat tricks, opponent archetype, gameplan)
+  - spellwake.getNotes() / await spellwake.setNotes(obj) -> read/persist your cross-turn strategic scratchpad across turns (already injected into your prompt when non-empty)
   - await spellwake.probe(candidates) -> { results: [{ index, legal, reason? }] } (read-only legality dry-run)
   - await spellwake.screenshot({ view?: "current" | "board" | "seat" | "overview" | "draft" | "deckbuild" | "sideboard", targetSeatId?: string, width?: number, height?: number }) -> captures a player-perspective PNG screenshot (strictly visible info only: your hand, battlefields, stack, revealed opponent cards, draft pack, limited deckbuild, or sideboard) and attaches the image to your next turn!
   - spellwake.inspectCard(query) -> array of matching visible cards
   - spellwake.validateDeck({ mainboard, sideboard?, basics?, minDeckSize? }) -> { valid, mainboardCount, sideboardCount, basicLandCount, errors }
-  If your code returns { finalDecision: <object matching required schema> }, that decision is submitted immediately.
-- When you are ready to commit your final move/pick/deck/sideboard without running more code, reply with mode="decision", code=null, and decisionJson set to the exact JSON string matching the required response schema.
+  FAST-PATH (PREFER 1 TURN): If your code computes the best play and returns { finalDecision: <decision object> }, that decision is submitted immediately in 1 LLM call with zero extra round-trip!
+- When you do not need code execution, reply directly with mode="decision", code=null, and decisionJson set to the exact JSON string matching the compact reply format.
 `;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -767,13 +921,28 @@ export async function runCodeModeDecision(
   );
 
   const systemPrompt = `${request.prompt.system}${CODE_MODE_SYSTEM_ADDENDUM}`;
+  const existingNotes = notesStore ? notesStore.getNotes() : {};
+  const hasNotes = Object.keys(existingNotes).length > 0;
+  const notesBlock = hasNotes
+    ? `\n\nSESSION_NOTES:\n${JSON.stringify(existingNotes)}`
+    : "";
+  const isLimitedBoundary =
+    request.boundary === "draft-pick" ||
+    request.boundary === "limited-deckbuild" ||
+    request.boundary === "sideboard";
+  // Avoid dumping the large in-game JSON schema into every priority/decision user message
+  // (the compact reply grammar is already in the cached static system prefix). Keep it
+  // only for limited/sideboard boundaries whose schemas are small and boundary-specific.
+  const schemaBlock = isLimitedBoundary
+    ? `\n\nREQUIRED_FINAL_SCHEMA:\n${JSON.stringify(request.responseSchema)}`
+    : "";
   const messages: LlmInputMessage[] = [
     {
       role: "user",
       content: [
         {
           type: "input_text",
-          text: `${request.prompt.user}\n\nREQUIRED_FINAL_SCHEMA:\n${JSON.stringify(request.responseSchema)}`,
+          text: `${request.prompt.user}${notesBlock}${schemaBlock}`,
         },
       ],
     },
@@ -791,6 +960,8 @@ export async function runCodeModeDecision(
         promptCacheKey,
         schemaName: "spellwake_code_mode_step",
         schema: CODE_MODE_STEP_SCHEMA,
+        modelOverride: request.modelOverride ?? null,
+        effortOverride: request.effortOverride ?? null,
       },
       env,
       options,
@@ -952,6 +1123,8 @@ export async function runCodeModeDecision(
       promptCacheKey,
       schemaName: "spellwake_compact_reply",
       schema: request.responseSchema,
+      modelOverride: request.modelOverride ?? null,
+      effortOverride: request.effortOverride ?? null,
     },
     env,
     options,

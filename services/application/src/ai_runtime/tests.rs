@@ -371,6 +371,8 @@ fn native_rust_ai_pipeline_compacts_decides_schedules_and_advances_real_game() {
                 prompt,
                 schema: compact_reply_schema_for_snapshot(&snap),
                 cache_key: "test".into(),
+                effort_override: None,
+                model_override: None,
             })
             .unwrap();
         let expanded = codec.expand_reply(&resp.raw_json, &snap.basis).unwrap();
@@ -414,6 +416,8 @@ fn native_rust_ai_pipeline_compacts_decides_schedules_and_advances_real_game() {
             prompt,
             schema: compact_reply_schema_for_snapshot(&snap),
             cache_key: "test".into(),
+            effort_override: None,
+            model_override: None,
         })
         .unwrap();
     let expanded = codec.expand_reply(&resp.raw_json, &snap.basis).unwrap();
@@ -511,6 +515,8 @@ fn live_codex_cli_normal_and_advanced_native_turns() {
                 prompt: prompt.clone(),
                 schema: compact_reply_schema_for_snapshot(&snap),
                 cache_key: format!("rust-live-smoke:{}:{}", tier.as_str(), seat_idx),
+                effort_override: None,
+                model_override: None,
             })
             .expect("live codex decision succeeded");
         eprintln!(
@@ -602,6 +608,8 @@ fn live_chatgpt_app_server_normal_and_advanced_with_cache_hits() {
                 prompt: prompt.clone(),
                 schema: compact_reply_schema_for_snapshot(&snap),
                 cache_key: format!("rust-chatgpt-smoke:{}:{}", tier.as_str(), seat_idx),
+                effort_override: None,
+                model_override: None,
             })
             .expect("live ChatGPT app-server decision succeeded");
         if resp.usage.cached_input_tokens > 0 {

@@ -34,7 +34,7 @@ Cloudflare Dynamic Worker + per-seat Durable Object (`SeatSessionDO`) implementi
 | `CHATGPT_CODEX_BASE_URL` | No | `https://chatgpt.com/backend-api/codex` | ChatGPT OAuth Codex Responses API base URL |
 | `OPENAI_BASE_URL` | No | `https://api.openai.com/v1` | OpenAI Responses API base URL (fallback mode) |
 | `AI_MODEL_NORMAL` | No | `gpt-6.1-terra` | Model for `normal` tier (`reasoning.effort = "medium"`) |
-| `AI_MODEL_ADVANCED` | No | `gpt-6.2-astra` | Model for `advanced` tier (`reasoning.effort = "xhigh"`) |
+| `AI_MODEL_ADVANCED` | No | `gpt-6.3-astra` | Model for `advanced` tier (`reasoning.effort = "xhigh"`) |
 | `SPELLWAKE_API_URL` | No | — | Authoritative Spellwake API base URL for `/v1/internal/ai/probe` and `/v1/internal/ai/screenshot` |
 | `SPELLWAKE_AI_PROBE_TOKEN` | No | — | Optional Bearer token for `/v1/internal/ai/probe` and `/v1/internal/ai/screenshot` |
 | `AI_CODE_MODE` | No | enabled when `LOADER` bound | Set to `off` to disable Dynamic Worker Code Mode and use single-shot JSON mode |

@@ -25,8 +25,8 @@ use uuid::Uuid;
 /// Static compact action guide placed at the start of every AI prompt so provider
 /// prefix caching matches across turns and games.
 pub const COMPACT_ACTION_GUIDE: &str = "\
-You are a strong Magic: The Gathering player competing on Spellwake's native rules engine.\n\
-Return one JSON object matching the output schema: {\"action\": ..., \"delegate_pass\": bool, \"wake\": [...], \"max_skips\": int}.\n\
+You are a strong competitive Magic: The Gathering player competing on Spellwake's native rules engine.\n\
+Return one JSON object matching the output schema: {\"action\": ..., \"delegate_pass\": bool, \"wake\": [...], \"max_skips\": int} (plus optional \"follow_up\": [...] on priority turns).\n\
 \n\
 HANDLE GRAMMAR (use ONLY short handles from this snapshot):\n\
 - \"you\" = your seat; \"ally\" (or \"ally1\", ...) = your Two-Headed Giant teammate; \"opp\" (or \"opp1\", \"opp2\", ...) = opponent seat.\n\
@@ -35,10 +35,12 @@ HANDLE GRAMMAR (use ONLY short handles from this snapshot):\n\
 - TEAM GAMES (Two-Headed Giant): You share life and win/lose together with any \"ally\" seat (\"role\":\"teammate\" in players, permanents in \"ally_board\" with prefix \"ab\"). NEVER cast harmful removal/burn/debuffs on your teammate or your teammate's creatures, and NEVER attack your teammate.\n\
   decisions: \"d1\", ...; options: \"opt1\", ...; exile/other: \"x1\", ....\n\
 \n\
-REVEALED-CARD KNOWLEDGE (seat-scoped):\n\
+SEAT-SCOPED KNOWLEDGE & DECKLIST:\n\
 - \"known_opp_hand\" lists cards you currently know are in an opponent's hand (revealed, publicly searched, bounced, or drawn from a known library top). Cards leave this list once played, discarded, or moved.\n\
 - \"visible_library\" lists cards you currently know at positions in your or an opponent's library (\"top\", \"top+N\", \"bottom\", \"bottom+N\", or \"bottom_unordered\"). Shuffles invalidate tracked library positions.\n\
 - \"historical_reveals\" lists earlier reveals seen by your seat and their current status (active, left_to_<zone>, or invalidated_by_shuffle).\n\
+- \"own_library_remaining\" lists the unordered count of cards remaining in your own deck that you have not seen yet (identical to knowing your own decklist; zero library-order info). Use it for mulligans, tutors, and playing to outs.\n\
+- \"opp_mana_open\" summarizes each opponent's currently untapped lands and mana permanents.\n\
 \n\
 BOUNDARY RULE (CRITICAL):\n\
 - Check \"boundary\" FIRST.\n\
@@ -50,7 +52,7 @@ LEGAL AFFORDANCES & AUTO-TAP:\n\
 - \"can_cast\" lists every spell across ALL legal zones (hand, graveyard, exile, command, library) verified legal to cast right now, with its \"name\", \"action\", optional \"zone\", exact legal \"targets\" handle list (for targeted spells), and optional \"sample_action\" for complex casts.\n\
 - \"can_activate\" lists non-mana activated abilities across all zones, and \"can_special_actions\" lists verified legal special actions and complex activations (Foretell, Plot, Suspend, Cycle, Ninjutsu, Transmute, TurnFaceUp, CastFaceDown, Crew/Saddle/Station, Emblems, etc.).\n\
 - NEVER cast a card NOT in \"can_cast\", NEVER pick a target handle NOT in that spell's \"targets\" list, and NEVER play a land NOT in \"can_play_lands\".\n\
-- AUTO-TAP: For \"cast-untargeted\" and \"cast-targeted\", pass \"payment\": null and the runtime automatically taps optimal lands (preferring lands over mana creatures) and pays exact mana! Use explicit \"cast-batch\" only if you need specific land tapping.\n\
+- AUTO-TAP: For \"cast-untargeted\" and \"cast-targeted\", pass \"payment\": null and the runtime automatically taps optimal lands (preferring lands over mana creatures and preserving colored mana needed for instant-speed spells in your hand). Use explicit \"cast-batch\" whenever you want exact manual tapping.\n\
 \n\
 ACTION EXAMPLES:\n\
 - Pass: {\"kind\":\"pass\"}\n\
@@ -65,17 +67,20 @@ ACTION EXAMPLES:\n\
 - Declare blockers (ONLY creatures listed in decisions[0].domain): {\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"blockers\",\"assignments\":[{\"blocker\":\"b4\",\"attackers\":[\"e2\"]}]}}\n\
 - Assign combat damage: {\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"combat-damage\",\"assignments\":[{\"source\":\"b3\",\"target\":\"e2\",\"amount\":\"2\"}]}}\n\
 \n\
-MTG STRATEGY RUBRIC:\n\
-1. LETHAL FIRST: Before attacking or passing, calculate if unblocked/flying/trample combat damage + burn spells in hand deal lethal to \"opp\". Always take guaranteed lethal.\n\
-2. MANA & CURVE: Hit your land drop every turn. Spend mana efficiently to develop board presence early (Turn 1 mana dork/1-drop, Turn 2 threat, etc.).\n\
-3. COMBAT MATH: Attack whenever creatures push free damage or force favorable trades. Respect Flying, Reach, First Strike, Deathtouch, Lifelink, Vigilance, Trample, and opponent's open mana (combat tricks/removal). Do NOT throw creatures into larger blockers unless forcing lethal or backing them up with pump/burn.\n\
-4. BLOCKING: Block to prevent lethal, win trades, or double-block a big threat profitably. Protect key value creatures (mana dorks, flyers) when your life total is healthy.\n\
-5. TIMING & SEQUENCING: Cast non-haste creatures in postcombat-main unless they affect this combat (Haste, Prowess, anthem, blocker removal). Hold instant-speed removal/burn/pump until combat (after attackers/blockers) or opponent's end step unless clearing a blocker now or preventing a trigger.\n\
-6. MULLIGANS: Keep balanced 2-4 land hands with early action. Mulligan 0-land, 6-7 land, or unplayable hands. When bottoming cards, keep lands + cheapest curve.\n\
+INTERRUPTIBLE MAIN-PHASE QUEUE (\"follow_up\"):\n\
+- On your own main phase with an empty stack, you may optionally queue up to 4 unconditional follow-up plays in \"follow_up\" (e.g., play a land in \"action\" and put [{\"kind\":\"cast-untargeted\",\"source\":\"h2\",\"target\":null}, {\"kind\":\"pass\",\"source\":null,\"target\":null}] in \"follow_up\").\n\
+- The runtime immediately aborts the remaining queue and wakes you if ANYTHING changes (opponent responds, a trigger fires, a card is drawn, a decision opens, or a queued play is no longer legal). Leave \"follow_up\": [] whenever you want to re-evaluate after your next play.\n\
+\n\
+COMPETITIVE PLAY PRINCIPLES (ADAPT TO ARCHETYPE, MATCHUP & TABLE):\n\
+1. EXACT MATH & LETHAL: Always compute combat + direct damage + pump/evasion/keywords (Flying, Reach, First/Double Strike, Deathtouch, Lifelink, Trample, Vigilance, Menace) before acting. Take guaranteed lethal lines.\n\
+2. ROLE & TEMPO: Identify your deck's role (aggro/tempo/midrange/control/combo/multiplayer politics) from your hand, board, life totals, and \"own_library_remaining\". Hold up interaction or sandbag threats around sweepers/counters when appropriate.\n\
+3. MANA & TIMING: Respect \"opp_mana_open\" and \"known_opp_hand\". Sequence land drops, color requirements, instant-speed windows (upkeep, declare attackers/blockers, end step), and postcombat-main plays deliberately.\n\
+4. MULLIGANS: Evaluate color access, early interaction/curve, ramp/cantrips, and deck archetype—never keep uncastable color-screwed hands just because the land count looks right.\n\
 \n\
 PRIORITY DELEGATION:\n\
-- If you are taking a play in your main phase and STILL plan to cast another spell this main phase, set \"delegate_pass\": false.\n\
-- Otherwise set \"delegate_pass\": true with \"max_skips\": 8 and \"wake\": [\"own_main\",\"stack_changed\",\"board_changed\"] (add \"combat\" only if holding an instant combat trick/removal).";
+- If you plan to take another action immediately (without queuing it in \"follow_up\"), set \"delegate_pass\": false.\n\
+- Otherwise set \"delegate_pass\": true with \"max_skips\": 8 and surgical \"wake\" triggers from: \"own_main\", \"stack_changed\", \"opponent_cast\", \"board_changed\", \"opponent_action\", \"combat\", \"declare_attackers\", \"declare_blockers\", \"opponent_end_step\", \"upkeep\", \"hand_changed\", \"life_changed\".\n\
+- Pure land taps for mana do not falsely trigger \"board_changed\"; non-land taps, new permanents, P/T/damage/counter changes, and any stack/combat/end-step triggers always wake you when requested.";
 
 /// Errors produced when compacting a snapshot or expanding an AI reply.
 #[derive(Debug)]
@@ -127,10 +132,149 @@ pub enum ProbeCandidatePlan {
     },
 }
 
+/// Maximum number of interruptible main-phase follow-up actions allowed per reply.
+pub const MAX_FOLLOW_UP_ACTIONS: usize = 4;
+
+/// Semantic target for an interruptible queued follow-up action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueuedTarget {
+    Seat(Uuid),
+    Permanent {
+        controller: Option<Uuid>,
+        card_name: String,
+    },
+}
+
+/// Interruptible main-phase follow-up step authored by the AI model.
+///
+/// Re-resolved dynamically against the fresh snapshot's `PriorityAffordances` so
+/// scope-local `PlayerHandle` rotation never creates stale references, and aborted
+/// immediately whenever anything unexpected happens on the stack, board, or life.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueuedFollowUp {
+    PlayLand {
+        card_name: String,
+    },
+    CastUntargeted {
+        card_name: String,
+    },
+    CastTargeted {
+        card_name: String,
+        target: QueuedTarget,
+    },
+    Pass,
+}
+
+/// Resolve one queued follow-up step against a fresh snapshot and verified legal affordances.
+///
+/// Returns `None` if the card/target is no longer present or no longer verified legal,
+/// causing the driver to discard the queue and wake the model cleanly.
+pub fn resolve_queued_follow_up(
+    step: &QueuedFollowUp,
+    snapshot: &PlayerSnapshot,
+    affordances: &PriorityAffordances,
+) -> Option<PlayerCommand> {
+    let viewer = snapshot.viewer_seat_id;
+    let hand_zones: BTreeSet<&str> = snapshot
+        .zones
+        .iter()
+        .filter(|z| z.zone_type() == PlayerZoneKind::Hand && z.owner_seat_id() == Some(viewer))
+        .map(|z| z.handle().as_str())
+        .collect();
+    let battlefield_zones: BTreeSet<&str> = snapshot
+        .zones
+        .iter()
+        .filter(|z| z.zone_type() == PlayerZoneKind::Battlefield)
+        .map(|z| z.handle().as_str())
+        .collect();
+
+    fn object_name(obj: &crate::player_wire::PlayerObject) -> Option<&str> {
+        match &obj.identity {
+            crate::player_wire::PlayerObjectIdentity::Known {
+                characteristics, ..
+            } => Some(characteristics.name.as_str()),
+            crate::player_wire::PlayerObjectIdentity::Concealed {} => None,
+        }
+    }
+
+    let action = match step {
+        QueuedFollowUp::Pass => PlayerAction::Pass {},
+        QueuedFollowUp::PlayLand { card_name } => {
+            let mut matched = None;
+            for act in &affordances.basic_actions {
+                if let PlayerAction::PlayLand { source } = act
+                    && snapshot.visible_objects.iter().any(|o| {
+                        &o.handle == source
+                            && hand_zones.contains(o.zone.as_str())
+                            && object_name(o) == Some(card_name.as_str())
+                    })
+                {
+                    matched = Some(act.clone());
+                    break;
+                }
+            }
+            matched?
+        }
+        QueuedFollowUp::CastUntargeted { card_name } => {
+            let spell = affordances.castable_spells.iter().find(|sp| {
+                sp.untargeted
+                    && snapshot.visible_objects.iter().any(|o| {
+                        o.handle == sp.source && object_name(o) == Some(card_name.as_str())
+                    })
+            })?;
+            PlayerAction::CastUntargeted {
+                source: spell.source.clone(),
+                payment: None,
+            }
+        }
+        QueuedFollowUp::CastTargeted { card_name, target } => {
+            let spell = affordances.castable_spells.iter().find(|sp| {
+                !sp.legal_targets.is_empty()
+                    && snapshot.visible_objects.iter().any(|o| {
+                        o.handle == sp.source && object_name(o) == Some(card_name.as_str())
+                    })
+            })?;
+            let resolved_target = match target {
+                QueuedTarget::Seat(seat_id) => spell.legal_targets.iter().find(|t| {
+                    matches!(t, crate::player_wire::PlayerTarget::Seat { seat_id: sid } if sid == seat_id)
+                })?,
+                QueuedTarget::Permanent {
+                    controller,
+                    card_name: target_name,
+                } => spell.legal_targets.iter().find(|t| {
+                    let crate::player_wire::PlayerTarget::Object { handle } = t else {
+                        return false;
+                    };
+                    snapshot.visible_objects.iter().any(|o| {
+                        &o.handle == handle
+                            && battlefield_zones.contains(o.zone.as_str())
+                            && o.controller_seat_id == *controller
+                            && object_name(o) == Some(target_name.as_str())
+                    })
+                })?,
+            };
+            PlayerAction::CastTargeted {
+                source: spell.source.clone(),
+                target: resolved_target.clone(),
+                payment: None,
+            }
+        }
+    };
+
+    let cmd = PlayerCommand {
+        request_id: Uuid::new_v4(),
+        basis: snapshot.basis.clone(),
+        action,
+    };
+    cmd.validate().ok()?;
+    Some(cmd)
+}
+
 /// Complete decoded and validated AI reply.
 #[derive(Clone)]
 pub struct ExpandedAiReply {
     pub plan: AiActionPlan,
+    pub follow_up: Vec<QueuedFollowUp>,
     pub delegate_pass: bool,
     pub wake: BTreeSet<WakeCondition>,
     pub max_skips: u32,
@@ -141,6 +285,7 @@ pub struct ExpandedAiReply {
 pub struct HandleCodec {
     native_to_short: BTreeMap<String, String>,
     short_to_native: BTreeMap<String, String>,
+    short_to_card_meta: BTreeMap<String, (String, Option<Uuid>)>,
     counters: BTreeMap<String, usize>,
 }
 
@@ -389,8 +534,68 @@ impl HandleCodec {
             AiActionPlan::Single(Box::new(cmd))
         };
 
+        let mut follow_up = Vec::new();
+        if let Some(arr) = obj.get("follow_up").and_then(Value::as_array) {
+            for item in arr.iter().take(MAX_FOLLOW_UP_ACTIONS) {
+                let Some(fobj) = item.as_object() else {
+                    continue;
+                };
+                let Some(fkind) = fobj.get("kind").and_then(Value::as_str) else {
+                    continue;
+                };
+                match fkind {
+                    "pass" => follow_up.push(QueuedFollowUp::Pass),
+                    "play-land" => {
+                        if let Some(src) = fobj.get("source").and_then(Value::as_str)
+                            && let Some((name, _)) = self.short_to_card_meta.get(src)
+                        {
+                            follow_up.push(QueuedFollowUp::PlayLand {
+                                card_name: name.clone(),
+                            });
+                        }
+                    }
+                    "cast-untargeted" => {
+                        if let Some(src) = fobj.get("source").and_then(Value::as_str)
+                            && let Some((name, _)) = self.short_to_card_meta.get(src)
+                        {
+                            follow_up.push(QueuedFollowUp::CastUntargeted {
+                                card_name: name.clone(),
+                            });
+                        }
+                    }
+                    "cast-targeted" => {
+                        if let Some(src) = fobj.get("source").and_then(Value::as_str)
+                            && let Some(tgt) = fobj.get("target").and_then(Value::as_str)
+                            && let Some((name, _)) = self.short_to_card_meta.get(src)
+                        {
+                            if let Ok(native_tgt) = self.resolve(tgt)
+                                && let Ok(seat_uuid) = Uuid::parse_str(native_tgt)
+                            {
+                                follow_up.push(QueuedFollowUp::CastTargeted {
+                                    card_name: name.clone(),
+                                    target: QueuedTarget::Seat(seat_uuid),
+                                });
+                            } else if let Some((tgt_name, tgt_ctrl)) =
+                                self.short_to_card_meta.get(tgt)
+                            {
+                                follow_up.push(QueuedFollowUp::CastTargeted {
+                                    card_name: name.clone(),
+                                    target: QueuedTarget::Permanent {
+                                        controller: *tgt_ctrl,
+                                        card_name: tgt_name.clone(),
+                                    },
+                                });
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         Ok(ExpandedAiReply {
             plan,
+            follow_up,
             delegate_pass,
             wake,
             max_skips,
@@ -732,6 +937,10 @@ pub fn compact_prompt_with_knowledge(
                 });
             }
             obj_names.insert(handle.to_owned(), name.clone());
+            let ctrl_uuid = Uuid::parse_str(ctrl).ok();
+            codec
+                .short_to_card_meta
+                .insert(short.clone(), (name.clone(), ctrl_uuid));
 
             let mut entry = Map::new();
             entry.insert("id".into(), Value::String(short));
@@ -1136,15 +1345,66 @@ pub fn compact_prompt_with_knowledge(
         }
     }
 
-    // Compact recent public history (last 8 entries, no raw UUIDs).
+    // Compact recent public history (last 24 entries, no raw UUIDs).
     let mut public_history = Vec::new();
     if let Some(hist) = raw.get("publicHistory").and_then(Value::as_array) {
-        let start = hist.len().saturating_sub(8);
+        let start = hist.len().saturating_sub(24);
         for item in &hist[start..] {
             if let Some(summary) = item.get("summary").and_then(Value::as_str) {
                 public_history.push(Value::String(summary.to_owned()));
             }
         }
+    }
+
+    // Per-opponent untapped mana permanents summary so the AI never miscounts open mana.
+    let mut opp_mana_open_counts: BTreeMap<String, (u32, u32, Vec<String>)> = BTreeMap::new();
+    for obj_val in &opp_board {
+        let Some(obj_map) = obj_val.as_object() else {
+            continue;
+        };
+        if obj_map.get("tapped").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let is_land = obj_map
+            .get("types")
+            .and_then(Value::as_array)
+            .is_some_and(|ts| ts.iter().any(|t| t.as_str() == Some("land")));
+        let card_name = obj_map.get("card").and_then(Value::as_str).unwrap_or("");
+        let looks_like_mana_source = is_land
+            || cards
+                .get(card_name)
+                .and_then(|c| c.get("text"))
+                .and_then(Value::as_str)
+                .is_some_and(|txt| txt.contains("Add {") || txt.contains("Add one mana"));
+        if !looks_like_mana_source {
+            continue;
+        }
+        let seat_label = obj_map
+            .get("controller")
+            .and_then(Value::as_str)
+            .unwrap_or("opp")
+            .to_owned();
+        let entry = opp_mana_open_counts.entry(seat_label).or_default();
+        if is_land {
+            entry.0 += 1;
+        } else {
+            entry.1 += 1;
+        }
+        if !card_name.is_empty() && entry.2.len() < 12 {
+            entry.2.push(card_name.to_owned());
+        }
+    }
+    let mut opp_mana_open = Map::new();
+    for (seat_label, (lands, nonlands, sources)) in opp_mana_open_counts {
+        opp_mana_open.insert(
+            seat_label,
+            json!({
+                "untapped_lands": lands,
+                "untapped_mana_nonlands": nonlands,
+                "total": lands + nonlands,
+                "sources": sources,
+            }),
+        );
     }
 
     let boundary = if decisions.is_empty() {
@@ -1370,6 +1630,9 @@ pub fn compact_prompt_with_knowledge(
     if !mana_available.is_empty() {
         state.insert("mana_available".into(), Value::Object(mana_available));
     }
+    if !opp_mana_open.is_empty() {
+        state.insert("opp_mana_open".into(), Value::Object(opp_mana_open));
+    }
     state.insert("decisions".into(), Value::Array(decisions));
     state.insert("can_play_lands".into(), Value::Array(can_play_lands));
     state.insert("can_cast".into(), Value::Array(can_cast));
@@ -1417,6 +1680,14 @@ pub fn compact_prompt_with_knowledge(
             "historical_reveals".into(),
             Value::Array(historical_reveals),
         );
+    }
+    if !effective_knowledge.own_library_remaining.is_empty() {
+        let deck_map: Map<String, Value> = effective_knowledge
+            .own_library_remaining
+            .iter()
+            .map(|(name, &count)| (name.clone(), Value::from(count)))
+            .collect();
+        state.insert("own_library_remaining".into(), Value::Object(deck_map));
     }
     if !public_history.is_empty() {
         state.insert("public_history".into(), Value::Array(public_history));
@@ -2362,32 +2633,53 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             json!({ "anyOf": all })
         }
     };
-    strict_obj(vec![
+    let wake_schema = arr(
+        json!({
+            "type": "string",
+            "enum": [
+                "board_changed",
+                "combat",
+                "declare_attackers",
+                "declare_blockers",
+                "hand_changed",
+                "life_changed",
+                "opponent_action",
+                "opponent_cast",
+                "opponent_end_step",
+                "own_main",
+                "stack_changed",
+                "upkeep"
+            ]
+        }),
+        12,
+    );
+    let mut top_fields = vec![
         ("action", action),
         ("delegate_pass", json!({ "type": "boolean" })),
-        (
-            "wake",
-            arr(
-                json!({
-                    "type": "string",
-                    "enum": [
-                        "board_changed",
-                        "combat",
-                        "hand_changed",
-                        "life_changed",
-                        "opponent_action",
-                        "own_main",
-                        "stack_changed"
-                    ]
-                }),
-                7,
-            ),
-        ),
+        ("wake", wake_schema),
         (
             "max_skips",
             json!({ "type": "integer", "minimum": 0, "maximum": 32 }),
         ),
-    ])
+    ];
+    if matches!(mode, SchemaMode::PriorityOnly | SchemaMode::All) {
+        let follow_up_step = strict_obj(vec![
+            (
+                "kind",
+                json!({
+                    "type": "string",
+                    "enum": ["play-land", "cast-untargeted", "cast-targeted", "pass"]
+                }),
+            ),
+            ("source", opt_s()),
+            ("target", opt_s()),
+        ]);
+        top_fields.push((
+            "follow_up",
+            arr(follow_up_step, MAX_FOLLOW_UP_ACTIONS as u64),
+        ));
+    }
+    strict_obj(top_fields)
 }
 
 #[cfg(test)]
