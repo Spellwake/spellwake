@@ -2267,6 +2267,11 @@ impl EffectWindow {
                         .evaluated
                         .get(id)
                         .ok_or(EffectError::IllegalTarget)?;
+                    if self.characteristics.creature_damage_pairs.is_some()
+                        && let crate::damage::DamageSourceId::Object(source) = fact.source.id()
+                    {
+                        creature_damage_pairs.insert((source, id));
+                    }
                     if target.has_type(CardType::Battle) {
                         let total = defense_losses.entry(id).or_insert_with(|| 0.into());
                         *total = total.plus(&fact.amount);
@@ -2289,11 +2294,6 @@ impl EffectWindow {
                         undeathtouch_exiles.insert(id);
                         converted.insert(fact.attempt);
                         continue;
-                    }
-                    if self.characteristics.creature_damage_pairs.is_some()
-                        && let crate::damage::DamageSourceId::Object(source) = fact.source.id()
-                    {
-                        creature_damage_pairs.insert((source, id));
                     }
                     if keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Deathtouch)) {
                         deathtouch.insert(id);
@@ -2350,7 +2350,17 @@ impl EffectWindow {
                         controller: fact.source.controller(),
                         amount,
                     };
-                    if infect {
+                    let player_infect = infect
+                        || previous.evaluated.controlled_rules(player, |rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: crate::characteristics::StaticModifierRule::DamageToControllerAsInfect,
+                                    ..
+                                }
+                            )
+                        }) > 0;
+                    if player_infect {
                         converted.insert(fact.attempt);
                         poison.entry(player).or_default().push(contribution(
                             crate::occurrence::PoisonOrigin::Infect(fact.attempt),

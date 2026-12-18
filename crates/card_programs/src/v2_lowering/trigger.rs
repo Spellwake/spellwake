@@ -819,6 +819,23 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
     if trigger_events_establish_self_antecedent(&effective_spec.events) {
         ctx.self_antecedent = true;
+        // For `When this permanent becomes the target of <spell/ability>, sacrifice it`,
+        // `TriggerSubject` carries the targeting stack entry (`TriggerRelated::TargetingEntry`)
+        // rather than `SelfObject`; resolve permanent/creature/it anaphora to `ObjectQuery::Source`
+        // while keeping `ThatSpell`/`StackTargetSelector::Triggering` bound to the targeting entry.
+        if ctx.trigger_has_object_subject
+            && effective_spec.events.iter().all(|ev| {
+                matches!(
+                    ev,
+                    v2::TriggerEvent::BecomesTarget {
+                        subject: v2::SubjectRef::SelfObject,
+                        ..
+                    }
+                )
+            })
+        {
+            ctx.last_antecedent_is_source = true;
+        }
     }
     if matches!(
         effective_spec.intervening_if,
@@ -1792,6 +1809,19 @@ fn lower_trigger_events_inner(
         ctx.trigger_event_kind = infer_trigger_event_kind(&spec.events);
         if trigger_events_establish_self_antecedent(&spec.events) {
             ctx.self_antecedent = true;
+            if ctx.trigger_has_object_subject
+                && spec.events.iter().all(|ev| {
+                    matches!(
+                        ev,
+                        v2::TriggerEvent::BecomesTarget {
+                            subject: v2::SubjectRef::SelfObject,
+                            ..
+                        }
+                    )
+                })
+            {
+                ctx.last_antecedent_is_source = true;
+            }
         }
         if spec
             .events

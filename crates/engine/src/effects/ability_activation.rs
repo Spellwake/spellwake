@@ -408,7 +408,14 @@ impl EffectWindow {
         let counter_cost_plan = if let Some((kind, delta)) = selected.source_cost.counter_cost() {
             let current_count = self.counters_of_kind(source, kind);
             let (change, paid) = match delta {
-                CounterCostDelta::Add(count) => (RulesInteger::from(i64::from(count.get())), None),
+                CounterCostDelta::Add(count) => {
+                    // CR 118.3: A cost to place a counter on a permanent can't be paid if an
+                    // effect prevents counters from being placed on that permanent (e.g. Solemnity).
+                    if self.permanent_counter_prevented(&evaluated, source, kind) {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    (RulesInteger::from(i64::from(count.get())), None)
+                }
                 CounterCostDelta::Remove(count) => {
                     let amount = RulesInteger::from(i64::from(count.get()));
                     if amount > current_count {
@@ -4436,34 +4443,82 @@ impl EffectWindow {
                         }
                     };
                     if change.is_positive() {
-                        next.characteristics
-                            .place_counters(source, &delta_counters)?;
-                        let after = next.characteristics.counters(source);
-                        next.emit_from(
-                            crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
-                            &cost_before,
-                            None,
-                            &mut append,
-                            |previous, current, _| {
-                                Ok(vec![crate::occurrence::RulesOccurrence::CountersPlaced {
-                                    object: source,
-                                    before: before.clone(),
-                                    added: delta_counters.clone(),
-                                    after: after.clone(),
-                                    before_appearance: Box::new(
-                                        previous
-                                            .appearance(source)
-                                            .ok_or(EffectError::InconsistentProgram)?,
-                                    ),
-                                    after_appearance: Box::new(
-                                        current
-                                            .appearance(source)
-                                            .ok_or(EffectError::InconsistentProgram)?,
-                                    ),
-                                }])
-                            },
-                        )?;
-                        cost_before = next.rules_snapshot(None)?;
+                        // CR 122.6 / 614.16: Counter-placement replacement effects (e.g. Vizier of
+                        // Remedies, Hardened Scales) apply to counters placed as activation costs.
+                        let cost_eval = next.evaluated_characteristics()?;
+                        let tba_amt = next.apply_tba_counter_modifiers(
+                            &cost_eval,
+                            source,
+                            kind,
+                            change.clone(),
+                        );
+                        let source_ctrl = cost_eval
+                            .get(source)
+                            .and_then(|p| p.controller)
+                            .unwrap_or(actor);
+                        let modified_amt = if tba_amt.is_positive() {
+                            next.apply_put_counters_event_replacement_with_actor(
+                                &cost_eval,
+                                Some(source),
+                                source_ctrl,
+                                Some(actor),
+                                kind,
+                                &tba_amt,
+                                false,
+                                crate::occurrence::EventCause::ActivatedAbilityCost {
+                                    entry,
+                                    ability,
+                                },
+                                &mut append,
+                            )?
+                            .unwrap_or_else(|| 0.into())
+                        } else {
+                            0.into()
+                        };
+                        if modified_amt.is_positive() {
+                            let applied_counters = if kind == CounterKind::PlusOne {
+                                crate::characteristics::PowerToughnessCounters {
+                                    plus_one: modified_amt,
+                                    minus_one: 0.into(),
+                                }
+                            } else {
+                                crate::characteristics::PowerToughnessCounters {
+                                    plus_one: 0.into(),
+                                    minus_one: modified_amt,
+                                }
+                            };
+                            next.characteristics
+                                .place_counters(source, &applied_counters)?;
+                            let after = next.characteristics.counters(source);
+                            next.emit_from(
+                                crate::occurrence::EventCause::ActivatedAbilityCost {
+                                    entry,
+                                    ability,
+                                },
+                                &cost_before,
+                                None,
+                                &mut append,
+                                |previous, current, _| {
+                                    Ok(vec![crate::occurrence::RulesOccurrence::CountersPlaced {
+                                        object: source,
+                                        before: before.clone(),
+                                        added: applied_counters.clone(),
+                                        after: after.clone(),
+                                        before_appearance: Box::new(
+                                            previous
+                                                .appearance(source)
+                                                .ok_or(EffectError::InconsistentProgram)?,
+                                        ),
+                                        after_appearance: Box::new(
+                                            current
+                                                .appearance(source)
+                                                .ok_or(EffectError::InconsistentProgram)?,
+                                        ),
+                                    }])
+                                },
+                            )?;
+                            cost_before = next.rules_snapshot(None)?;
+                        }
                     } else {
                         let after = next
                             .characteristics
@@ -4493,62 +4548,103 @@ impl EffectWindow {
                     }
                 }
                 _ => {
-                    let counters = next
-                        .characteristics
-                        .named_permanent_counters_mut(kind)
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    let before = counters.get(&source).cloned().unwrap_or_else(|| 0.into());
-                    let after = before.plus(&change);
-                    if after < 0.into() {
-                        return Err(EffectError::InvalidCastResource);
-                    }
-                    if after.is_positive() {
-                        counters.insert(source, after.clone());
-                        if kind.keyword_counter_ability().is_some() {
-                            let _ = next
-                                .characteristics
-                                .refresh_keyword_counter_grant(entry, source, kind);
-                        }
-                    } else {
-                        counters.remove(&source);
-                        if kind.keyword_counter_ability().is_some() {
-                            next.characteristics
-                                .clear_keyword_counter_grant(source, kind);
-                        }
-                    }
-                    let occurrence = match kind {
-                        CounterKind::Charge => {
-                            crate::occurrence::RulesOccurrence::ChargeCountersChanged {
-                                object: source,
-                                before,
-                                after,
-                            }
-                        }
-                        CounterKind::Suspect => {
-                            crate::occurrence::RulesOccurrence::SuspectCountersChanged {
-                                object: source,
-                                before,
-                                after,
-                            }
-                        }
-                        _ => crate::occurrence::RulesOccurrence::PermanentCounterChanged {
-                            object: source,
+                    let effective_change = if change.is_positive() {
+                        let cost_eval = next.evaluated_characteristics()?;
+                        let tba_amt = next.apply_tba_counter_modifiers(
+                            &cost_eval,
+                            source,
                             kind,
-                            before,
-                            after,
-                        },
-                    };
-                    if inline_with_tap {
-                        inline_counter_occurrence = Some(occurrence);
+                            change.clone(),
+                        );
+                        let source_ctrl = cost_eval
+                            .get(source)
+                            .and_then(|p| p.controller)
+                            .unwrap_or(actor);
+                        if tba_amt.is_positive() {
+                            next.apply_put_counters_event_replacement_with_actor(
+                                &cost_eval,
+                                Some(source),
+                                source_ctrl,
+                                Some(actor),
+                                kind,
+                                &tba_amt,
+                                false,
+                                crate::occurrence::EventCause::ActivatedAbilityCost {
+                                    entry,
+                                    ability,
+                                },
+                                &mut append,
+                            )?
+                            .unwrap_or_else(|| 0.into())
+                        } else {
+                            0.into()
+                        }
                     } else {
-                        next.emit_from(
-                            crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
-                            &cost_before,
-                            None,
-                            &mut append,
-                            |_, _, _| Ok(vec![occurrence.clone()]),
-                        )?;
-                        cost_before = next.rules_snapshot(None)?;
+                        change.clone()
+                    };
+                    if effective_change == 0.into() {
+                        // Reduced to 0 by a replacement effect (CR 614.16); cost paid, no counters placed.
+                    } else {
+                        let counters = next
+                            .characteristics
+                            .named_permanent_counters_mut(kind)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        let before = counters.get(&source).cloned().unwrap_or_else(|| 0.into());
+                        let after = before.plus(&effective_change);
+                        if after < 0.into() {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        if after.is_positive() {
+                            counters.insert(source, after.clone());
+                            if kind.keyword_counter_ability().is_some() {
+                                let _ = next
+                                    .characteristics
+                                    .refresh_keyword_counter_grant(entry, source, kind);
+                            }
+                        } else {
+                            counters.remove(&source);
+                            if kind.keyword_counter_ability().is_some() {
+                                next.characteristics
+                                    .clear_keyword_counter_grant(source, kind);
+                            }
+                        }
+                        let occurrence = match kind {
+                            CounterKind::Charge => {
+                                crate::occurrence::RulesOccurrence::ChargeCountersChanged {
+                                    object: source,
+                                    before,
+                                    after,
+                                }
+                            }
+                            CounterKind::Suspect => {
+                                crate::occurrence::RulesOccurrence::SuspectCountersChanged {
+                                    object: source,
+                                    before,
+                                    after,
+                                }
+                            }
+                            _ => crate::occurrence::RulesOccurrence::PermanentCounterChanged {
+                                object: source,
+                                kind,
+                                before,
+                                after,
+                            },
+                        };
+                        if inline_with_tap {
+                            inline_counter_occurrence = Some(occurrence);
+                        } else {
+                            next.emit_from(
+                                crate::occurrence::EventCause::ActivatedAbilityCost {
+                                    entry,
+                                    ability,
+                                },
+                                &cost_before,
+                                None,
+                                &mut append,
+                                |_, _, _| Ok(vec![occurrence.clone()]),
+                            )?;
+                            cost_before = next.rules_snapshot(None)?;
+                        }
                     }
                 }
             }

@@ -16,6 +16,8 @@ impl BenchmarkSession {
         let desc_eff = if strict_mode { "" } else { desc_low };
         if !desc_eff.contains("unkicked")
             && (ab_hint.contains("kicker")
+                || ab_hint.contains("offspring")
+                || ab_hint.contains("squad")
                 || desc_eff.contains("kicked")
                 || desc_eff.contains("kicker"))
             && !prog.additional_cast_costs.is_empty()
@@ -1581,7 +1583,20 @@ impl BenchmarkSession {
                             spellwake_engine::mana::ManaRestriction::InstantOrSorcerySpell => {
                                 is_inst_or_sorc
                             }
-                            spellwake_engine::mana::ManaRestriction::CreatureSpell => is_creature,
+                            spellwake_engine::mana::ManaRestriction::CreatureSpell
+                            | spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbility => {
+                                is_creature
+                            }
+                            spellwake_engine::mana::ManaRestriction::CreatureSpellOfType(ct)
+                            | spellwake_engine::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(
+                                ct,
+                            )
+                            | spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbilityOfType(
+                                ct,
+                            ) => is_creature && ct.is_none_or(|t| eff_prog.creature_subtypes.contains(&t)),
+                            spellwake_engine::mana::ManaRestriction::LegendarySpell => eff_prog
+                                .supertypes
+                                .contains(&spellwake_engine::program::Supertype::Legendary),
                             spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAnyAbility
                             | spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAbility
                             | spellwake_engine::mana::ManaRestriction::ArtifactSpell
@@ -4088,6 +4103,75 @@ impl BenchmarkSession {
                             })
                         })
                         .or_else(|| mana_abilities.into_iter().next())
+                } else if let Some(want_color_str) =
+                    action.get("chosen_color").and_then(Value::as_str)
+                {
+                    let want_mt = match want_color_str.to_ascii_uppercase().as_str() {
+                        "W" | "WHITE" => Some(ManaType::White),
+                        "U" | "BLUE" => Some(ManaType::Blue),
+                        "B" | "BLACK" => Some(ManaType::Black),
+                        "R" | "RED" => Some(ManaType::Red),
+                        "G" | "GREEN" => Some(ManaType::Green),
+                        "C" | "COLORLESS" | "COLOURLESS" => Some(ManaType::Colourless),
+                        _ => None,
+                    };
+                    fn unwrap_out(out: &ManaOutput) -> &ManaOutput {
+                        let mut cur = out;
+                        while let ManaOutput::Modified { output, .. } = cur {
+                            cur = output.as_ref();
+                        }
+                        cur
+                    }
+                    let has_activated_mana = view.printed_text.activated.iter().any(|ab| {
+                        view.abilities.activated.contains(&ab.id) && ab.is_mana_ability(false)
+                    });
+                    want_mt
+                        .and_then(|mt| {
+                            mana_abilities
+                                .iter()
+                                .copied()
+                                .find(|&ab| {
+                                    view.mana_output(ab).is_some_and(|out| {
+                                        match unwrap_out(out.as_ref()) {
+                                            ManaOutput::Fixed(map) => {
+                                                map.get(&mt).is_some_and(RulesInteger::is_positive)
+                                            }
+                                            ManaOutput::Counted {
+                                                mana_type: Some(cmt),
+                                                ..
+                                            } => *cmt == mt,
+                                            _ => false,
+                                        }
+                                    })
+                                })
+                                .or_else(|| {
+                                    mana_abilities.iter().copied().find(|&ab| {
+                                        view.mana_output(ab).is_some_and(|out| {
+                                            match unwrap_out(out.as_ref()) {
+                                                ManaOutput::ChooseColor { colors, .. }
+                                                | ManaOutput::ChooseColorHalf { colors, .. } => {
+                                                    colors.contains(&mt)
+                                                }
+                                                ManaOutput::Counted {
+                                                    mana_type: None, ..
+                                                }
+                                                | ManaOutput::Dynamic(_)
+                                                | ManaOutput::SpecialColor(_) => {
+                                                    mt != ManaType::Colourless
+                                                }
+                                                _ => false,
+                                            }
+                                        })
+                                    })
+                                })
+                        })
+                        .or_else(|| {
+                            if want_mt.is_some() && has_activated_mana {
+                                None
+                            } else {
+                                mana_abilities.into_iter().next()
+                            }
+                        })
                 } else {
                     mana_abilities.into_iter().next()
                 };
@@ -5046,7 +5130,52 @@ impl BenchmarkSession {
                             {
                                 score += 100;
                             }
+                            fn is_sorcery_restriction(
+                                r: &spellwake_engine::activated::ActivationRestriction,
+                            ) -> bool {
+                                match r {
+                                    spellwake_engine::activated::ActivationRestriction::Sorcery => {
+                                        true
+                                    }
+                                    spellwake_engine::activated::ActivationRestriction::All(
+                                        items,
+                                    ) => items.iter().any(is_sorcery_restriction),
+                                    _ => false,
+                                }
+                            }
+                            let is_equip = ab.body.instructions.iter().any(|op| {
+                                matches!(
+                                    op,
+                                    Instruction::MutateObject(spec)
+                                        if matches!(
+                                            spec.op,
+                                            spellwake_engine::toolbox::ObjectMutation::Attach(
+                                                spellwake_engine::toolbox::AttachOp::ToObject {
+                                                    ability: Some(
+                                                        spellwake_engine::attachment::AttachAbility::Equip
+                                                    ),
+                                                    ..
+                                                }
+                                            )
+                                        )
+                                )
+                            });
+                            let sorcery_only = is_equip
+                                || live_restrictions
+                                    .get(&ab.id)
+                                    .is_some_and(is_sorcery_restriction);
+                            let stack_nonempty =
+                                !self.game.execution().window().entries().is_empty();
+                            if stack_nonempty
+                                && !sorcery_only
+                                && kind != "attempt-illegal-activation"
+                            {
+                                score += 40;
+                            }
                             let combined = format!("{ab_hint_low} {desc_low}");
+                            if combined.contains("attach") && !sorcery_only {
+                                score += 20;
+                            }
                             let has_draw = ab
                                 .body
                                 .instructions
@@ -5957,6 +6086,11 @@ impl BenchmarkSession {
                             })
                             .or_else(|| self.pick_object_from_hint(&unblocked, Some(&hint)))
                             .or_else(|| unblocked.first().copied())
+                            .or_else(|| {
+                                hint.target
+                                    .as_deref()
+                                    .and_then(|t| self.object_of(t).ok().map(|o| o.id()))
+                            })
                             .ok_or_else(|| "ninjutsu requires an unblocked attacker".to_owned())?;
                         GameCommand::ActivateWithRestrictedMana {
                             source: src_id,
@@ -6490,31 +6624,31 @@ impl BenchmarkSession {
                         payment: pay,
                     }
                 } else if ab_or_desc.contains("unlock-room") || ab_or_desc.contains("unlock ") {
-                    let prog_owned = if let Some(&card_id) = self.aliases.get(src) {
-                        self.programs
-                            .get(&card_id)
-                            .cloned()
-                            .ok_or_else(|| format!("missing program for room '{src}'"))?
-                    } else {
-                        self.game
-                            .execution()
-                            .copiable_program(src_id)
-                            .cloned()
-                            .ok_or_else(|| format!("unknown room source '{src}'"))?
-                    };
+                    let prog_owned = self
+                        .game
+                        .execution()
+                        .copiable_program(src_id)
+                        .cloned()
+                        .or_else(|| {
+                            self.aliases
+                                .get(src)
+                                .and_then(|card_id| self.programs.get(card_id).cloned())
+                        })
+                        .ok_or_else(|| format!("missing program for room '{src}'"))?;
                     let prog = &prog_owned;
-                    let card_name = self
-                        .aliases
-                        .get(src)
-                        .and_then(|cid| self.card_names.get(cid))
-                        .map(|s| s.to_ascii_lowercase())
-                        .unwrap_or_else(|| {
-                            prog.names
-                                .iter()
-                                .map(|n| n.as_str().to_ascii_lowercase())
-                                .collect::<Vec<_>>()
-                                .join(" // ")
-                        });
+                    let card_name = if !prog.names.is_empty() {
+                        prog.names
+                            .iter()
+                            .map(|n| n.as_str().to_ascii_lowercase())
+                            .collect::<Vec<_>>()
+                            .join(" // ")
+                    } else {
+                        self.aliases
+                            .get(src)
+                            .and_then(|cid| self.card_names.get(cid))
+                            .map(|s| s.to_ascii_lowercase())
+                            .unwrap_or_default()
+                    };
                     let want_left = if ab.to_ascii_lowercase().contains("left") {
                         true
                     } else if ab.to_ascii_lowercase().contains("right") {

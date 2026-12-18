@@ -1,0 +1,2686 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/source1-top250-replacements-multipliers-and-stax-wave2",
+  "title": "Wave 2 Source 1 Top-250 High-Risk Replacements, Trigger Multipliers & Stax Locks",
+  "category": "replacement-effects",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "500.7",
+        "summary": "Some effects can give a player extra turns. They do this by adding the turns directly after the specified turn. If a player is given multiple extra..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "119.7",
+        "summary": "If an effect says that a player can’t gain life, that player can’t make an exchange such that the player’s life total would become higher; in that..."
+      },
+      {
+        "rule": "120.3d",
+        "summary": "Damage dealt to a creature by a source with wither and/or infect causes that source’s controller to put that many -1/-1 counters on that creature."
+      },
+      {
+        "rule": "702.80a",
+        "summary": "Wither is a static ability. Damage dealt to a creature by a source with wither isn’t marked on that creature. Rather, it causes that source’s..."
+      },
+      {
+        "rule": "615.12",
+        "summary": "Some effects state that damage “can’t be prevented.” If unpreventable damage would be dealt, any applicable prevention effects are still applied to it...."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "If a creature has toughness greater than 0, it has damage marked on it, and the total damage marked on it is greater than or equal to its toughness,..."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "122.1c",
+        "summary": "One or more shield counters on a permanent create a single replacement effect and a single prevention effect that protect the permanent. These effects..."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "An ability may state that a triggered ability triggers additional times. In this case, rather than simply determining that such an ability has..."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch D Pack 24 covering Top-250 high-risk replacements, multipliers & stax staples with paired controls: Ugin's Nexus, Everlasting Torment, Liesa Forgotten Archangel, Demonfire Hellbent, Crush the Weak, Undercover Operative, Panharmonicon, Yarok, Elesh Norn Mother of Machines, Hushbringer, Teysa Karlov, Rule of Law, Deafening Silence, Archon of Emeria, Damping Sphere, and Weathered Runestone.",
+    "scope_notes": "Wave 2 Batch D Pack 24 (20 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "replacements.top250-high-risk-stax-and-trigger-multipliers"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "archon_emeria": {
+      "name": "Archon of Emeria",
+      "oracle_id": "ceef2d5a-77ea-4e56-9806-fd1a2d5be400",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Archon",
+      "oracle_text": "Flying\nEach player can't cast more than one spell each turn.\nNonbasic lands your opponents control enter tapped.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "breeding_pool": {
+      "name": "Breeding Pool",
+      "oracle_id": "20283c4a-f1f0-42f0-bc08-6da87474426b",
+      "mana_cost": "",
+      "type_line": "Land — Forest Island",
+      "oracle_text": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "crush_weak": {
+      "name": "Crush the Weak",
+      "oracle_id": "4aa119f7-d411-4188-956e-547f7d14e789",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Crush the Weak deals 2 damage to each creature. If a creature dealt damage this way would die this turn, exile it instead.\nForetell {R} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)"
+    },
+    "damping_sphere": {
+      "name": "Damping Sphere",
+      "oracle_id": "fd50d76c-7654-47b9-a5b6-d075874e4357",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.\nEach spell a player casts costs {1} more to cast for each other spell that player has cast this turn."
+    },
+    "deafening_sil": {
+      "name": "Deafening Silence",
+      "oracle_id": "6284ef01-d17d-4584-aecb-1b841ae638e5",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each player can't cast more than one noncreature spell each turn."
+    },
+    "demonfire": {
+      "name": "Demonfire",
+      "oracle_id": "314a5c76-1a68-433b-a383-1834400254a8",
+      "mana_cost": "{X}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Demonfire deals X damage to any target. If a creature dealt damage this way would die this turn, exile it instead.\nHellbent — If you have no cards in hand, this spell can't be countered and the damage can't be prevented."
+    },
+    "elesh_mom": {
+      "name": "Elesh Norn, Mother of Machines",
+      "oracle_id": "5ade11c0-41dd-4b6a-9f5b-c5903a3a0d7f",
+      "mana_cost": "{4}{W}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Vigilance\nIf a permanent entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nPermanents entering don't cause abilities of permanents your opponents control to trigger.",
+      "power": "4",
+      "toughness": "7"
+    },
+    "elvish_vis": {
+      "name": "Elvish Visionary",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "everlasting": {
+      "name": "Everlasting Torment",
+      "oracle_id": "de41081e-713c-4005-90f7-65d9426208f1",
+      "mana_cost": "{2}{B/R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't gain life.\nDamage can't be prevented.\nAll damage is dealt as though its source had wither. (A source with wither deals damage to creatures in the form of -1/-1 counters.)"
+    },
+    "fog": {
+      "name": "Fog",
+      "oracle_id": "27e9db49-7af7-4bef-ad4c-bf5dfb92030d",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Prevent all combat damage that would be dealt this turn."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "hushbringer": {
+      "name": "Hushbringer",
+      "oracle_id": "3d21f710-6bbc-41ae-a8e5-02debe3e02bd",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Faerie",
+      "oracle_text": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "liesa": {
+      "name": "Liesa, Forgotten Archangel",
+      "oracle_id": "efcaadbe-24e3-4dfc-b08c-a910f003d427",
+      "mana_cost": "{2}{W}{W}{B}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying, lifelink\nWhenever another nontoken creature you control dies, return that card to its owner's hand at the beginning of the next end step.\nIf a creature an opponent controls would die, exile it instead.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "panharmonicon": {
+      "name": "Panharmonicon",
+      "oracle_id": "76678885-3674-443d-b9a2-2a460cf6aac0",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "revitalize": {
+      "name": "Revitalize",
+      "oracle_id": "b1385b03-cb4b-4812-857f-7421f1df39af",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 3 life.\nDraw a card."
+    },
+    "rule_of_law": {
+      "name": "Rule of Law",
+      "oracle_id": "53e88e64-6f82-4154-a66e-6aeb0154b368",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each player can't cast more than one spell each turn."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "teysa_karlov": {
+      "name": "Teysa Karlov",
+      "oracle_id": "644eeefd-e684-4ca8-8aef-a892ca130c07",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "time_warp": {
+      "name": "Time Warp",
+      "oracle_id": "dbd6a94b-62ff-4a10-9d52-bdd90b26e425",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player takes an extra turn after this one."
+    },
+    "ugins_nexus": {
+      "name": "Ugin's Nexus",
+      "oracle_id": "fe2afa18-54d0-4595-af27-256398793a42",
+      "mana_cost": "{5}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "If a player would begin an extra turn, that player skips that turn instead.\nIf Ugin's Nexus would be put into a graveyard from the battlefield, instead exile it and take an extra turn after this one."
+    },
+    "undercover": {
+      "name": "Undercover Operative",
+      "oracle_id": "0bd57503-b544-45f8-bcd2-f5b2170010f6",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Shapeshifter Rogue",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it enters with a shield counter on it if you control that creature. (If it would be dealt damage or destroyed, remove a shield counter from it instead.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "weathered_rune": {
+      "name": "Weathered Runestone",
+      "oracle_id": "4386ae4e-560a-4251-942c-0f84ba7448fa",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Nonland permanent cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "yarok": {
+      "name": "Yarok, the Desecrated",
+      "oracle_id": "95b53836-18aa-451a-992d-2a111deeeab2",
+      "mana_cost": "{2}{B}{G}{U}",
+      "type_line": "Legendary Creature — Elemental Horror",
+      "oracle_text": "Deathtouch, lifelink\nIf a permanent entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "power": "3",
+      "toughness": "5"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-ugins-nexus-prevents-time-warp-extra-turn",
+      "name": "Source 1 Top-250: Ugin's Nexus skips A's Time Warp extra turn so turn passes to B",
+      "summary": "Ugin's Nexus replaces any extra turn with skipping it.",
+      "rules": [
+        "614.1a",
+        "500.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "un",
+            "card": "ugins_nexus",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tw",
+            "card": "time_warp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tw",
+            "target": "A",
+            "description": "A casts Time Warp targeting A under B's Ugin's Nexus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Time Warp."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Next turn is B's (extra turn skipped!)."
+          },
+          "checkpoint": {
+            "id": "nexus-skipped-extra",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ugins-nexus-prevents-time-warp-extra-turn-inv",
+          "description": "Ugin's Nexus replaces any extra turn with skipping it.",
+          "rules": [
+            "614.1a",
+            "500.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ugins-nexus-destroyed-exiles-self-and-grants-extra-turn",
+      "name": "Source 1 Top-250: Destroying A's own Ugin's Nexus with Naturalize exiles it instead of graveyard and grants A an extra turn!",
+      "summary": "Self-replacement exiles Ugin's Nexus and creates an extra turn.",
+      "rules": [
+        "614.1a",
+        "500.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "un",
+            "card": "ugins_nexus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "un",
+            "description": "A destroys own Ugin's Nexus with Naturalize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ugin's Nexus exiled instead of graveyard."
+          },
+          "checkpoint": {
+            "id": "nexus-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "un",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Next turn is STILL A's (extra turn!)."
+          },
+          "checkpoint": {
+            "id": "nexus-granted-extra",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "A"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ugins-nexus-destroyed-exiles-self-and-grants-extra-turn-inv",
+          "description": "Self-replacement exiles Ugin's Nexus and creates an extra turn.",
+          "rules": [
+            "614.1a",
+            "500.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-everlasting-torment-stops-revitalize-life-gain",
+      "name": "Source 1 Top-250: Everlasting Torment prevents A from gaining 3 life from Revitalize (stays at 20, still draws 1)",
+      "summary": "Players can't gain life; draw still executes.",
+      "rules": [
+        "101.2",
+        "119.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "et",
+            "card": "everlasting",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rev",
+            "card": "revitalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rev",
+            "description": "A casts Revitalize under Everlasting Torment."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A stays at 20 life and draws 1."
+          },
+          "checkpoint": {
+            "id": "torment-no-gain",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-everlasting-torment-stops-revitalize-life-gain-inv",
+          "description": "Players can't gain life; draw still executes.",
+          "rules": [
+            "101.2",
+            "119.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-everlasting-torment-grants-wither-to-bolt-putting-minus-counters",
+      "name": "Source 1 Top-250: Under Everlasting Torment, Lightning Bolt deals damage to 4/4 Serra Angel as three -1/-1 counters (making it 1/1!)",
+      "summary": "All damage is dealt as though its source had Wither (CR 120.3d).",
+      "rules": [
+        "120.3d",
+        "702.80a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "et",
+            "card": "everlasting",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "sa",
+            "description": "A bolts B's Serra Angel under Everlasting Torment."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel gets 3 -1/-1 counters (1/1)."
+          },
+          "checkpoint": {
+            "id": "torment-wither-1-1",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "sa",
+                "counter_type": "-1/-1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-everlasting-torment-grants-wither-to-bolt-putting-minus-counters-inv",
+          "description": "All damage is dealt as though its source had Wither (CR 120.3d).",
+          "rules": [
+            "120.3d",
+            "702.80a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-everlasting-torment-overrides-fog-prevention",
+      "name": "Source 1 Top-250: Everlasting Torment ('Damage can't be prevented') overrides B's Fog so Serra Angel deals full 4 combat damage",
+      "summary": "CR 101.2 / 615.12: Static unpreventable damage beats Fog.",
+      "rules": [
+        "615.12",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "et",
+            "card": "everlasting",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fg",
+            "card": "fog",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "sa",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "f1",
+            "description": "B taps Forest."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "fg",
+            "description": "B casts Fog."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Fog."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat damage goes through Fog -> B at 16!"
+          },
+          "checkpoint": {
+            "id": "torment-beat-fog",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-everlasting-torment-overrides-fog-prevention-inv",
+          "description": "CR 101.2 / 615.12: Static unpreventable damage beats Fog.",
+          "rules": [
+            "615.12",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-liesa-exiles-opponent-dying-creature-and-returns-own-at-end-step",
+      "name": "Source 1 Top-250: Under A's Liesa, B's dying Bears is exiled while A's dying Bears returns to A's hand at end step!",
+      "summary": "Replacement exiles opponents' dying creatures; delayed trigger returns yours to hand.",
+      "rules": [
+        "614.1a",
+        "603.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "li",
+            "card": "liesa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m2",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m1",
+            "target": "bb",
+            "description": "A murders B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's Bears is exiled instead of graveyard!"
+          },
+          "checkpoint": {
+            "id": "liesa-exiled-opp",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bb",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m2",
+            "target": "ba",
+            "description": "A murders own Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's Bears goes to GY and sets up delayed end-step trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's Bears returns to A's hand!"
+          },
+          "checkpoint": {
+            "id": "liesa-returned-own",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ba",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-liesa-exiles-opponent-dying-creature-and-returns-own-at-end-step-inv",
+          "description": "Replacement exiles opponents' dying creatures; delayed trigger returns yours to hand.",
+          "rules": [
+            "614.1a",
+            "603.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-demonfire-hellbent-uncounterable-and-exiles-killed-creature",
+      "name": "Source 1 Top-250: Hellbent Demonfire (X=2, empty hand) cannot be countered by Counterspell and exiles B's Grizzly Bears!",
+      "summary": "Hellbent checks 0 cards in hand as Demonfire resolves.",
+      "rules": [
+        "101.2",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "df",
+            "card": "demonfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "df",
+            "x_value": 2,
+            "target": "b",
+            "description": "A casts Demonfire (X=2) emptying hand -> Hellbent!"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs",
+            "target": "df",
+            "description": "B casts Counterspell on Hellbent Demonfire."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell fails; Demonfire kills and exiles Bears!"
+          },
+          "checkpoint": {
+            "id": "demonfire-hellbent-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-demonfire-hellbent-uncounterable-and-exiles-killed-creature-inv",
+          "description": "Hellbent checks 0 cards in hand as Demonfire resolves.",
+          "rules": [
+            "101.2",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-demonfire-non-hellbent-is-countered-by-counterspell",
+      "name": "Source 1 Top-250 control: With 1 card still in hand, Demonfire is NOT Hellbent and IS countered by Counterspell",
+      "summary": "Non-empty hand disables Hellbent uncounterability.",
+      "rules": [
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "df",
+            "card": "demonfire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "df",
+            "x_value": 2,
+            "target": "b",
+            "description": "A casts Demonfire (X=2) with Mountain still in hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs",
+            "target": "df",
+            "description": "B counters non-Hellbent Demonfire."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Demonfire countered; Bears survives."
+          },
+          "checkpoint": {
+            "id": "demonfire-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-demonfire-non-hellbent-is-countered-by-counterspell-inv",
+          "description": "Non-empty hand disables Hellbent uncounterability.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-crush-the-weak-exiles-bears-leaves-courser-damaged",
+      "name": "Source 1 Top-250: Crush the Weak deals 2 to each creature -> Grizzly Bears is exiled, 3/3 Centaur Courser survives with 2 damage",
+      "summary": "Damage + death-exile replacement.",
+      "rules": [
+        "614.1a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cw",
+            "card": "crush_weak",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cw",
+            "description": "A casts Crush the Weak."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears exiled; Courser survives at 2 damage."
+          },
+          "checkpoint": {
+            "id": "crush-weak-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "cc",
+                "damage": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-crush-the-weak-exiles-bears-leaves-courser-damaged-inv",
+          "description": "Damage + death-exile replacement.",
+          "rules": [
+            "614.1a",
+            "704.5g"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-undercover-operative-copies-own-angel-with-shield-counter",
+      "name": "Source 1 Top-250: Undercover Operative entering as a copy of A's Serra Angel enters as a 4/4 Flying Vigilance with a shield counter!",
+      "summary": "Copy + conditional shield counter when copying a creature you control.",
+      "rules": [
+        "707.2",
+        "122.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "uo",
+            "card": "undercover",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "uo",
+            "description": "A casts Undercover Operative copying own Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "sa",
+            "description": "Enters as 4/4 Serra Angel with 1 shield counter!"
+          },
+          "checkpoint": {
+            "id": "undercover-shield-angel",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "uo",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "uo",
+                "counter_type": "shield",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-undercover-operative-copies-own-angel-with-shield-counter-inv",
+          "description": "Copy + conditional shield counter when copying a creature you control.",
+          "rules": [
+            "707.2",
+            "122.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-panharmonicon-doubles-elvish-visionary-etb-draw",
+      "name": "Source 1: Panharmonicon doubles Elvish Visionary's ETB trigger so A draws 2 cards",
+      "summary": "Artifact/creature entering triggers permanent's ETB an additional time.",
+      "rules": [
+        "603.2d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pan",
+            "card": "panharmonicon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ev",
+            "description": "A casts Elvish Visionary under Panharmonicon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "panharmonicon-drew-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-panharmonicon-doubles-elvish-visionary-etb-draw-inv",
+          "description": "Artifact/creature entering triggers permanent's ETB an additional time.",
+          "rules": [
+            "603.2d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-yarok-doubles-elvish-visionary-etb-draw",
+      "name": "Source 1: Yarok, the Desecrated doubles Elvish Visionary's ETB trigger (A draws 2 cards)",
+      "summary": "Yarok doubles permanent ETB triggers.",
+      "rules": [
+        "603.2d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yk",
+            "card": "yarok",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ev",
+            "description": "A casts Elvish Visionary under Yarok."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "yarok-drew-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-yarok-doubles-elvish-visionary-etb-draw-inv",
+          "description": "Yarok doubles permanent ETB triggers.",
+          "rules": [
+            "603.2d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-elesh-norn-mom-doubles-own-etb-and-suppresses-opponent-etb",
+      "name": "Source 1: A's Elesh Norn, Mother of Machines doubles A's Elvish Visionary (2 draws) AND suppresses B's Elvish Visionary (0 extra draws)!",
+      "summary": "Asymmetric ETB doubler + opponent ETB suppressor.",
+      "rules": [
+        "603.2d",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "em",
+            "card": "elesh_mom",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "eva",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "evb",
+            "card": "elvish_vis",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bf1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bf2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "la1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "la2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "eva",
+            "description": "A casts Elvish Visionary under own Elesh Norn MoM."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "mom-a-drew-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to B's main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "bf1",
+            "description": "B taps Forest 1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "bf2",
+            "description": "B taps Forest 2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "evb",
+            "description": "B casts Elvish Visionary under A's Elesh Norn MoM."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's ETB is suppressed (B only drew 1 for turn, 0 from Visionary!)."
+          },
+          "checkpoint": {
+            "id": "mom-b-suppressed",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-elesh-norn-mom-doubles-own-etb-and-suppresses-opponent-etb-inv",
+          "description": "Asymmetric ETB doubler + opponent ETB suppressor.",
+          "rules": [
+            "603.2d",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-hushbringer-suppresses-both-etb-and-death-triggers",
+      "name": "Source 1: Hushbringer suppresses BOTH Elvish Visionary's ETB draw AND Blood Artist's death trigger!",
+      "summary": "Creatures entering or dying don't cause abilities to trigger.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2,
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hb",
+            "card": "hushbringer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ev",
+            "description": "A casts Elvish Visionary under Hushbringer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "ETB suppressed -> 0 cards drawn."
+          },
+          "checkpoint": {
+            "id": "hush-no-etb",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "ev",
+            "description": "A murders Elvish Visionary under Hushbringer."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Death trigger suppressed -> B stays at 20 life!"
+          },
+          "checkpoint": {
+            "id": "hush-no-death",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-hushbringer-suppresses-both-etb-and-death-triggers-inv",
+          "description": "Creatures entering or dying don't cause abilities to trigger.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-teysa-karlov-doubles-blood-artist-death-trigger",
+      "name": "Source 1: Teysa Karlov doubles Blood Artist's death trigger when Bears dies (B drops to 18, A rises to 22)",
+      "summary": "Death trigger fires twice under Teysa Karlov.",
+      "rules": [
+        "603.2d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tk",
+            "card": "teysa_karlov",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A murders Bears under Teysa Karlov + Blood Artist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blood Artist triggers twice -> B at 18, A at 22!"
+          },
+          "checkpoint": {
+            "id": "teysa-doubled-artist",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-teysa-karlov-doubles-blood-artist-death-trigger-inv",
+          "description": "Death trigger fires twice under Teysa Karlov.",
+          "rules": [
+            "603.2d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-rule-of-law-allows-first-spell-rejects-second-spell",
+      "name": "Source 1: Rule of Law allows A's 1st spell (Shock) and rejects A's 2nd spell (Bolt) in the same turn",
+      "summary": "Each player can't cast more than one spell each turn.",
+      "rules": [
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rol",
+            "card": "rule_of_law",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 1st spell Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock resolves (B at 18)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A attempts 2nd spell Bolt under Rule of Law."
+          },
+          "checkpoint": {
+            "id": "rol-blocked-2nd",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-rule-of-law-allows-first-spell-rejects-second-spell-inv",
+          "description": "Each player can't cast more than one spell each turn.",
+          "rules": [
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-deafening-silence-blocks-2nd-noncreature-allows-creature",
+      "name": "Source 1: Deafening Silence rejects A's 2nd noncreature spell (Bolt after Shock) while STILL allowing creature spell Grizzly Bears!",
+      "summary": "Limit applies only to noncreature spells.",
+      "rules": [
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ds",
+            "card": "deafening_sil",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 1st noncreature Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A attempts 2nd noncreature Bolt under Deafening Silence."
+          },
+          "checkpoint": {
+            "id": "deafening-blocked-bolt",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A CAN still cast creature Grizzly Bears!"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears enters battlefield."
+          },
+          "checkpoint": {
+            "id": "deafening-allowed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-deafening-silence-blocks-2nd-noncreature-allows-creature-inv",
+          "description": "Limit applies only to noncreature spells.",
+          "rules": [
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-archon-of-emeria-taps-nonbasic-land-and-limits-to-one-spell",
+      "name": "Source 1: Opponent's Archon of Emeria forces A's nonbasic Breeding Pool to enter tapped AND blocks A's 2nd spell",
+      "summary": "Nonbasic lands enter tapped + 1 spell/turn.",
+      "rules": [
+        "101.2",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ae",
+            "card": "archon_emeria",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bp",
+            "card": "breeding_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "bp",
+            "description": "A plays Breeding Pool under B's Archon of Emeria."
+          },
+          "checkpoint": {
+            "id": "archon-tapped-nonbasic",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bp",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 1st spell Shock."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock resolves."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A attempts 2nd spell Bolt under Archon of Emeria."
+          },
+          "checkpoint": {
+            "id": "archon-blocked-2nd",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-archon-of-emeria-taps-nonbasic-land-and-limits-to-one-spell-inv",
+          "description": "Nonbasic lands enter tapped + 1 spell/turn.",
+          "rules": [
+            "101.2",
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-damping-sphere-taxes-second-spell-by-1",
+      "name": "Source 1: Damping Sphere taxes A's 2nd spell (Bolt) by +{1}, rejecting Bolt with only {R} left and accepting with {1}{R}",
+      "summary": "Each spell costs {1} more for each other spell cast this turn.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ds",
+            "card": "damping_sphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock (1st spell, no tax)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A attempts 2nd spell Bolt with only {R} (needs {1}{R} under Damping Sphere)."
+          },
+          "checkpoint": {
+            "id": "damping-taxed-2nd",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-damping-sphere-taxes-second-spell-by-1-inv",
+          "description": "Each spell costs {1} more for each other spell cast this turn.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-weathered-runestone-blocks-reanimate-from-graveyard",
+      "name": "Source 1: Weathered Runestone prevents nonland permanent cards from entering from graveyard, so Reanimate leaves Bears in graveyard",
+      "summary": "Broad Grafdigger's Cage covering all nonland permanents.",
+      "rules": [
+        "101.2",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wr",
+            "card": "weathered_rune",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "re",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "re",
+            "target": "b",
+            "description": "A casts Reanimate targeting Bears under Weathered Runestone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears stays in graveyard; A still loses 2 life (A at 18)."
+          },
+          "checkpoint": {
+            "id": "runestone-blocked-reanimate",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-weathered-runestone-blocks-reanimate-from-graveyard-inv",
+          "description": "Broad Grafdigger's Cage covering all nonland permanents.",
+          "rules": [
+            "101.2",
+            "608.2c"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

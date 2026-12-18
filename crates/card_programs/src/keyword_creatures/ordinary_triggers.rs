@@ -628,17 +628,18 @@ pub(super) fn compile(
     let mut id = program
         .triggered
         .iter()
+        .chain(
+            program
+                .prototype
+                .as_deref()
+                .into_iter()
+                .flat_map(|proto| proto.triggered.iter()),
+        )
         .map(|t| t.id.0)
         .max()
         .map_or(Some(0), |v| v.checked_add(1))?;
     for (index, (condition, body)) in triggers.into_iter().enumerate() {
-        std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text).insert(
-            spellwake_engine::characteristics::PrintedAbilityKind::Triggered(TriggeredAbilityId(
-                id,
-            )),
-            origins[index].clone(),
-        );
-        program.triggered.push(TriggeredAbility {
+        let ability = TriggeredAbility {
             id: TriggeredAbilityId(id),
             grouping: if once_each_turn.contains(&index) {
                 TriggerGrouping::OneOrMoreOnceEachTurn
@@ -662,7 +663,22 @@ pub(super) fn compile(
             },
             condition,
             body,
-        });
+        };
+        let origin = origins[index].clone();
+        std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text).insert(
+            spellwake_engine::characteristics::PrintedAbilityKind::Triggered(ability.id),
+            origin.clone(),
+        );
+        program.triggered.push(ability.clone());
+        // CR 718.3a: A prototyped card retains all of its other abilities, including
+        // triggered abilities layered on after base-face compilation.
+        if let Some(proto) = program.prototype.as_deref_mut() {
+            std::sync::Arc::make_mut(&mut proto.activation_tables.oracle_text).insert(
+                spellwake_engine::characteristics::PrintedAbilityKind::Triggered(ability.id),
+                origin,
+            );
+            proto.triggered.push(ability);
+        }
         id = id.checked_add(1)?;
     }
     Some(program)

@@ -10428,6 +10428,35 @@ fn matches_cast_spell_filter(
             }
             c.mana_value = crate::program::ManaValueFilter::Any;
         }
+        if let crate::program::ManaValueFilter::CompareAnchor { op, anchor } = c.mana_value {
+            let Some(cand) = after.evaluated.get(cast.spell().object.id()) else {
+                return false;
+            };
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: after.window.active_player(),
+                step: after.step,
+                participants: after.window.participants(),
+                life: Some(after.life),
+                combat: after.combat,
+                cards: after.cards,
+                programs: after.programs,
+                state: after.characteristics,
+                objects: &after.evaluated.objects,
+                source: source.object.id(),
+                controller,
+                name_rules: after.name_rules,
+                trigger_subject: Some(cast.spell().object.id()),
+                related_player: Some(cast.controller()),
+                defending_player: None,
+                mana: Some(after.mana),
+            };
+            let ok = crate::characteristics::eval_dynamic_stat_anchor(&ctx, cand, anchor)
+                .is_some_and(|bound| op.evaluate(cast.mana_value(), &bound));
+            if !ok {
+                return false;
+            }
+            c.mana_value = crate::program::ManaValueFilter::Any;
+        }
         SpellFilter {
             object: ObjectFilter::Clause(c),
             ..filter

@@ -5159,7 +5159,16 @@ impl BenchmarkSession {
                         DecisionReply::DrawReplacement(DrawReplacementChoice::PayLifeToMill(false))
                     }
                     DrawReplacementDomain::Dredge(cards) => {
-                        let picked = if desc_low.contains("dredge") {
+                        let explicit_decline = hint
+                            .and_then(|h| h.choice.as_deref())
+                            .map(str::to_ascii_lowercase)
+                            .is_some_and(|c| {
+                                matches!(c.as_str(), "decline" | "draw" | "no" | "none")
+                            });
+                        let picked = if !explicit_decline
+                            && (desc_low.contains("dredge")
+                                || hint.is_some_and(|h| h.choice.is_some()))
+                        {
                             self.pick_object_from_hint(cards, hint)
                                 .or_else(|| cards.first().copied())
                         } else {

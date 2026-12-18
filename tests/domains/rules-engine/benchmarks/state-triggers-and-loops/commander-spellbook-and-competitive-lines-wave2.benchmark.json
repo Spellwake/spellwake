@@ -1,0 +1,4345 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/commander-spellbook-and-competitive-lines-wave2",
+  "title": "Wave 2 Source 2 & Source 5: Commander Spellbook Combo Archetypes, Competitive Lines & Disruption Controls",
+  "category": "state-triggers-and-loops",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.8",
+        "summary": "Some triggered abilities trigger when a game state (such as a player controlling no permanents of a particular card type) is true, rather than..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "If two or more legendary permanents with the same name are controlled by the same player, that player chooses one of them, and the rest are put into..."
+      },
+      {
+        "rule": "104.2b",
+        "summary": "An effect may state that a player wins the game."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game (such as the number of creatures on the battlefield), the answer is determined only once, when the..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "704.5b",
+        "summary": "If a player attempted to draw a card from a library with no cards in it since the last time state-based actions were checked, that player loses the game."
+      },
+      {
+        "rule": "121.4",
+        "summary": "A player who attempts to draw a card from a library with no cards in it loses the game the next time a player would receive priority. (This is a..."
+      },
+      {
+        "rule": "122.6",
+        "summary": "Some spells and abilities refer to counters being put on an object. This refers to putting counters on that object while it’s on the battlefield and..."
+      },
+      {
+        "rule": "118.3",
+        "summary": "A player can’t pay a cost without having the necessary resources to pay it fully. For example, a player with only 1 life can’t pay a cost of 2 life,..."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist is a triggered ability. “Persist” means “When this permanent is put into a graveyard from the battlefield, if it had no -1/-1 counters on it,..."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying is a triggered ability. “Undying” means “When this permanent is put into a graveyard from the battlefield, if it had no +1/+1 counters on it,..."
+      },
+      {
+        "rule": "704.5q",
+        "summary": "If a permanent has both a +1/+1 counter and a -1/-1 counter on it, N +1/+1 and N -1/-1 counters are removed from it, where N is the smaller of the..."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes that source’s controller, or its owner if it has no controller, to gain that much life (in addition to..."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "If a player has 0 or less life, that player loses the game."
+      },
+      {
+        "rule": "119.4",
+        "summary": "If a cost or effect allows a player to pay an amount of life greater than 0, the player may do so only if their life total is greater than or equal to..."
+      },
+      {
+        "rule": "702.40a",
+        "summary": "Storm is a triggered ability that functions on the stack. “Storm” means “When you cast this spell, copy it for each other spell that was cast before it..."
+      },
+      {
+        "rule": "707.10",
+        "summary": "To copy a spell, activated ability, or triggered ability means to put a copy of it onto the stack; a copy of a spell isn’t cast and a copy of an..."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "If multiple abilities have triggered since the last time a player received priority, the abilities are placed on the stack in a two-part process...."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "702.10b",
+        "summary": "If a creature has haste, it can attack even if it hasn’t been controlled by its controller continuously since their most recent turn began. (See rule..."
+      },
+      {
+        "rule": "118.9",
+        "summary": "Some spells have alternative costs. An alternative cost is a cost listed in a spell’s text, or applied to it from another effect, that its controller..."
+      },
+      {
+        "rule": "118.9a",
+        "summary": "Only one alternative cost can be applied to any one spell as it’s being cast. The controller of the spell announces their intentions to pay that cost..."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "If an alternative cost is being paid to cast a spell, any additional costs, cost increases, and cost reductions that affect that spell are applied to..."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      },
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "602.1",
+        "summary": "Activated abilities have a cost and an effect. They are written as “[Cost]: [Effect.] [Activation instructions (if any).]”"
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it meets all of the following criteria: it doesn’t require a target (see rule 115.6), it could add mana to a..."
+      },
+      {
+        "rule": "702.138a",
+        "summary": "Escape represents a static ability that functions while the card with escape is in a player’s graveyard. “Escape [cost]” means “You may cast this card..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Once an ability has triggered, its controller puts it on the stack as an object that’s not a card the next time a player would receive priority. See..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Some replacement effects modify how a permanent enters the battlefield. (See rules 614.1c–d.) Such effects may come from the permanent itself if they..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 strict expansion covering Dark Depths (Hexmage/Solemnity/Stage/Stifle re-trigger/Blood Moon), Thassa's Oracle, Lab Man, Vizier-Druid, Melira-Finks, Yawgmoth-Undying, Kiki/Twin, Heliod-Ballista, Aetherflux, Storm, Amulet, Sneak Attack, Omniscience, Sanguine-Exquisite, Unlife-Solemnity, Underworld Breach, and Mikaeus.",
+    "scope_notes": "Wave 2 Batch B Pack 5 (35 strict live-verified combo & disruption cases)."
+  },
+  "required_capabilities": [
+    "combos.spellbook-archetypes-and-disruption",
+    "competitive.storm-breach-oracle-and-amulet",
+    "state-triggers.dark-depths-and-retrigger"
+  ],
+  "cards": {
+    "aetherflux": {
+      "name": "Aetherflux Reservoir",
+      "oracle_id": "5f15125e-ae89-471e-b055-226a783bc7c1",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever you cast a spell, you gain 1 life for each spell you've cast this turn.\nPay 50 life: This artifact deals 50 damage to any target."
+    },
+    "amulet": {
+      "name": "Amulet of Vigor",
+      "oracle_id": "dba16032-66c1-4ccb-9d65-d41ac550d182",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever a permanent you control enters tapped, untap it."
+    },
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "ashnod": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "ballista": {
+      "name": "Walking Ballista",
+      "oracle_id": "4b515bb0-f275-4400-8032-3173b799ab40",
+      "mana_cost": "{X}{X}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "breach": {
+      "name": "Underworld Breach",
+      "oracle_id": "27e0948b-9916-473b-8d8c-a51bdfbc7457",
+      "mana_cost": "{1}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard. (You may cast cards from your graveyard for their escape cost.)\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "cage": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "dark_depths": {
+      "name": "Dark Depths",
+      "oracle_id": "c9b82110-7dfd-4617-9399-9510be449043",
+      "mana_cost": "",
+      "type_line": "Legendary Snow Land",
+      "oracle_text": "Dark Depths enters with ten ice counters on it.\n{3}: Remove an ice counter from Dark Depths.\nWhen Dark Depths has no ice counters on it, sacrifice it. If you do, create Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible."
+    },
+    "dark_ritual": {
+      "name": "Dark Ritual",
+      "oracle_id": "53f7c868-b03e-4fc2-8dcf-a75bbfa3272b",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Add {B}{B}{B}."
+    },
+    "devoted": {
+      "name": "Devoted Druid",
+      "oracle_id": "cb814e16-acf7-41d5-a357-1323dcc369f3",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "exarch": {
+      "name": "Deceiver Exarch",
+      "oracle_id": "3c939ea6-68b7-4965-b1d3-af1d3dc79778",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Phyrexian Cleric",
+      "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nWhen this creature enters, choose one —\n• Untap target permanent you control.\n• Tap target permanent an opponent controls.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "exquisite": {
+      "name": "Exquisite Blood",
+      "oracle_id": "8f933fae-6c0c-42d7-a817-14760d8285cd",
+      "mana_cost": "{4}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent loses life, you gain that much life."
+    },
+    "finks": {
+      "name": "Kitchen Finks",
+      "oracle_id": "5470dcfa-4eff-43da-abf7-19922841f719",
+      "mana_cost": "{1}{G/W}{G/W}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "When this creature enters, you gain 2 life.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grapeshot": {
+      "name": "Grapeshot",
+      "oracle_id": "ebd2d760-5ad8-4027-b124-171822f3edfe",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Grapeshot deals 1 damage to any target.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)"
+    },
+    "heliod": {
+      "name": "Heliod, Sun-Crowned",
+      "oracle_id": "63e596a2-9126-4af6-8782-c38687d664ad",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to white is less than five, Heliod isn't a creature.\nWhenever you gain life, put a +1/+1 counter on target creature or enchantment you control.\n{1}{W}: Another target creature gains lifelink until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "hexmage": {
+      "name": "Vampire Hexmage",
+      "oracle_id": "fcb2a95b-cef0-4b29-8b2b-538f380aff2b",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Vampire Shaman",
+      "oracle_text": "First strike\nSacrifice this creature: Remove all counters from target permanent.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "kiki": {
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "oracle_id": "a34b7416-cfe3-4a1e-a8c1-a3056b747519",
+      "mana_cost": "{2}{R}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Shaman",
+      "oracle_text": "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lab_man": {
+      "name": "Laboratory Maniac",
+      "oracle_id": "aa286dd5-aa19-446d-9003-684d81eb57ca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "If you would draw a card while your library has no cards in it, you win the game instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "melira": {
+      "name": "Melira, Sylvok Outcast",
+      "oracle_id": "a6f72f15-d103-49fb-a808-054b278d00a8",
+      "mana_cost": "{1}{G}",
+      "type_line": "Legendary Creature — Human Scout",
+      "oracle_text": "You can't get poison counters.\nCreatures you control can't have -1/-1 counters put on them.\nCreatures your opponents control lose infect.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mikaeus": {
+      "name": "Mikaeus, the Unhallowed",
+      "oracle_id": "5d27c63e-d1ef-48af-b51d-01ebc6daeac9",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Legendary Creature — Zombie Cleric",
+      "oracle_text": "Intimidate (This creature can't be blocked except by artifact creatures and/or creatures that share a color with it.)\nWhenever a Human deals damage to you, destroy it.\nOther non-Human creatures you control get +1/+1 and have undying. (When a creature with undying dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "omniscience": {
+      "name": "Omniscience",
+      "oracle_id": "730e39e6-c61d-48b5-8827-bfd952bf1be7",
+      "mana_cost": "{7}{U}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast spells from your hand without paying their mana costs."
+    },
+    "oracle": {
+      "name": "Thassa's Oracle",
+      "oracle_id": "1de1b591-a73f-4974-b507-8c63e07a0868",
+      "mana_cost": "{U}{U}",
+      "type_line": "Creature — Merfolk Wizard",
+      "oracle_text": "When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game. (Each {U} in the mana costs of permanents you control counts toward your devotion to blue.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "ouphe": {
+      "name": "Collector Ouphe",
+      "oracle_id": "0c4bc9ea-a5fd-4f44-96a1-5448eee228c4",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "Activated abilities of artifacts can't be activated.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "pestermite": {
+      "name": "Corridor Monitor",
+      "oracle_id": "07b6ee55-a77e-4ba7-9ab7-8a8375c7acc9",
+      "mana_cost": "{1}{U}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "When this creature enters, untap target artifact or creature you control.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "phyrexian_unlife": {
+      "name": "Phyrexian Unlife",
+      "oracle_id": "6598d988-d60e-4441-88b6-8d0995c4675a",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "You don't lose the game for having 0 or less life.\nAs long as you have 0 or less life, all damage is dealt to you as though its source had infect. (Damage is dealt to you in the form of poison counters.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "platinum": {
+      "name": "Platinum Angel",
+      "oracle_id": "b148578c-c0bf-4785-b97c-4b6f83028008",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Flying\nYou can't lose the game and your opponents can't win the game.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "revitalize": {
+      "name": "Revitalize",
+      "oracle_id": "b1385b03-cb4b-4812-857f-7421f1df39af",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 3 life.\nDraw a card."
+    },
+    "sanguine": {
+      "name": "Sanguine Bond",
+      "oracle_id": "73089a39-a2f6-4aa2-a058-e6551475153d",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever you gain life, target opponent loses that much life."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "simic_growth": {
+      "name": "Simic Growth Chamber",
+      "oracle_id": "046f5783-cc7b-416a-8cf6-2bcef9c2cc1a",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{U}."
+    },
+    "sneak": {
+      "name": "Sneak Attack",
+      "oracle_id": "e7aee670-e6ac-4b3a-b3d1-7b7013db8f3d",
+      "mana_cost": "{3}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "{R}: You may put a creature card from your hand onto the battlefield. That creature gains haste. Sacrifice the creature at the beginning of the next end step."
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "splinter": {
+      "name": "Splinter Twin",
+      "oracle_id": "2df3187b-4b91-4de9-9b26-d48a30700cec",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature has \"{T}: Create a token that's a copy of this creature, except it has haste. Exile that token at the beginning of the next end step.\""
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "tendrils": {
+      "name": "Tendrils of Agony",
+      "oracle_id": "78db3190-59bc-4033-95bc-32d8ed872b6a",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player loses 2 life and you gain 2 life.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)"
+    },
+    "thespian": {
+      "name": "Thespian's Stage",
+      "oracle_id": "b01e698b-608a-4fc7-8073-b01d044743ec",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: This land becomes a copy of target land, except it has this ability."
+    },
+    "torpor": {
+      "name": "Torpor Orb",
+      "oracle_id": "97326cad-b13c-4e52-82ce-850a39e5ff08",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures entering don't cause abilities to trigger."
+    },
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "viscera": {
+      "name": "Viscera Seer",
+      "oracle_id": "f82a4e85-526d-4456-b700-7760043a31be",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Vampire Wizard",
+      "oracle_text": "Sacrifice a creature: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "vizier": {
+      "name": "Vizier of Remedies",
+      "oracle_id": "79770e65-740a-44c7-bea2-a24e6a722c22",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "If one or more -1/-1 counters would be put on a creature you control, that many -1/-1 counters minus one are put on it instead.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "yawgmoth": {
+      "name": "Yawgmoth, Thran Physician",
+      "oracle_id": "a1e232c0-dc38-47be-a5a0-f68bc1d86a29",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Creature — Human Cleric",
+      "oracle_text": "Protection from Humans\nPay 1 life, Sacrifice another creature: Put a -1/-1 counter on up to one target creature and draw a card.\n{B}{B}, Discard a card: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "young_wolf": {
+      "name": "Young Wolf",
+      "oracle_id": "8b492764-10b6-4506-be11-22daa9220a91",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Wolf",
+      "oracle_text": "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s5-dark-depths-vampire-hexmage-creates-marit-lage",
+      "name": "Source 5 Competitive Line: Vampire Hexmage removes all 10 ice counters from Dark Depths, triggering 20/20 Marit Lage",
+      "summary": "A sacrifices Vampire Hexmage targeting Dark Depths; state trigger sacrifices Dark Depths and creates a 20/20 indestructible flying Marit Lage token.",
+      "rules": [
+        "603.8",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "ice": 10
+            }
+          },
+          {
+            "alias": "vh",
+            "card": "hexmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vh",
+            "target": "dd",
+            "description": "A sacrifices Vampire Hexmage targeting Dark Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Hexmage and Dark Depths state trigger."
+          },
+          "bind_new_token": "marit",
+          "checkpoint": {
+            "id": "marit-lage-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "marit",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "marit",
+                "power": 20,
+                "toughness": 20
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "marit",
+                "abilities": [
+                  "flying",
+                  "indestructible"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-dark-depths-vampire-hexmage-creates-marit-lage-inv",
+          "description": "A sacrifices Vampire Hexmage targeting Dark Depths; state trigger sacrifices Dark Depths and creates a 20/20 indestructible flying Marit Lage token.",
+          "rules": [
+            "603.8",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-dark-depths-solemnity-enters-with-zero-ice-counters",
+      "name": "Source 2 Spellbook: Playing Dark Depths under Solemnity enters with 0 ice counters and immediately creates Marit Lage",
+      "summary": "Solemnity prevents Dark Depths' 10 ice counters; state trigger immediately sacrifices it for 20/20 Marit Lage.",
+      "rules": [
+        "614.1c",
+        "603.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "dd",
+            "description": "A plays Dark Depths under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dark Depths state trigger."
+          },
+          "bind_new_token": "marit",
+          "checkpoint": {
+            "id": "solemnity-marit-lage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "marit",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-dark-depths-solemnity-enters-with-zero-ice-counters-inv",
+          "description": "Solemnity prevents Dark Depths' 10 ice counters; state trigger immediately sacrifices it for 20/20 Marit Lage.",
+          "rules": [
+            "614.1c",
+            "603.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-dark-depths-thespians-stage-combo",
+      "name": "Source 5 Competitive Line: Thespian's Stage copying Dark Depths has 0 ice counters and creates Marit Lage after legend rule",
+      "summary": "A activates Thespian's Stage copying Dark Depths; legend rule keeps Stage (0 ice counters), triggering Marit Lage.",
+      "rules": [
+        "707.2",
+        "704.5j",
+        "603.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "ice": 10
+            }
+          },
+          {
+            "alias": "ts",
+            "card": "thespian",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ts",
+            "target": "dd",
+            "ability": "becomes a copy",
+            "description": "A activates Thespian's Stage targeting Dark Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "ts",
+            "description": "Resolve Stage copy, legend rule keeping Stage, and Marit Lage trigger."
+          },
+          "bind_new_token": "marit",
+          "checkpoint": {
+            "id": "stage-marit-lage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "marit",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "marit",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-dark-depths-thespians-stage-combo-inv",
+          "description": "A activates Thespian's Stage copying Dark Depths; legend rule keeps Stage (0 ice counters), triggering Marit Lage.",
+          "rules": [
+            "707.2",
+            "704.5j",
+            "603.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-thassas-oracle-wins-empty-library",
+      "name": "Source 5 Competitive Line: Thassa's Oracle wins immediately on ETB when A's library is empty",
+      "summary": "A casts Thassa's Oracle with 0 cards in library (devotion 2 >= 0); A wins the game.",
+      "rules": [
+        "104.2b",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "to",
+            "card": "oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "to",
+            "description": "A casts Thassa's Oracle."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Oracle and ETB win trigger."
+          },
+          "checkpoint": {
+            "id": "oracle-wins",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-thassas-oracle-wins-empty-library-inv",
+          "description": "A casts Thassa's Oracle with 0 cards in library (devotion 2 >= 0); A wins the game.",
+          "rules": [
+            "104.2b",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-thassas-oracle-still-wins-after-murder-at-zero-library",
+      "name": "Source 5 Competitive Line: Murdering Thassa's Oracle in response to its ETB still wins when library is empty (0 >= 0)",
+      "summary": "B murders Thassa's Oracle with ETB on stack; devotion is 0, library size is 0 (0 >= 0), so A still wins.",
+      "rules": [
+        "608.2h",
+        "104.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "to",
+            "card": "oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "to",
+            "description": "A casts Thassa's Oracle."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Oracle onto battlefield (ETB trigger on stack)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "to",
+            "description": "B casts Murder on Thassa's Oracle."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder resolves, then Oracle trigger resolves with 0 >= 0."
+          },
+          "checkpoint": {
+            "id": "oracle-wins-through-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "to",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-thassas-oracle-still-wins-after-murder-at-zero-library-inv",
+          "description": "B murders Thassa's Oracle with ETB on stack; devotion is 0, library size is 0 (0 >= 0), so A still wins.",
+          "rules": [
+            "608.2h",
+            "104.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-torpor-orb-stops-thassas-oracle-win",
+      "name": "Source 5 disruption control: Torpor Orb stops Thassa's Oracle's ETB win trigger so the game continues",
+      "summary": "Under B's Torpor Orb, Thassa's Oracle enters with empty library without triggering.",
+      "rules": [
+        "101.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "orb",
+            "card": "torpor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "to",
+            "card": "oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "to",
+            "description": "A casts Thassa's Oracle under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Oracle without trigger."
+          },
+          "checkpoint": {
+            "id": "torpor-stops-oracle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "to",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-torpor-orb-stops-thassas-oracle-win-inv",
+          "description": "Under B's Torpor Orb, Thassa's Oracle enters with empty library without triggering.",
+          "rules": [
+            "101.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-platinum-angel-prevents-thassas-oracle-win",
+      "name": "Source 2 Spellbook disruption: B's Platinum Angel prevents A from winning via Thassa's Oracle",
+      "summary": "Can't-win effect on B's Platinum Angel overrides Oracle's win instruction under CR 101.2.",
+      "rules": [
+        "101.2",
+        "104.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pa",
+            "card": "platinum",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "to",
+            "card": "oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "to",
+            "description": "A casts Thassa's Oracle while B controls Platinum Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Oracle trigger."
+          },
+          "checkpoint": {
+            "id": "platinum-blocks-oracle-win",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-platinum-angel-prevents-thassas-oracle-win-inv",
+          "description": "Can't-win effect on B's Platinum Angel overrides Oracle's win instruction under CR 101.2.",
+          "rules": [
+            "101.2",
+            "104.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-laboratory-maniac-wins-drawing-from-empty-library",
+      "name": "Source 2 Spellbook: Laboratory Maniac replaces drawing from an empty library with winning the game",
+      "summary": "A casts Divination with 0 cards in library while controlling Laboratory Maniac; A wins instead of losing.",
+      "rules": [
+        "614.1a",
+        "104.2b",
+        "704.5b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lm",
+            "card": "lab_man",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination with empty library."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Laboratory Maniac replaces empty draw with win."
+          },
+          "checkpoint": {
+            "id": "lab-man-wins",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-laboratory-maniac-wins-drawing-from-empty-library-inv",
+          "description": "A casts Divination with 0 cards in library while controlling Laboratory Maniac; A wins instead of losing.",
+          "rules": [
+            "614.1a",
+            "104.2b",
+            "704.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr704-5b-drawing-from-empty-library-loses-without-lab-man",
+      "name": "CR 704.5b control: Casting Divination with an empty library loses A the game as a state-based action",
+      "summary": "Without Laboratory Maniac, drawing from an empty library causes A to lose via CR 704.5b.",
+      "rules": [
+        "704.5b",
+        "121.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination with empty library."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A attempts to draw from empty library and loses via SBA."
+          },
+          "checkpoint": {
+            "id": "empty-draw-loss",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr704-5b-drawing-from-empty-library-loses-without-lab-man-inv",
+          "description": "Without Laboratory Maniac, drawing from an empty library causes A to lose via CR 704.5b.",
+          "rules": [
+            "704.5b",
+            "121.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-vizier-of-remedies-devoted-druid-untap-engine",
+      "name": "Source 2 Spellbook: Vizier of Remedies reduces Devoted Druid's -1/-1 untap cost from 1 to 0, enabling repeated {G} production",
+      "summary": "A taps Devoted Druid for {G}, activates untap (0 -1/-1 counters placed due to Vizier), and taps again for {G}{G}.",
+      "rules": [
+        "614.1a",
+        "122.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "viz",
+            "card": "vizier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "devoted",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "dd",
+            "description": "A taps Devoted Druid for {G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "dd",
+            "description": "A untaps Devoted Druid (Vizier prevents -1/-1 counter)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve untap."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "dd",
+            "description": "A taps Devoted Druid for a second {G}."
+          },
+          "checkpoint": {
+            "id": "druid-vizier-2g",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 2
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "dd",
+                "counter_type": "-1/-1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-vizier-of-remedies-devoted-druid-untap-engine-inv",
+          "description": "A taps Devoted Druid for {G}, activates untap (0 -1/-1 counters placed due to Vizier), and taps again for {G}{G}.",
+          "rules": [
+            "614.1a",
+            "122.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr118-3-solemnity-prevents-devoted-druid-untap-cost",
+      "name": "CR 118.3 control: Solemnity prevents placing a -1/-1 counter on Devoted Druid, so its untap ability cannot be activated",
+      "summary": "Unlike Vizier of Remedies (which modifies the number of counters placed), Solemnity prohibits counters on creatures, making Devoted Druid's untap cost unpayable under CR 118.3.",
+      "rules": [
+        "118.3",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "devoted",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "dd",
+            "description": "A taps Devoted Druid for {G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "dd",
+            "description": "A attempts to untap Devoted Druid under Solemnity."
+          },
+          "checkpoint": {
+            "id": "solemnity-blocks-druid-cost",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "dd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr118-3-solemnity-prevents-devoted-druid-untap-cost-inv",
+          "description": "Unlike Vizier of Remedies (which modifies the number of counters placed), Solemnity prohibits counters on creatures, making Devoted Druid's untap cost unpayable under CR 118.3.",
+          "rules": [
+            "118.3",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-melira-kitchen-finks-viscera-seer-persist-loop",
+      "name": "Source 2 Spellbook: Melira + Kitchen Finks + Viscera Seer loops sacrifice -> counterless persist -> +2 life",
+      "summary": "A sacrifices Kitchen Finks to Viscera Seer twice while controlling Melira; Finks persists back cleanly each time and A gains 4 life.",
+      "rules": [
+        "702.79a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mel",
+            "card": "melira",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "vs",
+            "card": "viscera",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vs",
+            "sacrifice": "kf",
+            "description": "A sacrifices Kitchen Finks to Viscera Seer (loop 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve persist and life gain (loop 1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vs",
+            "sacrifice": "kf",
+            "description": "A sacrifices Kitchen Finks to Viscera Seer (loop 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve persist and life gain (loop 2)."
+          },
+          "checkpoint": {
+            "id": "melira-finks-2-loops",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "kf",
+                "counter_type": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-melira-kitchen-finks-viscera-seer-persist-loop-inv",
+          "description": "A sacrifices Kitchen Finks to Viscera Seer twice while controlling Melira; Finks persists back cleanly each time and A gains 4 life.",
+          "rules": [
+            "702.79a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-yawgmoth-two-undying-wolves-counter-cancellation",
+      "name": "Source 5 Competitive Line: Yawgmoth + two Young Wolves cancels +1/+1 counters via -1/-1 counters (CR 704.5q) to draw cards",
+      "summary": "A sacrifices Wolf 1 to Yawgmoth putting -1/-1 on already-undied Wolf 2 (canceling Wolf 2's +1/+1 counter!), drawing 1 and returning Wolf 1 with +1/+1.",
+      "rules": [
+        "702.93a",
+        "704.5q"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yaw",
+            "card": "yawgmoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "w1",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "w2",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "yaw",
+            "sacrifice": "w1",
+            "target": "w2",
+            "ability": "Pay 1 life",
+            "description": "A activates Yawgmoth sacrificing Wolf 1 targeting Wolf 2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve undying on Wolf 1 and Yawgmoth -1/-1 on Wolf 2."
+          },
+          "checkpoint": {
+            "id": "yawgmoth-loop-step",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "w1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "w1",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "w2",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "w2",
+                "counter_type": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-yawgmoth-two-undying-wolves-counter-cancellation-inv",
+          "description": "A sacrifices Wolf 1 to Yawgmoth putting -1/-1 on already-undied Wolf 2 (canceling Wolf 2's +1/+1 counter!), drawing 1 and returning Wolf 1 with +1/+1.",
+          "rules": [
+            "702.93a",
+            "704.5q"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-kiki-jiki-corridor-monitor-untap-copy-loop",
+      "name": "Source 2 Spellbook: Kiki-Jiki copies Corridor Monitor, whose ETB untaps Kiki-Jiki to create a second hasty copy",
+      "summary": "A taps Kiki-Jiki copying Corridor Monitor; token untaps Kiki-Jiki; A taps Kiki-Jiki again producing 2 Corridor Monitor tokens.",
+      "rules": [
+        "707.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kk",
+            "card": "kiki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pm",
+            "card": "pestermite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kk",
+            "target": "pm",
+            "description": "A taps Kiki-Jiki targeting Corridor Monitor (copy 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "kk",
+            "description": "Token 1 enters and untaps Kiki-Jiki."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kk",
+            "target": "pm",
+            "description": "A taps Kiki-Jiki targeting Corridor Monitor (copy 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "kk",
+            "description": "Token 2 enters and untaps Kiki-Jiki."
+          },
+          "checkpoint": {
+            "id": "kiki-2-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "kk",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-kiki-jiki-corridor-monitor-untap-copy-loop-inv",
+          "description": "A taps Kiki-Jiki copying Corridor Monitor; token untaps Kiki-Jiki; A taps Kiki-Jiki again producing 2 Corridor Monitor tokens.",
+          "rules": [
+            "707.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-splinter-twin-deceiver-exarch-copy-loop",
+      "name": "Source 5 Competitive Line: Deceiver Exarch enchanted with Splinter Twin creates a copy that untaps Exarch",
+      "summary": "A activates granted tap ability on Exarch; token untaps original Exarch; repeat yields 2 Exarch tokens.",
+      "rules": [
+        "707.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "de",
+            "card": "exarch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "st",
+            "card": "splinter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "de"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "de",
+            "description": "A activates Splinter Twin ability on Exarch (copy 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "mode": 0,
+            "target": "de",
+            "description": "Exarch token enters and untaps Exarch."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "de",
+            "description": "A activates Splinter Twin ability on Exarch (copy 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "mode": 0,
+            "target": "de",
+            "description": "Second Exarch token enters."
+          },
+          "checkpoint": {
+            "id": "twin-2-exarchs",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "de",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-splinter-twin-deceiver-exarch-copy-loop-inv",
+          "description": "A activates granted tap ability on Exarch; token untaps original Exarch; repeat yields 2 Exarch tokens.",
+          "rules": [
+            "707.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-heliod-walking-ballista-lifelink-ping-loop",
+      "name": "Source 2 Spellbook: Heliod grants Walking Ballista lifelink; pinging B gains 1 life and triggers Heliod to replace the removed +1/+1 counter",
+      "summary": "A gives Ballista lifelink via Heliod, removes a +1/+1 counter to ping B for 1; lifelink triggers Heliod adding +1/+1 counter back (net 2 counters, B at 19, A at 21).",
+      "rules": [
+        "702.15b",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hel",
+            "card": "heliod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wb",
+            "card": "ballista",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "hel",
+            "target": "wb",
+            "description": "A activates Heliod granting Ballista lifelink."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Heliod lifelink grant."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "wb",
+            "target": "B",
+            "ability": "Remove a +1/+1 counter",
+            "description": "A removes a +1/+1 counter from Ballista to deal 1 to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "wb",
+            "description": "Resolve ping, lifelink gain, and Heliod +1/+1 counter trigger."
+          },
+          "checkpoint": {
+            "id": "heliod-ballista-loop",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "object-counters",
+                "object": "wb",
+                "counter_type": "+1/+1",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-heliod-walking-ballista-lifelink-ping-loop-inv",
+          "description": "A gives Ballista lifelink via Heliod, removes a +1/+1 counter to ping B for 1; lifelink triggers Heliod adding +1/+1 counter back (net 2 counters, B at 19, A at 21).",
+          "rules": [
+            "702.15b",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-aetherflux-reservoir-50-damage-cannon-wins",
+      "name": "Source 5 Competitive Line: Aetherflux Reservoir pays 50 life (leaving A at 1) to deal 50 damage and eliminate B",
+      "summary": "A at 51 life activates Aetherflux Reservoir targeting B; A drops to 1 life and B drops to -30 and loses.",
+      "rules": [
+        "118.3",
+        "704.5a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 51
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ar",
+            "card": "aetherflux",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ar",
+            "target": "B",
+            "description": "A activates Aetherflux Reservoir paying 50 life targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve 50 damage."
+          },
+          "checkpoint": {
+            "id": "reservoir-wins",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-aetherflux-reservoir-50-damage-cannon-wins-inv",
+          "description": "A at 51 life activates Aetherflux Reservoir targeting B; A drops to 1 life and B drops to -30 and loses.",
+          "rules": [
+            "118.3",
+            "704.5a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr119-4-aetherflux-reservoir-cannot-pay-50-at-49-life",
+      "name": "CR 119.4 control: Aetherflux Reservoir activation is rejected when A only has 49 life",
+      "summary": "A player cannot pay more life than their current life total.",
+      "rules": [
+        "119.4",
+        "118.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 49
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ar",
+            "card": "aetherflux",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ar",
+            "target": "B",
+            "description": "A attempts Aetherflux Reservoir at 49 life."
+          },
+          "checkpoint": {
+            "id": "reservoir-49-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 49
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr119-4-aetherflux-reservoir-cannot-pay-50-at-49-life-inv",
+          "description": "A player cannot pay more life than their current life total.",
+          "rules": [
+            "119.4",
+            "118.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-40a-grapeshot-storm-copies-deal-3-after-two-spells",
+      "name": "CR 702.40a: Casting Dark Ritual and Shock before Grapeshot triggers Storm 2, dealing 5 total damage (2 + 3)",
+      "summary": "Shock (2) + original Grapeshot (1) + 2 Storm copies (2) drops B from 20 to 15.",
+      "rules": [
+        "702.40a",
+        "707.10"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr",
+            "card": "dark_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "grapeshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dr",
+            "description": "A casts Dark Ritual (storm 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dark Ritual."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B (storm 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock (B at 18)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gs",
+            "target": "B",
+            "description": "A casts Grapeshot targeting B (storm count 2)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Grapeshot and 2 Storm copies."
+          },
+          "checkpoint": {
+            "id": "grapeshot-b-at-15",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-40a-grapeshot-storm-copies-deal-3-after-two-spells-inv",
+          "description": "Shock (2) + original Grapeshot (1) + 2 Storm copies (2) drops B from 20 to 15.",
+          "rules": [
+            "702.40a",
+            "707.10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-40a-tendrils-of-agony-drains-6-after-two-rituals",
+      "name": "CR 702.40a: Casting two Dark Rituals then Tendrils of Agony triggers Storm 2, draining B for 6 life total",
+      "summary": "B drops from 20 to 14 and A rises from 20 to 26.",
+      "rules": [
+        "702.40a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr1",
+            "card": "dark_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dr2",
+            "card": "dark_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ta",
+            "card": "tendrils",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dr1",
+            "description": "A casts Dark Ritual 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Ritual 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dr2",
+            "description": "A casts Dark Ritual 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Ritual 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ta",
+            "target": "B",
+            "description": "A casts Tendrils of Agony targeting B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Tendrils and 2 Storm copies."
+          },
+          "checkpoint": {
+            "id": "tendrils-drain-6",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 26
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-40a-tendrils-of-agony-drains-6-after-two-rituals-inv",
+          "description": "B drops from 20 to 14 and A rises from 20 to 26.",
+          "rules": [
+            "702.40a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-amulet-of-vigor-untaps-simic-growth-chamber",
+      "name": "Source 5 Competitive Line: Amulet of Vigor untaps Simic Growth Chamber so A floats {G}{U} before returning it to hand",
+      "summary": "A plays Simic Growth Chamber under Amulet of Vigor; Amulet untaps it; A taps it for {G}{U} and returns it to hand.",
+      "rules": [
+        "603.2",
+        "603.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "am",
+            "card": "amulet",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sgc",
+            "card": "simic_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "sgc",
+            "order": [
+              "am",
+              "sgc"
+            ],
+            "description": "A plays Simic Growth Chamber."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Amulet untap trigger (top of stack)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sgc",
+            "description": "A taps untapped Simic Growth Chamber for {G}{U}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve bounce trigger returning Growth Chamber to hand."
+          },
+          "checkpoint": {
+            "id": "amulet-floated-gu",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1,
+                  "U": 1
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "sgc",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-amulet-of-vigor-untaps-simic-growth-chamber-inv",
+          "description": "A plays Simic Growth Chamber under Amulet of Vigor; Amulet untaps it; A taps it for {G}{U} and returns it to hand.",
+          "rules": [
+            "603.2",
+            "603.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-sneak-attack-puts-serra-angel-with-haste-and-sacs-at-end-step",
+      "name": "Source 5 Competitive Line: Sneak Attack puts Serra Angel from hand onto battlefield with haste, then sacrifices it at beginning of next end step",
+      "summary": "A activates Sneak Attack for {R}, putting Serra Angel onto battlefield with haste; advancing to end step sacrifices it.",
+      "rules": [
+        "603.7",
+        "702.10b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sn",
+            "card": "sneak",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sn",
+            "description": "A activates Sneak Attack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Put Serra Angel onto battlefield with haste."
+          },
+          "checkpoint": {
+            "id": "sneak-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sa",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve delayed sacrifice trigger."
+          },
+          "checkpoint": {
+            "id": "sneak-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-sneak-attack-puts-serra-angel-with-haste-and-sacs-at-end-step-inv",
+          "description": "A activates Sneak Attack for {R}, putting Serra Angel onto battlefield with haste; advancing to end step sacrifices it.",
+          "rules": [
+            "603.7",
+            "702.10b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-omniscience-casts-serra-angel-for-free",
+      "name": "Source 5 Competitive Line: Omniscience lets A cast Serra Angel from hand without paying its mana cost",
+      "summary": "A with empty mana pool casts Serra Angel via Omniscience.",
+      "rules": [
+        "118.9",
+        "118.9a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "om",
+            "card": "omniscience",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sa",
+            "alternative_cost": "omniscience",
+            "description": "A casts Serra Angel for free via Omniscience."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Serra Angel."
+          },
+          "checkpoint": {
+            "id": "omniscience-serra",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-omniscience-casts-serra-angel-for-free-inv",
+          "description": "A with empty mana pool casts Serra Angel via Omniscience.",
+          "rules": [
+            "118.9",
+            "118.9a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr118-9d-trinisphere-still-taxes-omniscience-free-cast",
+      "name": "CR 118.9d & 601.2f: Trinisphere applies after Omniscience's alternative {0} cost, rejecting Serra Angel with 0 mana",
+      "summary": "Even with Omniscience, A cannot cast Serra Angel with 0 mana while B controls Trinisphere.",
+      "rules": [
+        "118.9d",
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "om",
+            "card": "omniscience",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tri",
+            "card": "trinisphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sa",
+            "alternative_cost": "omniscience",
+            "description": "A attempts free Serra Angel under Trinisphere."
+          },
+          "checkpoint": {
+            "id": "tri-taxes-omniscience",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr118-9d-trinisphere-still-taxes-omniscience-free-cast-inv",
+          "description": "Even with Omniscience, A cannot cast Serra Angel with 0 mana while B controls Trinisphere.",
+          "rules": [
+            "118.9d",
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-sanguine-bond-triggers-on-revitalize-life-gain",
+      "name": "Source 2 Spellbook: Sanguine Bond triggers when Revitalize gains A 3 life, making B lose 3 life",
+      "summary": "A casts Revitalize (gains 3, draws 1); Sanguine Bond drains B from 20 to 17.",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sb",
+            "card": "sanguine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rev",
+            "card": "revitalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rev",
+            "description": "A casts Revitalize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Resolve Revitalize and Sanguine Bond trigger."
+          },
+          "checkpoint": {
+            "id": "sanguine-drained-3",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-sanguine-bond-triggers-on-revitalize-life-gain-inv",
+          "description": "A casts Revitalize (gains 3, draws 1); Sanguine Bond drains B from 20 to 17.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-sanguine-bond-exquisite-blood-lethal-loop",
+      "name": "Source 2 Spellbook: Sanguine Bond + Exquisite Blood + Shock chains life loss and life gain until B drops to 0 and loses",
+      "summary": "B starts at 4 life; A shocks B to 2 -> Exquisite gains 2 -> Sanguine drops B to 0 -> B loses via SBA.",
+      "rules": [
+        "603.2",
+        "704.5a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 4
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sb",
+            "card": "sanguine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "eb",
+            "card": "exquisite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Resolve Shock, Exquisite Blood, and Sanguine Bond triggers."
+          },
+          "checkpoint": {
+            "id": "bond-blood-kills-b",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-sanguine-bond-exquisite-blood-lethal-loop-inv",
+          "description": "B starts at 4 life; A shocks B to 2 -> Exquisite gains 2 -> Sanguine drops B to 0 -> B loses via SBA.",
+          "rules": [
+            "603.2",
+            "704.5a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-phyrexian-unlife-prevents-zero-life-loss-and-gives-poison",
+      "name": "Source 2 Spellbook: Phyrexian Unlife keeps A alive at 0 life and converts subsequent Lightning Bolt damage into 3 poison counters",
+      "summary": "A starts at 2 life; B shocks A to 0 (A survives!), then B bolts A at 0 life (A receives 3 poison counters and stays at 0 life).",
+      "rules": [
+        "101.2",
+        "704.5a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 2
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pu",
+            "card": "phyrexian_unlife",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B casts Shock dropping A to 0 life."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock; A stays alive at 0 life."
+          },
+          "checkpoint": {
+            "id": "unlife-alive-at-0",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt at 0-life A."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt as 3 poison counters."
+          },
+          "checkpoint": {
+            "id": "unlife-3-poison",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 0
+              },
+              {
+                "kind": "player-poison",
+                "player": "A",
+                "counters": 3
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-phyrexian-unlife-prevents-zero-life-loss-and-gives-poison-inv",
+          "description": "A starts at 2 life; B shocks A to 0 (A survives!), then B bolts A at 0 life (A receives 3 poison counters and stays at 0 life).",
+          "rules": [
+            "101.2",
+            "704.5a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-phyrexian-unlife-plus-solemnity-lock",
+      "name": "Source 2 Spellbook: Phyrexian Unlife + Solemnity prevents both 0-life loss and poison counters from Lightning Bolt",
+      "summary": "A starts at 0 life with Phyrexian Unlife + Solemnity; B bolts A and A stays at 0 life, 0 poison, alive.",
+      "rules": [
+        "101.2",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 0
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pu",
+            "card": "phyrexian_unlife",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt targeting A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt under Unlife + Solemnity."
+          },
+          "checkpoint": {
+            "id": "unlife-solemnity-0-poison",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 0
+              },
+              {
+                "kind": "player-poison",
+                "player": "A",
+                "counters": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-phyrexian-unlife-plus-solemnity-lock-inv",
+          "description": "A starts at 0 life with Phyrexian Unlife + Solemnity; B bolts A and A stays at 0 life, 0 poison, alive.",
+          "rules": [
+            "101.2",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-collector-ouphe-shuts-down-aetherflux-reservoir",
+      "name": "Source 5 disruption control: Collector Ouphe prevents activating Aetherflux Reservoir even at 51 life",
+      "summary": "Under B's Collector Ouphe, A attempting to activate Aetherflux Reservoir is rejected.",
+      "rules": [
+        "101.2",
+        "602.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 51
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "co",
+            "card": "ouphe",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ar",
+            "card": "aetherflux",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ar",
+            "target": "B",
+            "description": "A attempts Aetherflux Reservoir under Collector Ouphe."
+          },
+          "checkpoint": {
+            "id": "ouphe-stops-reservoir",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-collector-ouphe-shuts-down-aetherflux-reservoir-inv",
+          "description": "Under B's Collector Ouphe, A attempting to activate Aetherflux Reservoir is rejected.",
+          "rules": [
+            "101.2",
+            "602.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-ashnods-altar-sacrifices-creature-for-two-colorless",
+      "name": "Source 2 Spellbook: Ashnod's Altar sacrifices Grizzly Bears as a mana ability, adding {C}{C} and triggering Blood Artist",
+      "summary": "A sacrifices Bears to Ashnod's Altar; A gains {C}{C} and Blood Artist drains B for 1.",
+      "rules": [
+        "605.1a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "aa",
+            "card": "ashnod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "aa",
+            "sacrifice": "b",
+            "description": "A sacrifices Bears to Ashnod's Altar for {C}{C}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Resolve Blood Artist trigger."
+          },
+          "checkpoint": {
+            "id": "altar-2c-drain-1",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-ashnods-altar-sacrifices-creature-for-two-colorless-inv",
+          "description": "A sacrifices Bears to Ashnod's Altar; A gains {C}{C} and Blood Artist drains B for 1.",
+          "rules": [
+            "605.1a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-underworld-breach-escapes-lightning-bolt",
+      "name": "Source 5 Competitive Line: Underworld Breach lets A cast Lightning Bolt from graveyard by paying {R} and exiling 3 graveyard cards",
+      "summary": "A casts Bolt from graveyard via Breach's escape cost, dropping B to 17 and exiling 3 graveyard cards.",
+      "rules": [
+        "702.138a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ub",
+            "card": "breach",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "escape",
+            "description": "A escapes Bolt via Underworld Breach."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve escaped Bolt."
+          },
+          "checkpoint": {
+            "id": "breach-bolt-resolved",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "g1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "g3",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-underworld-breach-escapes-lightning-bolt-inv",
+          "description": "A casts Bolt from graveyard via Breach's escape cost, dropping B to 17 and exiling 3 graveyard cards.",
+          "rules": [
+            "702.138a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-grafdiggers-cage-stops-underworld-breach",
+      "name": "Source 5 disruption control: Grafdigger's Cage prevents casting Lightning Bolt from graveyard via Underworld Breach",
+      "summary": "A attempting to escape Bolt under B's Grafdigger's Cage is rejected.",
+      "rules": [
+        "101.2",
+        "702.138a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cg",
+            "card": "cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ub",
+            "card": "breach",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "from_zone": "GRAVEYARD",
+            "description": "A attempts Breach escape under Cage."
+          },
+          "checkpoint": {
+            "id": "cage-blocks-breach",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-grafdiggers-cage-stops-underworld-breach-inv",
+          "description": "A attempting to escape Bolt under B's Grafdigger's Cage is rejected.",
+          "rules": [
+            "101.2",
+            "702.138a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s2-mikaeus-grants-undying-to-non-human-creature",
+      "name": "Source 2 Spellbook: Mikaeus, the Unhallowed gives Grizzly Bears (+1/+1 and undying); Murdering Bears returns it as a 4/4",
+      "summary": "Bears (2/2 + 1/1 from Mikaeus = 3/3) dies to Murder and returns via Mikaeus's undying with a +1/+1 counter (2 + 1 + 1 = 4/4).",
+      "rules": [
+        "702.93a",
+        "613.1f",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mik",
+            "card": "mikaeus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A casts Murder on Bears under Mikaeus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder and undying."
+          },
+          "checkpoint": {
+            "id": "mikaeus-bears-4-4",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s2-mikaeus-grants-undying-to-non-human-creature-inv",
+          "description": "Bears (2/2 + 1/1 from Mikaeus = 3/3) dies to Murder and returns via Mikaeus's undying with a +1/+1 counter (2 + 1 + 1 = 4/4).",
+          "rules": [
+            "702.93a",
+            "613.1f",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-stifle-counters-thassas-oracle-etb-trigger",
+      "name": "Source 5 disruption control: Stifle counters Thassa's Oracle's ETB win trigger on the stack",
+      "summary": "A resolves Thassa's Oracle with 0 cards in library; B casts Stifle targeting Oracle's trigger; game remains ongoing.",
+      "rules": [
+        "701.6a",
+        "603.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "to",
+            "card": "oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "stf",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "to",
+            "description": "A casts Thassa's Oracle."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Oracle onto battlefield (ETB trigger on stack)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stf",
+            "target": "to",
+            "description": "B casts Stifle targeting Oracle's trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Stifle countering Oracle's ETB trigger."
+          },
+          "checkpoint": {
+            "id": "stifle-stopped-oracle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "to",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-stifle-counters-thassas-oracle-etb-trigger-inv",
+          "description": "A resolves Thassa's Oracle with 0 cards in library; B casts Stifle targeting Oracle's trigger; game remains ongoing.",
+          "rules": [
+            "701.6a",
+            "603.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr603-8-stifling-dark-depths-retriggers-state-trigger",
+      "name": "CR 603.8 boss fight: Stifling Dark Depths' state trigger does not stop Marit Lage because CR 603.8 immediately re-triggers it",
+      "summary": "A has 0-counter Dark Depths (via Hexmage); B Stifles the state trigger; once Stifle resolves, Dark Depths still has 0 ice counters so the state trigger immediately triggers again and creates Marit Lage!",
+      "rules": [
+        "603.8",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "ice": 10
+            }
+          },
+          {
+            "alias": "vh",
+            "card": "hexmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "stf",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vh",
+            "target": "dd",
+            "description": "A sacrifices Vampire Hexmage targeting Dark Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Hexmage (0 ice counters -> state trigger on stack)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stf",
+            "target": "dd",
+            "description": "B casts Stifle countering the state trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stifle resolves, state trigger immediately re-triggers and creates Marit Lage."
+          },
+          "bind_new_token": "marit",
+          "checkpoint": {
+            "id": "stifled-depths-retriggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "marit",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "marit",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr603-8-stifling-dark-depths-retriggers-state-trigger-inv",
+          "description": "A has 0-counter Dark Depths (via Hexmage); B Stifles the state trigger; once Stifle resolves, Dark Depths still has 0 ice counters so the state trigger immediately triggers again and creates Marit Lage!",
+          "rules": [
+            "603.8",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s5-blood-moon-dark-depths-survives-then-triggers-when-moon-leaves",
+      "name": "Source 5 & CR 603.8: Dark Depths played under Blood Moon enters with 0 ice counters and stays a Mountain until Blood Moon is destroyed, then makes Marit Lage",
+      "summary": "Under Blood Moon, Dark Depths enters with 0 counters (lost replacement and state trigger); destroying Blood Moon with Naturalize restores the state trigger and creates 20/20 Marit Lage.",
+      "rules": [
+        "305.7",
+        "614.12",
+        "603.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "dd",
+            "description": "A plays Dark Depths under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "dd-under-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "dd",
+                "counter_type": "ice",
+                "count": 0
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "dd",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "bm",
+            "description": "A casts Naturalize targeting Blood Moon."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Naturalize destroys Blood Moon; Dark Depths immediately triggers Marit Lage."
+          },
+          "bind_new_token": "marit",
+          "checkpoint": {
+            "id": "moon-gone-marit-lage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bm",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "marit",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "marit",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s5-blood-moon-dark-depths-survives-then-triggers-when-moon-leaves-inv",
+          "description": "Under Blood Moon, Dark Depths enters with 0 counters (lost replacement and state trigger); destroying Blood Moon with Naturalize restores the state trigger and creates 20/20 Marit Lage.",
+          "rules": [
+            "305.7",
+            "614.12",
+            "603.8"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

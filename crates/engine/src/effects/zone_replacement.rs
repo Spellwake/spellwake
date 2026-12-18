@@ -2083,7 +2083,7 @@ impl EffectWindow {
                     .and_then(|id| self.window.cards().get(id).cloned())
                     .unwrap_or_else(|| GameObject::synthetic_emblem(active.controller));
                 let instance = ZoneEffectInstance {
-                    source: before.id(),
+                    source: active.source_object.unwrap_or_else(|| before.id()),
                     ability: ability.id,
                     unearth: false,
                     madness: false,

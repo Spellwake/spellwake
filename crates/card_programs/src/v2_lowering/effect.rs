@@ -26699,12 +26699,27 @@ pub(super) fn lower_branch_condition(
             base_kind,
             SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
         )
-        && let [
-            v2::Effect::ForEach {
-                over: v2::ForEachDomain::Object(fe_flt),
-                ..
-            },
-        ] = effective_then
+        && let Some(fe_flt) = match effective_then {
+            [
+                v2::Effect::ForEach {
+                    over: v2::ForEachDomain::Object(fe_flt),
+                    ..
+                },
+            ] => Some(fe_flt.as_ref()),
+            [
+                v2::Effect::ZoneOp {
+                    subject: v2::SubjectRef::Each(fe_flt) | v2::SubjectRef::All(fe_flt),
+                    ..
+                },
+            ]
+            | [
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::Each(fe_flt) | v2::SubjectRef::All(fe_flt),
+                    ..
+                },
+            ] => Some(fe_flt.as_ref()),
+            _ => None,
+        }
         && let Some(kicked_player_kind) = match fe_flt.controller {
             Some(ast::ControllerRelation::TargetOpponent) => Some(SingleTargetKind::Player {
                 opponents_only: true,

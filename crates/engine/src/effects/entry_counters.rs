@@ -158,12 +158,26 @@ fn body_uses_damage_pairs(body: &crate::program::ExecutableBody) -> bool {
                 }
                 _ => false,
             },
-            Instruction::ApplyContinuous(spec) => match &spec.selector {
-                Some(crate::toolbox::ObjectQuery::EffectSubject(subject)) => {
-                    subject_uses_damage_pairs(subject)
-                }
-                _ => false,
-            },
+            Instruction::ApplyContinuous(spec) => {
+                let selector_uses = matches!(
+                    &spec.selector,
+                    Some(crate::toolbox::ObjectQuery::EffectSubject(subject))
+                        if subject_uses_damage_pairs(subject)
+                );
+                let payload_uses = match &spec.payload {
+                    crate::toolbox::ContinuousPayload::TemporaryRule(rule) => matches!(
+                        rule.as_ref(),
+                        crate::program::TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability, ..
+                        } if zone_replacement_uses_damage_pairs(ability)
+                    ),
+                    crate::toolbox::ContinuousPayload::Static(static_ab) => {
+                        static_uses_damage_pairs(static_ab)
+                    }
+                    _ => false,
+                };
+                selector_uses || payload_uses
+            }
             Instruction::DealDamage(spec) => {
                 let amount_uses = matches!(
                     &spec.amount,
@@ -345,6 +359,18 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
     }
 }
 
+fn zone_replacement_uses_damage_pairs(rep: &crate::program::ZoneReplacementAbility) -> bool {
+    match &rep.subject {
+        crate::program::ZoneReplacementSubject::DamagedBySourceThisTurn
+        | crate::program::ZoneReplacementSubject::DamagedByMatchingThisTurn(_) => true,
+        crate::program::ZoneReplacementSubject::Matching { filter, .. }
+        | crate::program::ZoneReplacementSubject::MatchingNotCast { filter, .. } => {
+            filter_uses_damage_pairs(**filter)
+        }
+        _ => false,
+    }
+}
+
 fn program_tree_uses_damage_pairs(program: &Program) -> bool {
     let direct = definition_or_token_matches(program, |p| {
         p.triggered.iter().any(|ability| {
@@ -401,12 +427,9 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
                 }
                 _ => false,
             })
-            || p.zone_replacements.iter().any(|rep| {
-                matches!(
-                    rep.subject,
-                    crate::program::ZoneReplacementSubject::DamagedBySourceThisTurn
-                )
-            })
+            || p.zone_replacements
+                .iter()
+                .any(zone_replacement_uses_damage_pairs)
     });
     if direct {
         return true;

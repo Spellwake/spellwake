@@ -2039,9 +2039,25 @@ impl EffectWindow {
             return Err(EffectError::NotOwnHand);
         }
         let eval_spell = prepared_preview_spell.unwrap_or(spell);
-        let current_spell = current
+        let base_current_spell = current
             .get(eval_spell)
             .ok_or(EffectError::InconsistentProgram)?;
+        // CR 202.3e: While being cast on the stack, a spell's mana value includes chosen X
+        // multiplied by the number of {X} symbols in its mana cost (e.g. Sanctum Prelate,
+        // Lavinia, Gaddock Teeg, Void Winnower).
+        let current_spell_with_x;
+        let current_spell = if source.face_down().is_none()
+            && program.x_mana_symbols > 0
+            && let Some(x) = payment.chosen_x.as_ref().filter(|x| x.is_positive())
+        {
+            let mut adjusted = base_current_spell.clone();
+            let extra = x.times(&RulesInteger::from(i64::from(program.x_mana_symbols)));
+            adjusted.defined.mana_value = adjusted.defined.mana_value.plus(&extra);
+            current_spell_with_x = adjusted;
+            &current_spell_with_x
+        } else {
+            base_current_spell
+        };
         let aura_or_equipment = ((cast_bestowed
             || matches!(
                 program.permanent().and_then(|p| p.attachment),

@@ -1,0 +1,1635 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/source1-edhrec-top-staples-lands-ramp-and-rocks-wave2",
+  "title": "Wave 2 Source 1 EDHREC Top Staples: Fetchlands, Checklands, Tango Lands, Ramp Spells, Talismans & Channel Lands",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "701.23a",
+        "summary": "To search for a card in a zone, look at all cards in that zone (even if it’s a hidden zone) and find a card that matches the given description."
+      },
+      {
+        "rule": "305.6",
+        "summary": "The basic land types are Plains, Island, Swamp, Mountain, and Forest. If an object uses the words “basic land type,” it’s referring to one of these..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it meets all of the following criteria: it doesn’t require a target (see rule 115.6), it could add mana to a..."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "508.1",
+        "summary": "First, the active player declares attackers. This turn-based action doesn’t use the stack. To declare attackers, the active player follows the steps..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 19 covering top-100 EDHREC untested land/ramp staples (Polluted Delta, Scalding Tarn, Terramorphic Expanse, Sulfur Falls, Sunken Hollow, Temple of the False God, Farseek, Nature's Lore, Three Visits, Mind Stone, Talisman of Dominance, Fellwar Stone, Otawara, Eiganjo).",
+    "scope_notes": "Wave 2 Batch C Pack 19 (16 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "lands.fetch-check-tango-and-temple-restrictions",
+    "ramp.farseek-natures-lore-talismans-and-channel"
+  ],
+  "cards": {
+    "breeding_pool": {
+      "name": "Breeding Pool",
+      "oracle_id": "20283c4a-f1f0-42f0-bc08-6da87474426b",
+      "mana_cost": "",
+      "type_line": "Land — Forest Island",
+      "oracle_text": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "eiganjo": {
+      "name": "Eiganjo, Seat of the Empire",
+      "oracle_id": "7edb3d15-4f70-4ebe-8c5e-caf6a225076d",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {W}.\nChannel — {2}{W}, Discard this card: It deals 4 damage to target attacking or blocking creature. This ability costs {1} less to activate for each legendary creature you control."
+    },
+    "farseek": {
+      "name": "Farseek",
+      "oracle_id": "495e52e6-4c2b-4574-9474-eadbdcc8b4ac",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle."
+    },
+    "fellwar_stone": {
+      "name": "Fellwar Stone",
+      "oracle_id": "95560508-7ac9-4be9-8a3f-3c7d5b52807b",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add one mana of any color that a land an opponent controls could produce."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mind_stone": {
+      "name": "Mind Stone",
+      "oracle_id": "c97361b5-af16-4a7b-af85-a429dbaf4ad2",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card."
+    },
+    "natures_lore": {
+      "name": "Nature's Lore",
+      "oracle_id": "78826359-fe63-44ad-adc4-a17ffcd710e4",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a Forest card, put that card onto the battlefield, then shuffle."
+    },
+    "otawara": {
+      "name": "Otawara, Soaring City",
+      "oracle_id": "e9b6a394-691c-425a-9307-76d8edc7375e",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {U}.\nChannel — {3}{U}, Discard this card: Return target artifact, creature, enchantment, or planeswalker to its owner's hand. This ability costs {1} less to activate for each legendary creature you control."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "polluted_delta": {
+      "name": "Polluted Delta",
+      "oracle_id": "ef86989d-ce80-4e55-aece-7d11710eeffa",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, put it onto the battlefield, then shuffle."
+    },
+    "scalding_tarn": {
+      "name": "Scalding Tarn",
+      "oracle_id": "cb027150-848c-4a66-88ad-e20222304dd8",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle."
+    },
+    "steam_vents": {
+      "name": "Steam Vents",
+      "oracle_id": "17039058-822d-409f-938c-b727a366ba63",
+      "mana_cost": "",
+      "type_line": "Land — Island Mountain",
+      "oracle_text": "({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "sulfur_falls": {
+      "name": "Sulfur Falls",
+      "oracle_id": "6a6c5e17-6465-4a1f-9d63-8a3ce2edc522",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped unless you control an Island or a Mountain.\n{T}: Add {U} or {R}."
+    },
+    "sunken_hollow": {
+      "name": "Sunken Hollow",
+      "oracle_id": "cd2c90ac-2b04-461c-92f3-939871b6b6a3",
+      "mana_cost": "",
+      "type_line": "Land — Island Swamp",
+      "oracle_text": "({T}: Add {U} or {B}.)\nThis land enters tapped unless you control two or more basic lands."
+    },
+    "talisman_dom": {
+      "name": "Talisman of Dominance",
+      "oracle_id": "4c0a0448-b9d6-43a0-8549-64066dac63f0",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}.\n{T}: Add {U} or {B}. This artifact deals 1 damage to you."
+    },
+    "temple_false": {
+      "name": "Temple of the False God",
+      "oracle_id": "cfdd5dc6-593e-495a-8cfe-3a56b3c4c7df",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}{C}. Activate only if you control five or more lands."
+    },
+    "terramorphic": {
+      "name": "Terramorphic Expanse",
+      "oracle_id": "1bd3e453-aa21-4ee6-95c2-d6d920ee8e7a",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+    },
+    "three_visits": {
+      "name": "Three Visits",
+      "oracle_id": "1b882a0e-0ede-4d1a-bd1a-9b7cffbcde8e",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a Forest card, put it onto the battlefield, then shuffle."
+    },
+    "watery_grave": {
+      "name": "Watery Grave",
+      "oracle_id": "fc9ec820-4245-4a96-b009-5308a818ca58",
+      "mana_cost": "",
+      "type_line": "Land — Island Swamp",
+      "oracle_text": "({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-polluted-delta-fetches-nonbasic-watery-grave",
+      "name": "Source 1 EDHREC #36: Polluted Delta pays 1 life to fetch nonbasic Island Swamp Watery Grave onto battlefield",
+      "summary": "Fetchlands search for land subtypes, including nonbasic dual lands!",
+      "rules": [
+        "701.23a",
+        "305.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pd",
+            "card": "polluted_delta",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wg",
+            "card": "watery_grave",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "pd",
+            "description": "A cracks Polluted Delta paying 1 life."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "wg",
+            "choices": {
+              "shock_pay_life": false
+            },
+            "description": "Fetches Watery Grave tapped (declining shock)."
+          },
+          "checkpoint": {
+            "id": "delta-fetched-wg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "pd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "wg",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-polluted-delta-fetches-nonbasic-watery-grave-inv",
+          "description": "Fetchlands search for land subtypes, including nonbasic dual lands!",
+          "rules": [
+            "701.23a",
+            "305.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-scalding-tarn-fetches-steam-vents-untapped-paying-2-life",
+      "name": "Source 1 EDHREC #50: Scalding Tarn (1 life) fetches Steam Vents paying 2 life (A at 17), entering untapped!",
+      "summary": "Combined 3 life paid; Steam Vents immediately untapped.",
+      "rules": [
+        "701.23a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "st",
+            "card": "scalding_tarn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sv",
+            "card": "steam_vents",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "st",
+            "description": "A cracks Scalding Tarn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "sv",
+            "choices": {
+              "shock_pay_life": true
+            },
+            "description": "Fetches Steam Vents paying 2 life (untapped)."
+          },
+          "checkpoint": {
+            "id": "tarn-fetched-sv-untapped",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "sv",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sv",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-scalding-tarn-fetches-steam-vents-untapped-paying-2-life-inv",
+          "description": "Combined 3 life paid; Steam Vents immediately untapped.",
+          "rules": [
+            "701.23a",
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-terramorphic-expanse-fetches-basic-tapped",
+      "name": "Source 1 EDHREC #30: Terramorphic Expanse sacrifices to fetch basic Forest onto battlefield tapped",
+      "summary": "Basic land search enters tapped.",
+      "rules": [
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "te",
+            "card": "terramorphic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "te",
+            "description": "A cracks Terramorphic Expanse."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "f1",
+            "description": "Forest enters tapped."
+          },
+          "checkpoint": {
+            "id": "terramorphic-tapped-forest",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "f1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "f1",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-terramorphic-expanse-fetches-basic-tapped-inv",
+          "description": "Basic land search enters tapped.",
+          "rules": [
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sulfur-falls-enters-untapped-with-island-tapped-without",
+      "name": "Source 1 EDHREC #75: Sulfur Falls enters untapped when A controls an Island, and tapped when A controls only Plains",
+      "summary": "Checkland replacement checks basic land types controlled.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sf",
+            "card": "sulfur_falls",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "sf",
+            "description": "A plays Sulfur Falls while controlling Island."
+          },
+          "checkpoint": {
+            "id": "sulfur-untapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "sf",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sulfur-falls-enters-untapped-with-island-tapped-without-inv",
+          "description": "Checkland replacement checks basic land types controlled.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sulfur-falls-control-tapped-with-only-plains",
+      "name": "Source 1 EDHREC #75 control: Sulfur Falls enters tapped when A controls only Plains",
+      "summary": "No Island or Mountain controlled -> enters tapped.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sf",
+            "card": "sulfur_falls",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "sf",
+            "description": "A plays Sulfur Falls with only Plains."
+          },
+          "checkpoint": {
+            "id": "sulfur-tapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "sf",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sulfur-falls-control-tapped-with-only-plains-inv",
+          "description": "No Island or Mountain controlled -> enters tapped.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sunken-hollow-untapped-with-two-basics-tapped-with-one",
+      "name": "Source 1 EDHREC #88: Sunken Hollow enters untapped when A controls two basic lands",
+      "summary": "Tango land checks >= 2 basic lands.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "sunken_hollow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "sh",
+            "description": "A plays Sunken Hollow with 2 basics."
+          },
+          "checkpoint": {
+            "id": "sunken-untapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "sh",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sunken-hollow-untapped-with-two-basics-tapped-with-one-inv",
+          "description": "Tango land checks >= 2 basic lands.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sunken-hollow-control-tapped-with-one-basic",
+      "name": "Source 1 EDHREC #88 control: Sunken Hollow enters tapped with only 1 basic land",
+      "summary": "1 basic < 2 -> enters tapped.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "sunken_hollow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "sh",
+            "description": "A plays Sunken Hollow with 1 basic."
+          },
+          "checkpoint": {
+            "id": "sunken-tapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "sh",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sunken-hollow-control-tapped-with-one-basic-inv",
+          "description": "1 basic < 2 -> enters tapped.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-temple-of-the-false-god-blocked-with-4-lands-works-with-5",
+      "name": "Source 1 EDHREC #87: Temple of the False God cannot activate with 4 lands, then adds {C}{C} after playing a 5th land",
+      "summary": "Activation condition requires >= 5 lands.",
+      "rules": [
+        "605.1a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tfg",
+            "card": "temple_false",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "p4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "tfg",
+            "description": "A attempts Temple of the False God with 4 lands."
+          },
+          "checkpoint": {
+            "id": "temple-blocked-4",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "p4",
+            "description": "A plays 5th land (Plains)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "tfg",
+            "description": "A activates Temple of the False God for {C}{C}."
+          },
+          "checkpoint": {
+            "id": "temple-works-5",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-temple-of-the-false-god-blocked-with-4-lands-works-with-5-inv",
+          "description": "Activation condition requires >= 5 lands.",
+          "rules": [
+            "605.1a",
+            "602.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-farseek-fetches-nonbasic-steam-vents-tapped",
+      "name": "Source 1 EDHREC #23: Farseek fetches nonbasic Steam Vents (Island Mountain) onto battlefield tapped",
+      "summary": "Farseek finds any Plains, Island, Swamp, or Mountain (including shocklands!).",
+      "rules": [
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "farseek",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sv",
+            "card": "steam_vents",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fs",
+            "description": "A casts Farseek."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "sv",
+            "description": "Fetches Steam Vents tapped."
+          },
+          "checkpoint": {
+            "id": "farseek-sv",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sv",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sv",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-farseek-fetches-nonbasic-steam-vents-tapped-inv",
+          "description": "Farseek finds any Plains, Island, Swamp, or Mountain (including shocklands!).",
+          "rules": [
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-natures-lore-fetches-forest-untapped",
+      "name": "Source 1 EDHREC #26: Nature's Lore puts a Forest onto the battlefield UNTAPPED",
+      "summary": "Unlike Rampant Growth, Nature's Lore enters untapped.",
+      "rules": [
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "nl",
+            "card": "natures_lore",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nl",
+            "description": "A casts Nature's Lore."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "f1",
+            "description": "Forest enters untapped."
+          },
+          "checkpoint": {
+            "id": "natures-lore-untapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "f1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "f1",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-natures-lore-fetches-forest-untapped-inv",
+          "description": "Unlike Rampant Growth, Nature's Lore enters untapped.",
+          "rules": [
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-three-visits-fetches-breeding-pool-untapped-paying-2-life",
+      "name": "Source 1 EDHREC #40: Three Visits fetches Forest-typed Breeding Pool untapped by paying 2 life (A at 18)",
+      "summary": "Finds any Forest card including shocklands.",
+      "rules": [
+        "701.23a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tv",
+            "card": "three_visits",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bp",
+            "card": "breeding_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tv",
+            "description": "A casts Three Visits."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "bp",
+            "choices": {
+              "shock_pay_life": true
+            },
+            "description": "Breeding Pool enters untapped paying 2 life."
+          },
+          "checkpoint": {
+            "id": "three-visits-bp",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bp",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bp",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-three-visits-fetches-breeding-pool-untapped-paying-2-life-inv",
+          "description": "Finds any Forest card including shocklands.",
+          "rules": [
+            "701.23a",
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mind-stone-adds-c-or-sacrifices-to-draw",
+      "name": "Source 1 EDHREC #31: Mind Stone pays {1}, taps and sacrifices itself to draw 1 card",
+      "summary": "Activated draw ability on mana rock.",
+      "rules": [
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ms",
+            "card": "mind_stone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ms",
+            "description": "A sacrifices Mind Stone to draw 1 card."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mind Stone in GY; A draws 1."
+          },
+          "checkpoint": {
+            "id": "mind-stone-drew-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ms",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mind-stone-adds-c-or-sacrifices-to-draw-inv",
+          "description": "Activated draw ability on mana rock.",
+          "rules": [
+            "602.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-talisman-of-dominance-colorless-free-vs-blue-deals-1",
+      "name": "Source 1 EDHREC #89: Talisman of Dominance adds {U} dealing 1 damage to A (A at 19), while second Talisman adds {C} with 0 damage",
+      "summary": "Colored tap deals 1 damage; colorless tap deals 0.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "t1",
+            "card": "talisman_dom",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "t2",
+            "card": "talisman_dom",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "t1",
+            "chosen_color": "U",
+            "description": "A taps Talisman 1 for {U} (1 dmg)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "t2",
+            "description": "A taps Talisman 2 for {C} (0 dmg)."
+          },
+          "checkpoint": {
+            "id": "talisman-u-and-c",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1,
+                  "C": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-talisman-of-dominance-colorless-free-vs-blue-deals-1-inv",
+          "description": "Colored tap deals 1 damage; colorless tap deals 0.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-fellwar-stone-produces-color-of-opponent-land",
+      "name": "Source 1 EDHREC #17: Fellwar Stone adds {G} because opponent B controls a Forest",
+      "summary": "Checks colors opponent's lands could produce.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "fellwar_stone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "fs",
+            "chosen_color": "G",
+            "description": "A taps Fellwar Stone for {G}."
+          },
+          "checkpoint": {
+            "id": "fellwar-g",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-fellwar-stone-produces-color-of-opponent-land-inv",
+          "description": "Checks colors opponent's lands could produce.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-otawara-channel-bounces-courser-with-legendary-discount",
+      "name": "Source 1 EDHREC #90: Channeling Otawara, Soaring City from hand costs {2}{U} (reduced by legendary Isamaru) and bounces B's Courser",
+      "summary": "Channel cost reduced by {1} per legendary creature you control.",
+      "rules": [
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ot",
+            "card": "otawara",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ot",
+            "target": "cc",
+            "description": "A channels Otawara for {2}{U} targeting B's Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser returns to hand; Otawara in GY."
+          },
+          "checkpoint": {
+            "id": "otawara-bounced",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ot",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-otawara-channel-bounces-courser-with-legendary-discount-inv",
+          "description": "Channel cost reduced by {1} per legendary creature you control.",
+          "rules": [
+            "602.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-eiganjo-channel-deals-4-to-attacking-courser",
+      "name": "Source 1: Channeling Eiganjo, Seat of the Empire deals 4 damage to attacking Centaur Courser, killing it",
+      "summary": "Targets attacking or blocking creature.",
+      "rules": [
+        "602.2",
+        "508.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "eig",
+            "card": "eiganjo",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cc",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Centaur Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "eig",
+            "target": "cc",
+            "description": "B channels Eiganjo targeting attacking Courser."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser takes 4 damage and dies."
+          },
+          "checkpoint": {
+            "id": "eiganjo-killed-attacker",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "eig",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-eiganjo-channel-deals-4-to-attacking-courser-inv",
+          "description": "Targets attacking or blocking creature.",
+          "rules": [
+            "602.2",
+            "508.1"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}
