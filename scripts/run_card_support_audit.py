@@ -1,4 +1,4 @@
-"""Replay the historical six-format snapshot and its game receipts on one recorded Rust source tree."""
+"""Audit every policy-eligible identity. Use --historical only for six-format regression evidence."""
 import argparse
 import hashlib
 import json
@@ -61,11 +61,19 @@ def verify(directory, check_source=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--historical", action="store_true", help="Replay the pinned six-format regression suite")
+    parser.add_argument("--resume", action="store_true", help="Reuse verified inputs and compatible checkpoints")
+    parser.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1)
+    parser.add_argument("--verify", action="store_true", help="Verify a historical run receipt")
     parser.add_argument("--compare-existing", action="store_true",
                         help="Require byte-identical CLI and per-card outputs before sealing the run")
     args = parser.parse_args()
     directory = args.directory.resolve()
+    if not (args.historical or args.verify or args.compare_existing):
+        import catalogue_audit
+        raise SystemExit(catalogue_audit.run(directory, args.resume, args.workers))
+    if args.resume:
+        parser.error("--resume applies to dynamic catalogue runs only")
     if args.verify:
         verify(directory)
         print("Verified the local Rust sources and sealed evidence")
