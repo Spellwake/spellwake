@@ -1,6 +1,6 @@
-//! Automated 32,155-card runtime execution fuzzer.
+//! Historical six-format regression fuzzer.
 //!
-//! Seeds every compiled card in the Scryfall corpus into a live `GameState`
+//! Seeds each selected compiled regression card into a live `GameState`
 //! (in hand, on the battlefield, and in the graveyard), exercises characteristic
 //! evaluation, mana activation, land play / spell cast, activated abilities,
 //! and priority/trigger progression, and catches every engine panic or

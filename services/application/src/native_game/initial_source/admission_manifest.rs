@@ -1079,17 +1079,18 @@ mod tests {
     #[test]
     fn accepts_and_indexes_catalogue_sized_manifests_with_their_original_pin() {
         let hash = digest(b"qualification fixture");
-        let cards: Vec<_> = (1..=32_155)
-            .rev()
-            .map(|index| {
-                json!({
-                    "oracleId": Uuid::from_u128(index),
-                    "definitionRevisionId": Uuid::from_u128(100_000 + index),
-                    "program": hash,
-                    "behaviorEvidence": hash,
-                })
+        const PREVIOUS_BYTE_LIMIT: usize = 2 * 1024 * 1024;
+        let make_card = |index: u128| {
+            json!({
+                "oracleId": Uuid::from_u128(index),
+                "definitionRevisionId": Uuid::from_u128(100_000 + index),
+                "program": hash,
+                "behaviorEvidence": hash,
             })
-            .collect();
+        };
+        let row_bytes = serde_json::to_vec(&make_card(1)).unwrap().len();
+        let count = (PREVIOUS_BYTE_LIMIT / row_bytes + 1) as u128;
+        let cards: Vec<_> = (1..=count).rev().map(make_card).collect();
         let profiles: Vec<_> = ["standard", "pioneer", "modern", "legacy", "vintage"]
             .into_iter()
             .map(|key| json!({
@@ -1104,19 +1105,19 @@ mod tests {
             "profiles": profiles, "cards": cards,
         });
         let bytes = serde_json::to_vec(&document).unwrap();
-        assert!(bytes.len() > 2 * 1024 * 1024);
+        assert!(bytes.len() > PREVIOUS_BYTE_LIMIT);
         let pin = digest(&bytes);
         let manifest = AdmissionManifest::verified(&bytes, pin.as_str()).unwrap();
         assert_eq!(manifest.pin.as_ref(), Some(&pin));
-        assert_eq!(manifest.cards.len(), 32_155);
-        for index in [1, 16_000, 32_155] {
+        assert_eq!(manifest.cards.len() as u128, count);
+        for index in [1, count / 2, count] {
             let found = manifest.approved_card(Uuid::from_u128(index)).unwrap();
             assert_eq!(
                 found.definition_revision_id,
                 Uuid::from_u128(100_000 + index)
             );
         }
-        assert!(manifest.approved_card(Uuid::from_u128(32_156)).is_none());
+        assert!(manifest.approved_card(Uuid::from_u128(count + 1)).is_none());
         assert!(
             AdmissionManifest::verified(&vec![b' '; MAX_MANIFEST_BYTES + 1], pin.as_str()).is_err()
         );

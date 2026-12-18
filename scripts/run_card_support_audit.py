@@ -1,4 +1,4 @@
-"""Replay the catalogue and its game receipts on one recorded Rust source tree."""
+"""Replay the historical six-format snapshot and its game receipts on one recorded Rust source tree."""
 import argparse
 import hashlib
 import json
@@ -114,7 +114,7 @@ def main():
         for name in names+["run-receipt.json"]:
             (staging/name).replace(directory/name)
     verify(directory)
-    print("Sealed live processor and game evidence")
+    print("Sealed historical six-format processor and game evidence")
 
 
 if __name__ == "__main__":

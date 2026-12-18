@@ -369,16 +369,18 @@ class HealthChecksTests(unittest.TestCase):
     def test_parser_audit_badges_enforce_honest_purity_and_defect_gating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             badges_dir = Path(tmp)
+            typed, opaque = 911, 89  # Exercise a fractional percentage.
+            total = typed + opaque
             passing = {
-                "totalCards": 32155,
-                "strictlyCompiledCards": 32155,
-                "zeroCriticalDefectCards": 32155,
-                "zeroStructuralDefectCards": 32155,
-                "fullyTypedPureCards": 29309,
+                "totalCards": total,
+                "strictlyCompiledCards": total,
+                "zeroCriticalDefectCards": total,
+                "zeroStructuralDefectCards": total,
+                "fullyTypedPureCards": typed,
                 "cardsWithCriticalDefects": 0,
                 "cardsWithStructuralDefects": 0,
                 "cardsWithStrictFailures": 0,
-                "cardsWithOpaqueStrings": 2846,
+                "cardsWithOpaqueStrings": opaque,
             }
             eps = catalog_refresh.write_parser_audit_badges(badges_dir, passing)
             self.assertEqual(eps["parserAuditDefects"]["color"], "green")
@@ -390,10 +392,10 @@ class HealthChecksTests(unittest.TestCase):
 
             new_set_unparsed = dict(
                 passing,
-                totalCards=32682,
-                strictlyCompiledCards=32541,
-                zeroCriticalDefectCards=32541,
-                zeroStructuralDefectCards=32682,
+                totalCards=total + 141,
+                strictlyCompiledCards=total,
+                zeroCriticalDefectCards=total,
+                zeroStructuralDefectCards=total + 141,
                 cardsWithCriticalDefects=141,
                 cardsWithStructuralDefects=0,
                 cardsWithStrictFailures=141,
@@ -406,8 +408,8 @@ class HealthChecksTests(unittest.TestCase):
 
             failing = dict(
                 passing,
-                zeroCriticalDefectCards=32150,
-                zeroStructuralDefectCards=32150,
+                zeroCriticalDefectCards=total - 5,
+                zeroStructuralDefectCards=total - 5,
                 cardsWithCriticalDefects=5,
                 cardsWithStructuralDefects=5,
             )

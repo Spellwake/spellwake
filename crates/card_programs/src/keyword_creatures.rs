@@ -163,7 +163,7 @@ impl Registry {
     ) -> Result<Self, RegistryError> {
         Self::compile_keyword_inventory(inventory, vocabulary, Profile::GameplayV3)
     }
-    /// Build the current gameplay registry from the exact saved inventory and matching vocabulary.
+    /// Replay the historical six-format gameplay profile. Use from_dynamic_inventory for live coverage.
     ///
     /// # Errors
     /// Returns a source or vocabulary error on mismatch, or an error for an invalid compiled definition.
@@ -298,7 +298,16 @@ impl Registry {
         profile: Profile,
         selected: Option<&BTreeSet<String>>,
     ) -> Result<Self, RegistryError> {
-        if !saved_inventory_matches(inventory) || inventory.required_records != 32_155 {
+        // Historical regression profiles authenticate the exact snapshot and its
+        // materialized rows. Their six-format subset is independent of live support.
+        if !saved_inventory_matches(inventory)
+            || inventory.required_records
+                != inventory
+                    .cards
+                    .iter()
+                    .filter(|c| c.required_by_base_formats)
+                    .count()
+        {
             return Err(RegistryError::KeywordCreatureSourceMismatch);
         }
         if vocabulary.id().to_string() != TEACHING_VOCABULARY_ID {

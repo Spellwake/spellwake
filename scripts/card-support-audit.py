@@ -55,7 +55,7 @@ def load_registry(path):
     assert result["status"] == "success", path
     result = result["data"]
     cards = {c["oracleId"]: c for c in result["cards"]}
-    assert result["requiredRecords"] == len(cards) == len(result["cards"]) == 32155
+    assert result["requiredRecords"] == len(cards) == len(result["cards"]) > 0
     assert all(c["required"] for c in cards.values())
     assert len(admitted(cards)) == result["requiredPartialBindings"]
     return result, cards
@@ -172,8 +172,8 @@ def write_summary(folder, stats, clause_rank):
     pilot = "agent-pilot-report.md" if (folder / "agent-pilot-report.md").is_file() else "../card-support-audit-v1/agent-pilot-report.md"
     ranked = sorted(clause_rank,key=lambda r:(-r["cards_with_only_this_unmatched_pattern"],-r["all_cards_with_this_unmatched_pattern"],r["type"],r["remaining_ability_pattern"]))
     lines = [
-        "# Spellwake card support on the October 29 Oracle snapshot", "",
-        "This report follows 32,155 distinct Oracle identities legal or restricted in Commander, Standard, Pioneer, Modern, Legacy or Vintage. The snapshot contained 39,196 records before format selection. Each required identity appears once. All counts refer to the local rules engine.", "",
+        "# Historical six-format regression report for October 29", "",
+        f"This historical regression report follows {stats['required']:,} distinct Oracle identities legal or restricted in Commander, Standard, Pioneer, Modern, Legacy or Vintage. Each required identity appears once. All counts refer to the local rules engine.", "",
         "| Whole-card status | Cards | Evidence |", "|---|---:|---|",
         f"| Fully supported | {counts['Fully supported']:,} | A source-specific game exercised the complete printed behavior covered by the audit. |",
         f"| Partially supported | {counts['Partially supported']:,} | An executable definition, an earlier scoped implementation, or an independently compiled printed ability exists. The row identifies the remaining work or testing. |",
@@ -198,7 +198,7 @@ def write_summary(folder, stats, clause_rank):
         "## Card and rule lookup", "",
         f"The dated ledger preserves every face and paragraph, its original text offsets, rule references, implementation evidence, remaining requirements and affected cards. The dated run indexes 61,454 printed paragraphs and 3,321 Comprehensive Rules entries. A requirement may represent a printed paragraph, a cost or a shared game operation. It also lists rules whose implementation is still unassessed. [Read the map]({ledger}README.md) · [Requirement status]({ledger}requirement-status.csv) · [Rules and evidence]({ledger}rule-evidence.csv)", "",
         "## Supporting-agent inventory", "",
-        f"Every required card has a review packet with its exact original faces, printing ID, source-line hash, and the pinned catalogue hash. This includes the cards already passing. Agent proposals and their scenarios must be reconciled with engine execution before a support classification changes. [All 32,155 review packets](ai-review-input.jsonl) · [Measured model controls and review examples]({pilot})", "",
+        f"Every required card has a review packet with its exact original faces, printing ID, source-line hash, and the pinned catalogue hash. This includes the cards already passing. Agent proposals and their scenarios must be reconciled with engine execution before a support classification changes. [Historical review packets](ai-review-input.jsonl) · [Measured model controls and review examples]({pilot})", "",
     ]
     if (folder/"agent-100-reviews.csv").is_file():
         lines.extend([

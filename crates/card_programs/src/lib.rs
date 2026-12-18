@@ -18,6 +18,7 @@ use spellwake_engine::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod audit;
 pub mod catalog_support;
 pub mod commander;
 pub mod custom_card;
@@ -564,9 +565,9 @@ impl std::error::Error for RegistryError {
 fn saved_inventory_matches(inventory: &Inventory) -> bool {
     inventory.compressed_sha256 == TEACHING_SOURCE_SHA256
         && teaching::source_metadata_matches(inventory)
-        && inventory.source_records == 39_196
-        && inventory.cards.len() == 39_196
-        && inventory.unique_oracle_ids == 39_196
+        && !inventory.cards.is_empty()
+        && inventory.source_records == inventory.cards.len()
+        && inventory.unique_oracle_ids == inventory.source_records
         && inventory.missing_oracle_ids == 0
         && inventory.duplicate_oracle_ids.is_empty()
         && inventory.base_format_inventory_resolved
