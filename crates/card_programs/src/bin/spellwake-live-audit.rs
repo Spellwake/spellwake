@@ -210,7 +210,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         bear: compile_fixture(
             vocab,
             "Grizzly Bears",
-            "Creature â€” Bear",
+            "Creature — Bear",
             Some("{1}{G}"),
             Some(("2", "2")),
             None,
@@ -219,7 +219,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         myr: compile_fixture(
             vocab,
             "Silver Myr",
-            "Artifact Creature â€” Myr",
+            "Artifact Creature — Myr",
             Some("{2}"),
             Some(("1", "1")),
             None,
@@ -228,7 +228,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         flier: compile_fixture(
             vocab,
             "Wind Drake",
-            "Creature â€” Drake",
+            "Creature — Drake",
             Some("{2}{U}"),
             Some(("2", "2")),
             None,
@@ -255,7 +255,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         planeswalker: compile_fixture(
             vocab,
             "Jace Beleren",
-            "Legendary Planeswalker â€” Jace",
+            "Legendary Planeswalker — Jace",
             Some("{1}{U}{U}"),
             None,
             Some("3"),
@@ -264,7 +264,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         plains: compile_fixture(
             vocab,
             "Plains",
-            "Basic Land â€” Plains",
+            "Basic Land — Plains",
             None,
             None,
             None,
@@ -273,7 +273,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         island: compile_fixture(
             vocab,
             "Island",
-            "Basic Land â€” Island",
+            "Basic Land — Island",
             None,
             None,
             None,
@@ -282,7 +282,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         swamp: compile_fixture(
             vocab,
             "Swamp",
-            "Basic Land â€” Swamp",
+            "Basic Land — Swamp",
             None,
             None,
             None,
@@ -291,7 +291,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         mountain: compile_fixture(
             vocab,
             "Mountain",
-            "Basic Land â€” Mountain",
+            "Basic Land — Mountain",
             None,
             None,
             None,
@@ -300,7 +300,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         forest: compile_fixture(
             vocab,
             "Forest",
-            "Basic Land â€” Forest",
+            "Basic Land — Forest",
             None,
             None,
             None,
@@ -337,7 +337,7 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
         aura: compile_fixture(
             vocab,
             "Holy Strength",
-            "Enchantment â€” Aura",
+            "Enchantment — Aura",
             Some("{W}"),
             None,
             None,
