@@ -2659,18 +2659,14 @@ impl EffectWindow {
                 .filter(|(_, amt)| amt.is_positive())
                 .map(|(&p, amt)| (p, crate::life::LifeAdjustment::Lose(amt.clone())))
                 .collect();
-            let loss_outcome = self.restrict_life_gains(
+            let loss_outcome = self.restrict_life_gains_with_mode(
                 &before.view().evaluated,
                 &mut loss_adjustments,
                 &BTreeSet::new(),
                 spell_or_ability_ctrl,
+                false,
             )?;
             life_to_zero_replacements.extend(loss_outcome.mandatory);
-            // Do not silently drop an optional LifeLoss/LifeToZero replacement for free:
-            // restore the original un-replaced loss when the damage path cannot interactively prompt.
-            if let Some((opt_player, opt_adj, _)) = loss_outcome.optional {
-                loss_adjustments.insert(opt_player, opt_adj);
-            }
             losses.clear();
             for (player, adj) in loss_adjustments {
                 if let crate::life::LifeAdjustment::Lose(mut amt) = adj
@@ -2711,16 +2707,64 @@ impl EffectWindow {
         }
         let mut modified_gains: Vec<AdjustedLifelinkGain> = Vec::with_capacity(gains.len());
         let mut any_gain_modified = false;
+        let mut pending_lifelink_replacement: Option<
+            super::event_replacement::PendingLifeReplacement,
+        > = None;
         for (&(source, player), members) in &gains {
             let raw = members
                 .iter()
                 .fold(RulesInteger::from(0), |sum, m| sum.plus(&m.amount));
-            let adjusted = self.adjust_lifelink_life_gain(
+            let allow_interactive = self.pending_life_replacement.is_none();
+            let (adjusted, gain_outcome) = self.adjust_lifelink_life_gain(
                 &before.view().evaluated,
                 player,
                 raw.clone(),
                 spell_or_ability_ctrl,
+                allow_interactive,
             )?;
+            if !gain_outcome.mandatory.is_empty() {
+                life_to_zero_replacements.extend(gain_outcome.mandatory);
+                any_gain_modified = true;
+            }
+            if let Some((opt_player, opt_adj, order_candidates)) = gain_outcome.order_choice {
+                if let Some(first) = pending_lifelink_replacement.as_mut() {
+                    first.queued_events.push((opt_player, opt_adj));
+                } else {
+                    pending_lifelink_replacement =
+                        Some(super::event_replacement::PendingLifeReplacement {
+                            cause: EventCause::DamageResults { batch: id },
+                            player: opt_player,
+                            adjustment: opt_adj,
+                            event_amount: None,
+                            candidate: None,
+                            order_candidates,
+                            remaining: BTreeMap::new(),
+                            queued_events: Vec::new(),
+                            declined: BTreeSet::new(),
+                            entry_object: None,
+                        });
+                }
+                any_gain_modified = true;
+            } else if let Some((opt_player, opt_adj, candidate)) = gain_outcome.optional {
+                if let Some(first) = pending_lifelink_replacement.as_mut() {
+                    first.queued_events.push((opt_player, opt_adj));
+                } else {
+                    pending_lifelink_replacement =
+                        Some(super::event_replacement::PendingLifeReplacement {
+                            cause: EventCause::DamageResults { batch: id },
+                            player: opt_player,
+                            adjustment: opt_adj,
+                            event_amount: gain_outcome.optional_event_amount,
+                            candidate: Some(candidate),
+                            order_candidates: Vec::new(),
+                            remaining: BTreeMap::new(),
+                            queued_events: Vec::new(),
+                            declined: BTreeSet::new(),
+                            entry_object: None,
+                        });
+                }
+                any_gain_modified = true;
+            }
             if !matches!(&adjusted, Some(crate::life::LifeAdjustment::Gain(a)) if *a == raw) {
                 any_gain_modified = true;
             }
@@ -3074,12 +3118,18 @@ impl EffectWindow {
                 },
             )?;
         }
-        for rep in life_to_zero_replacements {
-            self.execute_inline_replacement_body(
+        for (rep, event_amount) in life_to_zero_replacements {
+            self.execute_inline_replacement_body_with_amount(
                 &rep,
+                event_amount,
                 EventCause::DamageResults { batch: id },
                 append,
             )?;
+        }
+        if let Some(pending) = pending_lifelink_replacement
+            && self.pending_life_replacement.is_none()
+        {
+            self.pending_life_replacement = Some(Box::new(pending));
         }
         if !undeathtouch_exiles.is_empty() {
             let moves: Vec<_> = undeathtouch_exiles

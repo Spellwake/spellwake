@@ -603,7 +603,10 @@
                       "type": "string"
                     },
                     "sacrifice": {
-                      "type": "string"
+                      "oneOf": [
+                        { "type": "string" },
+                        { "type": "array", "items": { "type": "string" } }
+                      ]
                     },
                     "from_zone": {
                       "type": "string"
@@ -685,6 +688,36 @@
                     },
                     "cast_as": {
                       "type": "string"
+                    },
+                    "alternative_cost": {
+                      "type": "string"
+                    },
+                    "alternative_cost_source": {
+                      "type": "string"
+                    },
+                    "harmonize_tap": {
+                      "type": "string"
+                    },
+                    "behold_object": {
+                      "type": "string"
+                    },
+                    "teamwork_tap": {
+                      "oneOf": [
+                        { "type": "string" },
+                        { "type": "array", "items": { "type": "string" } }
+                      ]
+                    },
+                    "sneak_return": {
+                      "type": "string"
+                    },
+                    "web_slinging_return": {
+                      "type": "string"
+                    },
+                    "delve": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "description": {
                       "type": "string",

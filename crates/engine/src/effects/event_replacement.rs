@@ -640,14 +640,27 @@ pub(crate) struct PendingTurnReplacement {
     pub(crate) declined: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
 }
 
-/// Suspended optional life-change replacement awaiting `DecisionReply::OptionalEffect`.
+/// One competing life-change replacement offered for CR 616.1 ordering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct LifeReplacementOrderCandidate {
+    pub(super) key: (Option<ObjectId>, StaticAbilityId),
+    pub(super) label: String,
+}
+
+/// Suspended life-change replacement awaiting either a CR 616.1 ordering choice
+/// (`PromptChoice` when `order_candidates` is non-empty) or `DecisionReply::OptionalEffect`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingLifeReplacement {
     pub(super) cause: EventCause,
     pub(super) player: SeatId,
     pub(super) adjustment: LifeAdjustment,
-    pub(super) candidate: EventBodyReplacement,
+    pub(super) event_amount: Option<RulesInteger>,
+    pub(super) candidate: Option<EventBodyReplacement>,
+    pub(super) order_candidates: Vec<LifeReplacementOrderCandidate>,
     pub(super) remaining: BTreeMap<SeatId, LifeAdjustment>,
+    /// Additional simultaneous life events (e.g. multiple lifelink sources in one damage batch)
+    /// queued to run after the currently suspended event settles.
+    pub(super) queued_events: Vec<(SeatId, LifeAdjustment)>,
     pub(super) declined: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
     pub(super) entry_object: Option<ObjectId>,
 }
@@ -655,11 +668,158 @@ pub(super) struct PendingLifeReplacement {
 /// Result of inspecting active life replacements for a batch of player life adjustments.
 #[derive(Debug, Default)]
 pub(super) struct LifeReplacementOutcome {
-    pub(super) mandatory: Vec<EventBodyReplacement>,
+    pub(super) mandatory: Vec<(EventBodyReplacement, Option<RulesInteger>)>,
     pub(super) optional: Option<(SeatId, LifeAdjustment, EventBodyReplacement)>,
+    pub(super) optional_event_amount: Option<RulesInteger>,
+    pub(super) order_choice: Option<(SeatId, LifeAdjustment, Vec<LifeReplacementOrderCandidate>)>,
 }
 
 impl EffectWindow {
+    pub(super) fn static_parts_remove_all_abilities(
+        parts: &crate::characteristics::StaticParts,
+    ) -> bool {
+        use crate::characteristics::{AbilityRemoval, StaticPart};
+        parts.0.iter().any(|p| {
+            matches!(
+                p,
+                StaticPart::Abilities(change) if change.removal == Some(AbilityRemoval::All)
+            )
+        })
+    }
+
+    pub(super) fn has_active_all_ability_removal(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        use crate::characteristics::StaticContinuousAbility;
+        let battlefield_removes = evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+            .any(|perm| {
+                perm.active_battlefield_rules().any(|ab| {
+                    matches!(
+                        ab,
+                        StaticContinuousAbility::Battlefield { parts, .. }
+                            if Self::static_parts_remove_all_abilities(parts)
+                    )
+                })
+            });
+        if battlefield_removes {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && matches!(
+                    self.active_temporary_static(active, evaluated),
+                    Some(StaticContinuousAbility::Battlefield { parts, .. })
+                        if Self::static_parts_remove_all_abilities(parts)
+                )
+        })
+    }
+
+    /// CR 614.12: Determine whether active continuous effects already on the battlefield (or
+    /// active temporary effects such as `Dress Down`) would remove all abilities from `object`
+    /// as it enters the battlefield under `entering_ctrl`, running full layer evaluation
+    /// (including Layer 4 animation such as `March of the Machines` or `Opalescence`).
+    pub(super) fn prospective_entry_loses_all_abilities(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        entering_ctrl: SeatId,
+    ) -> bool {
+        self.prospective_entry_loses_all_abilities_with_program(
+            evaluated,
+            object,
+            entering_ctrl,
+            None,
+        )
+    }
+
+    pub(super) fn prospective_entry_loses_all_abilities_with_program(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        entering_ctrl: SeatId,
+        definition_override: Option<&Program>,
+    ) -> bool {
+        use crate::characteristics::StaticContinuousAbility;
+        if !self.has_active_all_ability_removal(evaluated) {
+            return false;
+        }
+        let Some(prospective_cards) = self.window.cards().with_prospective_battlefield_entrant(
+            object,
+            entering_ctrl,
+            definition_override,
+        ) else {
+            return false;
+        };
+        let mut prospective_state = (*self.characteristics).clone();
+        prospective_state.ensure_prospective_battlefield_timestamp(object);
+        let programs_cow: std::borrow::Cow<'_, BTreeMap<CardId, Program>> = if let Some(def) =
+            definition_override
+            && let Some(card_id) = prospective_cards.get(object).and_then(GameObject::card_id)
+        {
+            let mut cloned = (*self.programs).clone();
+            cloned.insert(card_id, def.clone());
+            std::borrow::Cow::Owned(cloned)
+        } else {
+            std::borrow::Cow::Borrowed(&self.programs)
+        };
+        let active_plane_ids: Vec<ObjectId> = self
+            .planechase
+            .as_ref()
+            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+            .unwrap_or_default();
+        let Ok(prospective_eval) = evaluate(CharacteristicWorld {
+            active_player: self.window.active_player(),
+            active_planes: &active_plane_ids,
+            step: self.current_step,
+            participants: self.window.participants(),
+            life: Some(&self.life),
+            entry_creature_types: &self.entry_creature_type_choices,
+            mana: &self.mana,
+            combat: self.combat.as_ref(),
+            cards: &prospective_cards,
+            programs: programs_cow.as_ref(),
+            state: &prospective_state,
+            vocabulary: &self.creature_vocabulary,
+            name_rules: &self.name_rules,
+        }) else {
+            return false;
+        };
+        if prospective_eval
+            .get(object)
+            .is_some_and(|view| view.abilities.layer6_all_removed)
+        {
+            return true;
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(StaticContinuousAbility::Battlefield {
+                selector, parts, ..
+            }) = self.active_temporary_static(active, evaluated)
+                && Self::static_parts_remove_all_abilities(parts)
+            {
+                let src = active.source_object.unwrap_or(ObjectId::SENTINEL);
+                if crate::characteristics::selector_matches_prospective_permanent_with_state(
+                    &prospective_cards,
+                    &prospective_eval,
+                    src,
+                    active.controller,
+                    selector,
+                    object,
+                    &self.name_rules,
+                    Some(&prospective_state),
+                ) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
     /// Check active `ReplaceableEvent::EnterBattlefield` controller-override replacements
     /// (e.g. Gather Specimens, CR 614.1c / 616.1b) for an object about to enter the battlefield
     /// under `entering_ctrl`, evaluating filters against its prospective battlefield view (CR 614.12).
@@ -1340,12 +1500,120 @@ impl EffectWindow {
         ))
     }
 
-    /// Pending optional decision for a suspended life-change body replacement, if any.
+    /// Pending decision for a suspended life-change replacement (CR 616.1 ordering or optional).
     pub(super) fn pending_life_replacement_decision(&self) -> Option<EffectDecision> {
         let work = self.pending_life_replacement.as_ref()?;
+        if !work.order_candidates.is_empty() {
+            let (entry, instruction) = self
+                .resolution_cursor()
+                .map(|c| (c.entry, c.instruction))
+                .or_else(|| self.window.resolving().map(|e| (e.id(), 0)))
+                .unwrap_or((StackEntryId::entry_replacement_creator(), 0));
+            return Some(EffectDecision::PromptChoice(
+                crate::toolbox::PromptChoiceFrame {
+                    revision: self.revision,
+                    entry,
+                    instruction,
+                    chooser: work.player,
+                    category: crate::toolbox::ChoiceCategory::Generic,
+                    domain: crate::toolbox::ResolvedPromptDomain::Options {
+                        labels: work
+                            .order_candidates
+                            .iter()
+                            .map(|c| c.label.clone())
+                            .collect(),
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    },
+                },
+            ));
+        }
+        let candidate = work.candidate.as_ref()?;
         Some(EffectDecision::OptionalEffect(
-            OptionalEffectFrame::event_replacement(self.revision, work.candidate.affected_player),
+            OptionalEffectFrame::event_replacement(self.revision, candidate.affected_player),
         ))
+    }
+
+    /// Resume a suspended CR 616.1 life-change replacement ordering choice.
+    pub(super) fn resume_life_replacement_order(
+        &self,
+        expected: u64,
+        frame: &crate::toolbox::PromptChoiceFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.pending_life_replacement_decision().as_ref()
+            != Some(&EffectDecision::PromptChoice(frame.clone()))
+        {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        if actor != frame.chooser() {
+            return Err(EffectError::WrongChooser);
+        }
+        let DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::Options(indices)) =
+            reply
+        else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if indices.len() != 1 {
+            return Err(EffectError::IllegalTarget);
+        }
+        let chosen_idx = usize::from(indices[0]);
+        let mut next = self.clone();
+        next.revision = revision;
+        let Some(work) = next.pending_life_replacement.take() else {
+            return Err(EffectError::WrongResolutionFrame);
+        };
+        let Some(chosen) = work.order_candidates.get(chosen_idx).cloned() else {
+            return Err(EffectError::IllegalTarget);
+        };
+        let mut append = RulesJournal::default();
+        next.apply_forced_life_replacement_choice(*work, chosen.key, &mut append)?;
+        next.finish_life_replacement_progress(append)
+    }
+
+    fn finish_life_replacement_progress(
+        self,
+        append: RulesJournal,
+    ) -> Result<RuleProgress, EffectError> {
+        if let Some(frame) = self.pending_life_replacement_decision() {
+            return Ok(RuleProgress::new(
+                self,
+                RuleResult::Pending {
+                    checks: CheckJournal::default(),
+                    draws: DrawJournal::default(),
+                    frame,
+                    journal: DamageJournal::default(),
+                    declarations: Vec::new(),
+                    assignments: Vec::new(),
+                },
+                append,
+            ));
+        }
+        if self.pending_work.is_none() && self.window.resolving().is_none() {
+            return Ok(RuleProgress::new(
+                self,
+                RuleResult::Complete {
+                    checks: CheckJournal::default(),
+                    completion: RuleCompletion::ManaAbility,
+                    journal: DamageJournal::default(),
+                    declarations: Vec::new(),
+                    assignments: Vec::new(),
+                    permanent_entry: None,
+                    draws: DrawJournal::default(),
+                },
+                append,
+            ));
+        }
+        self.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            append,
+        )
     }
 
     /// Resume a suspended optional life-change replacement after `DecisionReply::OptionalEffect`.
@@ -1379,12 +1647,20 @@ impl EffectWindow {
         let Some(work) = next.pending_life_replacement.take() else {
             return Err(EffectError::WrongOptionalEffectFrame);
         };
+        let Some(candidate) = work.candidate else {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        };
         let mut append = RulesJournal::default();
+        let life_event_amount = work.event_amount.or_else(|| match &work.adjustment {
+            LifeAdjustment::Gain(a) | LifeAdjustment::Lose(a) => Some(a.clone()),
+            LifeAdjustment::Set(_) => None,
+        });
         if matches!(next.pending_work, Some(PendingWork::LandPlay(_))) {
             match choice {
                 OptionalEffectChoice::Take => {
-                    next.execute_inline_replacement_body(
-                        &work.candidate,
+                    next.execute_inline_replacement_body_with_amount(
+                        &candidate,
+                        life_event_amount,
                         work.cause.clone(),
                         &mut append,
                     )?;
@@ -1396,7 +1672,7 @@ impl EffectWindow {
                     if let Some(PendingWork::LandPlay(land_work)) = &mut next.pending_work {
                         land_work
                             .declined_life_replacements
-                            .insert((work.candidate.source, work.candidate.ability));
+                            .insert((candidate.source, candidate.ability));
                     }
                 }
                 _ => return Err(EffectError::IllegalOptionalEffect),
@@ -1408,8 +1684,9 @@ impl EffectWindow {
         if let Some(entry_obj) = work.entry_object {
             match choice {
                 OptionalEffectChoice::Take => {
-                    next.execute_inline_replacement_body(
-                        &work.candidate,
+                    next.execute_inline_replacement_body_with_amount(
+                        &candidate,
+                        life_event_amount,
                         work.cause.clone(),
                         &mut append,
                     )?;
@@ -1419,7 +1696,7 @@ impl EffectWindow {
                     next.entry_declined_life_replacements_by_object
                         .entry(entry_obj)
                         .or_default()
-                        .insert((work.candidate.source, work.candidate.ability));
+                        .insert((candidate.source, candidate.ability));
                 }
                 _ => return Err(EffectError::IllegalOptionalEffect),
             }
@@ -1432,23 +1709,26 @@ impl EffectWindow {
             );
         }
         let mut remaining = work.remaining;
+        let queued_events = work.queued_events;
         let mut declined = work.declined;
+        let cause = work.cause.clone();
         match choice {
             OptionalEffectChoice::Take => {
-                next.execute_inline_replacement_body(
-                    &work.candidate,
-                    work.cause.clone(),
+                next.execute_inline_replacement_body_with_amount(
+                    &candidate,
+                    life_event_amount,
+                    cause.clone(),
                     &mut append,
                 )?;
             }
             OptionalEffectChoice::Decline => {
-                declined.insert((work.candidate.source, work.candidate.ability));
+                declined.insert((candidate.source, candidate.ability));
                 remaining.insert(work.player, work.adjustment);
             }
             _ => return Err(EffectError::IllegalOptionalEffect),
         }
         if !remaining.is_empty() {
-            match work.cause {
+            match cause.clone() {
                 EventCause::Instruction { entry, instruction } => {
                     next.adjust_players_at_cut_with_declined(
                         entry,
@@ -1468,13 +1748,8 @@ impl EffectWindow {
                 }
             }
         }
-        next.progress_rules(
-            DamageJournal::default(),
-            vec![],
-            vec![],
-            DrawJournal::default(),
-            append,
-        )
+        next.drain_queued_life_events(cause, queued_events, &mut append)?;
+        next.finish_life_replacement_progress(append)
     }
 
     /// Pending decision for a suspended token-creation replacement (either CR 616.1e

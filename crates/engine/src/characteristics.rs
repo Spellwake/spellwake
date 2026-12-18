@@ -27,6 +27,7 @@ pub(crate) use evaluation::{
     colors_among_permanents, count_permanents, devotion_bonus_for, evaluate,
     selector_matches_activation_source_with_state, selector_matches_permanent,
     selector_matches_permanent_lki, selector_matches_permanent_with_state,
+    selector_matches_prospective_permanent_with_state,
 };
 pub use static_rules::*;
 pub use types::*;
@@ -3366,6 +3367,17 @@ impl CharacteristicState {
     }
     pub(crate) fn object_timestamp(&self, object: ObjectId) -> Option<CharacteristicTimestamp> {
         self.object_timestamps.get(&object).copied()
+    }
+    /// Assign a strictly newer prospective timestamp to `object` if it does not yet have one
+    /// (used for read-only CR 614.12 prospective battlefield layer evaluation).
+    pub(crate) fn ensure_prospective_battlefield_timestamp(&mut self, object: ObjectId) {
+        if let std::collections::btree_map::Entry::Vacant(slot) =
+            self.object_timestamps.entry(object)
+        {
+            let ts = CharacteristicTimestamp(self.next_timestamp);
+            self.next_timestamp = self.next_timestamp.saturating_add(1);
+            slot.insert(ts);
+        }
     }
     pub(crate) fn object_timestamps(
         &self,

@@ -925,8 +925,13 @@ impl EffectWindow {
         }
         let mut adjustments =
             BTreeMap::from([(controller, crate::life::LifeAdjustment::Lose(cost))]);
-        let outcome =
-            self.restrict_life_gains(evaluated, &mut adjustments, &declined, Some(controller))?;
+        let outcome = self.restrict_life_gains_with_mode(
+            evaluated,
+            &mut adjustments,
+            &declined,
+            Some(controller),
+            false,
+        )?;
         let changes = self
             .life
             .apply_adjustments(&adjustments)
@@ -934,15 +939,6 @@ impl EffectWindow {
         self.pending_entry_life_changes.extend(changes);
         self.pending_entry_life_replacements
             .extend(outcome.mandatory);
-        if let Some((opt_player, opt_adj, _candidate)) = outcome.optional {
-            // Optional replacements for LandPlay and ZoneOp are pre-settled before battlefield
-            // entry. For any remaining non-suspending entry path, apply the original life loss.
-            let opt_changes = self
-                .life
-                .apply_adjustments(&BTreeMap::from([(opt_player, opt_adj)]))
-                .map_err(|_| EffectError::InconsistentProgram)?;
-            self.pending_entry_life_changes.extend(opt_changes);
-        }
         Ok(())
     }
 
@@ -2762,7 +2758,7 @@ impl EffectWindow {
         } else {
             std::borrow::Cow::Borrowed(previous.evaluated.as_ref())
         };
-        if let Some(current) = current_entering
+        if let Some(ref current) = current_entering
             && current
                 .current_enchantment_subtypes
                 .contains(&crate::program::EnchantmentSubtype::Saga)
@@ -2801,7 +2797,7 @@ impl EffectWindow {
                 object,
                 CounterKind::Lore,
                 base_lore,
-                Some(&current),
+                Some(current),
             );
             if final_lore.is_positive() {
                 self.characteristics.lore.insert(object, final_lore);
@@ -2810,6 +2806,9 @@ impl EffectWindow {
         if let Some(entry) = spell
             && entry.paid_conditional_cost()
             && self.characteristics.impending_paid.contains(&object)
+            && !current_entering
+                .as_ref()
+                .is_some_and(|c| c.abilities.layer6_all_removed)
             && let Some(crate::program::ConditionalCastCost::Impending { counters, .. }) = self
                 .copiable_program(object)
                 .and_then(|p| p.conditional_cost.as_ref())

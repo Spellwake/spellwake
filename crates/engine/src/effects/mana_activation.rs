@@ -1632,6 +1632,15 @@ impl EffectWindow {
                 if let Some(life) = life_gain {
                     next.gain_life_from_mana(source, ability, actor, &life, &mut append)?;
                 }
+                if controller_damage.is_none()
+                    && let Some(frame) = next.pending_life_replacement_decision()
+                {
+                    return Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::PendingRule { frame },
+                        append,
+                    ));
+                }
                 if let Some(damage) = controller_damage {
                     let mut damage_journal = DamageJournal::default();
                     next.install_mana_damage_batch(

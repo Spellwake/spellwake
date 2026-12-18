@@ -662,15 +662,13 @@ impl EffectWindow {
                         .into_iter()
                         .map(|seat| (seat, crate::life::LifeAdjustment::Gain(gain.clone())))
                         .collect();
-                    let outcome = self.restrict_life_gains(
+                    let outcome = self.restrict_life_gains_with_mode(
                         &before.view().evaluated,
                         &mut adjustments,
                         &BTreeSet::new(),
                         Some(actor),
+                        false,
                     )?;
-                    if let Some((opt_player, opt_adj, _)) = outcome.optional {
-                        adjustments.insert(opt_player, opt_adj);
-                    }
                     let changes = self
                         .life
                         .apply_adjustments(&adjustments)
@@ -683,8 +681,13 @@ impl EffectWindow {
                                 .collect())
                         })?;
                     }
-                    for rep in outcome.mandatory {
-                        self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                    for (rep, event_amount) in outcome.mandatory {
+                        self.execute_inline_replacement_body_with_amount(
+                            &rep,
+                            event_amount,
+                            cause.clone(),
+                            append,
+                        )?;
                     }
                 }
             }

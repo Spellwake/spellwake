@@ -2621,12 +2621,14 @@ pub(crate) fn evaluate(
             }
         }
     }
-    // CR 701.60a: A suspected creature has menace and "This creature can't block."
+    // CR 701.60c + CR 613.1f: A suspected permanent has menace and "This creature can't block"
+    // unless Layer 6 ability-removal (e.g. Dress Down / Humility) removed all abilities.
     for (&suspect_id, count) in &world.state.suspect_counters {
         if count.is_positive()
             && let Some(creature) = objects.get_mut(&suspect_id)
             && creature.zone == ObjectZone::Battlefield
             && creature.is_creature()
+            && !creature.abilities.layer6_all_removed
         {
             if !creature
                 .suppressed_keywords
@@ -5023,6 +5025,40 @@ pub(crate) fn selector_matches_permanent_with_state(
             card.zone() == ObjectZone::Battlefield && evaluated.objects.contains_key(&card.id())
         })
         .map(|card| card.id())
+        .collect();
+    select_affected(
+        selector,
+        source,
+        controller,
+        &evaluated.objects,
+        &battlefield,
+        name_rules,
+        None,
+        state,
+        Some(cards),
+    )
+    .contains(&candidate)
+}
+
+/// CR 614.12 variant of `selector_matches_permanent_with_state` that derives the battlefield
+/// candidate set from `evaluated.objects` rather than `cards`, allowing prospective entering
+/// permanents to be tested against active battlefield/temporary continuous effects.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn selector_matches_prospective_permanent_with_state(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    candidate: ObjectId,
+    name_rules: &NameRules,
+    state: Option<&super::CharacteristicState>,
+) -> bool {
+    let battlefield = evaluated
+        .objects
+        .iter()
+        .filter(|(_, obj)| obj.zone == ObjectZone::Battlefield)
+        .map(|(&id, _)| id)
         .collect();
     select_affected(
         selector,

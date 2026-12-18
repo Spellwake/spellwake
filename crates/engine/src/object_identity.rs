@@ -644,6 +644,45 @@ impl GameObjects {
         }
         Ok(next)
     }
+    /// CR 614.12: Produce a read-only prospective snapshot with `object` placed on the battlefield
+    /// under `controller` (optionally using `definition_override` for a copied permanent) so full
+    /// layer evaluation can determine how continuous effects already on the battlefield affect it.
+    pub(crate) fn with_prospective_battlefield_entrant(
+        &self,
+        object: ObjectId,
+        controller: SeatId,
+        definition_override: Option<&Program>,
+    ) -> Option<Self> {
+        let prev_zone = self.current.get(&object)?.zone;
+        let mut next = self.clone();
+        if let Some(ordered) = OrderedZone::from_zone(prev_zone)
+            && let Some(list) = next.ordered_zones.get_mut(&ordered)
+        {
+            list.retain(|&id| id != object);
+        }
+        let card = next.current.get_mut(&object)?;
+        card.zone = ObjectZone::Battlefield;
+        card.controller = Some(controller);
+        if card.default_controller.is_none() {
+            card.default_controller = Some(controller);
+        }
+        if card.tapped.is_none() {
+            card.tapped = Some(false);
+        }
+        if let Some(def) = definition_override {
+            card.adventure = false;
+            card.prototype = false;
+            card.split_half = None;
+            card.transformed = false;
+            card.face_down = None;
+            if !matches!(card.origin, ObjectOrigin::Card(_)) {
+                card.origin = ObjectOrigin::Token {
+                    definition: Box::new(def.clone()),
+                };
+            }
+        }
+        Some(next)
+    }
     pub fn new(revision: u64) -> Self {
         Self {
             revision,

@@ -362,6 +362,11 @@ impl EffectWindow {
                 )
             }
             EffectDecision::PromptChoice(bound)
+                if self.pending_life_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_life_replacement_order(expected, bound, actor, reply)
+            }
+            EffectDecision::PromptChoice(bound)
                 if self.pending_token_replacement_decision().as_ref() == Some(frame) =>
             {
                 self.resume_token_replacement_order(expected, bound, actor, reply)

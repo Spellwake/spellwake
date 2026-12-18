@@ -3363,8 +3363,13 @@ impl EffectWindow {
             let saved_reveals = std::mem::take(&mut self.pending_entry_reveals);
             let saved_exiles = std::mem::take(&mut self.pending_entry_exile_movements);
             let saved_life = std::mem::take(&mut self.pending_entry_life_changes);
-            for rep in entry_life_reps {
-                self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+            for (rep, event_amount) in entry_life_reps {
+                self.execute_inline_replacement_body_with_amount(
+                    &rep,
+                    event_amount,
+                    cause.clone(),
+                    append,
+                )?;
             }
             self.pending_entry_reveals = saved_reveals;
             self.pending_entry_exile_movements = saved_exiles;

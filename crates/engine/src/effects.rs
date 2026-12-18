@@ -2087,7 +2087,10 @@ pub struct EffectWindow {
     pending_entry_reveals: Vec<GameObject>,
     pending_entry_exile_movements: Vec<crate::object_identity::ObjectMovement>,
     pending_entry_life_changes: Vec<crate::life::LifeChange>,
-    pending_entry_life_replacements: Vec<event_replacement::EventBodyReplacement>,
+    pending_entry_life_replacements: Vec<(
+        event_replacement::EventBodyReplacement,
+        Option<RulesInteger>,
+    )>,
     entry_life_payment_already_settled: bool,
     entry_declined_life_replacements:
         BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
@@ -17302,8 +17305,11 @@ impl EffectWindow {
                                     cause: crate::occurrence::EventCause::LandPlay { actor },
                                     player: opt_player,
                                     adjustment: opt_adj,
-                                    candidate,
+                                    event_amount: outcome.optional_event_amount,
+                                    candidate: Some(candidate),
+                                    order_candidates: Vec::new(),
                                     remaining: BTreeMap::new(),
+                                    queued_events: Vec::new(),
                                     declined,
                                     entry_object: None,
                                 }));

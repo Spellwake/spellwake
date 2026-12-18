@@ -4060,6 +4060,10 @@ impl GameState {
     ) -> Result<(), GameError> {
         let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        facts
+            .draw_journal
+            .events
+            .extend(state.take_inline_replacement_draw_events());
         let executed_stops = state.take_executed_life_stops();
         if !executed_stops.is_empty() {
             self.mandatory_event_loop

@@ -4870,17 +4870,29 @@ impl BenchmarkSession {
             RuleFrame::OptionalEffect(frame) => {
                 self.last_choice_accepted = Some(chooser);
                 if let Some(offer) = frame.exile_cast() {
-                    let structured_madness =
-                        if offer.ability == spellwake_engine::effects::ExileCastAbility::Madness {
-                            self.structured_choice(hint, "madness_cast")
-                                .and_then(|v| v.as_bool())
-                        } else {
-                            None
-                        };
-                    if structured_madness.is_some() {
-                        self.mark_choice_consumed("madness_cast");
-                    }
-                    let decline = if let Some(cast_it) = structured_madness {
+                    let exile_choice_key = match offer.ability {
+                        spellwake_engine::effects::ExileCastAbility::Madness => {
+                            Some("madness_cast")
+                        }
+                        spellwake_engine::effects::ExileCastAbility::Suspend => {
+                            Some("suspend_cast")
+                        }
+                        spellwake_engine::effects::ExileCastAbility::Rebound => {
+                            Some("rebound_cast")
+                        }
+                        spellwake_engine::effects::ExileCastAbility::Cascade => {
+                            Some("cascade_cast")
+                        }
+                        _ => None,
+                    };
+                    let structured_exile_cast = exile_choice_key.and_then(|key| {
+                        let val = self.structured_choice(hint, key).and_then(|v| v.as_bool());
+                        if val.is_some() {
+                            self.mark_choice_consumed(key);
+                        }
+                        val
+                    });
+                    let decline = if let Some(cast_it) = structured_exile_cast {
                         !cast_it
                     } else if self.strict_mode {
                         false
@@ -6314,16 +6326,23 @@ impl BenchmarkSession {
                             sel.push(oid);
                         }
                         if sel.len() < cap
-                            && let Some(arr) = self
-                                .structured_choice(hint, "discard")
-                                .and_then(|v| v.as_array().cloned())
+                            && let Some(val) = self.structured_choice(hint, "discard")
                         {
-                            for v in &arr {
+                            let mut aliases: Vec<String> = Vec::new();
+                            if let Some(s) = val.as_str() {
+                                aliases.push(s.to_owned());
+                            } else if let Some(arr) = val.as_array() {
+                                for v in arr {
+                                    if let Some(s) = v.as_str() {
+                                        aliases.push(s.to_owned());
+                                    }
+                                }
+                            }
+                            for alias in &aliases {
                                 if sel.len() >= cap {
                                     break;
                                 }
-                                if let Some(alias) = v.as_str()
-                                    && let Ok(oid) = self.object_of(alias).map(GameObject::id)
+                                if let Ok(oid) = self.object_of(alias).map(GameObject::id)
                                     && candidates.contains(&oid)
                                     && !sel.contains(&oid)
                                 {
@@ -7366,8 +7385,15 @@ impl BenchmarkSession {
                 }
             }
             RuleFrame::ManaColor(frame) => {
-                let explicit_color = hint
-                    .and_then(|h| h.chosen_color.as_deref())
+                let structured_color = self
+                    .structured_choice(hint, "chosen_color")
+                    .and_then(|v| v.as_str().map(str::to_owned));
+                if structured_color.is_some() {
+                    self.mark_choice_consumed("chosen_color");
+                }
+                let explicit_color = structured_color
+                    .as_deref()
+                    .or_else(|| hint.and_then(|h| h.chosen_color.as_deref()))
                     .and_then(|c| match c.trim().to_ascii_uppercase().as_str() {
                         "W" | "WHITE" => Some(ManaType::White),
                         "U" | "BLUE" => Some(ManaType::Blue),
@@ -7413,6 +7439,24 @@ impl BenchmarkSession {
                 if let Some((_, _, total)) = frame.split() {
                     DecisionReply::SplitMana(total.clone())
                 } else {
+                    let structured_color = self
+                        .structured_choice(hint, "chosen_color")
+                        .and_then(|v| v.as_str().map(str::to_owned));
+                    if structured_color.is_some() {
+                        self.mark_choice_consumed("chosen_color");
+                    }
+                    let explicit_color = structured_color
+                        .as_deref()
+                        .or_else(|| hint.and_then(|h| h.chosen_color.as_deref()))
+                        .and_then(|c| match c.trim().to_ascii_uppercase().as_str() {
+                            "W" | "WHITE" => Some(ManaType::White),
+                            "U" | "BLUE" => Some(ManaType::Blue),
+                            "B" | "BLACK" => Some(ManaType::Black),
+                            "R" | "RED" => Some(ManaType::Red),
+                            "G" | "GREEN" => Some(ManaType::Green),
+                            _ => None,
+                        })
+                        .filter(|mt| frame.colors().contains(mt));
                     // Parse ordered `{W}/{U}/{B}/{R}/{G}` pips (e.g. "adds {B}{R}{R}" or
                     // "adds {W}{U}{G}") and serve the k-th pip across repeated prompts in a step.
                     let pip_src = desc_low
@@ -7442,30 +7486,32 @@ impl BenchmarkSession {
                             i += 1;
                         }
                     }
-                    let hinted_color = if !ordered_pips.is_empty() {
-                        let pick = ordered_pips
-                            .get(self.resolution_mana_color_idx)
-                            .or_else(|| ordered_pips.last())
-                            .copied();
-                        self.resolution_mana_color_idx += 1;
-                        pick
-                    } else {
-                        [
-                            ("{w}", ManaType::White),
-                            ("{u}", ManaType::Blue),
-                            ("{b}", ManaType::Black),
-                            ("{r}", ManaType::Red),
-                            ("{g}", ManaType::Green),
-                            ("white", ManaType::White),
-                            ("blue", ManaType::Blue),
-                            ("black", ManaType::Black),
-                            ("red", ManaType::Red),
-                            ("green", ManaType::Green),
-                        ]
-                        .into_iter()
-                        .find(|(pat, mt)| desc_low.contains(pat) && frame.colors().contains(mt))
-                        .map(|(_, mt)| mt)
-                    };
+                    let hinted_color = explicit_color.or_else(|| {
+                        if !ordered_pips.is_empty() {
+                            let pick = ordered_pips
+                                .get(self.resolution_mana_color_idx)
+                                .or_else(|| ordered_pips.last())
+                                .copied();
+                            self.resolution_mana_color_idx += 1;
+                            pick
+                        } else {
+                            [
+                                ("{w}", ManaType::White),
+                                ("{u}", ManaType::Blue),
+                                ("{b}", ManaType::Black),
+                                ("{r}", ManaType::Red),
+                                ("{g}", ManaType::Green),
+                                ("white", ManaType::White),
+                                ("blue", ManaType::Blue),
+                                ("black", ManaType::Black),
+                                ("red", ManaType::Red),
+                                ("green", ManaType::Green),
+                            ]
+                            .into_iter()
+                            .find(|(pat, mt)| desc_low.contains(pat) && frame.colors().contains(mt))
+                            .map(|(_, mt)| mt)
+                        }
+                    });
                     let mt = hinted_color
                         .or_else(|| frame.colors().iter().next().copied())
                         .unwrap_or(ManaType::Blue);
@@ -8867,7 +8913,9 @@ impl BenchmarkSession {
                 || (ab_hint.contains("alternative") && prog.conditional_cost.is_some())
                 || (desc_low.contains("alternative cost")
                     && !(spell_in_exile_for_alt && prog.conditional_cost.is_none()))
-                || (spell_in_gy_for_alt && has_escape_alt && desc_low.contains("escape"))
+                || (spell_in_gy_for_alt
+                    && has_escape_alt
+                    && (alt_cost_field == "escape" || desc_low.contains("escape")))
                 || (spell_in_gy_for_alt && combined_hint.contains("mayhem"))
                 || mentions_evoke)
         {
@@ -9015,6 +9063,7 @@ impl BenchmarkSession {
                     Some(ConditionalCastCost::Emerge { .. })
                 );
             let has_extra_sac = !eff_prog.extra_cast_costs.is_empty()
+                || (spell_in_gy_for_alt && !eff_prog.flashback_extra_costs.is_empty())
                 || (cp.use_alternative
                     && matches!(
                         &eff_prog.conditional_cost,
@@ -9031,7 +9080,9 @@ impl BenchmarkSession {
                 });
             for s in sac_aliases {
                 if let Ok(obj) = self.object_of(s) {
-                    let res = if eff_prog.sacrifice_creature_cast_cost {
+                    let res = if spell_in_gy_for_alt && eff_prog.flashback_sacrifice_creatures > 0 {
+                        CastResource::FlashbackSacrifice(obj.id())
+                    } else if eff_prog.sacrifice_creature_cast_cost {
                         CastResource::SacrificeForSpell(obj.id())
                     } else if has_casualty {
                         CastResource::Casualty(obj.id())
@@ -11947,8 +11998,31 @@ impl BenchmarkSession {
                     }
                 }
                 let res = if kind == "attempt-illegal-cast" {
+                    let mut attempt_cost = total_cost.clone();
+                    let wants_harmonize = action
+                        .get("alternative_cost")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("harmonize"))
+                        || action.get("harmonize_tap").is_some();
+                    if wants_harmonize
+                        && let Some(ConditionalCastCost::Harmonize(hcost)) = &prog.conditional_cost
+                    {
+                        attempt_cost = hcost.clone();
+                        if let Some(harm_alias) =
+                            action.get("harmonize_tap").and_then(Value::as_str)
+                            && let Ok(harm_obj) = self.object_of(harm_alias)
+                            && let Ok(ev) = self.game.execution().evaluated_characteristics()
+                            && let Some(pow) = ev
+                                .get(harm_obj.id())
+                                .and_then(|v| v.power_toughness.as_ref())
+                                .map(|pt| pt.derived.power.clone())
+                            && pow.is_positive()
+                        {
+                            attempt_cost.generic = attempt_cost.generic.minus(&pow).max(0.into());
+                        }
+                    }
                     let pay_opt = self
-                        .build_mana_payment(actor, &total_cost)
+                        .build_mana_payment(actor, &attempt_cost)
                         .ok()
                         .filter(|p| !p.spend.is_empty());
                     let cmd = self.build_cast_command(
@@ -12251,6 +12325,7 @@ impl BenchmarkSession {
                 let desc_low_m = desc.to_ascii_lowercase();
                 let wants_exert_or_activated_mana = ab_hint_low_m.contains("exert")
                     || ab_hint_low_m.contains("haste")
+                    || ab_hint_low_m.contains("forage")
                     || desc_low_m.contains("exert");
                 let preferred_activated_mana = if wants_exert_or_activated_mana {
                     view.printed_text
@@ -12266,15 +12341,20 @@ impl BenchmarkSession {
                                     .get(&ab.id)
                                     .is_some_and(|ec| {
                                         ec.iter().any(|c| {
-                                            matches!(
-                                                c,
-                                                ExtraActivationCost::SourceAction(
-                                                    spellwake_engine::activated::SourceActivationCost::Exert
+                                            if ab_hint_low_m.contains("forage") {
+                                                matches!(c, ExtraActivationCost::Forage)
+                                            } else {
+                                                matches!(
+                                                    c,
+                                                    ExtraActivationCost::SourceAction(
+                                                        spellwake_engine::activated::SourceActivationCost::Exert
+                                                    )
                                                 )
-                                            )
+                                            }
                                         })
                                     })
-                                    || ab.mana_cost != ManaCost::free())
+                                    || (!ab_hint_low_m.contains("forage")
+                                        && ab.mana_cost != ManaCost::free()))
                         })
                         .cloned()
                 } else {
@@ -12286,12 +12366,44 @@ impl BenchmarkSession {
                     } else {
                         Some(self.build_mana_payment(actor, &act_mana.mana_cost)?)
                     };
-                    let cmd = GameCommand::ActivateUntargetedAbility {
-                        source: src_id,
-                        ability: act_mana.id,
-                        payment: pay_opt,
+                    let mut cost_objs: Vec<ObjectId> = Vec::new();
+                    for key in ["cards", "exile", "sacrifice"] {
+                        if let Some(v) = action.get(key) {
+                            if let Some(s) = v.as_str()
+                                && let Ok(o) = self.object_of(s)
+                            {
+                                cost_objs.push(o.id());
+                            } else if let Some(arr) = v.as_array() {
+                                for item in arr {
+                                    if let Some(s) = item.as_str()
+                                        && let Ok(o) = self.object_of(s)
+                                    {
+                                        cost_objs.push(o.id());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let cmd = if !cost_objs.is_empty() {
+                        GameCommand::ActivateWithCostObjects {
+                            source: src_id,
+                            ability: act_mana.id,
+                            granting_effect: None,
+                            target: None,
+                            objects: cost_objs,
+                            payment: pay_opt,
+                        }
+                    } else {
+                        GameCommand::ActivateUntargetedAbility {
+                            source: src_id,
+                            ability: act_mana.id,
+                            payment: pay_opt,
+                        }
                     };
                     self.try_advance(actor, cmd)?;
+                    while self.game.pending_decision().is_some() {
+                        self.handle_pending_decision(Some(&hint))?;
+                    }
                     return Ok(());
                 }
                 let wants_tap_other_perm = hint.target.is_some()
@@ -12533,6 +12645,7 @@ impl BenchmarkSession {
                                 | RuleFrame::ZoneReplacement(_)
                                 | RuleFrame::ReplacementChooser(_)
                                 | RuleFrame::PromptChoice(_)
+                                | RuleFrame::OptionalEffect(_)
                         )
                     )
                 {
@@ -13966,6 +14079,61 @@ impl BenchmarkSession {
                                     .collect();
                                 for id in pick_from(cands, need) {
                                     push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            ExtraActivationCost::Forage => {
+                                let mut explicit = Vec::new();
+                                for key in ["sacrifice", "cards", "exile"] {
+                                    if let Some(v) = action.get(key) {
+                                        if let Some(s) = v.as_str()
+                                            && let Ok(o) = self.object_of(s)
+                                        {
+                                            explicit.push(o.id());
+                                        } else if let Some(arr) = v.as_array() {
+                                            for item in arr {
+                                                if let Some(s) = item.as_str()
+                                                    && let Ok(o) = self.object_of(s)
+                                                {
+                                                    explicit.push(o.id());
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !explicit.is_empty() {
+                                    for id in explicit {
+                                        push_cost_obj(&mut cost_objs, id);
+                                    }
+                                } else {
+                                    let eval =
+                                        self.game.execution().evaluated_characteristics().ok();
+                                    let food_cands: Vec<ObjectId> = cards
+                                        .iter()
+                                        .filter(|o| {
+                                            o.zone() == ObjectZone::Battlefield
+                                                && o.controller() == Some(actor)
+                                                && eval.as_ref().is_some_and(|ev| {
+                                                    ev.get(o.id()).is_some_and(|v| {
+                                                        v.current_artifact_subtypes.contains(
+                                                            &spellwake_engine::program::ArtifactSubtype::Food,
+                                                        )
+                                                    })
+                                                })
+                                        })
+                                        .map(GameObject::id)
+                                        .collect();
+                                    if let Some(&food_id) = food_cands.first() {
+                                        push_cost_obj(&mut cost_objs, food_id);
+                                    } else {
+                                        let gy_cands: Vec<ObjectId> = cards
+                                            .iter()
+                                            .filter(|o| o.zone() == ObjectZone::Graveyard(actor))
+                                            .map(GameObject::id)
+                                            .collect();
+                                        for id in pick_from(gy_cands, 3) {
+                                            push_cost_obj(&mut cost_objs, id);
+                                        }
+                                    }
                                 }
                             }
                             _ => {}
@@ -18019,6 +18187,7 @@ impl BenchmarkSession {
                         "resolve-top"
                             | "resolve-all"
                             | "resolve-stack"
+                            | "pass-priority"
                             | "cast-spell"
                             | "activate-ability"
                             | "activate-mana-ability"
