@@ -82,6 +82,16 @@ impl GameState {
     fn opening_decision(&self) -> Result<OpeningDecision, GameError> {
         let opening = self.opening.as_ref().ok_or(OpeningError::NotOpening)?;
         match &opening.stage {
+            OpeningStage::Companion { cursor } => {
+                let player = *self
+                    .opening_order()?
+                    .get(*cursor)
+                    .ok_or(OpeningError::WrongStage)?;
+                Ok(OpeningDecision::Companion {
+                    player,
+                    eligible: self.execution.opening_companions(player),
+                })
+            }
             OpeningStage::Declare { cursor, .. } => {
                 let player = *self
                     .opening_order()?
@@ -123,11 +133,35 @@ impl GameState {
         &mut self,
         frame: &OpeningDecision,
         reply: DecisionReply,
+        facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
         if &self.opening_decision()? != frame {
             return Err(OpeningError::WrongStage.into());
         }
         match (frame, reply) {
+            (
+                OpeningDecision::Companion { player, eligible },
+                DecisionReply::OpeningBattlefield(cards),
+            ) => {
+                match cards.as_slice() {
+                    [] => {}
+                    [card] if eligible.contains(card) => {
+                        let transition = self.execution.reveal_companion(
+                            self.execution.revision(),
+                            *player,
+                            *card,
+                        )?;
+                        self.accept_execution(transition, facts);
+                    }
+                    _ => return Err(OpeningError::WrongReply.into()),
+                }
+                self.execution.close_companion_choice(*player);
+                let opening = self.opening.as_mut().ok_or(OpeningError::NotOpening)?;
+                let OpeningStage::Companion { cursor } = &mut opening.stage else {
+                    return Err(OpeningError::WrongStage.into());
+                };
+                *cursor += 1;
+            }
             (
                 OpeningDecision::Declare {
                     player,
@@ -253,6 +287,32 @@ impl GameState {
                 .stage
                 .clone();
             match stage {
+                OpeningStage::Companion { cursor } => {
+                    let order = self.opening_order()?;
+                    if let Some((index, _)) = order
+                        .iter()
+                        .enumerate()
+                        .skip(cursor)
+                        .find(|(_, seat)| !self.execution.opening_companions(**seat).is_empty())
+                    {
+                        self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                            OpeningStage::Companion { cursor: index };
+                        self.bind_decision(RuleFrame::Opening(self.opening_decision()?))?;
+                        return Ok(());
+                    }
+                    self.execution.close_initial_companion_choices();
+                    for &player in &order {
+                        self.shuffle_opening(player, OpeningShufflePhase::Initial, facts)?;
+                    }
+                    for player in order {
+                        self.draw_opening(player, facts)?;
+                    }
+                    self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                        OpeningStage::Declare {
+                            cursor: 0,
+                            requested: vec![],
+                        };
+                }
                 OpeningStage::Declare { cursor, requested } => {
                     let order = self.opening_order()?;
                     if let Some(&player) = order.get(cursor) {

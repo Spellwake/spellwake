@@ -2162,6 +2162,10 @@ impl Projection<'_, '_> {
                 hand,
                 ..
             }) => (DecisionKind::Bottom, self.objects_domain(hand, *required)?),
+            RuleFrame::Opening(OpeningDecision::Companion { eligible, .. }) => (
+                DecisionKind::SelectResolution,
+                self.objects_range(eligible, 0, 1)?,
+            ),
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { eligible, .. }) => (
                 DecisionKind::SelectResolution,
                 self.objects_range(eligible, 0, eligible.len())?,
@@ -2995,6 +2999,9 @@ impl Projection<'_, '_> {
             }
             RuleFrame::UntapKeepTapped(_) => {
                 Some("Choose permanents to keep tapped during your untap step.".into())
+            }
+            RuleFrame::Opening(OpeningDecision::Companion { .. }) => {
+                Some("Reveal a companion".into())
             }
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }) => {
                 Some("Choose opening-hand cards to begin the game on the battlefield.".into())

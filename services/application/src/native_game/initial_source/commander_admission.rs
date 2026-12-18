@@ -195,6 +195,7 @@ impl CommanderRelease {
         let mut main = Vec::new();
         let mut commanders = Vec::new();
         let mut count = 0;
+        let mut companion = None;
         for entry in entries {
             if matches!(entry.section.as_str(), "considering" | "sideboard") {
                 continue;
@@ -227,6 +228,16 @@ impl CommanderRelease {
             else {
                 return false;
             };
+            if entry.section.as_str() == "companion" {
+                if quantity != 1 || companion.is_some() || !source.registry.resolve(&oracle).is_some_and(|p| {
+                    let program = p.program();
+                    program.continuous.iter().chain(&program.additional_battlefield_abilities).any(|a| matches!(a, spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }))
+                }) {
+                    return false;
+                }
+                companion = Some(oracle);
+                continue;
+            }
             count += quantity;
             if count > 100 {
                 return false;
@@ -245,7 +256,27 @@ impl CommanderRelease {
                 &main,
                 &BTreeMap::new(),
             ) {
-                Ok(_) => return true,
+                Ok(deck) => {
+                    return companion.as_ref().is_none_or(|id| {
+                        !main.contains(id)
+                            && !commanders.contains(id)
+                            && inventory
+                                .source_color_identity(id.as_str())
+                                .is_some_and(|colors| {
+                                    colors.iter().all(|c| {
+                                        use spellwake_engine::characteristics::Color;
+                                        deck.color_identity().contains(&match c.as_str() {
+                                            "W" => Color::White,
+                                            "U" => Color::Blue,
+                                            "B" => Color::Black,
+                                            "R" => Color::Red,
+                                            "G" => Color::Green,
+                                            _ => return false,
+                                        })
+                                    })
+                                })
+                    });
+                }
                 Err(err) => {
                     tracing::warn!(
                         ?err,
@@ -272,7 +303,7 @@ impl CommanderRelease {
             commander_ci.extend(ci.iter().cloned());
         }
         let mut official_main_ci = Vec::new();
-        for oracle in &main {
+        for oracle in main.iter().chain(companion.iter()) {
             let Some(card) = source.source_card(oracle) else {
                 return false;
             };

@@ -27,6 +27,21 @@ function battlefield(cards: PlayerObject[]): PlayerSnapshot {
 }
 
 describe("canonical match seats", () => {
+  test("only a revealed companion joins the commander display", () => {
+    const chosen = { ...viewer.hand[0]!, handle: "chosen", revealedCompanion: true };
+    const other = { ...viewer.hand[0]!, handle: "other" };
+    const hand = snapshot.zones.find(z => z.zoneType === "hand" && z.ownerSeatId === seat);
+    if (!hand || hand.visibility === "hidden") throw new Error("Missing viewer hand");
+    const updated: PlayerSnapshot = {
+      ...snapshot,
+      visibleObjects: [...snapshot.visibleObjects, chosen, other],
+      zones: [...snapshot.zones, {
+        ...hand, zoneType: "outside-the-game", handle: "outside", objects: ["chosen", "other"],
+      }],
+    };
+    expect(seatBoard(updated, seat).command).toEqual([...viewer.command, chosen]);
+  });
+
   test("new handles and reversed zone order do not exchange adjacent mana sources", () => {
     const artifact = viewer.others[0]!;
     if (artifact.identity.kind !== "known") throw new Error("Missing artifact face");

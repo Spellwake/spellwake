@@ -2910,6 +2910,22 @@ impl EffectWindow {
                         Err(_) if entry.targets().targets().is_empty() => return Ok(0.into()),
                         Err(err) => return Err(err),
                     };
+                    if let TargetRef::Stack(sid) = bound.choice().target {
+                        // A counter instruction can remove the targeted creature spell
+                        // before the next instruction reads its power or toughness.
+                        let observed = cursor
+                            .or_else(|| self.resolution_cursor())
+                            .filter(|c| c.results.counter_target_entry == Some(sid))
+                            .and_then(|c| c.results.counter_target_lki.as_deref());
+                        let stats = observed
+                            .and_then(|o| o.power_toughness.as_ref())
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        return Ok(if *stat == ObjectStatKind::Power {
+                            stats.derived.power.clone()
+                        } else {
+                            stats.derived.toughness.clone()
+                        });
+                    }
                     let TargetRef::Object(id) = bound.choice().target else {
                         return Err(EffectError::InconsistentProgram);
                     };

@@ -539,21 +539,10 @@ impl NativeProgramSource {
     pub(super) fn conjure_catalog(
         &self,
     ) -> Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>> {
-        Arc::clone(self.conjure_catalog.get_or_init(|| {
-            let mut catalog = std::collections::BTreeMap::new();
-            for oracle in self.catalogue.keys() {
-                if let Some(bound) = self.registry.resolve(oracle) {
-                    let program = bound.program();
-                    for name in program.names.iter() {
-                        let key = name.as_str().trim().to_ascii_lowercase();
-                        if !key.is_empty() {
-                            catalog.insert(key, program.clone());
-                        }
-                    }
-                }
-            }
-            Arc::new(catalog)
-        }))
+        Arc::clone(
+            self.conjure_catalog
+                .get_or_init(|| Arc::new(self.registry.conjure_catalog())),
+        )
     }
     fn context(
         &self,

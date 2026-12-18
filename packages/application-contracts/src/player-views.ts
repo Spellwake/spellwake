@@ -474,7 +474,7 @@ export const playerPublicPropertiesSchema = z.strictObject({
   toughness: rulesIntegerSchema.nullable(),
   basePower: rulesIntegerSchema.optional(),
   baseToughness: rulesIntegerSchema.optional(),
-}).refine((value) => (!value.artifactTypes?.length || value.cardTypes.includes("artifact")) && (!value.spellTypes?.length || value.cardTypes.includes("instant") || value.cardTypes.includes("sorcery")) && (!value.planeswalkerTypes?.length || value.cardTypes.includes("planeswalker")) && (!value.enchantmentTypes?.length || value.cardTypes.includes("enchantment")) && ((value.basePower === undefined) === (value.baseToughness === undefined)) && (value.basePower === undefined || (value.power !== null && value.toughness !== null)));
+}).refine((value) => (!value.artifactTypes?.length || value.cardTypes.includes("artifact")) && (!value.spellTypes?.length || value.cardTypes.includes("instant") || value.cardTypes.includes("sorcery")) && (!value.planeswalkerTypes?.length || value.cardTypes.includes("planeswalker") || value.cardTypes.includes("emblem")) && (!value.enchantmentTypes?.length || value.cardTypes.includes("enchantment")) && ((value.basePower === undefined) === (value.baseToughness === undefined)) && (value.basePower === undefined || (value.power !== null && value.toughness !== null)));
 export const playerVisibleSubjectSchema = z.union([
   playerObjectTargetSchema,
   playerSeatTargetSchema,
@@ -489,6 +489,7 @@ export const playerObjectSchema = z.strictObject({
   ownerSeatId: identifierSchema,
   controllerSeatId: identifierSchema.nullable(),
   protectorSeatId: identifierSchema.optional(),
+  revealedCompanion: z.boolean().optional(),
   timesMutated: rulesCountSchema.refine((count) => BigInt(count) > 0n).optional(),
   identity: playerObjectIdentitySchema,
   publicProperties: playerPublicPropertiesSchema.nullable(),

@@ -72,7 +72,11 @@ def reconcile(directory: Path, snapshot_hash: str) -> dict[str, Any]:
         and live["eligible"] == wire["eligible"] == total
         and live["compiled_ok"] + live["compiled_failed"] == live["total_cards"] == total
         and live["skipped"] == wire["skipped"] == 0
-        and sum(wire["outcomes"].values()) == total
+        and dict(Counter(views.values())) == wire["outcomes"]
+        and live["compiled_failed"] == sum(s == "compile_failed" for s in gameplay.values())
+        and live["unexercised"] == sum(s == "unexercised" for s in gameplay.values())
+        and wire["compiled"] == sum(s not in {"blocked", "missing"} for s in views.values())
+        and "skipped_by_selection" not in gameplay.values()
     ):
         raise ValueError("Audit inputs, coverage or identity sets disagree")
     return {
@@ -85,6 +89,28 @@ def reconcile(directory: Path, snapshot_hash: str) -> dict[str, Any]:
     }
 
 
+def verify_scope(directory: Path, summary: dict[str, Any], parser: dict[str, Any]) -> None:
+    """Cross-check the shared loader against the independent parser and the static manifest."""
+    gameplay = outcomes(directory / "live/live-audit-cards.jsonl")
+    triage = json.loads((directory / "triage/triage-summary.json").read_bytes())
+    remaining = set(gameplay)
+    flagged = 0
+    with (directory / "triage/manifest.jsonl").open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            key = row["oracle_id"]
+            if key not in remaining or row["stage2_ok"] != (gameplay[key] != "compile_failed"):
+                raise ValueError(f"Static and gameplay results disagree for {key}")
+            remaining.remove(key)
+            flagged += bool(row["static_lints"])
+    if (remaining or parser["totalCards"] != summary["eligible"]
+            or triage["total_unique_selected"] != summary["eligible"]
+            or flagged != triage["static_lint_cards"]):
+        raise ValueError("Parser, static and gameplay coverage disagree")
+    summary["parser"] = parser
+    summary["staticReviewCards"] = flagged
+
+
 def run(directory: Path, resume: bool, workers: int) -> int:
     if workers < 1:
         raise ValueError("A positive worker count is required")
@@ -94,18 +120,30 @@ def run(directory: Path, resume: bool, workers: int) -> int:
         SPELLWAKE_CREATURE_VOCABULARY_INPUT=str(vocabulary),
         SPELLWAKE_AUDIT_OUTPUT=str(directory / "wire"), SPELLWAKE_AUDIT_WORKERS=str(workers),
     )
+    # Never reconcile a previous successful output after a build error or empty test filter.
+    for relative in ("summary.json", "live/live-audit-summary.json", "wire/wire-summary.json",
+                     "triage/triage-summary.json", "triage/manifest.jsonl"):
+        (directory / relative).unlink(missing_ok=True)
     commands = [
         ["cargo", "run", "--locked", "--release", "-p", "spellwake-card-programs",
          "--bin", "spellwake-live-audit", "--", "--snapshot", str(snapshot),
          "--vocab", str(vocabulary), "--threads", str(workers), "--out-dir", str(directory / "live")],
         ["cargo", "test", "--locked", "--profile", "dev-fast", "--manifest-path",
          "services/application/Cargo.toml", "--lib", WIRE_TEST, "--", "--ignored", "--exact", "--nocapture"],
+        ["cargo", "run", "--locked", "--release", "-p", "spellwake-card-programs",
+         "--bin", "spellwake-stage3-triage", "--", "--snapshot", str(snapshot),
+         "--vocab", str(vocabulary), "--out-dir", str(directory / "triage")],
     ]
     # A failed execution check must not prevent the independent projection check.
     codes = [subprocess.run(cmd, cwd=ROOT, env=environment, check=False).returncode for cmd in commands]
+    parser = catalog_refresh.run_parser_semantic_audit(snapshot, vocabulary)
+    # Revalidate both files against the receipt after every consumer has finished.
+    prepare(directory, resume=True)
     summary = reconcile(directory, digest(snapshot))
-    summary["exitCodes"] = codes
+    verify_scope(directory, summary, parser)
+    summary["exitCodes"] = dict(zip(("gameplay", "wire", "triage"), codes, strict=True))
     report = json.dumps(summary, indent=2)
     (directory / "summary.json").write_text(report + "\n", encoding="utf-8")
     print(report)
-    return int(any(codes) or not summary["allExercisedAndProjected"])
+    return int(any(codes) or parser["cardsWithStrictFailures"] > 0
+               or not summary["allExercisedAndProjected"])

@@ -1068,6 +1068,20 @@ impl Registry {
     pub fn resolve(&self, id: &OracleId) -> Option<&BoundProgram> {
         self.bindings.get(id)
     }
+    /// Shared printed-name lookup for named-card conjures in matches and audits.
+    pub fn conjure_catalog(&self) -> BTreeMap<String, Program> {
+        let mut catalog = BTreeMap::new();
+        for bound in self.bindings.values() {
+            let program = bound.program();
+            for name in program.names.iter() {
+                let key = name.as_str().trim().to_ascii_lowercase();
+                if !key.is_empty() {
+                    catalog.insert(key, program.clone());
+                }
+            }
+        }
+        catalog
+    }
     /// Create an ordinary seed only through the guarded catalogue binding. This
     /// grants no collection ownership, public action authority or full card support.
     pub fn seed(

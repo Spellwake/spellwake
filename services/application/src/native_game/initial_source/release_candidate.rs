@@ -377,7 +377,7 @@ impl NativeProgramSource {
             }
             let section = match e.section.as_str() {
                 "main" => &mut counts.main,
-                "sideboard" if !is_canlander => &mut counts.sideboard,
+                "sideboard" | "companion" if !is_canlander => &mut counts.sideboard,
                 _ => return Ok(Err(DeckFailure::UnsupportedSection)),
             };
             let Some(next_sec) = section.checked_add(quantity) else {
@@ -419,7 +419,7 @@ impl NativeProgramSource {
             }
             let section = match ce.section.as_str() {
                 "main" => &mut counts.main,
-                "sideboard" if !is_canlander => &mut counts.sideboard,
+                "sideboard" | "companion" if !is_canlander => &mut counts.sideboard,
                 _ => return Ok(Err(DeckFailure::UnsupportedSection)),
             };
             let Some(next_sec) = section.checked_add(quantity) else {
@@ -541,7 +541,7 @@ impl NativeProgramSource {
             let zone = match entry.section.as_str() {
                 "commander" if is_command_zone_1v1 => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
-                "sideboard" => NativeInitialZone::OutsideTheGame,
+                "sideboard" | "companion" => NativeInitialZone::OutsideTheGame,
                 _ => continue,
             };
             let quantity = entry
@@ -561,7 +561,7 @@ impl NativeProgramSource {
         for entry in custom_entries {
             let zone = match entry.section.as_str() {
                 "main" => NativeInitialZone::Library,
-                "sideboard" => NativeInitialZone::OutsideTheGame,
+                "sideboard" | "companion" => NativeInitialZone::OutsideTheGame,
                 _ => continue,
             };
             let quantity = entry
@@ -712,7 +712,7 @@ impl NativeProgramSource {
                         non_commander_oracles.push(entry.oracle_ref.clone());
                     }
                 }
-                "sideboard" if !matches!(format, "canadian-highlander" | "duel") => {
+                "sideboard" | "companion" if !matches!(format, "canadian-highlander" | "duel") => {
                     counts.sideboard = counts
                         .sideboard
                         .checked_add(quantity)

@@ -97,10 +97,7 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
     others,
     command: [
       ...objectsOf("command", null),
-      ...objectsOf("outside-the-game", seatId).filter(obj =>
-        seatId !== snapshot.viewerSeatId ||
-        snapshot.actionOffers?.some(({ action }) => "card" in action && action.card === obj.handle) ||
-        (obj.identity.kind === "known" && /^Companion\b/m.test(obj.identity.characteristics.rulesText))),
+      ...objectsOf("outside-the-game", seatId).filter(obj => obj.revealedCompanion),
     ].filter(
       (object) => object.ownerSeatId === seatId &&
         !(snapshot.archenemy && object.identity.kind === "known" &&

@@ -152,29 +152,16 @@ fn classify_subcategory(
 }
 
 fn canonical_card_key(raw: &RawCardHeader, seq: usize) -> String {
-    if let Some(oid) = raw.oracle_id.as_deref()
-        && !oid.trim().is_empty()
-    {
-        return oid.to_owned();
-    }
-    if let Some(faces) = raw.card_faces.as_ref() {
-        let face_oids: Vec<&str> = faces
+    spellwake_contracts::catalogue_policy::audit_card_key(
+        raw.oracle_id.as_deref(),
+        &raw.layout,
+        raw.card_faces
             .iter()
-            .filter_map(|f| f.oracle_id.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect();
-        if let Some(&first_oid) = face_oids.first() {
-            if raw.layout == "reversible_card" && face_oids.iter().all(|oid| *oid == first_oid) {
-                return first_oid.to_owned();
-            }
-            return format!("face-oracle:{first_oid}");
-        }
-    }
-    if !raw.id.trim().is_empty() {
-        return format!("id:{}", raw.id);
-    }
-    format!("seq:{seq}")
+            .flatten()
+            .filter_map(|face| face.oracle_id.as_deref()),
+        &raw.id,
+        seq,
+    )
 }
 
 /// Results are ordered by canonical identity, independent of the number of workers.
@@ -443,6 +430,24 @@ mod tests {
         assert_eq!(
             corpus.inventory.policy_bucket_summary().in_game_only,
             added.len()
+        );
+        let vocabulary = spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "audit-fixture".to_owned(),
+            [0; 32],
+            vec!["Human".to_owned()],
+        )
+        .unwrap();
+        let registry =
+            crate::Registry::from_dynamic_inventory(&corpus.inventory, &vocabulary).unwrap();
+        let coverage = registry.coverage();
+        assert_eq!(coverage.required_records, corpus.inventory.cards.len());
+        assert_eq!(
+            coverage.cards.iter().filter(|card| card.required).count(),
+            coverage.required_records
+        );
+        assert_eq!(
+            coverage.required_partial_bindings + coverage.required_without_binding,
+            coverage.required_records
         );
         fs::remove_file(path).unwrap();
     }

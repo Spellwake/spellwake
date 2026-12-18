@@ -2565,6 +2565,42 @@ impl StackWindow {
         }
         self.apply_recorded_zone_moves(self.next_revision(self.revision)?, &actual)
     }
+    /// Processing moves an opponent's exiled card to its owner's graveyard.
+    /// The caller checks the team relationship before this movement cut.
+    pub(crate) fn pay_processor_cost(
+        &self,
+        entry: StackEntryId,
+        actor: SeatId,
+        id: ObjectId,
+    ) -> Result<(Self, Vec<ObjectMovement>), StackWindowError> {
+        if !self.stack.last().is_some_and(|top| {
+            top.id() == entry
+                && top.controller() == actor
+                && matches!(
+                    top.kind(),
+                    StackKind::ActivatedAbility { .. }
+                        | StackKind::CardSpell(_)
+                        | StackKind::SpellCopy { .. }
+                        | StackKind::Emblem { .. }
+                )
+        }) {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let object = self
+            .cards
+            .get(id)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        if object.zone() != ObjectZone::Exile
+            || object.owner() == actor
+            || object.card_id().is_none()
+        {
+            return Err(StackWindowError::InvalidResolutionMove);
+        }
+        self.apply_recorded_zone_moves(
+            self.next_revision(self.revision)?,
+            &[(id, ObjectDestination::Graveyard)],
+        )
+    }
     /// Commit validated selected activation-cost departures as one movement cut.
     pub(crate) fn pay_selected_activation_costs(
         &self,

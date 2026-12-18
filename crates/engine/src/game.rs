@@ -1524,6 +1524,9 @@ impl GameState {
                 {
                     continue;
                 }
+                if card.destination == crate::object_identity::ObjectDestination::OutsideTheGame {
+                    continue;
+                }
                 personal += 1;
                 if card.destination == crate::object_identity::ObjectDestination::Command {
                     if card
@@ -1561,9 +1564,7 @@ impl GameState {
                 return Err(OpeningError::InvalidSetup.into());
             }
         }
-        let mut opening = Self::initialize_opening(game, context, setup)?;
-        opening.next.execution.designate_commanders(designated);
-        Ok(opening)
+        Self::initialize_opening_with_commanders(game, context, setup, designated)
     }
     /// Start a Commander opening with the trusted, deck-admitted combined identity for each player.
     /// Partner and pregame color choices must already be included in each set.
@@ -1605,6 +1606,15 @@ impl GameState {
         context: GameContext,
         setup: OpeningSetup,
     ) -> Result<NativeCandidate, GameError> {
+        Self::initialize_opening_with_commanders(game, context, setup, BTreeSet::new())
+    }
+
+    fn initialize_opening_with_commanders(
+        game: GameId,
+        context: GameContext,
+        setup: OpeningSetup,
+        designated: BTreeSet<crate::object_identity::CardId>,
+    ) -> Result<NativeCandidate, GameError> {
         let unique: BTreeSet<_> = setup.seed.seats.iter().copied().collect();
         if !setup.seed.mana.is_empty()
             || !(2..=6).contains(&setup.seed.seats.len())
@@ -1623,7 +1633,8 @@ impl GameState {
                 | crate::object_identity::ObjectDestination::LibraryBottom => {
                     *counts.entry(card.owner).or_default() += 1
                 }
-                crate::object_identity::ObjectDestination::Command => {}
+                crate::object_identity::ObjectDestination::Command
+                | crate::object_identity::ObjectDestination::OutsideTheGame => {}
                 _ => return Err(OpeningError::InvalidSetup.into()),
             }
         }
@@ -1635,11 +1646,17 @@ impl GameState {
         {
             return Err(OpeningError::InvalidSetup.into());
         }
-        Self::initialize_boundary(
+        Self::initialize_boundary_with_setup(
             game,
             context,
             setup.seed,
             InitialBoundary::Opening(setup.entropy),
+            |state| {
+                if !designated.is_empty() {
+                    state.execution.designate_commanders(designated);
+                }
+                Ok(())
+            },
         )
     }
     fn initialize_boundary(
@@ -1779,21 +1796,8 @@ impl GameState {
             #[cfg(debug_assertions)]
             developer_adjusted: false,
         };
-        if next.opening.is_some() {
-            let order = next.opening_order()?;
-            for &player in &order {
-                next.shuffle_opening(player, OpeningShufflePhase::Initial, &mut facts)?;
-            }
-            for player in order {
-                next.draw_opening(player, &mut facts)?;
-            }
-        }
         setup(&mut next)?;
-        if next
-            .turn
-            .as_ref()
-            .is_some_and(|turn| turn.position().number > 1)
-        {
+        if next.opening.is_none() {
             next.execution.close_initial_companion_choices();
         }
         let mut next = next.drive(&mut facts)?;
@@ -1980,6 +1984,7 @@ impl GameState {
     /// Designate physical cards as commanders in a seeded game state.
     pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
         self.execution.designate_commanders(designated);
+        self.execution.close_initial_companion_choices();
     }
     /// Set each seat's commander color identity (CR 903.4) for Commander-format mana abilities
     /// (e.g. Command Tower, Arcane Signet, Exotic Orchard resolving against opponent Command Tower).
@@ -2377,7 +2382,7 @@ impl GameState {
                     next.pending = None;
                     None
                 } else if let RuleFrame::Opening(frame) = &pending.frame {
-                    next.reply_opening(frame, choice)?;
+                    next.reply_opening(frame, choice, &mut facts)?;
                     next.pending = None;
                     None
                 } else if let RuleFrame::LibraryTop(frame) = &pending.frame

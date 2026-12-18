@@ -61,6 +61,11 @@ use spellwake_engine::{
     turn::{Step, TurnStart},
 };
 
+#[path = "spellwake-live-audit/announcement.rs"]
+mod announcement;
+#[path = "spellwake-live-audit/scenarios.rs"]
+mod scenarios;
+
 const ALICE: SeatId = SeatId(0);
 const BOB: SeatId = SeatId(1);
 const MAX_RESOLUTION_STEPS: usize = 64;
@@ -124,6 +129,7 @@ impl StressBoardPreset {
 }
 
 struct SandboxPrograms {
+    conjures: Arc<BTreeMap<String, Program>>,
     bear: Program,
     myr: Program,
     flier: Program,
@@ -207,6 +213,7 @@ fn compile_fixture(
 
 fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxPrograms, String> {
     Ok(SandboxPrograms {
+        conjures: Arc::default(),
         bear: compile_fixture(
             vocab,
             "Grizzly Bears",
@@ -434,6 +441,7 @@ fn build_sandbox_game(
     test_program: Program,
     test_dest: ObjectDestination,
     preset: StressBoardPreset,
+    scene: scenarios::Scene,
 ) -> Result<GameState, String> {
     let mut seeds = vec![
         // Card under test is always CardId(1)
@@ -751,6 +759,7 @@ fn build_sandbox_game(
         });
     }
 
+    scene.add(&mut seeds, fixtures);
     let battlefield_order: Vec<CardId> = seeds
         .iter()
         .filter(|s| matches!(s.destination, ObjectDestination::Battlefield { .. }))
@@ -787,7 +796,7 @@ fn build_sandbox_game(
 
     let seed = GameSeed::with_uniform_life(
         vec![ALICE, BOB],
-        ALICE,
+        scene.active(),
         seeds,
         battlefield_order,
         mana,
@@ -796,18 +805,20 @@ fn build_sandbox_game(
         vocab,
         names,
     );
-    let game = GameState::initialize_scheduled(
+    let mut game = GameState::initialize_scheduled_with_setup(
         GameId(990_001),
         context,
         seed,
         TurnStart {
             number: 3,
-            step: Step::PrecombatMain,
+            step: scene.step(),
         },
+        |game| scene.before_state_checks(game, fixtures),
     )
-    .map_err(|e| format!("initialize_scheduled failed: {e:?}"))?
+    .map_err(|e| format!("initialize_scheduled_with_setup failed: {e:?}"))?
     .into_state()
     .with_entropy(EntropyTape::new(vec![3; 128]));
+    game.set_conjure_catalog(Arc::clone(&fixtures.conjures));
     Ok(game)
 }
 
@@ -1341,12 +1352,23 @@ fn build_exhaustive_replies(
                     hand.iter().copied().take(*count).collect(),
                 ));
             }
-            OpeningDecision::PregameBattlefield { .. } | OpeningDecision::PregameExile { .. } => {
+            OpeningDecision::Companion { .. }
+            | OpeningDecision::PregameBattlefield { .. }
+            | OpeningDecision::PregameExile { .. } => {
                 out.push(DecisionReply::OpeningBattlefield(Vec::new()));
             }
         },
         RuleFrame::CopyTargets(_) => {
             out.push(DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+            let window = game.execution().window();
+            let choices = window
+                .participants()
+                .iter()
+                .copied()
+                .map(TargetRef::Player)
+                .chain(window.cards().iter().map(|o| TargetRef::Object(o.id())))
+                .chain(window.entries().iter().map(|e| TargetRef::Stack(e.id())));
+            out.extend(choices.map(|t| DecisionReply::CopyTargets(CopyTargetChoice::Change(t))));
         }
         RuleFrame::Damage(dmg) => match dmg {
             DamageDecision::Order(order) => {
@@ -1931,6 +1953,7 @@ fn try_cast_or_play_from_hand(
     mut game: GameState,
     program: &Program,
     vocab: &CreatureTypeVocabulary,
+    rejections: &mut BTreeMap<String, usize>,
 ) -> Result<(GameState, bool), (String, String)> {
     let Some(spell_id) = find_card_object(&game, CardId(1)) else {
         return Ok((game, false));
@@ -1950,7 +1973,10 @@ fn try_cast_or_play_from_hand(
             Err(err) if is_engine_invariant_fault(&err) => {
                 return Err(("invariant_fault:play_land".to_owned(), format!("{err:?}")));
             }
-            Err(_) => return Ok((game, false)),
+            Err(err) => {
+                *rejections.entry(format!("{err:?}")).or_default() += 1;
+                return Ok((game, false));
+            }
         }
     }
 
@@ -2060,7 +2086,7 @@ fn try_cast_or_play_from_hand(
             target: None,
             payment: p_modal,
         });
-        for &t in target_pool.iter().take(10) {
+        for &t in &target_pool {
             let targeted_modes: Vec<CastMode> = (0..min_modes.min(total_modes))
                 .map(|i| CastMode {
                     mode: u8::try_from(i).unwrap_or(0),
@@ -2085,7 +2111,7 @@ fn try_cast_or_play_from_hand(
         payment: base_payment.clone(),
     });
     // Try single-target CastWithResources
-    for &t in target_pool.iter().take(18) {
+    for &t in &target_pool {
         commands.push(GameCommand::CastWithResources {
             spell: spell_id,
             target: Some(t),
@@ -2137,8 +2163,12 @@ fn try_cast_or_play_from_hand(
                 if is_engine_invariant_fault(&err) {
                     return Err(("invariant_fault:cast".to_owned(), format!("{err:?}")));
                 }
+                *rejections.entry(format!("{err:?}")).or_default() += 1;
             }
         }
+    }
+    if let Some(after) = announcement::retry(&game, spell_id, program, vocab, rejections)? {
+        return Ok((after, true));
     }
     Ok((game, false))
 }
@@ -2158,7 +2188,7 @@ fn exercise_battlefield_permanent(
     };
 
     // 2. Activate mana abilities
-    for mana_ab in program.mana.iter().take(2) {
+    for mana_ab in &program.mana {
         let Some(perm_id) = find_card_object(&game, CardId(1)).filter(|&id| {
             game.execution()
                 .window()
@@ -2190,8 +2220,8 @@ fn exercise_battlefield_permanent(
         }
     }
 
-    // 3. Activate first 2 activated abilities
-    for ab in program.activated.iter().take(2) {
+    // 3. Attempt non-sacrificing activated abilities
+    for ab in &program.activated {
         if matches!(
             ab.source_cost,
             SourceCost::Sacrifice | SourceCost::TapSacrifice
@@ -2213,7 +2243,6 @@ fn exercise_battlefield_permanent(
             .cards()
             .iter()
             .filter(|o| o.zone() == ObjectZone::Battlefield && o.id() != perm_id)
-            .take(8)
             .map(|o| TargetRef::Object(o.id()))
             .chain([TargetRef::Player(BOB), TargetRef::Player(ALICE)])
             .collect();
@@ -2224,7 +2253,7 @@ fn exercise_battlefield_permanent(
             payment: pay.clone(),
         }];
         if let Some(ref p) = pay {
-            for &t in targets.iter().take(6) {
+            for &t in &targets {
                 cmds.push(GameCommand::ActivateAbility {
                     source: perm_id,
                     ability: ab.id,
@@ -2345,6 +2374,8 @@ struct Outcome {
     cast_or_played: bool,
     battlefield: bool,
     failure: Option<LiveAuditFailure>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cast_rejections: BTreeMap<String, usize>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2831,6 +2862,7 @@ struct LiveAuditConfig<'a> {
     out_dir: &'a Path,
     limit: Option<usize>,
     card_filter: Option<&'a str>,
+    retry_from: Option<&'a Path>,
     threads: usize,
     modes: AuditRunModes,
     sample_every: usize,
@@ -2848,6 +2880,7 @@ fn audit_single_card(
     card: &InventoryCard,
     subcat: &'static str,
     ctx: &AuditCardContext<'_>,
+    rejections: &mut BTreeMap<String, usize>,
     nonland_names: &mut Option<Arc<spellwake_engine::land::NonlandCardNames>>,
 ) -> (bool, bool, bool, Option<LiveAuditFailure>) {
     let AuditCardContext {
@@ -2915,6 +2948,7 @@ fn audit_single_card(
                     prog.clone(),
                     ObjectDestination::Hand,
                     preset,
+                    scenarios::Scene::Ordinary,
                 )
                 .map_err(|e| (format!("setup_error:{}", preset.tag()), e))?;
                 let probe_before =
@@ -2923,14 +2957,16 @@ fn audit_single_card(
                     } else {
                         None
                     };
-                let (after_cast, did_cast) = try_cast_or_play_from_hand(game, &prog, vocab)
-                    .map_err(|(c, d)| {
-                        if preset == StressBoardPreset::Neutral {
-                            (c, d)
-                        } else {
-                            (format!("{}:{c}", preset.tag()), d)
-                        }
-                    })?;
+                let (after_cast, did_cast) = try_cast_or_play_from_hand(
+                    game, &prog, vocab, rejections,
+                )
+                .map_err(|(c, d)| {
+                    if preset == StressBoardPreset::Neutral {
+                        (c, d)
+                    } else {
+                        (format!("{}:{c}", preset.tag()), d)
+                    }
+                })?;
                 if did_cast {
                     cast_ok = true;
                     if let Some(before) = probe_before {
@@ -2941,7 +2977,11 @@ fn audit_single_card(
                             check_noop_spell(card, &prog, &before, &after_cast)?;
                         }
                     }
-                    if is_permanent {
+                    if is_permanent
+                        && after_cast.execution().window().cards().iter().any(|o| {
+                            o.card_id() == Some(CardId(1)) && o.zone() == ObjectZone::Battlefield
+                        })
+                    {
                         let _ = exercise_battlefield_permanent(after_cast, &prog, vocab).map_err(
                             |(c, d)| {
                                 if preset == StressBoardPreset::Neutral {
@@ -2966,6 +3006,7 @@ fn audit_single_card(
                     prog.clone(),
                     ObjectDestination::Battlefield { controller: ALICE },
                     preset,
+                    scenarios::Scene::Ordinary,
                 )
                 .map_err(|e| (format!("setup_error:{}", preset.tag()), e))?;
                 let _ = exercise_battlefield_permanent(game, &prog, vocab).map_err(|(c, d)| {
@@ -2979,6 +3020,9 @@ fn audit_single_card(
             }
         }
 
+        if !cast_ok && !bf_ok && !stress_boards {
+            cast_ok = scenarios::exercise(card, ctx, &prog, rejections)?;
+        }
         Ok::<(bool, bool), (String, String)>((cast_ok, bf_ok))
     }));
 
@@ -3027,6 +3071,7 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
         out_dir,
         limit,
         card_filter,
+        retry_from,
         threads,
         modes,
         sample_every,
@@ -3039,13 +3084,51 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
     let start = Instant::now();
     let vocabulary = load_creature_vocabulary(vocab_path)?;
     let names = Arc::new(NameRules::literal_names());
-    let fixtures = Arc::new(build_sandbox_programs(&vocabulary)?);
+    let mut fixtures = build_sandbox_programs(&vocabulary)?;
     let corpus = spellwake_card_programs::audit::load(snapshot)?;
     let inventory = Arc::new(corpus.inventory);
+    fixtures.conjures = Arc::new(
+        spellwake_card_programs::Registry::from_dynamic_inventory(&inventory, &vocabulary)
+            .map_err(|err| format!("conjure registry: {err:?}"))?
+            .conjure_catalog(),
+    );
+    let fixtures = Arc::new(fixtures);
     let subcats = corpus.subcategories;
+    let mut retry_ids = std::collections::BTreeSet::new();
+    if let Some(path) = retry_from {
+        let input = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        for line in input.lines() {
+            let row: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+            if matches!(
+                row["status"].as_str(),
+                Some("unexercised" | "execution_failed" | "compile_failed")
+            ) {
+                let key = row["oracle_id"]
+                    .as_str()
+                    .or_else(|| row["printing_id"].as_str())
+                    .ok_or("missing identity")?;
+                retry_ids.insert(key.to_owned());
+            }
+        }
+    }
+    if retry_from.is_some() {
+        let mut missing = retry_ids.clone();
+        for card in &inventory.cards {
+            missing.remove(card.oracle_id.as_ref().unwrap_or(&card.scryfall_id));
+        }
+        if !missing.is_empty() {
+            return Err(format!(
+                "Retry selection contains {} identities absent from the snapshot",
+                missing.len()
+            ));
+        }
+    }
     let mut indices: Vec<usize> = (0..inventory.cards.len())
         .filter(|&idx| {
-            idx.is_multiple_of(sample_every.max(1))
+            let card = &inventory.cards[idx];
+            (retry_from.is_none()
+                || retry_ids.contains(card.oracle_id.as_ref().unwrap_or(&card.scryfall_id)))
+                && idx.is_multiple_of(sample_every.max(1))
                 && card_filter.is_none_or(|needle| {
                     inventory.cards[idx]
                         .name
@@ -3083,13 +3166,19 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
         let inventory = &inventory;
         let subcats = &subcats;
         move |idx| {
+            let mut cast_rejections = BTreeMap::new();
             let (compiled, cast_or_played, battlefield, failure) = audit_single_card(
                 &inventory.cards[idx],
                 subcats[idx],
                 context,
+                &mut cast_rejections,
                 &mut nonland_names,
             );
+            if cast_or_played {
+                cast_rejections.clear();
+            }
             Outcome {
+                cast_rejections,
                 compiled,
                 cast_or_played,
                 battlefield,
@@ -3180,7 +3269,16 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
     std::fs::write(&summary_path, &summary_json)
         .map_err(|e| format!("failed to write {}: {e}", summary_path.display()))?;
     println!("{summary_json}");
-    Ok(ExitCode::SUCCESS)
+    Ok(
+        if summary.total_cards == 0
+            || summary.unexercised > 0
+            || !summary.failure_clusters.is_empty()
+        {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        },
+    )
 }
 
 fn main() -> ExitCode {
@@ -3190,9 +3288,8 @@ fn main() -> ExitCode {
     let mut out_dir: Option<PathBuf> = None;
     let mut limit: Option<usize> = None;
     let mut card_filter: Option<String> = None;
-    let mut threads: usize = std::thread::available_parallelism()
-        .map(|n| n.get().min(8))
-        .unwrap_or(4);
+    let mut retry_from: Option<PathBuf> = None;
+    let mut threads: usize = std::thread::available_parallelism().map_or(1, usize::from);
     let mut stress_boards = false;
     let mut semantic_probes = false;
     let mut noop_detector = false;
@@ -3215,6 +3312,10 @@ fn main() -> ExitCode {
             }
             "--limit" if i + 1 < args.len() => {
                 limit = args[i + 1].parse().ok();
+                i += 2;
+            }
+            "--retry-from" if i + 1 < args.len() => {
+                retry_from = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--card" if i + 1 < args.len() => {
@@ -3258,7 +3359,7 @@ fn main() -> ExitCode {
 
     let (Some(snap), Some(voc), Some(out)) = (snapshot, vocab, out_dir) else {
         eprintln!(
-            "Usage: spellwake-live-audit --snapshot <cards.jsonl.gz> --vocab <vocab.json> --out-dir <dir> [--limit N] [--card <name>] [--threads N] [--stress-boards] [--semantic-probes] [--sample-every N]"
+            "Usage: spellwake-live-audit --snapshot <cards.jsonl.gz> --vocab <vocab.json> --out-dir <dir> [--limit N] [--card <name>] [--threads N] [--stress-boards] [--semantic-probes] [--sample-every N] [--retry-from live-audit-cards.jsonl]"
         );
         return ExitCode::FAILURE;
     };
@@ -3273,6 +3374,7 @@ fn main() -> ExitCode {
                 out_dir: &out,
                 limit,
                 card_filter: card_filter.as_deref(),
+                retry_from: retry_from.as_deref(),
                 threads,
                 modes: AuditRunModes {
                     stress_boards,

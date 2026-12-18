@@ -2998,6 +2998,7 @@ impl EffectWindow {
                         StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
                     if let StackPayload::Instructions(p) = &mut payload {
                         p.copied_mana_value = Some(program.mana_value());
+                        p.copied_source = before.view().appearance(card_id).map(Box::new);
                     }
                     payload
                 }

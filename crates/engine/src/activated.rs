@@ -1611,6 +1611,7 @@ impl ExtraActivationCost {
                 ..
             }
             | Self::SacrificeAnyNumber(_)
+            | Self::BouncePermanent { count: None, .. }
             | Self::TapPermanent {
                 count: None,
                 min_total_power: None,

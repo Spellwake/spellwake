@@ -2856,7 +2856,8 @@ impl NativeScope<'_> {
             ) => DecisionReply::Bottom(self.objects(objects)?),
             (
                 RuleFrame::Opening(
-                    OpeningDecision::PregameBattlefield { .. }
+                    OpeningDecision::Companion { .. }
+                    | OpeningDecision::PregameBattlefield { .. }
                     | OpeningDecision::PregameExile { .. },
                 ),
                 PlayerChoice::Objects { objects },

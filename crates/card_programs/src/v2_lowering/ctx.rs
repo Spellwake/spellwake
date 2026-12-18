@@ -1498,6 +1498,7 @@ impl BodyAcc {
             || self.up_to_x_target_count;
 
         if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            bind_second_target_controller(spec);
             let referenced = collect_referenced_slot_bindings(&self.instructions);
             let unref_player_slots: Vec<usize> = spec
                 .slots
@@ -3048,6 +3049,7 @@ pub(crate) fn merge_independent_bodies_into_multi(
         return None;
     }
     let mut spec = MultiTargetSpec::new(all_slots);
+    bind_second_target_controller(&mut spec);
     if let Some((idx, expr)) = division_slot {
         spec = spec.with_division_slot(idx, expr);
     }
@@ -3055,6 +3057,44 @@ pub(crate) fn merge_independent_bodies_into_multi(
         BodyTarget::multi(spec),
         all_instructions,
     ))
+}
+
+/// A reference to an earlier target cannot be evaluated during the independent
+/// candidate scan. Keep the condition on the pair for announcement and resolution.
+fn bind_second_target_controller(spec: &mut MultiTargetSpec) {
+    let [first, second] = spec.slots.as_mut_slice() else {
+        return;
+    };
+    if first.min != TargetBound::Fixed(1)
+        || first.max != TargetBound::Fixed(1)
+        || first.per_player.is_some()
+        || second.kicker_widened_kind.is_some()
+    {
+        return;
+    }
+    let SingleTargetKind::Object {
+        zone: TargetZone::Battlefield,
+        filter: ObjectFilter::Clause(clause),
+    } = &mut second.kind
+    else {
+        return;
+    };
+    match (clause.controller, &first.kind) {
+        (
+            ControllerFilter::FirstTargetController,
+            SingleTargetKind::Object {
+                zone: TargetZone::Battlefield,
+                ..
+            },
+        )
+        | (ControllerFilter::TargetPlayer, SingleTargetKind::Player { .. }) => {}
+        _ => return,
+    }
+    let relation = TargetSlotRelation::SameControllerAsSlot(0);
+    if !second.relations.contains(&relation) {
+        second.relations.push(relation);
+    }
+    clause.controller = ControllerFilter::Any;
 }
 
 fn rebind_obj_query(query: &mut ObjectQuery, from: BindingId, to: BindingId) {

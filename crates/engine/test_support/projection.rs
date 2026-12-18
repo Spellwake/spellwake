@@ -2759,6 +2759,9 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
             } => {
                 json!({"tag":"Bottom","chooser":player.0,"count":count,"hand":hand.iter().map(opaque).collect::<Vec<_>>()})
             }
+            OpeningDecision::Companion { player, eligible } => {
+                json!({"tag":"Companion","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
+            }
             OpeningDecision::PregameBattlefield { player, eligible } => {
                 json!({"tag":"PregameBattlefield","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
             }

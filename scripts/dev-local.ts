@@ -1218,7 +1218,7 @@ function printHelp(): void {
 Usage:
   bun run local:dev                 Start all local services and verify health
   bun run local:check               Check health of all local services and exit
-  bun run local:dev -- --no-native  Start API without loading the 35k card catalog (fast boot)
+  bun run local:dev -- --no-native  Start API without loading the card catalog (fast boot)
   bun run local:dev -- --no-ai      Disable the co-located AI bot runtime
   bun run local:dev -- --no-site    Skip building and serving the apps/site landing page
   bun run local:dev -- --build      Rebuild application_api before starting (defaults to 2 Cargo jobs)
@@ -1375,7 +1375,7 @@ async function main(): Promise<number> {
 
     const bootHint =
       binary.profile === "debug" && apiEnv.hasNativeRuntime
-        ? " (debug build compiling ~35k card catalog, ~60-100s)"
+        ? " (debug build compiling the card catalog, ~60-100s)"
         : "";
     console.log(
       `[api] Starting ${binary.profile} binary: ${binary.path}${bootHint}`,

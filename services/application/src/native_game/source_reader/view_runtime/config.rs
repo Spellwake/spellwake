@@ -139,8 +139,14 @@ impl NativeGameRuntime {
                     &serde_json::json!({"p_parent":parent.release_id}),
                 )
                 .map_err(ConfigError::Backend)?;
-            vocabulary =
-                saved.select(vocabulary, crate::automation_sync::creature_rules::current)?;
+            vocabulary = saved.select(
+                vocabulary,
+                if pool == NativeProgramPool::DynamicCatalog {
+                    crate::automation_sync::creature_rules::catalogue
+                } else {
+                    crate::automation_sync::creature_rules::current
+                },
+            )?;
         }
         let programs = NativeProgramSource::from_bytes(pool, &metadata, snapshot, &vocabulary)
             .map_err(ConfigError::Initial)?;

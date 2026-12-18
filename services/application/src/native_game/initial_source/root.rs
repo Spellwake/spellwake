@@ -411,10 +411,7 @@ impl Root {
                 let destination = match card.zone {
                     NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                     NativeInitialZone::Command => ObjectDestination::Command,
-                    // GameState::initialize_opening only seeds in-game library/command objects;
-                    // sideboard cards stay recorded on the Root participant + selection for
-                    // between-game sideboarding without failing game opening.
-                    NativeInitialZone::OutsideTheGame => continue,
+                    NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
                 };
                 let seeded = if let Some(custom_seed) = overlay.as_deref().and_then(|ov| {
                     ov.seed(&card.oracle_id, CardId(next_card), native_seat, destination)
@@ -999,10 +996,12 @@ pub fn prepare_reserved_commander_opening(
         // controllers must open the same sealed, admitted physical deck.
         let mut cards = Vec::new();
         let mut entry_ids = Vec::new();
+        let mut companion_count = 0;
         for entry in &seat.entries {
             let zone = match entry.section.as_str() {
                 "commander" => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
+                "companion" => NativeInitialZone::OutsideTheGame,
                 "considering" | "sideboard" => continue,
                 _ => return Err(NativeInitialError::ForeignSource),
             };
@@ -1018,10 +1017,16 @@ pub fn prepare_reserved_commander_opening(
                 .integer()
                 .to_usize()
                 .ok_or(NativeInitialError::Invalid)?;
+            if zone == NativeInitialZone::OutsideTheGame {
+                if quantity != 1 || companion_count != 0 {
+                    return Err(NativeInitialError::ForeignSource);
+                }
+                companion_count = 1;
+            }
             if cards
                 .len()
                 .checked_add(quantity)
-                .is_none_or(|count| count > 100)
+                .is_none_or(|count| count > 100 + companion_count)
             {
                 return Err(NativeInitialError::ForeignSource);
             }
@@ -1035,6 +1040,7 @@ pub fn prepare_reserved_commander_opening(
             let zone = match entry.section.as_str() {
                 "commander" => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
+                "companion" => NativeInitialZone::OutsideTheGame,
                 "considering" | "sideboard" => continue,
                 _ => return Err(NativeInitialError::ForeignSource),
             };
@@ -1045,10 +1051,16 @@ pub fn prepare_reserved_commander_opening(
                 .integer()
                 .to_usize()
                 .ok_or(NativeInitialError::Invalid)?;
+            if zone == NativeInitialZone::OutsideTheGame {
+                if quantity != 1 || companion_count != 0 {
+                    return Err(NativeInitialError::ForeignSource);
+                }
+                companion_count = 1;
+            }
             if cards
                 .len()
                 .checked_add(quantity)
-                .is_none_or(|count| count > 100)
+                .is_none_or(|count| count > 100 + companion_count)
             {
                 return Err(NativeInitialError::ForeignSource);
             }

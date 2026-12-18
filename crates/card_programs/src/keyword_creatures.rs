@@ -84,11 +84,10 @@ pub const KEYWORD_GAMEPLAY_V4_PROFILE: &str = "keyword-gameplay-v4";
 pub const KEYWORD_GAMEPLAY_V5_PROFILE: &str = "keyword-gameplay-v5";
 /// Stable source compiler for registry revision 17.
 pub const KEYWORD_GAMEPLAY_V6_PROFILE: &str = "keyword-gameplay-v6";
-/// Rolling source compiler for the newest supported abilities.
+/// Historical six-format regression profile with the current compiler.
 pub const CURRENT_KEYWORD_PROFILE: &str = "keyword-gameplay-current";
-/// Combined profile for source-guarded cards with executable keyword mechanics.
-/// Dynamic rolling catalog profile accepting any validated Scryfall snapshot (including newly
-/// spoiled/preview cards), silently omitting cards that fail Stage 1/Stage 2 validation.
+/// Dynamic catalogue profile covering every policy-eligible identity in the input.
+/// Failed compilations remain visible as blocked coverage rows.
 pub const DYNAMIC_CATALOG_PROFILE: &str = "dynamic-catalog-current";
 /// Third keyword gameplay profile.
 pub const KEYWORD_GAMEPLAY_V3_PROFILE: &str = "keyword-gameplay-v3";
@@ -190,6 +189,8 @@ impl Registry {
         let mut nonland_names = None;
         let mut bindings = BTreeMap::new();
         let mut cards = Vec::with_capacity(inventory.cards.len());
+        // Every row selected by the dynamic profile contributes to required_records,
+        // including non-deck cards and blocked programs. Format legality stays on the input.
         for (index, card) in inventory.cards.iter().enumerate() {
             if !inventory.is_engine_supported_at(index) {
                 continue;
@@ -202,7 +203,7 @@ impl Registry {
                 cards.push(CardCoverage {
                     name: card.name.clone(),
                     oracle_id: card.oracle_id.clone(),
-                    required: card.required_by_base_formats,
+                    required: true,
                     binding: BindingStatus::Blocked {
                         reason: "missing-oracle-id",
                     },
@@ -238,7 +239,7 @@ impl Registry {
             cards.push(CardCoverage {
                 name: card.name.clone(),
                 oracle_id: card.oracle_id.clone(),
-                required: card.required_by_base_formats,
+                required: true,
                 binding,
                 behavior_evidence: "not-evaluated-by-registry",
             });

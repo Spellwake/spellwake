@@ -552,6 +552,8 @@ def run_catalog_refresh(
         parser_audit = None if skip_parser_audit else run_parser_semantic_audit(
             audit_input, vocab_path, audit_binary_override=audit_binary_override,
         )
+    if parser_audit is not None and parser_audit["totalCards"] != full_catalog["totalCards"]:
+        raise ValueError("Parser and engine disagree on the policy-eligible card count")
     full_catalog["scope"] = "oracle-and-printings" if full_catalog_snapshot else "supplied-snapshot"
     if fetch_scryfall:
         full_catalog["updatedAt"] = json.loads(full_meta.read_bytes())["updated_at"]

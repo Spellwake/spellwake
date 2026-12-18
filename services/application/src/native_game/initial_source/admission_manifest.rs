@@ -7,8 +7,8 @@ use crate::price_source::EvidenceHash;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-// The pinned catalogue contains over 32,000 eligible Oracle identities. Bound
-// both the encoded input and index size so startup can budget for either limit.
+// Bound startup memory for untrusted input and match the publication RPC limit.
+// Reject oversized manifests in full. The manifest supplies the actual card count.
 const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_APPROVED_CARDS: usize = 50_000;
 

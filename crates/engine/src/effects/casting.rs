@@ -3305,6 +3305,12 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
+                        // Lock X-dependent target predicates at announcement. Resolution
+                        // rechecks the same bound contract after the spell is stacked.
+                        if let Some(x) = payment.chosen_x.as_ref() {
+                            let x = u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
+                            body.target = body.target.with_chosen_x(x);
+                        }
                         if payment.use_alternative
                             && !via_granted_escape
                             && let Some(crate::program::ConditionalCastCost::Awaken {

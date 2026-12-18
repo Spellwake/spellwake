@@ -52,17 +52,19 @@ def write_table(path, rows):
 
 def load_registry(path):
     result = json.loads(path.read_bytes())
-    assert result["status"] == "success", path
+    if result["status"] != "success":
+        raise ValueError(f"Unsuccessful historical registry export: {path}")
     result = result["data"]
     cards = {c["oracleId"]: c for c in result["cards"]}
-    assert result["requiredRecords"] == len(cards) == len(result["cards"]) > 0
-    assert all(c["required"] for c in cards.values())
-    assert len(admitted(cards)) == result["requiredPartialBindings"]
+    if not (result["requiredRecords"] == len(cards) == len(result["cards"]) > 0
+            and all(cards) and all(c["required"] for c in cards.values())
+            and len(admitted(cards)) == result["requiredPartialBindings"]):
+        raise ValueError(f"Inconsistent historical registry coverage: {path}")
     return result, cards
 
 
 def admitted(rows):
-    return {oid for oid, row in rows.items() if row["binding"]["status"] != "blocked"}
+    return {oid for oid, row in rows.items() if row["binding"]["status"] == "partial"}
 
 
 def strip_reminder(text):
@@ -196,7 +198,7 @@ def write_summary(folder, stats, clause_rank):
         "The card CSV includes original faces and text, confirmed shared paragraphs, unresolved paragraphs, processor diagnostics, older restricted definitions, and the line containing its compiled engine instructions when available. For multi-face cards the paragraph probe keeps the chosen face’s name, cost, type and stats and assesses it as a normal face. Passing this probe gives evidence for that paragraph in isolation. The actual layout and cross-face behavior still need a whole-card game.", "",
         "Full support here is a positive result for the card’s printed mechanics in the tested scenarios. Global rules coverage, multiplayer permutations, deployment and independent Forge comparison are separate evidence. Missing tests on a compiled card are labeled explicitly. Earlier comprehensive-rules reports used a different complete-card qualification field, which the registry alone cannot evaluate.", "",
         "## Card and rule lookup", "",
-        f"The dated ledger preserves every face and paragraph, its original text offsets, rule references, implementation evidence, remaining requirements and affected cards. The dated run indexes 61,454 printed paragraphs and 3,321 Comprehensive Rules entries. A requirement may represent a printed paragraph, a cost or a shared game operation. It also lists rules whose implementation is still unassessed. [Read the map]({ledger}README.md) · [Requirement status]({ledger}requirement-status.csv) · [Rules and evidence]({ledger}rule-evidence.csv)", "",
+        f"The dated ledger preserves every face and paragraph, its original text offsets, rule references, implementation evidence, remaining requirements and affected cards. A requirement may represent a printed paragraph, a cost or a shared game operation. It also lists rules whose implementation is still unassessed. [Read the map]({ledger}README.md) · [Requirement status]({ledger}requirement-status.csv) · [Rules and evidence]({ledger}rule-evidence.csv)", "",
         "## Supporting-agent inventory", "",
         f"Every required card has a review packet with its exact original faces, printing ID, source-line hash, and the pinned catalogue hash. This includes the cards already passing. Agent proposals and their scenarios must be reconciled with engine execution before a support classification changes. [Historical review packets](ai-review-input.jsonl) · [Measured model controls and review examples]({pilot})", "",
     ]
@@ -206,7 +208,7 @@ def write_summary(folder, stats, clause_rank):
         ])
     lines += [
         "## Reproduction", "",
-        "The baseline and updated CLI results preserve the same Scryfall archive hash and creature vocabulary. Run the card-programs CLI with the retained catalogue metadata, gzip, vocabulary and the keyword-gameplay-current profile. The replay harness runs the CLI and card-specific games against one source tree. It seals the source, input and output hashes. The report join checks the sealed evidence and verifies identities, complete source coverage, and prior definitions. [Replay harness](../../../scripts/run_card_support_audit.py) · [Run receipt](run-receipt.json). [Baseline](before.json) · [Updated processor output](after.json) · [Totals](summary.json)", "",
+        "The baseline and updated CLI results preserve the same Scryfall archive hash and creature vocabulary. Run the card-programs CLI with the retained catalogue metadata, gzip, vocabulary and the keyword-gameplay-current profile. The replay harness with --historical runs the CLI and card-specific games against one source tree. It seals the source, input and output hashes. The report join checks the sealed evidence and verifies identities, complete source coverage, and prior definitions. [Replay harness](../../../scripts/run_card_support_audit.py) · [Run receipt](run-receipt.json). [Baseline](before.json) · [Updated processor output](after.json) · [Totals](summary.json)", "",
     ]
     if (folder/"verification.md").is_file():
         lines.extend(["[Workspace checks and retained evidence](verification.md)", ""])

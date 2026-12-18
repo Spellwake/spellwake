@@ -2472,6 +2472,7 @@ impl Projection<'_, '_> {
             None
         };
         Ok(PlayerObject {
+            revealed_companion: source.execution().revealed_companion(physical.owner()) == Some(id),
             times_mutated: (physical.times_mutated() > 0)
                 .then(|| count(physical.times_mutated()))
                 .transpose()?,

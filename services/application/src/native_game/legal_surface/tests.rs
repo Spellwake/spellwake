@@ -529,6 +529,7 @@ fn mana_solver_and_auto_tap_support_spells_costing_more_than_8_mana() {
     // Verify `auto_tap_plan` produces a 13-command CastBatch (12 taps + 1 cast) cleanly!
     let spell_handle = handle("big_spell");
     snap.visible_objects.push(crate::player_wire::PlayerObject {
+        revealed_companion: false,
         times_mutated: None,
         protector_seat_id: None,
         adventure_face: None,
@@ -1473,22 +1474,66 @@ fn companion_reveal_is_private_until_chosen_and_excludes_commanders() {
             companion("Other"),
         ),
     ];
+    use crate::player_wire::{PlayerChoice, PlayerDomain};
+    use spellwake_engine::{game::OpeningSetup, shuffle::EntropyTape};
+    let mountain = || {
+        named(
+            Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
+            "Mountain",
+        )
+    };
+    let mut paid_cards = cards.clone();
     for id in 4..=6 {
-        cards.push(seed_card(
+        paid_cards.push(seed_card(
             id,
             SEAT_A,
             ObjectDestination::Battlefield { controller: SEAT_A },
-            named(
-                Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
-                "Mountain",
-            ),
+            mountain(),
         ));
     }
-    let state = main_phase_state_with_commanders(cards, vec![(SEAT_A, CardId(1))]);
+    cards.push(seed_card(
+        4,
+        SEAT_B,
+        ObjectDestination::OutsideTheGame,
+        companion("Second"),
+    ));
+    for (seat, first) in [(SEAT_A, 10), (SEAT_B, 30)] {
+        for id in first..first + 10 {
+            cards.push(seed_card(
+                id,
+                seat,
+                ObjectDestination::LibraryBottom,
+                mountain(),
+            ));
+        }
+    }
+    let vocab = test_vocab();
+    let seed = GameSeed::with_uniform_life(
+        vec![SEAT_B, SEAT_A],
+        SEAT_A,
+        cards,
+        vec![],
+        vec![],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::new(NameRules::literal_names()),
+    );
+    let state = GameState::initialize_opening(
+        GameId(99),
+        test_context(&vocab),
+        OpeningSetup {
+            seed,
+            entropy: EntropyTape::new(vec![0; 256]),
+        },
+    )
+    .expect("opening")
+    .into_state();
     let display = TestDisplay::new(&state)
         .with_card("Commander", "", "Companion")
         .with_card("Chosen", "", "Companion")
         .with_card("Other", "", "Companion")
+        .with_card("Second", "", "Companion")
         .with_card("Mountain", "", "");
     let opponent_names = |state: &GameState| {
         let mut scope = scope_for(state, viewer_b());
@@ -1511,25 +1556,75 @@ fn companion_reveal_is_private_until_chosen_and_excludes_commanders() {
         .project_with_facts(&live_metadata(&state), &display)
         .expect("owner");
     let snap = view.snapshot();
-    let mut reveals = BTreeMap::new();
-    for offer in &snap.action_offers {
-        if let PlayerAction::RevealCompanion { card } = &offer.action {
-            reveals.insert(object_display_name(snap, card), offer.action.clone());
-        }
-        assert!(!matches!(
-            offer.action,
-            PlayerAction::CompanionPutIntoHand { .. }
-        ));
-    }
-    assert_eq!(
-        reveals.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["Chosen", "Other"]
+    assert_eq!(state.execution().window().cards().library(SEAT_A).len(), 10);
+    assert_eq!(snap.decisions.len(), 1);
+    let decision = &snap.decisions[0];
+    let PlayerDomain::Objects { objects, .. } = &decision.domain else {
+        panic!("expected companions")
+    };
+    assert_eq!(objects.len(), 2);
+    let chosen = objects
+        .iter()
+        .find(|h| object_display_name(snap, h) == "Chosen")
+        .unwrap()
+        .clone();
+    let answer = |objects| PlayerAction::Choose {
+        decision: decision.decision.clone(),
+        response: PlayerChoice::Objects { objects },
+    };
+    assert!(propose_single(&scope, &answer(objects.clone())).is_err());
+    let skipped = propose_single(&scope, &answer(vec![])).expect("skip");
+    assert!(
+        skipped
+            .candidate()
+            .state()
+            .execution()
+            .revealed_companion(SEAT_A)
+            .is_none()
     );
-    let next = propose_single(&scope, &reveals["Chosen"]).expect("reveal");
-    let state = next.candidate().state();
-    let visible = opponent_names(state);
+    let reveal = answer(vec![chosen]);
+    let next = propose_single(&scope, &reveal).expect("reveal");
+    let second = next.candidate().state();
+    assert_eq!(
+        second.execution().window().cards().library(SEAT_B).len(),
+        10
+    );
+    let visible = opponent_names(second);
     assert!(visible.iter().any(|name| name == "Chosen"));
     assert!(!visible.iter().any(|name| name == "Other"));
+    let mut scope = scope_for(second, viewer_b());
+    let view = scope
+        .project_with_facts(&live_metadata(second), &display)
+        .expect("next player");
+    let snap = view.snapshot();
+    assert!(
+        snap.visible_objects
+            .iter()
+            .any(|o| o.revealed_companion && object_display_name(snap, &o.handle) == "Chosen")
+    );
+    assert!(propose_single(&scope, &reveal).is_err());
+    let pass = PlayerAction::Choose {
+        decision: snap.decisions[0].decision.clone(),
+        response: PlayerChoice::Objects { objects: vec![] },
+    };
+    let dealt = propose_single(&scope, &pass).expect("last choice deals both hands");
+    let state = dealt.candidate().state();
+    for seat in [SEAT_A, SEAT_B] {
+        assert_eq!(state.execution().window().cards().library(seat).len(), 3);
+    }
+    let mut scope = scope_for(state, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(state), &display)
+        .expect("mulligan");
+    assert!(matches!(
+        view.snapshot().decisions[0].kind,
+        crate::player_wire::DecisionKind::Mulligan
+    ));
+    assert!(propose_single(&scope, &reveal).is_err());
+
+    let mut midgame = main_phase_state_with_commanders(paid_cards, vec![(SEAT_A, CardId(1))]);
+    midgame.seed_revealed_companion(CardId(2)).unwrap();
+    let state = &midgame;
     let mut scope = scope_for(state, viewer_a());
     let view = scope
         .project_with_facts(&live_metadata(state), &display)
@@ -1544,6 +1639,29 @@ fn companion_reveal_is_private_until_chosen_and_excludes_commanders() {
         if let PlayerAction::CompanionPutIntoHand { card, .. } = &offer.action {
             assert_eq!(object_display_name(snap, card), "Chosen");
             assert_eq!(offer.taps.len(), 3);
+            let commands: Vec<_> = offer
+                .taps
+                .iter()
+                .map(|tap| PlayerAction::ActivateMana {
+                    source: tap.source.clone(),
+                    ability: tap.ability.clone(),
+                })
+                .chain(std::iter::once(offer.action.clone()))
+                .map(|action| PlayerCommand {
+                    request_id: Uuid::new_v4(),
+                    basis: snap.basis.clone(),
+                    action,
+                })
+                .collect();
+            let paid = scope
+                .prepare_cast_batch(&commands)
+                .expect("put the revealed companion into hand");
+            let objects = paid.state().execution().window().cards();
+            let moved = objects.current_identity(CardId(2)).unwrap();
+            assert_eq!(
+                objects.get(moved).unwrap().zone(),
+                spellwake_engine::object_identity::ObjectZone::Hand(SEAT_A)
+            );
             count += 1;
         }
     }

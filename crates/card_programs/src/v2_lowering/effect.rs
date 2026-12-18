@@ -27947,11 +27947,23 @@ fn lower_unless(
                     ))))
                 } else if matches!(acc.target, BodyTarget::MultiTarget(_))
                     && matches!(payer, Some(v2::PlayerRef::ItsController) | None)
-                    && let Some(slot) = ctx.last_moved_binding
+                    && let Some(slot) = body_acc
+                        .instructions
+                        .first()
+                        .and_then(|op| {
+                            if let Instruction::ZoneOp(z) = op
+                                && let ObjectQuery::Bound(id) = z.source
+                            {
+                                Some(id)
+                            } else {
+                                None
+                            }
+                        })
+                        .or(ctx.last_moved_binding)
                 {
-                    Some(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
-                        slot,
-                    ))))
+                    Some(PlayerSelector::Resolving(
+                        ResolvingPlayer::BoundObjectController(slot),
+                    ))
                 } else {
                     None
                 };
@@ -39300,7 +39312,7 @@ fn try_lower_repeat_process_segment(
                 )? {
                     return Ok(Some(k + 1));
                 }
-                let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+                let mut sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
                 if let v2::ConditionExpr::PutIntoZoneUntilFilterOrCount {
                     filter: stop_filter,
                     max_cards,
@@ -39334,13 +39346,45 @@ fn try_lower_repeat_process_segment(
 
                 register_condition_player_targets(until_cond, acc, ctx)?;
                 let lowered_until = condition::lower_condition_expr(until_cond, ctx)?;
+                // A declined placement does not overwrite LastMoved. Track whether
+                // anyone placed a card during this round, resetting only between rounds.
+                let (continue_if, reset_continue_slot) =
+                    if matches!(
+                        until_cond,
+                        v2::ConditionExpr::Flag(v2::ConditionFlag::NoOnePutCardOntoBattlefield)
+                    ) && let [Instruction::ForEachPlayerQuery { body, .. }] =
+                        sub_body.instructions.as_mut_slice()
+                        && let [
+                            Instruction::BindEnv { binding, .. },
+                            Instruction::OptionalSequence {
+                                instructions: 1, ..
+                            },
+                            Instruction::ZoneOp(placement),
+                        ] = body.instructions.as_slice()
+                        && placement.bind_succeeded == Some(*binding)
+                        && matches!(placement.destination, EngineZoneDest::Battlefield { .. })
+                    {
+                        let any_placed = ctx.alloc_binding()?;
+                        let succeeded = *binding;
+                        body.instructions.push(Instruction::BranchCondition {
+                            condition: Box::new(EngineConditionExpr::BoundBool(succeeded)),
+                            destination: body.instructions.len() + 2,
+                        });
+                        body.instructions.push(Instruction::BindEnv {
+                            binding: any_placed,
+                            value: Box::new(ExecValue::Bool(true)),
+                        });
+                        (EngineConditionExpr::BoundBool(any_placed), Some(any_placed))
+                    } else {
+                        (EngineConditionExpr::Not(Box::new(lowered_until)), None)
+                    };
                 acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
                     body: sub_body,
                     count: None,
-                    continue_if: Some(EngineConditionExpr::Not(Box::new(lowered_until))),
+                    continue_if: Some(continue_if),
                     check_before_first: false,
                     optional_repeat_by: None,
-                    reset_continue_slot: None,
+                    reset_continue_slot,
                     player_rebind: None,
                     max_iterations: 256,
                     completed_iterations: 0,
@@ -42265,13 +42309,16 @@ fn lower_effect_with_two_bound_slots(
             let prev_bound = ctx.last_moved_binding;
             ctx.last_moved_binding = Some(s0);
             let rewritten_cond = rewrite_definite_you_group_in_cond(condition);
-            let eng_cond = match condition::lower_condition_expr(&rewritten_cond, ctx) {
+            let mut eng_cond = match condition::lower_condition_expr(&rewritten_cond, ctx) {
                 Ok(c) => c,
                 Err(_) => {
                     ctx.last_moved_binding = prev_bound;
                     return Ok(false);
                 }
             };
+            // The condition tests the friendly creature. A two-slot spell has no
+            // implicit single target, even if the following mutation uses one.
+            rewrite_condition_target_refs(&mut eng_cond, s0, false);
             let branch_idx = acc.instructions.len();
             acc.push(Instruction::BranchCondition {
                 condition: Box::new(eng_cond),
@@ -43921,6 +43968,15 @@ fn rewrite_value_expr_target_refs(
     is_player_slot: bool,
 ) {
     match expr {
+        EngineValueExpr::ObjectMatches {
+            subject: MatchObjectRef::TargetObject,
+            filter,
+        } if !is_player_slot => {
+            *expr = EngineValueExpr::QueryCount(Box::new(ObjectQuery::filtered(
+                ObjectQuery::Bound(slot),
+                **filter,
+            )));
+        }
         EngineValueExpr::ObjectStat { subject, .. }
             if !is_player_slot && *subject == ValueObjectRef::TargetObject =>
         {

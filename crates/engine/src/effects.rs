@@ -2604,6 +2604,9 @@ struct InstructionPayload {
     activated_planeswalker_types: BTreeSet<crate::program::PlaneswalkerSubtype>,
     spell_target_mana_value: Option<RulesInteger>,
     copied_mana_value: Option<RulesInteger>,
+    /// Physical source as it appeared when a nonpermanent copy was created.
+    /// The stack copy itself has no CardId and its original may already have moved.
+    copied_source: Option<Box<crate::occurrence::SupportedAppearance>>,
     departed_source_counters: BTreeMap<CounterKind, RulesInteger>,
     encore_source: Option<Box<crate::occurrence::SupportedAppearance>>,
     source_charge_count: Option<RulesInteger>,
@@ -2713,6 +2716,7 @@ impl StackPayload {
             activated_planeswalker_types: BTreeSet::new(),
             spell_target_mana_value: None,
             copied_mana_value: None,
+            copied_source: None,
             departed_source_counters: BTreeMap::new(),
             encore_source: None,
             source_charge_count: None,
@@ -4577,6 +4581,25 @@ impl EffectWindow {
         if let Some(program) = self.conjure_catalog.get(&key) {
             return Some(program.clone());
         }
+        // A named token card defined by the creating effect, with no standalone
+        // printing. No mana cost is distinct from a payable cost of zero.
+        if key == "gunk" {
+            use crate::activated::{ActivatedAbility, ActivatedAbilityId};
+            use spellwake_contracts::names::{EnglishCardName, ObjectNames};
+            let mut token = Program::sorcery(
+                crate::mana::ManaCost::free(),
+                ExecutableBody::new(BodyTarget::None, Vec::new()),
+            );
+            token.names = ObjectNames::single(EnglishCardName::new("Gunk".to_owned()).ok()?);
+            if let crate::program::ProgramKind::Spell(spell) = &mut token.kind {
+                spell.uncastable_mana_cost = true;
+            }
+            token.activated.push(ActivatedAbility::cycling(
+                ActivatedAbilityId(1),
+                crate::mana::ManaCost::generic(4.into()),
+            ));
+            return Some(token);
+        }
         self.programs
             .values()
             .find(|program| {
@@ -6304,6 +6327,7 @@ impl EffectWindow {
                     activated_planeswalker_types: BTreeSet::new(),
                     spell_target_mana_value: None,
                     copied_mana_value: None,
+                    copied_source: None,
                     departed_source_counters: BTreeMap::new(),
                     encore_source: None,
                     source_charge_count: None,
@@ -19880,6 +19904,110 @@ impl EffectWindow {
                     .shares_name(source_names, &target.current_names)
             })
         })
+    }
+
+    /// Read-only announcement candidates for an unkicked spell. The actual cast
+    /// still validates costs, protection and all cross-slot relationships.
+    ///
+    /// # Errors
+    /// Returns the underlying evaluation error for an unavailable source or slot.
+    pub fn spell_target_domains(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        body: &ExecutableBody,
+        chosen_x: Option<&RulesInteger>,
+    ) -> Result<Option<Vec<crate::targets::TargetSlotDomain>>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let spell = evaluated.get(source).ok_or(EffectError::NotCastableSpell)?;
+        let ctx = TargetSourceContext {
+            id: Some(source),
+            names: Some(&spell.current_names),
+            related_player: None,
+        };
+        let protection = protection::ProtectionSource::from(spell).with_controller(actor);
+        if let BodyTarget::MultiTarget(spec) = &body.target {
+            return self.multi_target_slot_domains(
+                spec,
+                actor,
+                ctx,
+                &protection,
+                chosen_x,
+                0,
+                &BTreeMap::new(),
+                &evaluated,
+                None,
+            );
+        }
+        let mut clauses: Vec<&ExecutableBody> = body
+            .instructions
+            .iter()
+            .filter_map(|op| {
+                if let Instruction::FixedTargetClause(c) = op {
+                    Some(c.as_ref())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if clauses.is_empty() && body.target != BodyTarget::None {
+            clauses.push(body);
+        }
+        let mut slots = Vec::new();
+        for clause in clauses {
+            let mut bound;
+            let clause = if let Some(x) = chosen_x {
+                bound = clause.clone();
+                bound.target = bound
+                    .target
+                    .with_chosen_x(u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX));
+                &bound
+            } else {
+                clause
+            };
+            let targets: Vec<_> = self
+                .window
+                .cards()
+                .iter()
+                .filter(|o| o.id() != source)
+                .map(|o| TargetRef::Object(o.id()))
+                .chain(
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .map(TargetRef::Player),
+                )
+                .chain(
+                    self.window
+                        .entries()
+                        .iter()
+                        .map(|e| TargetRef::Stack(e.id())),
+                )
+                .filter(|&t| {
+                    !Self::protected_target(t, &protection, &evaluated)
+                        && self.legal_body_target_in_with_source(clause, t, actor, ctx, &evaluated)
+                })
+                .collect();
+            let (minimum, maximum) = clause
+                .permanent_target_bounds()
+                .or_else(|| clause.graveyard_target_bounds())
+                .unwrap_or((1, 1));
+            if targets.len() < minimum {
+                return Ok(None);
+            }
+            slots.push(crate::targets::TargetSlotDomain {
+                slot_index: u8::try_from(slots.len())
+                    .map_err(|_| EffectError::InconsistentProgram)?,
+                minimum,
+                maximum,
+                targets,
+                per_player_seat: None,
+                relations: Vec::new(),
+                division_total: None,
+            });
+        }
+        Ok(Some(slots))
     }
 
     #[cfg(test)]

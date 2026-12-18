@@ -717,6 +717,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       exile: find("exile", null),
       command: find("command", null),
       viewerHand: find("hand", snapshot.viewerSeatId),
+      outside: find("outside-the-game", snapshot.viewerSeatId),
       viewerGraveyard: find("graveyard", snapshot.viewerSeatId),
     };
   }, [snapshot.zones, snapshot.viewerSeatId]);
@@ -840,7 +841,15 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   const [decisionMark, setDecisionMark] = useState<{ id: string; handle: string } | null>(null);
   const marked = decisionMark && decisionMark.id === activeDecision?.decision ? decisionMark.handle : null;
 
+  const companionCards = !snapshot.turn && activeDecision?.kind === "select-resolution" &&
+    activeDecision.domain.kind === "objects" && activeDecision.domain.minimum === "0" &&
+    activeDecision.domain.maximum === "1"
+    ? objectsIn(zoneByType.outside).filter(card => activeDecision.domain.kind === "objects" &&
+        activeDecision.domain.objects.includes(card.handle))
+    : [];
+  const choosingCompanion = companionCards.length > 0;
   const openingHand = activeDecision && (
+    choosingCompanion ||
     (activeDecision.kind === "mulligan" && activeDecision.domain.kind === "options") ||
     (activeDecision.kind === "bottom" && activeDecision.domain.kind === "objects")
   ) ? activeDecision : null;
@@ -848,8 +857,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   // A later seat can inspect those same cards while waiting for its offer.
   const [awaitingOffer, setAwaitingOffer] = useState(!!prepared);
   useEffect(() => {
-    if (activeDecision || snapshot.turn || result) setAwaitingOffer(false);
-  }, [activeDecision, snapshot.turn, result]);
+    if ((activeDecision && !choosingCompanion) || snapshot.turn || result) setAwaitingOffer(false);
+  }, [activeDecision, choosingCompanion, snapshot.turn, result]);
   const previewHand = awaitingOffer && !activeDecision && !snapshot.turn && !result &&
     objectsIn(zoneByType.viewerHand).length > 0;
   const hasOpeningHand = Boolean(openingHand || previewHand);
@@ -858,7 +867,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   // Start the deal during the final stretch of the pullback.
   useEffect(() => {
     if (!prepared || arrived || !loaded) return;
-    if (motion && !preferences.spikeFastMode && hasOpeningHand && !deal) {
+    if (motion && !preferences.spikeFastMode && hasOpeningHand && !choosingCompanion && !deal) {
       let cancelled = false;
       void prepared.scene.openingBack(snapshot.viewerSeatId).then((back) => {
         if (!cancelled) setDeal({ back });
@@ -867,7 +876,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     }
     onBoardReady?.(true);
     return undefined;
-  }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, deal, snapshot.viewerSeatId]);
+  }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, choosingCompanion, deal, snapshot.viewerSeatId]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
     .filter((line) => line.tone === "copper")
@@ -2080,14 +2089,17 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
               viewerSeatId={snapshot.viewerSeatId}
               prints={prints}
               hidden={!presentingHand}
-              key={openingHand?.kind === "bottom" ? openingHand.decision : "opening"}
+              key={choosingCompanion || openingHand?.kind === "bottom" ? openingHand?.decision : "opening"}
               decision={openingHand}
-              deal={!!deal}
+              deal={!choosingCompanion && !!deal}
               backUrl={deal?.back}
               fastMode={preferences.spikeFastMode}
-              kingdomFace={kingdomFace}
+              choosingCompanion={choosingCompanion}
+              revealedCompanions={snapshot.visibleObjects.filter(o => o.revealedCompanion)}
+              seatNames={seatNames}
+              kingdomFace={choosingCompanion ? undefined : kingdomFace}
               inspectRole={rect => setInspection({ role: true, rect })}
-              cards={objectsIn(zoneByType.viewerHand)}
+              cards={choosingCompanion ? companionCards : objectsIn(zoneByType.viewerHand)}
               pending={!arrived || source.commandPending || interrupted}
               faceOf={artFor}
               inspect={handleCardInspect}

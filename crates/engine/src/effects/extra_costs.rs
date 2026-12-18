@@ -1903,12 +1903,7 @@ impl EffectWindow {
                     return Err(EffectError::InvalidCastResource);
                 }
                 let before = self.rules_snapshot(turn)?;
-                let (window, movements) = self.window.pay_selected_activation_costs(
-                    entry,
-                    actor,
-                    crate::program::ZoneActionKind::ExileCost,
-                    &[(id, crate::object_identity::ObjectDestination::Graveyard)],
-                )?;
+                let (window, movements) = self.window.pay_processor_cost(entry, actor, id)?;
                 self.window = window;
                 self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                     movements

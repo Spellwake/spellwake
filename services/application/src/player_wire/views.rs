@@ -312,7 +312,8 @@ impl PlayerPublicProperties {
             })
             && unique(self.planeswalker_types.iter())
             && (self.planeswalker_types.is_empty()
-                || self.card_types.contains(&PlayerCardType::Planeswalker))
+                || self.card_types.contains(&PlayerCardType::Planeswalker)
+                || self.card_types.contains(&PlayerCardType::Emblem))
             && self.supertypes.len() <= 5
             && unique(self.supertypes.iter())
             && self.land_types.len() <= 17
@@ -384,6 +385,9 @@ pub struct PlayerTransformFace {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerObject {
+    /// Public designation of the chosen card while it remains outside the game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub revealed_companion: bool,
     /// Number of successful merges in this battlefield incarnation (CR 730).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub times_mutated: Option<RulesCount>,

@@ -875,7 +875,7 @@ impl EffectWindow {
             .ok_or(EffectError::UnknownObject)?;
         let evaluated = self.evaluated_characteristics()?;
         let obj = evaluated.get(id).ok_or(EffectError::UnknownObject)?;
-        if obj.zone != ObjectZone::Command
+        if (obj.zone != ObjectZone::Command && obj.zone != ObjectZone::OutsideTheGame(obj.owner))
             || obj.commander_owner.is_some()
             || self.revealed_companions.contains_key(&obj.owner)
             || !obj
@@ -894,6 +894,18 @@ impl EffectWindow {
         }
         self.revealed_companions.insert(obj.owner, id);
         Ok(())
+    }
+
+    pub(crate) fn opening_companions(&self, actor: SeatId) -> Vec<ObjectId> {
+        self.eligible_companions
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.window.cards().get(id).is_some_and(|obj| {
+                    obj.owner() == actor && obj.zone() == ObjectZone::OutsideTheGame(actor)
+                })
+            })
+            .collect()
     }
 
     pub(crate) fn has_companion_choices(&self) -> bool {

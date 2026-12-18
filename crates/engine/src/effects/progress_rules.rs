@@ -2556,6 +2556,35 @@ impl EffectWindow {
         Ok(StepOutcome::Next(instruction))
     }
 
+    /// The source of a delayed or reflexive trigger may be a copy with no
+    /// physical spell object of its own.
+    fn resolving_trigger_source(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        snapshot: &super::occurrence_flow::RulesSnapshot,
+    ) -> Result<crate::occurrence::SupportedAppearance, EffectError> {
+        match entry.kind() {
+            StackKind::SpellCopy { .. } => match self.payloads.get(&entry.id()) {
+                Some(StackPayload::Instructions(p)) => p.copied_source.as_deref().cloned(),
+                _ => None,
+            },
+            StackKind::CardSpell(id) => snapshot.view().appearance(*id),
+            StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                snapshot
+                    .view()
+                    .appearance(source.id())
+                    .or_else(|| self.departed_reflexive_sources.get(&source.id()).cloned())
+            }
+            _ => None,
+        }
+        .or_else(|| {
+            self.execution_bindings(entry.id())
+                .and_then(|b| b.trigger.as_ref())
+                .map(|t| t.source.clone())
+        })
+        .ok_or(EffectError::InconsistentProgram)
+    }
+
     #[inline(never)]
     fn progress_phase_3(
         &mut self,
@@ -2696,23 +2725,7 @@ impl EffectWindow {
         } = instruction
         {
             let snapshot = self.rules_snapshot(None)?;
-            let source_id = match entry.kind() {
-                StackKind::CardSpell(id) => *id,
-                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
-                    source.id()
-                }
-                _ => return Err(EffectError::InconsistentProgram),
-            };
-            let appearance = snapshot
-                .view()
-                .appearance(source_id)
-                .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned())
-                .or_else(|| {
-                    self.execution_bindings(entry.id())
-                        .and_then(|b| b.trigger.as_ref())
-                        .map(|t| t.source.clone())
-                })
-                .ok_or(EffectError::InconsistentProgram)?;
+            let appearance = self.resolving_trigger_source(entry, &snapshot)?;
             let resolved_step_owner = match step_owner {
                 Some(player) => {
                     let Some(seat) = self
@@ -2785,23 +2798,7 @@ impl EffectWindow {
         }
         if let Instruction::EmitReflexiveTrigger { body } = instruction {
             let snapshot = self.rules_snapshot(None)?;
-            let source_id = match entry.kind() {
-                StackKind::CardSpell(id) => *id,
-                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
-                    source.id()
-                }
-                _ => return Err(EffectError::InconsistentProgram),
-            };
-            let appearance = snapshot
-                .view()
-                .appearance(source_id)
-                .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned())
-                .or_else(|| {
-                    self.execution_bindings(entry.id())
-                        .and_then(|b| b.trigger.as_ref())
-                        .map(|t| t.source.clone())
-                })
-                .ok_or(EffectError::InconsistentProgram)?;
+            let appearance = self.resolving_trigger_source(entry, &snapshot)?;
             let before_waiting: BTreeSet<_> = self.triggers.waiting().keys().copied().collect();
             let parent_related_player: Option<SeatId> = self
                 .execution_bindings(entry.id())

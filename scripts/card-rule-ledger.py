@@ -268,9 +268,10 @@ class Ledger:
 
 def write_cards(ledger,folder):
     db=ledger.db
-    cards={row["oracle_id"]:row for row in table(folder/"cards.csv")}
+    rows = list(table(folder/"cards.csv"))
+    cards = {row["oracle_id"]: row for row in rows}
     expected = json.loads((folder/"summary.json").read_bytes())["required"]
-    if not cards or len(cards) != expected:
+    if not cards or not all(cards) or len(rows) != len(cards) or len(cards) != expected:
         raise ValueError("historical ledger count differs from its source report")
     programs={p["oracle_id"]:p for p in jsonlines(folder/"programs.jsonl")}
     probes=collections.defaultdict(collections.deque)
