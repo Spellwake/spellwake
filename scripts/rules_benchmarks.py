@@ -81,6 +81,7 @@ VALID_ACTION_KINDS = {
     "attempt-illegal-activation",
     "special-action",
     "declare-attackers",
+    "attempt-illegal-attack",
     "declare-blockers",
     "attempt-illegal-block",
     "assign-combat-damage",
@@ -691,6 +692,110 @@ def validate_benchmark_spec(
                     if strict_mode:
                         if "x" in action:
                             errors.append(f"{prefix}.steps[{s_idx - 1}].action uses 'x' instead of 'x_value'")
+                        if action.get("kind") == "attempt-illegal-attack":
+                            has_att_list_key = "attackers" in action
+                            atts = action.get("attackers")
+                            has_source = (
+                                isinstance(action.get("source"), str)
+                                and action["source"] in seen_obj_aliases
+                            )
+                            valid_att_tgts = player_ids | seen_obj_aliases
+                            has_atts = isinstance(atts, list) and len(atts) > 0 and all(
+                                isinstance(a, dict)
+                                and isinstance(a.get("attacker"), str)
+                                and a["attacker"] in seen_obj_aliases
+                                and (
+                                    "target" not in a
+                                    or (isinstance(a["target"], str) and a["target"] in valid_att_tgts)
+                                )
+                                for a in atts
+                            )
+                            if (has_att_list_key and not has_atts) or (not has_att_list_key and not has_source):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action attempt-illegal-attack requires non-empty attackers objects or source referencing declared object aliases"
+                                )
+                        if "replicate" in action:
+                            rep = action["replicate"]
+                            if isinstance(rep, bool) or not isinstance(rep, int) or not (1 <= rep <= (2**63 - 1)):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.replicate must be an integer in [1, 2^63-1], got {rep!r}"
+                                )
+                        if "improvise" in action:
+                            imp = action["improvise"]
+                            if (
+                                not isinstance(imp, list)
+                                or not imp
+                                or not all(isinstance(x, str) and x in seen_obj_aliases for x in imp)
+                            ):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.improvise must be a non-empty list of declared object aliases"
+                                )
+                        for res_key in (
+                            "discard",
+                            "exile",
+                            "harmonize_tap",
+                            "web_slinging_return",
+                            "sneak_return",
+                            "behold_object",
+                            "bounce",
+                        ):
+                            if res_key in action:
+                                rv = action[res_key]
+                                if not isinstance(rv, str) or rv not in seen_obj_aliases:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.{res_key} {rv!r} must reference a declared object alias"
+                                    )
+                        for res_key in ("sacrifice", "teamwork_tap"):
+                            if res_key in action:
+                                rv = action[res_key]
+                                ok_res = (isinstance(rv, str) and rv in seen_obj_aliases) or (
+                                    isinstance(rv, list)
+                                    and len(rv) > 0
+                                    and all(isinstance(x, str) and x in seen_obj_aliases for x in rv)
+                                )
+                                if not ok_res:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.{res_key} {rv!r} must reference declared object alias(es)"
+                                    )
+                        if "delve" in action:
+                            dv = action["delve"]
+                            if not isinstance(dv, list) or not all(
+                                isinstance(x, str) and x in seen_obj_aliases for x in dv
+                            ):
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.delve must reference declared object aliases"
+                                )
+                        if action.get("kind") in (
+                            "declare-attackers",
+                            "attempt-illegal-attack",
+                        ) and "target" in action:
+                            att_tgt = action["target"]
+                            valid_att_tgts = player_ids | seen_obj_aliases
+                            if not isinstance(att_tgt, str) or att_tgt not in valid_att_tgts:
+                                errors.append(
+                                    f"{prefix}.steps[{s_idx - 1}].action.target {att_tgt!r} must reference a declared player or object alias"
+                                )
+                        if action.get("kind") in (
+                            "cast-spell",
+                            "attempt-illegal-cast",
+                            "activate-ability",
+                            "attempt-illegal-activation",
+                        ):
+                            valid_tgts = seen_obj_aliases | player_ids | {"top-of-stack"}
+                            if "target" in action:
+                                tgt_v = action["target"]
+                                if not isinstance(tgt_v, str) or tgt_v not in valid_tgts:
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.target {tgt_v!r} must reference a declared player or object alias"
+                                    )
+                            if "targets" in action:
+                                tgts_v = action["targets"]
+                                if not isinstance(tgts_v, list) or not all(
+                                    isinstance(x, str) and x in valid_tgts for x in tgts_v
+                                ):
+                                    errors.append(
+                                        f"{prefix}.steps[{s_idx - 1}].action.targets must reference declared player or object aliases"
+                                    )
                         if action.get("kind") == "attempt-illegal-block":
                             has_block_list_key = "blockers" in action or "blocks" in action
                             blks = action.get("blockers") if "blockers" in action else action.get("blocks")
@@ -818,11 +923,28 @@ def validate_benchmark_spec(
                                     )
                         attackers = action.get("attackers")
                         if isinstance(attackers, list):
+                            valid_att_tgts = player_ids | seen_obj_aliases
                             for atk in attackers:
-                                if isinstance(atk, dict) and ("defender" in atk or "target" not in atk):
-                                    errors.append(
-                                        f"{prefix}.steps[{s_idx - 1}].action.attackers must use 'target', not 'defender'"
-                                    )
+                                if isinstance(atk, dict):
+                                    if "defender" in atk or "target" not in atk:
+                                        errors.append(
+                                            f"{prefix}.steps[{s_idx - 1}].action.attackers must use 'target', not 'defender'"
+                                        )
+                                    elif not isinstance(atk["target"], str) or atk["target"] not in valid_att_tgts:
+                                        errors.append(
+                                            f"{prefix}.steps[{s_idx - 1}].action.attackers target {atk['target']!r} must reference a declared player or object alias"
+                                        )
+
+                if "bind_new_token" in step:
+                    bt = step["bind_new_token"]
+                    if not isinstance(bt, str) or not bt.strip():
+                        errors.append(f"{prefix}.steps[{s_idx - 1}].bind_new_token must be a non-empty string")
+                    elif bt in seen_obj_aliases or bt in player_ids:
+                        errors.append(
+                            f"{prefix}.steps[{s_idx - 1}].bind_new_token {bt!r} collides with an existing alias"
+                        )
+                    else:
+                        seen_obj_aliases.add(bt)
 
                 checkpoint = step.get("checkpoint")
                 if checkpoint is not None:

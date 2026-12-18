@@ -148,6 +148,7 @@ impl StepHint {
             v.as_str()
                 .map(str::to_owned)
                 .or_else(|| v.as_i64().map(|n| n.to_string()))
+                .or_else(|| v.as_bool().map(|b| b.to_string()))
         });
         let sacrifice = action
             .get("sacrifice")
@@ -296,6 +297,7 @@ struct BenchmarkSession {
     active_structured_choices: BTreeMap<String, Value>,
     consumed_choice_keys: BTreeSet<String>,
     consumed_copy_target_seats: BTreeSet<String>,
+    devour_sacrificed: BTreeSet<String>,
     command_trace: Vec<String>,
     event_trace: Vec<String>,
     strict_mode: bool,

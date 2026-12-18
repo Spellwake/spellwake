@@ -1942,19 +1942,26 @@ impl BenchmarkSession {
                         && !desc_low.contains("gain control")
                         && !desc_low.contains("give control")
                         && !desc_low.contains("donat");
-                    let should_decline = !other_declined
-                        && (desc_low.contains("decline")
-                            || desc_low.contains("choose not to")
-                            || desc_low.contains("is offered a free cast")
-                            || is_assault_suit_donation
-                            || ((hint
-                                .and_then(|h| h.choice.as_deref())
-                                .is_some_and(|c| c.eq_ignore_ascii_case("put-onto-battlefield"))
-                                || desc_low.contains("remains in the library"))
-                                && !desc_low.contains("put into graveyard")))
-                        && !(desc_low.contains("and instead puts")
-                            && hint.is_some_and(|h| h.choice.is_some())
-                            && self.last_choice_accepted == Some(chooser));
+                    let explicit_decline =
+                        hint.and_then(|h| h.choice.as_deref()).is_some_and(|c| {
+                            matches!(
+                                c.trim().to_ascii_lowercase().as_str(),
+                                "false" | "no" | "decline" | "none"
+                            )
+                        });
+                    let should_decline = explicit_decline
+                        || (!other_declined
+                            && (desc_low.contains("decline")
+                                || desc_low.contains("choose not to")
+                                || desc_low.contains("is offered a free cast")
+                                || is_assault_suit_donation
+                                || ((hint.and_then(|h| h.choice.as_deref()).is_some_and(|c| {
+                                    c.eq_ignore_ascii_case("put-onto-battlefield")
+                                }) || desc_low.contains("remains in the library"))
+                                    && !desc_low.contains("put into graveyard")))
+                            && !(desc_low.contains("and instead puts")
+                                && hint.is_some_and(|h| h.choice.is_some())
+                                && self.last_choice_accepted == Some(chooser)));
                     if should_decline {
                         if frame.options().contains(&OptionalEffectChoice::Decline) {
                             DecisionReply::OptionalEffect(OptionalEffectChoice::Decline)
@@ -2224,7 +2231,18 @@ impl BenchmarkSession {
                             .cards()
                             .get(application.effect.source)
                             .is_some_and(|o| o.zone() == ObjectZone::Command);
-                        let ans = if moving_from_command
+                        let explicit_opt = hint.and_then(|h| h.choice.as_deref()).and_then(|c| {
+                            match c.trim().to_ascii_lowercase().as_str() {
+                                "true" | "yes" | "apply" => Some(ZoneOptionalAnswer::Apply),
+                                "false" | "no" | "decline" | "none" => {
+                                    Some(ZoneOptionalAnswer::Decline)
+                                }
+                                _ => None,
+                            }
+                        });
+                        let ans = if let Some(explicit) = explicit_opt {
+                            explicit
+                        } else if moving_from_command
                             || desc_low.contains("decline")
                             || desc_low.contains("not apply")
                             || desc_low.contains("into hand")
@@ -2242,7 +2260,63 @@ impl BenchmarkSession {
                         DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryController(seat))
                     }
                     ZoneReplacementRequest::Devour { choices, .. } => {
-                        let picked = self.pick_object_from_hint(choices, hint);
+                        let picked = if hint.and_then(|h| h.choice.as_deref()).is_some_and(|c| {
+                            matches!(
+                                c.trim().to_ascii_lowercase().as_str(),
+                                "false" | "no" | "none" | "decline"
+                            )
+                        }) {
+                            None
+                        } else if let Some(objs_val) = self.structured_choice(hint, "objects") {
+                            let aliases: Vec<String> = if let Some(arr) = objs_val.as_array() {
+                                arr.iter()
+                                    .map(|v| {
+                                        v.as_str().map(str::to_owned).ok_or_else(|| {
+                                            format!("structured Devour objects entry must be string, got {v}")
+                                        })
+                                    })
+                                    .collect::<Result<Vec<_>, _>>()?
+                            } else if let Some(s) = objs_val.as_str() {
+                                vec![s.to_owned()]
+                            } else {
+                                return Err(format!(
+                                    "structured Devour objects must be string or array, got {objs_val}"
+                                ));
+                            };
+                            if aliases.is_empty() && self.strict_mode {
+                                return Err("structured Devour objects cannot be empty".to_owned());
+                            }
+                            let mut found: Option<(String, ObjectId)> = None;
+                            for alias in &aliases {
+                                if self.devour_sacrificed.contains(alias) {
+                                    continue;
+                                }
+                                let obj = self.object_of(alias).map_err(|_| {
+                                    format!("structured Devour selection '{alias}' is unknown")
+                                })?;
+                                if choices.contains(&obj.id()) {
+                                    if found.is_none() {
+                                        found = Some((alias.clone(), obj.id()));
+                                    }
+                                } else {
+                                    return Err(format!(
+                                        "structured Devour selection '{alias}' is not an eligible creature to sacrifice"
+                                    ));
+                                }
+                            }
+                            if let Some((alias, oid)) = found {
+                                self.devour_sacrificed.insert(alias);
+                                self.mark_choice_consumed("objects");
+                                Some(oid)
+                            } else {
+                                if !aliases.is_empty() {
+                                    self.mark_choice_consumed("objects");
+                                }
+                                None
+                            }
+                        } else {
+                            self.pick_object_from_hint(choices, hint)
+                        };
                         DecisionReply::ZoneReplacement(ZoneReplacementReply::Devour(picked))
                     }
                     ZoneReplacementRequest::DevourGraveyardOrder { choices } => {
@@ -2269,7 +2343,54 @@ impl BenchmarkSession {
                     match frame.kind() {
                         LibraryChoiceKind::Scry => {
                             let dom = frame.domain_top_first().to_vec();
-                            if desc_low.contains("bottom") {
+                            if let Some(val) = self.structured_choice(hint, "objects") {
+                                let mut aliases = Vec::new();
+                                match val {
+                                    Value::String(s) => aliases.push(s),
+                                    Value::Array(arr) => {
+                                        for v in arr {
+                                            if let Some(s) = v.as_str() {
+                                                aliases.push(s.to_owned());
+                                            } else if self.strict_mode {
+                                                return Err(format!(
+                                                    "choices.objects contains non-string entry {v:?}"
+                                                ));
+                                            }
+                                        }
+                                    }
+                                    other if self.strict_mode => {
+                                        return Err(format!(
+                                            "choices.objects must be string or array, got {other:?}"
+                                        ));
+                                    }
+                                    _ => {}
+                                }
+                                let mut to_bottom = Vec::new();
+                                for alias in &aliases {
+                                    let oid = self.object_of(alias).map(GameObject::id)?;
+                                    if !dom.contains(&oid) {
+                                        if self.strict_mode {
+                                            return Err(format!(
+                                                "scry choices.objects alias '{alias}' not in scry domain"
+                                            ));
+                                        }
+                                        continue;
+                                    }
+                                    if !to_bottom.contains(&oid) {
+                                        to_bottom.push(oid);
+                                    }
+                                }
+                                let top_first: Vec<ObjectId> = dom
+                                    .iter()
+                                    .copied()
+                                    .filter(|id| !to_bottom.contains(id))
+                                    .collect();
+                                self.mark_choice_consumed("objects");
+                                DecisionReply::LibraryTop(LibraryTopReply::Scry {
+                                    top_first,
+                                    bottom_top_first: to_bottom,
+                                })
+                            } else if desc_low.contains("bottom") {
                                 DecisionReply::LibraryTop(LibraryTopReply::Scry {
                                     top_first: vec![],
                                     bottom_top_first: dom,
@@ -2283,7 +2404,54 @@ impl BenchmarkSession {
                         }
                         LibraryChoiceKind::Surveil => {
                             let dom = frame.domain_top_first().to_vec();
-                            if desc_low.contains("graveyard") {
+                            if let Some(val) = self.structured_choice(hint, "objects") {
+                                let mut aliases = Vec::new();
+                                match val {
+                                    Value::String(s) => aliases.push(s),
+                                    Value::Array(arr) => {
+                                        for v in arr {
+                                            if let Some(s) = v.as_str() {
+                                                aliases.push(s.to_owned());
+                                            } else if self.strict_mode {
+                                                return Err(format!(
+                                                    "choices.objects contains non-string entry {v:?}"
+                                                ));
+                                            }
+                                        }
+                                    }
+                                    other if self.strict_mode => {
+                                        return Err(format!(
+                                            "choices.objects must be string or array, got {other:?}"
+                                        ));
+                                    }
+                                    _ => {}
+                                }
+                                let mut to_graveyard = Vec::new();
+                                for alias in &aliases {
+                                    let oid = self.object_of(alias).map(GameObject::id)?;
+                                    if !dom.contains(&oid) {
+                                        if self.strict_mode {
+                                            return Err(format!(
+                                                "surveil choices.objects alias '{alias}' not in surveil domain"
+                                            ));
+                                        }
+                                        continue;
+                                    }
+                                    if !to_graveyard.contains(&oid) {
+                                        to_graveyard.push(oid);
+                                    }
+                                }
+                                let top_first: Vec<ObjectId> = dom
+                                    .iter()
+                                    .copied()
+                                    .filter(|id| !to_graveyard.contains(id))
+                                    .collect();
+                                self.mark_choice_consumed("objects");
+                                DecisionReply::LibraryTop(LibraryTopReply::Surveil {
+                                    top_first,
+                                    to_graveyard,
+                                })
+                            } else if desc_low.contains("graveyard") {
                                 DecisionReply::LibraryTop(LibraryTopReply::Surveil {
                                     top_first: vec![],
                                     to_graveyard: dom,
@@ -2410,7 +2578,17 @@ impl BenchmarkSession {
             RuleFrame::ResolutionSelect(frame) => {
                 self.last_choice_accepted = Some(chooser);
                 let dom = frame.domain();
-                let need = frame.required().min(dom.len());
+                let explicit_decline = hint.and_then(|h| h.choice.as_deref()).is_some_and(|c| {
+                    matches!(
+                        c.trim().to_ascii_lowercase().as_str(),
+                        "false" | "no" | "decline" | "none"
+                    )
+                });
+                let need = if explicit_decline && frame.minimum() == 0 {
+                    0
+                } else {
+                    frame.required().min(dom.len())
+                };
                 let mut selected = Vec::new();
                 if let Some(st_map) = self
                     .structured_choice(hint, "show_and_tell")
@@ -4307,7 +4485,16 @@ impl BenchmarkSession {
             }
             RuleFrame::ResolutionPayment(frame) => {
                 self.last_choice_accepted = Some(chooser);
-                if desc_low.contains("decline") || desc_low.contains("do not pay") {
+                let explicit_decline = hint.and_then(|h| h.choice.as_deref()).is_some_and(|c| {
+                    matches!(
+                        c.trim().to_ascii_lowercase().as_str(),
+                        "false" | "no" | "decline" | "none"
+                    )
+                });
+                if explicit_decline
+                    || desc_low.contains("decline")
+                    || desc_low.contains("do not pay")
+                {
                     DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline)
                 } else {
                     self.auto_tap_mana_sources_if_needed(chooser, frame.cost());

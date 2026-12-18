@@ -1,6 +1,105 @@
 use super::*;
 
 impl BenchmarkSession {
+    fn selected_additional_cast_costs(
+        prog: &Program,
+        action: &Value,
+        desc_low: &str,
+        strict_mode: bool,
+    ) -> BTreeMap<usize, RulesInteger> {
+        let mut selected = BTreeMap::new();
+        let ab_hint = action
+            .get("ability")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let desc_eff = if strict_mode { "" } else { desc_low };
+        if !desc_eff.contains("unkicked")
+            && (ab_hint.contains("kicker")
+                || desc_eff.contains("kicked")
+                || desc_eff.contains("kicker"))
+            && !prog.additional_cast_costs.is_empty()
+        {
+            selected.insert(0, 1.into());
+        }
+        if (ab_hint.contains("entwine") || desc_eff.contains("entwine"))
+            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
+                matches!(
+                    c,
+                    AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
+                )
+            })
+        {
+            selected.insert(idx, 1.into());
+        }
+        if let Some(rep_times) = action.get("replicate").and_then(Value::as_i64)
+            && rep_times > 0
+            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
+                matches!(
+                    c,
+                    AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. }
+                )
+            })
+        {
+            selected.insert(idx, RulesInteger::from(rep_times));
+        }
+        if (ab_hint.contains("buyback") || desc_eff.contains("buyback"))
+            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
+                matches!(
+                    c,
+                    AdditionalCastCost::Buyback(_) | AdditionalCastCost::BuybackExtra { .. }
+                )
+            })
+        {
+            selected.insert(idx, 1.into());
+        }
+        selected
+    }
+
+    fn add_scaled_mana_cost(cost: &mut ManaCost, price: &ManaCost, times: &RulesInteger) {
+        if !times.is_positive() {
+            return;
+        }
+        cost.generic = cost.generic.plus(&price.generic.times(times));
+        for (&mt, amt) in &price.required {
+            let entry = cost.required.entry(mt).or_insert_with(|| 0.into());
+            *entry = entry.plus(&amt.times(times));
+        }
+    }
+
+    fn add_structured_additional_cast_costs(
+        prog: &Program,
+        action: &Value,
+        desc_low: &str,
+        strict_mode: bool,
+        cost: &mut ManaCost,
+    ) {
+        let selected = Self::selected_additional_cast_costs(prog, action, desc_low, strict_mode);
+        for (idx, times) in selected {
+            if let Some(ac) = prog.additional_cast_costs.get(idx) {
+                Self::add_scaled_mana_cost(cost, additional_cost_mana(ac), &times);
+            }
+        }
+        if let ProgramKind::Spell(s) = &prog.kind
+            && let Some(modes) = &s.modes
+            && let Some(mode_arr) = action.get("modes").and_then(Value::as_array)
+        {
+            for mv in mode_arr {
+                if let Some(m_idx) = mv.as_u64()
+                    && let Some(mc) = modes.mode_costs.get(m_idx as usize)
+                {
+                    *cost = add_mana_costs(cost, mc);
+                }
+            }
+            if let Some(esc) = &modes.escalate_mana
+                && mode_arr.len() > 1
+            {
+                let extra_modes = RulesInteger::from_usize(mode_arr.len() - 1);
+                Self::add_scaled_mana_cost(cost, esc, &extra_modes);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build_cast_command(
         &mut self,
@@ -154,33 +253,8 @@ impl BenchmarkSession {
         {
             cp.prepare = true;
         }
-        if !desc_low.contains("unkicked")
-            && (ab_hint.contains("kicker")
-                || desc_low.contains("kicked")
-                || desc_low.contains("kicker"))
-        {
-            cp.additional.insert(0, 1.into());
-        }
-        if (ab_hint.contains("entwine") || desc_low.contains("entwine"))
-            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
-                matches!(
-                    c,
-                    AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
-                )
-            })
-        {
-            cp.additional.insert(idx, 1.into());
-        }
-        if (ab_hint.contains("buyback") || desc_low.contains("buyback"))
-            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
-                matches!(
-                    c,
-                    AdditionalCastCost::Buyback(_) | AdditionalCastCost::BuybackExtra { .. }
-                )
-            })
-        {
-            cp.additional.insert(idx, 1.into());
-        }
+        cp.additional =
+            Self::selected_additional_cast_costs(prog, action, &desc_low, self.strict_mode);
         if ab_hint.contains("right") || desc_low.contains("right half") {
             cp.split_half = Some(SplitHalf::Right);
         } else if ab_hint.contains("left") || desc_low.contains("left half") {
@@ -579,6 +653,15 @@ impl BenchmarkSession {
             cp.objects.push(CastResource::ExtraCost(obj.id()));
         }
 
+        // Improvise artifact tapping resources (CR 702.126a).
+        if let Some(arr) = action.get("improvise").and_then(Value::as_array) {
+            for al in arr.iter().filter_map(Value::as_str) {
+                if let Ok(obj) = self.object_of(al) {
+                    cp.objects.push(CastResource::Improvise(obj.id()));
+                }
+            }
+        }
+
         // Delve graveyard exile resources (CR 702.66a).
         if eff_prog.printed_keywords.contains(&KeywordAbility::Delve)
             && !cp.use_alternative
@@ -660,11 +743,12 @@ impl BenchmarkSession {
             }
         }
 
-        // Jump-start discard resource when casting from graveyard.
+        // Retrace / Jump-start discard resource when casting from graveyard.
         if spell_in_gy_now
             && (action.get("discard").is_some()
                 || combined_hint.contains("jump-start")
-                || combined_hint.contains("jump start"))
+                || combined_hint.contains("jump start")
+                || combined_hint.contains("retrace"))
         {
             let picked = if let Some(d_alias) = action.get("discard").and_then(Value::as_str)
                 && let Ok(o) = self.object_of(d_alias)
@@ -684,7 +768,11 @@ impl BenchmarkSession {
                 hand_cands.into_iter().next()
             };
             if let Some(oid) = picked {
-                cp.objects.push(CastResource::JumpStart(oid));
+                if eff_prog.printed_keywords.contains(&KeywordAbility::Retrace) {
+                    cp.objects.push(CastResource::Retrace(oid));
+                } else {
+                    cp.objects.push(CastResource::JumpStart(oid));
+                }
             }
         }
 
@@ -1432,9 +1520,24 @@ impl BenchmarkSession {
                 eff_prog.conditional_cost,
                 Some(ConditionalCastCost::Overload { .. })
             );
+        let is_awaken_cast = cp.use_alternative
+            && matches!(
+                eff_prog.conditional_cost,
+                Some(ConditionalCastCost::Awaken { .. })
+            );
         let is_multi_target = matches!(spell_bt, Some(BodyTarget::MultiTarget(_)));
+        let has_fixed_target_clauses = matches!(
+            &eff_prog.kind,
+            ProgramKind::Spell(s)
+                if s.body
+                    .instructions
+                    .iter()
+                    .any(|ins| matches!(ins, Instruction::FixedTargetClause(_)))
+        );
         let is_untargeted_prog = is_overload_cast
-            || matches!(spell_bt, Some(BodyTarget::None))
+            || (matches!(spell_bt, Some(BodyTarget::None))
+                && !has_fixed_target_clauses
+                && !is_awaken_cast)
             || (matches!(&eff_prog.kind, ProgramKind::Permanent(_))
                 && !is_aura_perm
                 && !is_mutate_cast
@@ -1665,6 +1768,9 @@ impl BenchmarkSession {
                 } else {
                     cp.slot_targets = base_targets.iter().copied().map(|t| vec![t]).collect();
                 }
+                None
+            } else if has_fixed_target_clauses || is_awaken_cast {
+                cp.fixed_targets = base_targets.to_vec();
                 None
             } else if base_targets.len() == 1 {
                 Some(base_targets[0])
@@ -2165,10 +2271,7 @@ impl BenchmarkSession {
             }
             for (&idx, count) in &cp.additional {
                 if let Some(ac) = prog.additional_cast_costs.get(idx) {
-                    let times = ri_i64(count).max(0);
-                    for _ in 0..times {
-                        primary_cost = add_mana_costs(&primary_cost, additional_cost_mana(ac));
-                    }
+                    Self::add_scaled_mana_cost(&mut primary_cost, additional_cost_mana(ac), count);
                 }
             }
             for sc in &cp.splice {
@@ -3273,11 +3376,109 @@ impl BenchmarkSession {
                     }
                 }
                 if let Some(err) = target_err {
-                    if kind == "attempt-illegal-cast" {
+                    if kind == "attempt-illegal-cast" && !self.strict_mode {
                         self.last_action_rejected = Some(err);
                         return Ok(());
                     }
                     return Err(err);
+                }
+                if let Some(rep_val) = action.get("replicate") {
+                    let valid = rep_val.as_i64().is_some_and(|n| n >= 1);
+                    if self.strict_mode && !valid {
+                        return Err(format!(
+                            "strict mode: action.replicate must be an integer >= 1, got {rep_val}"
+                        ));
+                    }
+                }
+                let mut resolved_improvise_count: usize = 0;
+                if let Some(imp_val) = action.get("improvise") {
+                    let Some(imp_arr) = imp_val.as_array() else {
+                        return Err(format!(
+                            "action.improvise must be an array of object aliases, got {imp_val}"
+                        ));
+                    };
+                    if self.strict_mode && imp_arr.is_empty() {
+                        return Err("strict mode: action.improvise cannot be empty".to_owned());
+                    }
+                    for entry in imp_arr {
+                        let Some(al) = entry.as_str() else {
+                            return Err(format!(
+                                "action.improvise entry must be a string alias, got {entry}"
+                            ));
+                        };
+                        let _ = self.object_of(al).map_err(|_| {
+                            format!("action.improvise references unknown object alias '{al}'")
+                        })?;
+                        resolved_improvise_count += 1;
+                    }
+                }
+                if self.strict_mode {
+                    for key in [
+                        "discard",
+                        "exile",
+                        "harmonize_tap",
+                        "web_slinging_return",
+                        "sneak_return",
+                        "behold_object",
+                        "bounce",
+                    ] {
+                        if let Some(v) = action.get(key) {
+                            let Some(al) = v.as_str() else {
+                                return Err(format!(
+                                    "strict mode: action.{key} must be a string object alias, got {v}"
+                                ));
+                            };
+                            let _ = self.object_of(al).map_err(|_| {
+                                format!("strict mode: action.{key} references unknown object alias '{al}'")
+                            })?;
+                        }
+                    }
+                    for key in ["sacrifice", "teamwork_tap"] {
+                        if let Some(v) = action.get(key) {
+                            if let Some(al) = v.as_str() {
+                                let _ = self.object_of(al).map_err(|_| {
+                                    format!("strict mode: action.{key} references unknown object alias '{al}'")
+                                })?;
+                            } else if let Some(arr) = v.as_array() {
+                                if arr.is_empty() {
+                                    return Err(format!(
+                                        "strict mode: action.{key} cannot be empty"
+                                    ));
+                                }
+                                for item in arr {
+                                    let Some(al) = item.as_str() else {
+                                        return Err(format!(
+                                            "strict mode: action.{key} entry must be a string alias, got {item}"
+                                        ));
+                                    };
+                                    let _ = self.object_of(al).map_err(|_| {
+                                        format!("strict mode: action.{key} references unknown object alias '{al}'")
+                                    })?;
+                                }
+                            } else {
+                                return Err(format!(
+                                    "strict mode: action.{key} must be a string or array of aliases, got {v}"
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(v) = action.get("delve") {
+                        let Some(arr) = v.as_array() else {
+                            return Err(format!(
+                                "strict mode: action.delve must be an array of aliases, got {v}"
+                            ));
+                        };
+                        for item in arr {
+                            let Some(al) = item.as_str() else {
+                                return Err(format!(
+                                    "strict mode: action.delve entry must be a string alias, got {item}"
+                                ));
+                            };
+                            let _ = self.object_of(al).map_err(|_| {
+                                format!("strict mode: action.delve references unknown object alias '{al}'")
+                            })?;
+                        }
+                    }
                 }
 
                 let pool_before = self.mana_pool_snapshot(actor);
@@ -3438,11 +3639,13 @@ impl BenchmarkSession {
                 }
                 let res = if kind == "attempt-illegal-cast" {
                     let mut attempt_cost = total_cost.clone();
-                    let wants_harmonize = action
+                    let alt_field = action
                         .get("alternative_cost")
                         .and_then(Value::as_str)
-                        .is_some_and(|s| s.eq_ignore_ascii_case("harmonize"))
-                        || action.get("harmonize_tap").is_some();
+                        .map(str::to_ascii_lowercase)
+                        .unwrap_or_default();
+                    let wants_harmonize =
+                        alt_field == "harmonize" || action.get("harmonize_tap").is_some();
                     if wants_harmonize
                         && let Some(ConditionalCastCost::Harmonize(hcost)) = &prog.conditional_cost
                     {
@@ -3459,6 +3662,31 @@ impl BenchmarkSession {
                         {
                             attempt_cost.generic = attempt_cost.generic.minus(&pow).max(0.into());
                         }
+                    } else if !alt_field.is_empty()
+                        && let Some(cc) = &prog.conditional_cost
+                        && let Some(alt_mana) = conditional_cost_mana(cc)
+                    {
+                        attempt_cost = alt_mana.clone();
+                        if alt_field == "emerge"
+                            && let Some(sac_alias) = action.get("sacrifice").and_then(Value::as_str)
+                            && let Ok(sac_obj) = self.object_of(sac_alias)
+                            && let Some(sac_prog) =
+                                sac_obj.card_id().and_then(|cid| self.programs.get(&cid))
+                        {
+                            let red = sac_prog.mana_value().max(0.into());
+                            attempt_cost.generic = attempt_cost.generic.minus(&red).max(0.into());
+                        }
+                    }
+                    Self::add_structured_additional_cast_costs(
+                        &prog,
+                        action,
+                        &desc_low,
+                        self.strict_mode,
+                        &mut attempt_cost,
+                    );
+                    if resolved_improvise_count > 0 {
+                        let red = RulesInteger::from_usize(resolved_improvise_count);
+                        attempt_cost.generic = attempt_cost.generic.minus(&red).max(0.into());
                     }
                     let pay_opt = self
                         .build_mana_payment(actor, &attempt_cost)
@@ -3565,28 +3793,17 @@ impl BenchmarkSession {
                             .map(|c| c.required.clone())
                             .unwrap_or_else(|| base_cost.required.clone())
                     };
-                    if desc_low_cast.contains("kick")
-                        || desc_low_cast.contains("entwine")
-                        || desc_low_cast.contains("buyback")
-                    {
-                        for add_cost in &prog.additional_cast_costs {
-                            let extra_mc = match add_cost {
-                                AdditionalCastCost::Kicker(mc)
-                                | AdditionalCastCost::KickerExtra { mana: mc, .. }
-                                | AdditionalCastCost::Multikicker(mc)
-                                | AdditionalCastCost::Entwine(mc)
-                                | AdditionalCastCost::EntwineExtra { mana: mc, .. }
-                                | AdditionalCastCost::Buyback(mc)
-                                | AdditionalCastCost::BuybackExtra { mana: mc, .. } => Some(mc),
-                                _ => None,
-                            };
-                            if let Some(mc) = extra_mc {
-                                for (&mt, amt) in &mc.required {
-                                    let entry = combined_req.entry(mt).or_insert_with(|| 0.into());
-                                    *entry = entry.plus(amt);
-                                }
-                            }
-                        }
+                    let mut extra_add_cost = ManaCost::free();
+                    Self::add_structured_additional_cast_costs(
+                        &prog,
+                        action,
+                        &desc_low_cast,
+                        self.strict_mode,
+                        &mut extra_add_cost,
+                    );
+                    for (&mt, amt) in &extra_add_cost.required {
+                        let entry = combined_req.entry(mt).or_insert_with(|| 0.into());
+                        *entry = entry.plus(amt);
                     }
                     let mut actual_req = BTreeMap::new();
                     let mut req_used = 0i64;
@@ -6761,11 +6978,11 @@ impl BenchmarkSession {
                     }
                 }
             }
-            "declare-attackers" => {
+            "declare-attackers" | "attempt-illegal-attack" => {
                 let actor = self.seat_of(actor_str)?;
                 let start_turn = self.game.turn().map(|t| t.position().number).unwrap_or(0);
                 let expects_att_rejection = self.current_step_expects_rejection
-                    || desc.to_ascii_lowercase().contains("attempt");
+                    || (!self.strict_mode && desc.to_ascii_lowercase().contains("attempt"));
                 for _ in 0..48 {
                     if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
                     {
@@ -6807,6 +7024,11 @@ impl BenchmarkSession {
                     })
                     .cloned()
                 else {
+                    if kind == "attempt-illegal-attack" {
+                        return Err(
+                            "attempt-illegal-attack: expected DeclareAttackers prompt".to_owned()
+                        );
+                    }
                     if expects_att_rejection {
                         self.last_action_rejected = Some(
                             "DeclareAttackers auto-skipped with no eligible attackers".to_owned(),
@@ -6835,13 +7057,24 @@ impl BenchmarkSession {
                             {
                                 attacker_aliases.push(s.to_owned());
                             }
-                            if inferred_defender_str.is_none()
-                                && let Some(t) = obj
-                                    .get("target")
-                                    .or_else(|| obj.get("defender"))
-                                    .and_then(Value::as_str)
-                            {
-                                inferred_defender_str = Some(t.to_owned());
+                            if let Some(tv) = obj.get("target").or_else(|| obj.get("defender")) {
+                                if let Some(t) = tv.as_str() {
+                                    if self.strict_mode
+                                        && !self.players.contains_key(t)
+                                        && self.object_of(t).is_err()
+                                    {
+                                        return Err(format!(
+                                            "strict mode: attackers target '{t}' is not a declared player or object"
+                                        ));
+                                    }
+                                    if inferred_defender_str.is_none() {
+                                        inferred_defender_str = Some(t.to_owned());
+                                    }
+                                } else if self.strict_mode {
+                                    return Err(format!(
+                                        "strict mode: attackers target must be a string, got {tv}"
+                                    ));
+                                }
                             }
                         }
                     }
@@ -6891,10 +7124,19 @@ impl BenchmarkSession {
                             .collect();
                     }
                 }
-                let defender_str = action
-                    .get("target")
-                    .and_then(Value::as_str)
-                    .or(inferred_defender_str.as_deref());
+                let top_target_str = match action.get("target") {
+                    Some(v) => match v.as_str() {
+                        Some(s) => Some(s),
+                        None if self.strict_mode => {
+                            return Err(format!(
+                                "strict mode: attack target must be a string, got {v}"
+                            ));
+                        }
+                        None => None,
+                    },
+                    None => None,
+                };
+                let defender_str = top_target_str.or(inferred_defender_str.as_deref());
                 let mut defending_pw = None;
                 let defender = if let Some(ds) = defender_str {
                     if let Some(&seat) = self.players.get(ds) {
@@ -6912,6 +7154,10 @@ impl BenchmarkSession {
                                     .find(|&s| s != actor)
                                     .unwrap_or(actor)
                             })
+                    } else if self.strict_mode {
+                        return Err(format!(
+                            "strict mode: attack target '{ds}' is not a declared player or object"
+                        ));
                     } else {
                         self.players
                             .values()
@@ -6967,6 +7213,12 @@ impl BenchmarkSession {
                         defending_planeswalker: this_pw,
                     });
                 }
+                if kind == "attempt-illegal-attack" && decls.is_empty() {
+                    return Err(
+                        "attempt-illegal-attack requires at least one attack declaration"
+                            .to_owned(),
+                    );
+                }
                 self.last_choice_accepted = Some(pending.chooser());
                 self.blocked_attackers.clear();
                 let desc_low = desc.to_ascii_lowercase();
@@ -6998,7 +7250,7 @@ impl BenchmarkSession {
                     },
                 );
                 if let Err(e) = res {
-                    if self.current_step_expects_rejection || desc_low.contains("attempt") {
+                    if expects_att_rejection {
                         self.last_action_rejected = Some(e);
                     } else {
                         return Err(e);
@@ -7023,7 +7275,10 @@ impl BenchmarkSession {
                                 },
                             },
                         )?;
-                    } else if self.current_step_expects_rejection || desc_low.contains("attempt") {
+                        if kind == "attempt-illegal-attack" {
+                            return Err("attempt-illegal-attack unexpectedly succeeded".to_owned());
+                        }
+                    } else if expects_att_rejection {
                         // Probe unpaid attack tax against the engine; if player cannot pay, the engine
                         // rejects the unpaid declaration and we back up to DeclareAttackers.
                         let probe = self.try_advance(
@@ -7048,8 +7303,12 @@ impl BenchmarkSession {
                                     choice: DecisionReply::RedeclareAttackers,
                                 },
                             );
+                        } else if kind == "attempt-illegal-attack" {
+                            return Err("attempt-illegal-attack unexpectedly succeeded".to_owned());
                         }
                     }
+                } else if kind == "attempt-illegal-attack" {
+                    return Err("attempt-illegal-attack unexpectedly succeeded".to_owned());
                 }
                 for _ in 0..32 {
                     if matches!(

@@ -855,3 +855,191 @@ pub(crate) fn pack_lpt_sharding_is_deterministic_disjoint_complete_and_balanced(
     assert_eq!(seen_live.len(), live_packs.len());
     assert_eq!(sum_cases, total_cases);
 }
+
+pub(crate) fn strict_mode_rejects_malformed_operands_and_funded_taxed_illegal_attack() {
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            // 1. Funded Ghostly Prison attack tax with `attempt-illegal-attack` must fail as unexpected success.
+            let cards_tax = serde_json::json!({
+                "grizzly_bears": {
+                    "name": "Grizzly Bears",
+                    "oracle_id": "2c5f9b4c-0000-0000-0000-000000000001",
+                    "mana_cost": "{1}{G}",
+                    "type_line": "Creature — Bear",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2"
+                },
+                "ghostly_prison": {
+                    "name": "Ghostly Prison",
+                    "oracle_id": "2c5f9b4c-0000-0000-0000-000000000002",
+                    "mana_cost": "{2}{W}",
+                    "type_line": "Enchantment",
+                    "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+                }
+            });
+            let case_tax = serde_json::json!({
+                "id": "reg-funded-tax-attack",
+                "name": "Funded attack tax must fail attempt-illegal-attack",
+                "summary": "Regression guard for P1 #3",
+                "rules": ["508.1d"],
+                "initial_state": {
+                    "players": [
+                        { "id": "A", "life": 20, "mana_pool": { "C": 2 } },
+                        { "id": "B", "life": 20 }
+                    ],
+                    "active_player": "A",
+                    "turn_number": 3,
+                    "phase": "DECLARE_ATTACKERS",
+                    "objects": [
+                        { "alias": "bears", "card": "grizzly_bears", "owner": "A", "controller": "A", "zone": "BATTLEFIELD", "entered_turn": 1 },
+                        { "alias": "prison", "card": "ghostly_prison", "owner": "B", "controller": "B", "zone": "BATTLEFIELD", "entered_turn": 1 }
+                    ]
+                },
+                "steps": [
+                    {
+                        "step": 1,
+                        "action": {
+                            "kind": "attempt-illegal-attack",
+                            "actor": "A",
+                            "attackers": [{ "attacker": "bears", "target": "B" }],
+                            "description": "A attempts to attack through funded Ghostly Prison."
+                        }
+                    }
+                ],
+                "invariants": [{ "id": "inv-tax", "rules": ["508.1d"], "description": "Funded tax succeeds." }]
+            });
+            let err_tax = BenchmarkSession::run_case_with_mode(
+                cards_tax.as_object().unwrap(),
+                &case_tax,
+                true,
+            )
+            .expect_err("funded Ghostly Prison attack must fail attempt-illegal-attack");
+            assert!(
+                err_tax.contains("attempt-illegal-attack unexpectedly succeeded"),
+                "unexpected error for funded attack tax: {err_tax}"
+            );
+
+            // 2. Strict mode must fail on unknown target or unknown improvise alias in attempt-illegal-cast.
+            let pack3_path = benchmarks_root()
+                .join("casting-and-costs/cr-702-casting-and-cost-keywords-wave3.benchmark.json");
+            let pack3: Value =
+                serde_json::from_str(&std::fs::read_to_string(&pack3_path).unwrap()).unwrap();
+            let p3_cards = pack3["cards"].as_object().unwrap();
+
+            let mut bad_target_case = pack3["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "cr702-137a-spectacle-rejected-without-life-loss")
+                .unwrap()
+                .clone();
+            bad_target_case["steps"][0]["action"]["target"] = serde_json::json!("nonexistent_alias");
+            let err_tgt = BenchmarkSession::run_case_with_mode(p3_cards, &bad_target_case, true)
+                .expect_err("unknown target alias must fail strict attempt-illegal-cast");
+            assert!(
+                err_tgt.contains("nonexistent_alias") || err_tgt.contains("unknown"),
+                "unexpected error for unknown target: {err_tgt}"
+            );
+
+            let mut bad_imp_case = pack3["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "cr702-126a-improvise-cannot-pay-colored-mana")
+                .unwrap()
+                .clone();
+            bad_imp_case["steps"][0]["action"]["improvise"] =
+                serde_json::json!(["r1", "missing_artifact"]);
+            let err_imp = BenchmarkSession::run_case_with_mode(p3_cards, &bad_imp_case, true)
+                .expect_err("unknown improvise alias must fail strict attempt-illegal-cast");
+            assert!(
+                err_imp.contains("missing_artifact"),
+                "unexpected error for unknown improvise alias: {err_imp}"
+            );
+
+            // 3. Invalid Devour object selection must fail strict mode.
+            let pack4_path = benchmarks_root().join(
+                "triggers-and-timing/cr-702-etb-counter-and-graveyard-keywords-wave3.benchmark.json",
+            );
+            let pack4: Value =
+                serde_json::from_str(&std::fs::read_to_string(&pack4_path).unwrap()).unwrap();
+            let p4_cards = pack4["cards"].as_object().unwrap();
+            let mut bad_devour_case = pack4["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "cr702-82a-devour-sacrifices-creatures-for-counters")
+                .unwrap()
+                .clone();
+            bad_devour_case["steps"][1]["action"]["choices"]["objects"] =
+                serde_json::json!(["b1", "slime"]);
+            let err_dev = BenchmarkSession::run_case_with_mode(p4_cards, &bad_devour_case, true)
+                .expect_err("ineligible Devour selection must fail strict mode");
+            assert!(
+                err_dev.contains("slime"),
+                "unexpected error for invalid Devour selection: {err_dev}"
+            );
+
+            // 4. Unknown Retrace discard, unknown Emerge sacrifice, and invalid attack targets must fail strict mode.
+            let mut bad_retrace = pack3["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "cr702-81a-retrace-rejects-nonland-discard")
+                .unwrap()
+                .clone();
+            bad_retrace["steps"][0]["action"]["discard"] = serde_json::json!("missing");
+            let err_ret = BenchmarkSession::run_case_with_mode(p3_cards, &bad_retrace, true)
+                .expect_err("unknown Retrace discard must fail strict mode");
+            assert!(
+                err_ret.contains("missing"),
+                "unexpected error for unknown Retrace discard: {err_ret}"
+            );
+
+            let mut bad_emerge = pack3["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "cr702-119a-emerge-rejects-noncreature-sacrifice")
+                .unwrap()
+                .clone();
+            bad_emerge["steps"][0]["action"]["sacrifice"] = serde_json::json!("missing");
+            let err_emg = BenchmarkSession::run_case_with_mode(p3_cards, &bad_emerge, true)
+                .expect_err("unknown Emerge sacrifice must fail strict mode");
+            assert!(
+                err_emg.contains("missing"),
+                "unexpected error for unknown Emerge sacrifice: {err_emg}"
+            );
+
+            let mut bad_atk_str = case_tax.clone();
+            bad_atk_str["steps"][0]["action"]["attackers"][0]["target"] =
+                serde_json::json!("missing");
+            let err_atk_str = BenchmarkSession::run_case_with_mode(
+                cards_tax.as_object().unwrap(),
+                &bad_atk_str,
+                true,
+            )
+            .expect_err("unknown string attack target must fail strict mode");
+            assert!(
+                err_atk_str.contains("missing"),
+                "unexpected error for unknown string attack target: {err_atk_str}"
+            );
+
+            let mut bad_atk_num = case_tax.clone();
+            bad_atk_num["steps"][0]["action"]["attackers"][0]["target"] = serde_json::json!(32);
+            let err_atk_num = BenchmarkSession::run_case_with_mode(
+                cards_tax.as_object().unwrap(),
+                &bad_atk_num,
+                true,
+            )
+            .expect_err("non-string attack target must fail strict mode");
+            assert!(
+                err_atk_num.contains("must be a string"),
+                "unexpected error for non-string attack target: {err_atk_num}"
+            );
+        })
+        .expect("spawn regression thread");
+    handle.join().expect("join regression thread");
+}

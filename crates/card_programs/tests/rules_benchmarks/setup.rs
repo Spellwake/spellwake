@@ -1278,6 +1278,7 @@ impl BenchmarkSession {
             active_structured_choices: BTreeMap::new(),
             consumed_choice_keys: BTreeSet::new(),
             consumed_copy_target_seats: BTreeSet::new(),
+            devour_sacrificed: BTreeSet::new(),
             command_trace: Vec::new(),
             event_trace: Vec::new(),
             strict_mode,

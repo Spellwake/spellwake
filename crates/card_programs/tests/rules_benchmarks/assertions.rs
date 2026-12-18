@@ -1716,6 +1716,7 @@ impl BenchmarkSession {
             active_structured_choices: BTreeMap::new(),
             consumed_choice_keys: BTreeSet::new(),
             consumed_copy_target_seats: BTreeSet::new(),
+            devour_sacrificed: BTreeSet::new(),
             command_trace: Vec::new(),
             event_trace: Vec::new(),
             strict_mode: self.strict_mode,
@@ -1959,6 +1960,7 @@ impl BenchmarkSession {
                     Some(
                         "attempt-illegal-cast"
                             | "attempt-illegal-activation"
+                            | "attempt-illegal-attack"
                             | "attempt-illegal-block"
                     )
                 )
@@ -2015,6 +2017,7 @@ impl BenchmarkSession {
                 session.consumed_choice_keys.clear();
                 session.consumed_copy_target_seats.clear();
             }
+            session.devour_sacrificed.clear();
             let game_before = session.game.clone();
             session
                 .execute_action(action)
@@ -2176,6 +2179,37 @@ impl BenchmarkSession {
                         }
                     }
                 }
+            }
+            if let Some(bind_name) = step.get("bind_new_token").and_then(Value::as_str) {
+                let bf_tokens: Vec<ObjectId> = new_tokens
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        session
+                            .game
+                            .execution()
+                            .window()
+                            .cards()
+                            .get(id)
+                            .is_some_and(|o| o.zone() == ObjectZone::Battlefield)
+                    })
+                    .collect();
+                if bf_tokens.len() != 1 {
+                    return Err(format!(
+                        "step {step_num} bind_new_token '{bind_name}': expected exactly 1 new battlefield token, got {}",
+                        bf_tokens.len()
+                    ));
+                }
+                if session.aliases.contains_key(bind_name)
+                    || session.dynamic_aliases.contains_key(bind_name)
+                {
+                    return Err(format!(
+                        "step {step_num} bind_new_token '{bind_name}' collides with existing alias"
+                    ));
+                }
+                session
+                    .dynamic_aliases
+                    .insert(bind_name.to_owned(), bf_tokens[0]);
             }
             if let Some(cp) = step.get("checkpoint")
                 && let Some(assertions) = cp.get("assertions").and_then(Value::as_array)

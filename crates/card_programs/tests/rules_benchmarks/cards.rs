@@ -212,7 +212,15 @@ pub(super) fn compile_benchmark_card(card_val: &Value) -> Result<Program, String
                 toughness,
                 loyalty,
                 defense,
-                color_indicator: None,
+                color_indicator: card_val
+                    .get("color_indicator")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    }),
             }],
             set_plugin: None,
         }

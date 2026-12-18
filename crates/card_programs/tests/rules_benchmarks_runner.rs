@@ -79,3 +79,9 @@ fn cr_608_2h_trigger_lki_uses_departure_characteristics_for_etb_copy_and_color_c
 fn pack_lpt_sharding_is_deterministic_disjoint_complete_and_balanced() {
     rules_benchmarks::tests::pack_lpt_sharding_is_deterministic_disjoint_complete_and_balanced();
 }
+
+#[test]
+fn strict_mode_rejects_malformed_operands_and_funded_taxed_illegal_attack() {
+    rules_benchmarks::tests::strict_mode_rejects_malformed_operands_and_funded_taxed_illegal_attack(
+    );
+}
