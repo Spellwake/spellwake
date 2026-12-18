@@ -70,6 +70,25 @@ class StagingTests(unittest.TestCase):
         self.branch["protected"] = False
         self.assertIsNone(staging.evidence("repo", "tree", "key", self.get))
 
+    def test_application_requires_its_own_workflow_and_exact_database_image(self):
+        env = dict(ImageOS="ubuntu24", ImageVersion="v", RUNNER_OS="Linux", RUNNER_ARCH="X64")
+
+        def key(digest):
+            return staging.fingerprint("tree", "application", env, lambda *args:
+                digest if args[:2] == ("docker", "image") else "tool")
+
+        with self.assertRaises(ValueError):
+            key("")
+        self.assertNotEqual(key("sha256:" + "1" * 64), key("sha256:" + "2" * 64))
+
+        def get(path):
+            return self.get(path.replace("application-api.yml", "rust.yml"))
+
+        self.assertIsNone(staging.evidence("repo", "tree", "key", get, "application-api.yml"))
+        self.run_data["path"] = ".github/workflows/application-api.yml"
+        self.assertEqual(staging.evidence("repo", "tree", "key", get, "application-api.yml"), 42)
+        self.assertIsNone(staging.evidence("repo", "tree", "key", get))
+
     def test_untrusted_stale_and_failed_runs(self):
         old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
         for key, value in dict(created_at=old, event="pull_request", status="in_progress",
