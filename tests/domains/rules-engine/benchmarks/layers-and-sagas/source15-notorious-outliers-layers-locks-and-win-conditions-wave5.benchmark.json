@@ -1,0 +1,1466 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/source15-notorious-outliers-layers-locks-and-win-conditions-wave5",
+  "title": "Wave 5 Source 15 Notorious Outliers: Layer Dependencies, Win-Condition Locks & Graveyard Gates",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "613.8a",
+        "summary": "An effect is said to “depend on” another if (a) it’s applied in the same layer (and, if applicable, sublayer) as the other effect; (b) applying the..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "104.3b",
+        "summary": "If a player’s life total is 0 or less, that player loses the game the next time a player would receive priority. (This is a state-based action. See..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "702.84a",
+        "summary": "Unearth is an activated ability that functions while the card with unearth is in a graveyard. “Unearth [cost]” means “[Cost]: Return this card from..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Source 15 clean-room notorious 1-of-1 rules outlier suite (Magus+Dress Down, Blood Moon+Urborg, Unlife+Solemnity, Platinum Angel, Abyssal Persecutor, Containment Priest, Leyline+Blood Artist, Cage+Unearth)",
+    "scope_notes": "Tests high-complexity layer dependency, continuous win-loss locks, and asymmetric replacement interactions under strict mode."
+  },
+  "required_capabilities": [
+    "wave5.source15-notorious-outliers"
+  ],
+  "cards": {
+    "abyssal_persecutor": {
+      "name": "Abyssal Persecutor",
+      "oracle_id": "7282f643-191b-41be-9f6f-82360c915d6d",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Creature — Demon",
+      "oracle_text": "Flying, trample\nYou can't win the game and your opponents can't lose the game.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "containment_priest": {
+      "name": "Containment Priest",
+      "oracle_id": "8a76a9b9-3127-45fe-b20f-a8f643276281",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "fatestitcher": {
+      "name": "Fatestitcher",
+      "oracle_id": "55765934-07be-4f03-a2e8-8292c0b601ae",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Zombie Wizard",
+      "oracle_text": "{T}: You may tap or untap another target permanent.\nUnearth {U} ({U}: Return this card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step or if it would leave the battlefield. Unearth only as a sorcery.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "grafdiggers_cage": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "leyline_void": {
+      "name": "Leyline of the Void",
+      "oracle_id": "f4e32fc1-1b8d-441e-8e76-71f19f98e925",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nIf a card would be put into an opponent's graveyard from anywhere, exile it instead."
+    },
+    "magus_moon": {
+      "name": "Magus of the Moon",
+      "oracle_id": "6800d01c-345d-4932-a2a4-8df0fb1902f2",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Nonbasic lands are Mountains.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "phyrexian_unlife": {
+      "name": "Phyrexian Unlife",
+      "oracle_id": "6598d988-d60e-4441-88b6-8d0995c4675a",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "You don't lose the game for having 0 or less life.\nAs long as you have 0 or less life, all damage is dealt to you as though its source had infect. (Damage is dealt to you in the form of poison counters.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "platinum_angel": {
+      "name": "Platinum Angel",
+      "oracle_id": "b148578c-c0bf-4785-b97c-4b6f83028008",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Flying\nYou can't lose the game and your opponents can't win the game.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "urborg": {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Swamp in addition to its other land types."
+    },
+    "wasteland": {
+      "name": "Wasteland",
+      "oracle_id": "09a70ae8-3859-4a09-901d-dce063fa3b5f",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Sacrifice this land: Destroy target nonbasic land."
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-s15-magus-of-the-moon-x-dress-down-layer4-applies-before-layer6",
+      "name": "Wave 5 Source 15 CR 613.1d/f: Dress Down removes Magus of the Moon's abilities in Layer 6, but Wasteland is still a Mountain from Layer 4",
+      "summary": "Layer 4 type-changing applies before Layer 6 ability-removal; Wasteland remains a Mountain producing {R}.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mm",
+            "card": "magus_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wl",
+            "card": "wasteland",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "wl",
+            "description": "A taps Wasteland (now a Mountain) for {R}."
+          },
+          "checkpoint": {
+            "id": "magus-layer4-persists",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "wl",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-magus-of-the-moon-x-dress-down-layer4-applies-before-layer6-inv",
+          "description": "Magus of the Moon's Layer 4 effect applies before Dress Down removes its ability in Layer 6.",
+          "rules": [
+            "613.1d",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-blood-moon-x-urborg-dependency-strips-swamp-grant",
+      "name": "Wave 5 Source 15 CR 613.8a: Urborg depends on later-entering Blood Moon, so Blood Moon applies first and strips Urborg's Swamp grant",
+      "summary": "With Urborg at timestamp 1 and Blood Moon at timestamp 2, CR 613.8a dependency forces Blood Moon to apply first in Layer 4, turning Urborg into a Mountain and leaving Plains as a plain Plains.",
+      "rules": [
+        "613.8a",
+        "613.1d",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ur",
+            "card": "urborg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Urborg is a Mountain; Plains is only a Plains (not a Swamp)."
+          },
+          "checkpoint": {
+            "id": "blood-moon-beat-urborg",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "ur",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "pl",
+                "subtypes": [
+                  "Plains"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-blood-moon-x-urborg-dependency-strips-swamp-grant-inv",
+          "description": "CR 613.8a dependency causes Blood Moon to strip Urborg's Swamp-granting ability.",
+          "rules": [
+            "613.8a",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-phyrexian-unlife-x-solemnity-survives-negative-life",
+      "name": "Wave 5 Source 15 CR 101.2: Phyrexian Unlife + Solemnity prevents lethal 0-life loss and subsequent poison counters",
+      "summary": "At 2 life, Lightning Bolt drops A to -1 (alive via Unlife); a second Bolt deals 0 poison under Solemnity.",
+      "rules": [
+        "101.2",
+        "104.3b",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 2
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pu",
+            "card": "phyrexian_unlife",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb2",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb1",
+            "target": "A",
+            "description": "B Bolts A from 2 to -1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A is at -1 life and still alive."
+          },
+          "checkpoint": {
+            "id": "unlife-neg-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": -1
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb2",
+            "target": "A",
+            "description": "B casts second Bolt on A at -1 life."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Solemnity blocks poison counters; A survives with 0 poison."
+          },
+          "checkpoint": {
+            "id": "unlife-solemnity-lock",
+            "assertions": [
+              {
+                "kind": "player-poison",
+                "player": "A",
+                "counters": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-phyrexian-unlife-x-solemnity-survives-negative-life-inv",
+          "description": "Phyrexian Unlife + Solemnity prevents both 0-life loss and poison counters.",
+          "rules": [
+            "101.2",
+            "104.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-platinum-angel-prevents-loss-then-removal-loses-immediately",
+      "name": "Wave 5 Source 15 CR 101.2/104.3b: Platinum Angel keeps A alive at -1 life; Murdering it immediately ends the game",
+      "summary": "A survives Lightning Bolt at 2 life -> -1 life while Platinum Angel lives, then loses immediately once Murder resolves.",
+      "rules": [
+        "101.2",
+        "104.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 2
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pa",
+            "card": "platinum_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B Bolts A to -1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Platinum Angel keeps A alive at -1."
+          },
+          "checkpoint": {
+            "id": "angel-alive-neg1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": -1
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "pa",
+            "description": "B casts Murder on Platinum Angel."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Platinum Angel dies; SBA immediately gives B the win."
+          },
+          "checkpoint": {
+            "id": "angel-gone-b-wins",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-platinum-angel-prevents-loss-then-removal-loses-immediately-inv",
+          "description": "Platinum Angel prevents 0-life loss until removed.",
+          "rules": [
+            "101.2",
+            "104.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-abyssal-persecutor-prevents-win-until-removed",
+      "name": "Wave 5 Source 15 CR 101.2/104.3b: Abyssal Persecutor keeps B alive at -1 life until A Murders it to win immediately",
+      "summary": "With A controlling Abyssal Persecutor, Bolting B to -1 keeps the game ongoing; Murdering Persecutor gives A the win.",
+      "rules": [
+        "101.2",
+        "104.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 2
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ap",
+            "card": "abyssal_persecutor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A Bolts B to -1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Abyssal Persecutor keeps B alive at -1."
+          },
+          "checkpoint": {
+            "id": "persecutor-keeps-b-alive",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": -1
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "ap",
+            "description": "A Murders own Abyssal Persecutor."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Persecutor leaves; B immediately loses and A wins."
+          },
+          "checkpoint": {
+            "id": "persecutor-removed-a-wins",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-abyssal-persecutor-prevents-win-until-removed-inv",
+          "description": "Abyssal Persecutor prevents opponents from losing until removed.",
+          "rules": [
+            "101.2",
+            "104.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-containment-priest-x-cloudshift-exiles-blinked-bears",
+      "name": "Wave 5 Source 15 CR 614.1a: Containment Priest replaces Cloudshift returning Bears with exile",
+      "summary": "Because Cloudshift puts Bears onto the battlefield without casting it, Containment Priest exiles it instead.",
+      "rules": [
+        "614.1a",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cp",
+            "card": "containment_priest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "b",
+            "description": "A casts Cloudshift on Bears under Containment Priest."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Containment Priest exiles Bears instead of letting it return."
+          },
+          "checkpoint": {
+            "id": "priest-exiled-blink",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-containment-priest-x-cloudshift-exiles-blinked-bears-inv",
+          "description": "Containment Priest exiles blinked nontoken creatures.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-containment-priest-allows-cast-bears",
+      "name": "Wave 5 Source 15 CR 614.1a control: Containment Priest does not exile a creature cast from hand",
+      "summary": "Casting Grizzly Bears normally puts it onto the battlefield even under opponent's Containment Priest.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cp",
+            "card": "containment_priest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears from hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cast Bears enters battlefield normally."
+          },
+          "checkpoint": {
+            "id": "priest-allows-cast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-containment-priest-allows-cast-bears-inv",
+          "description": "Containment Priest allows cast creatures to enter.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-leyline-of-the-void-asymmetric-blood-artist-triggers",
+      "name": "Wave 5 Source 15 CR 614.1a: A's Leyline of the Void exiles B's dying Bears (no Blood Artist trigger) while A's dying Bears still triggers",
+      "summary": "Leyline of the Void only replaces opponents' graveyard moves, asymmetrically gating Blood Artist triggers.",
+      "rules": [
+        "614.1a",
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lv",
+            "card": "leyline_void",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ab",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m2",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m1",
+            "target": "bb",
+            "description": "A Murders B's Bears under A's Leyline of the Void."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's Bears is exiled; Blood Artist does NOT trigger (lives stay 20/20)."
+          },
+          "checkpoint": {
+            "id": "leyline-suppressed-opp-death",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bb",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m2",
+            "target": "ab",
+            "description": "A Murders A's own Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "A's Bears goes to graveyard; Blood Artist drains B (21/19)."
+          },
+          "checkpoint": {
+            "id": "leyline-allows-own-death",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ab",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-leyline-of-the-void-asymmetric-blood-artist-triggers-inv",
+          "description": "Leyline of the Void suppresses opponent dies triggers while preserving controller's dies triggers.",
+          "rules": [
+            "614.1a",
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-s15-grafdiggers-cage-x-unearth-prevents-graveyard-entry",
+      "name": "Wave 5 Source 15 CR 702.84a/101.2: Grafdigger's Cage prevents Fatestitcher from entering battlefield via Unearth",
+      "summary": "Activating Fatestitcher's Unearth under Grafdigger's Cage leaves Fatestitcher in graveyard.",
+      "rules": [
+        "702.84a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "fatestitcher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gc",
+            "card": "grafdiggers_cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "fs",
+            "ability": "unearth",
+            "description": "A activates Fatestitcher's Unearth under Grafdigger's Cage."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grafdigger's Cage prevents Fatestitcher from entering; it stays in graveyard."
+          },
+          "checkpoint": {
+            "id": "cage-blocks-unearth",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fs",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-s15-grafdiggers-cage-x-unearth-prevents-graveyard-entry-inv",
+          "description": "Grafdigger's Cage stops Unearth from returning creatures from graveyard.",
+          "rules": [
+            "702.84a",
+            "101.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

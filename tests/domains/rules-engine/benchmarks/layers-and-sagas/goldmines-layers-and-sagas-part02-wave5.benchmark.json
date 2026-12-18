@@ -1,0 +1,1745 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/goldmines-layers-and-sagas-part02-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (layers-and-sagas, Part 02): Clean-Room Paired Rules Closure",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "702.18a",
+        "summary": "Shroud is a static ability. “Shroud” means “This permanent or player can’t be the target of spells or abilities.”"
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "“Hexproof” on a permanent means “This permanent can’t be the target of spells or abilities your opponents control.”"
+      },
+      {
+        "rule": "303.4a",
+        "summary": "An Aura spell requires a target, which is defined by its enchant ability."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "If an Aura is attached to an illegal object or player, or is not attached to an object or player, that Aura is put into its owner’s graveyard."
+      },
+      {
+        "rule": "303.4c",
+        "summary": "If an Aura is enchanting an illegal object or player as defined by its enchant ability and other applicable effects, the object it was attached to no..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability “This Saga enters with a lore counter on it.” This ability creates a replacement effect (see..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "714.4",
+        "summary": "If the number of lore counters on a Saga permanent with one or more chapter abilities is greater than or equal to its final chapter number, and it..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in layers-and-sagas (part 2)."
+  },
+  "required_capabilities": [
+    "wave5.layers-and-sagas-goldmines-part-02"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_wielding_the_green_dragon": {
+      "name": "Wielding the Green Dragon",
+      "oracle_id": "22fa9020-783e-4292-857e-9d45a3458d71",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature gets +4/+4 until end of turn."
+    },
+    "c_wings_of_hope": {
+      "name": "Wings of Hope",
+      "oracle_id": "c1df6359-edf4-48cf-b8d1-6240ac291cf7",
+      "mana_cost": "{W}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +1/+3 and has flying."
+    },
+    "c_wring_flesh": {
+      "name": "Wring Flesh",
+      "oracle_id": "45bb536c-c173-4b6e-a5a8-354c74fd93a1",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -3/-1 until end of turn."
+    },
+    "gladecover": {
+      "name": "Gladecover Scout",
+      "oracle_id": "385c1208-bfea-44e2-b236-4f38bc90db9f",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Scout",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "shroud_troll": {
+      "name": "Calciderm",
+      "oracle_id": "329d53eb-d443-4376-ae5a-4be7dfb1fc91",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Shroud (This creature can't be the target of spells or abilities.)\nVanishing 4 (This creature enters with four time counters on it. At the beginning of your upkeep, remove a time counter from it. When the last is removed, sacrifice it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "whirling_strike": {
+      "name": "Whirling Strike",
+      "oracle_id": "6b37b0ef-7e89-447f-a189-b3ea7b42143f",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/+0 and gains first strike and trample until end of turn."
+    },
+    "year_of_hell": {
+      "name": "Year of Hell",
+      "oracle_id": "83f426db-3b25-4407-afd0-0465e3900c24",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II, III — Each player draws a card. This Saga deals 2 damage to each player."
+    },
+    "zealous_strike": {
+      "name": "Zealous Strike",
+      "oracle_id": "d820ddf4-315d-470a-8d66-663a76a240c6",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/+2 and gains first strike until end of turn."
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-pumpx-whirling-strike-buffs-bears",
+      "name": "Whirling Strike positive control: Layer 7c buffs Grizzly Bears by +2/+0 to 4/2 (CR 613.4c)",
+      "summary": "Casting Whirling Strike on Grizzly Bears updates its evaluated stats to 4/2.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "whirling_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Whirling Strike targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 4/2."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pumpx-whirling-strike-buffs-bears-inv",
+          "description": "Whirling Strike applies +2/+0 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pumpx-whirling-strike-blocked-by-shroud",
+      "name": "Whirling Strike negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Whirling Strike.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "whirling_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Whirling Strike."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pumpx-whirling-strike-blocked-by-shroud-inv",
+          "description": "Shroud blocks Whirling Strike from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pump-wielding-the-green-dragon-modifies-pt",
+      "name": "Wielding the Green Dragon modifies Grizzly Bears stats in Layer 7c to 6/6",
+      "summary": "Casting Wielding the Green Dragon on Grizzly Bears (2/2) produces 6/6.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_wielding_the_green_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Wielding the Green Dragon on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 6/6."
+          },
+          "checkpoint": {
+            "id": "pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pump-wielding-the-green-dragon-modifies-pt-inv",
+          "description": "Wielding the Green Dragon sets Layer 7c stats to 6/6.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pump-wielding-the-green-dragon-blocked-by-hexproof",
+      "name": "Wielding the Green Dragon negative control: cannot target opponent's hexproof Gladecover Scout",
+      "summary": "Hexproof rejects Wielding the Green Dragon targeting opponent's Gladecover Scout.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_wielding_the_green_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally targets opponent's Scout with Wielding the Green Dragon."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pump-wielding-the-green-dragon-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Wielding the Green Dragon.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-aura-wings-of-hope-enchants-and-buffs",
+      "name": "Wings of Hope positive control: enchants Grizzly Bears for 3/5 (CR 303.4a)",
+      "summary": "Casting Wings of Hope targeting Bears attaches it and sets stats to 3/5.",
+      "rules": [
+        "303.4a",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "au",
+            "card": "c_wings_of_hope",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "au",
+            "target": "b",
+            "description": "A casts Wings of Hope targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wings of Hope attaches to Bears."
+          },
+          "checkpoint": {
+            "id": "aura-attached",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "au",
+                "target": "b"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-aura-wings-of-hope-enchants-and-buffs-inv",
+          "description": "Wings of Hope attaches to Bears and grants +1/+3.",
+          "rules": [
+            "303.4a",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-aura-wings-of-hope-falls-off-on-sba",
+      "name": "Wings of Hope control: unattached Aura moves to graveyard via CR 704.5m when host dies",
+      "summary": "Destroying the enchanted Grizzly Bears causes Wings of Hope to go to graveyard via SBA.",
+      "rules": [
+        "704.5m",
+        "303.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "au",
+            "card": "c_wings_of_hope",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "b"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A casts Murder on enchanted Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies and Wings of Hope goes to graveyard via SBA."
+          },
+          "checkpoint": {
+            "id": "aura-sba-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "au",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-aura-wings-of-hope-falls-off-on-sba-inv",
+          "description": "Wings of Hope goes to graveyard via CR 704.5m when host dies.",
+          "rules": [
+            "704.5m"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-debuff-wring-flesh-kills-indestructible-sba",
+      "name": "Wring Flesh reduces indestructible Darksteel Myr toughness to <=0 (CR 704.5f)",
+      "summary": "Zero-toughness SBA puts indestructible Darksteel Myr into graveyard despite indestructible.",
+      "rules": [
+        "704.5f",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_wring_flesh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "m",
+            "description": "A casts Wring Flesh on Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr dies to 0 toughness SBA."
+          },
+          "checkpoint": {
+            "id": "myr-zero-toughness",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-debuff-wring-flesh-kills-indestructible-sba-inv",
+          "description": "Wring Flesh kills indestructible 0/1 via CR 704.5f.",
+          "rules": [
+            "704.5f",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-debuff-wring-flesh-blocked-by-hexproof",
+      "name": "Wring Flesh negative control: hexproof blocks targeting Gladecover Scout",
+      "summary": "Hexproof rejects Wring Flesh targeting opponent's Gladecover Scout.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_wring_flesh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally targets hexproof Scout with Wring Flesh."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-debuff",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-debuff-wring-flesh-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Wring Flesh.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-saga-year-of-hell-enters-with-one-lore-counter",
+      "name": "Year of Hell positive control: Saga enters with 1 lore counter (CR 714.3a)",
+      "summary": "Casting Year of Hell puts it onto the battlefield with 1 lore counter via CR 714.3a.",
+      "rules": [
+        "714.3a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "year_of_hell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sg",
+            "description": "A casts Year of Hell."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Year of Hell enters with 1 lore counter."
+          },
+          "checkpoint": {
+            "id": "saga-lore-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "lore",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-saga-year-of-hell-enters-with-one-lore-counter-inv",
+          "description": "Year of Hell enters with 1 lore counter per CR 714.3a.",
+          "rules": [
+            "714.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-saga-year-of-hell-solemnity-zero-lore-survives",
+      "name": "Year of Hell negative control: Solemnity prevents initial lore counter and Saga survives (CR 714.4 / 101.2)",
+      "summary": "Under Solemnity, Year of Hell enters with 0 lore counters and is not sacrificed by CR 714.4.",
+      "rules": [
+        "714.3a",
+        "714.4",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "year_of_hell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sg",
+            "description": "A casts Year of Hell under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Year of Hell enters with 0 lore counters and stays on battlefield."
+          },
+          "checkpoint": {
+            "id": "saga-solemnity-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "lore",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-saga-year-of-hell-solemnity-zero-lore-survives-inv",
+          "description": "Solemnity prevents Year of Hell from gaining its entry lore counter.",
+          "rules": [
+            "714.4",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pumpx-zealous-strike-buffs-bears",
+      "name": "Zealous Strike positive control: Layer 7c buffs Grizzly Bears by +2/+2 to 4/4 (CR 613.4c)",
+      "summary": "Casting Zealous Strike on Grizzly Bears updates its evaluated stats to 4/4.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "zealous_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Zealous Strike targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 4/4."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pumpx-zealous-strike-buffs-bears-inv",
+          "description": "Zealous Strike applies +2/+2 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-pumpx-zealous-strike-blocked-by-shroud",
+      "name": "Zealous Strike negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Zealous Strike.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "zealous_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Zealous Strike."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-pumpx-zealous-strike-blocked-by-shroud-inv",
+          "description": "Shroud blocks Zealous Strike from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

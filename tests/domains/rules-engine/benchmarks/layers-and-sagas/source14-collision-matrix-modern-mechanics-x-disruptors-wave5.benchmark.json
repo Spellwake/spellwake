@@ -1,0 +1,1570 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/source14-collision-matrix-modern-mechanics-x-disruptors-wave5",
+  "title": "Wave 5 Source 14 Collision Matrix: Prototype, Offspring, Saga, Impending, Adventure & Disguise x Disruptors",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "718.3b",
+        "summary": "Both a prototyped spell and the permanent it becomes have only its alternative set of power, toughness, and mana cost characteristics. If that mana..."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "702.175a",
+        "summary": "Offspring represents two abilities. “Offspring [cost]” means “You may pay an additional [cost] as you cast this spell” and “When this permanent enters,..."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability “This Saga enters with a lore counter on it.” This ability creates a replacement effect (see..."
+      },
+      {
+        "rule": "714.4",
+        "summary": "If the number of lore counters on a Saga permanent with one or more chapter abilities is greater than or equal to its final chapter number, and it..."
+      },
+      {
+        "rule": "702.176a",
+        "summary": "Impending is a keyword that represents four abilities. The first is a static ability that functions while the spell with impending is on the stack. The..."
+      },
+      {
+        "rule": "715.3d",
+        "summary": "Instead of putting a spell that was cast as an Adventure into its owner’s graveyard as it resolves, its controller exiles it. For as long as that card..."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down spells and face-down permanents have no characteristics other than those listed by the ability or rules that allowed the spell or permanent..."
+      },
+      {
+        "rule": "702.168b",
+        "summary": "To cast a card using its disguise ability, turn the card face down and announce that you are using a disguise ability. It becomes a 2/2 face-down..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Source 14 20x15 Collision Matrix clean-room multi-mechanic interaction suite",
+    "scope_notes": "Crosses Prototype, Offspring, Saga, Impending, Adventure, and Disguise against Torpor Orb, Dress Down, Rest in Peace, Solemnity, Doubling Season, Blink, and Drannith Magistrate."
+  },
+  "required_capabilities": [
+    "wave5.source14-collision-matrix-modern-x-disruptors"
+  ],
+  "cards": {
+    "bonecrusher": {
+      "name": "Bonecrusher Giant // Stomp",
+      "oracle_id": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
+      "type_line": "Creature — Giant // Instant — Adventure",
+      "mana_cost": "{2}{R} // {1}{R}",
+      "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.\n//\nDamage can't be prevented this turn. Stomp deals 2 damage to any target.",
+      "power": "4",
+      "toughness": "3",
+      "faces": [
+        {
+          "name": "Bonecrusher Giant",
+          "mana_cost": "{2}{R}",
+          "type_line": "Creature — Giant",
+          "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+          "power": "4",
+          "toughness": "3"
+        },
+        {
+          "name": "Stomp",
+          "mana_cost": "{1}{R}",
+          "type_line": "Instant — Adventure",
+          "oracle_text": "Damage can't be prevented this turn. Stomp deals 2 damage to any target."
+        }
+      ],
+      "layout": "adventure"
+    },
+    "bubble_smuggler": {
+      "name": "Bubble Smuggler",
+      "oracle_id": "ca22fa33-5460-4d31-a9c8-4115d35b994c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Octopus Fish",
+      "oracle_text": "Disguise {5}{U} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)\nAs this creature is turned face up, put four +1/+1 counters on it.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "combat_thresher": {
+      "name": "Combat Thresher",
+      "oracle_id": "0c460bdd-460b-4312-9ed2-32f3809a7d36",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Prototype {2}{W} — 1/1 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nDouble strike\nWhen this creature enters, draw a card.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "drannith": {
+      "name": "Drannith Magistrate",
+      "oracle_id": "aadd10d0-6dd0-4bdc-8d93-ff08e29a5863",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Your opponents can't cast spells from anywhere other than their hands.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "overlord": {
+      "name": "Overlord of the Hauntwoods",
+      "oracle_id": "4669e8c7-fc37-4b97-9cb7-8d29b43d9176",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Enchantment Creature — Avatar Horror",
+      "oracle_text": "Impending 4—{1}{G}{G} (If you cast this spell for its impending cost, it enters with four time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, create a tapped colorless land token named Everywhere that is every basic land type.",
+      "power": "6",
+      "toughness": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "torpor_orb": {
+      "name": "Torpor Orb",
+      "oracle_id": "97326cad-b13c-4e52-82ce-850a39e5ff08",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures entering don't cause abilities to trigger."
+    },
+    "urzas_saga": {
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "mana_cost": "",
+      "type_line": "Enchantment Land — Urza's Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle."
+    },
+    "warren": {
+      "name": "Warren Warleader",
+      "oracle_id": "a7e7059e-83f8-4124-9cc0-64ba150b5d96",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Rabbit Knight",
+      "oracle_text": "Offspring {2} (You may pay an additional {2} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nWhenever you attack, choose one —\n• Create a 1/1 white Rabbit creature token that's tapped and attacking.\n• Attacking creatures you control get +1/+1 until end of turn.",
+      "power": "4",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-cm-prototype-x-torpor-orb-suppresses-draw",
+      "name": "Wave 5 Matrix (Prototype x Torpor Orb): Prototyped Combat Thresher enters 1/1 with ETB draw suppressed",
+      "summary": "Torpor Orb suppresses Prototyped Combat Thresher's ETB draw while keeping its 1/1 prototyped stats.",
+      "rules": [
+        "718.3b",
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ct",
+            "card": "combat_thresher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ct",
+            "ability": "prototype",
+            "description": "A casts Combat Thresher prototyped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "1/1 Thresher enters; Torpor Orb suppresses draw."
+          },
+          "checkpoint": {
+            "id": "proto-torpor",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ct",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-prototype-x-torpor-orb-suppresses-draw-inv",
+          "description": "Torpor Orb suppresses Prototyped Combat Thresher ETB draw.",
+          "rules": [
+            "718.3b",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-prototype-x-dress-down-strips-abilities-keeps-1-1",
+      "name": "Wave 5 Matrix (Prototype x Dress Down): Prototyped Combat Thresher loses Double strike and ETB draw but stays 1/1",
+      "summary": "Dress Down removes abilities in Layer 6 without erasing Layer 1 prototyped 1/1 base P/T.",
+      "rules": [
+        "718.3b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ct",
+            "card": "combat_thresher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ct",
+            "ability": "prototype",
+            "description": "A casts Combat Thresher prototyped under Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "1/1 Thresher enters with 0 cards drawn and no Double strike."
+          },
+          "checkpoint": {
+            "id": "proto-dress-down",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ct",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "ct",
+                "abilities": [
+                  "double strike"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-prototype-x-dress-down-strips-abilities-keeps-1-1-inv",
+          "description": "Dress Down removes Combat Thresher abilities while keeping Layer 1 prototype 1/1.",
+          "rules": [
+            "718.3b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-prototype-x-rest-in-peace-exiles-on-death",
+      "name": "Wave 5 Matrix (Prototype x Rest in Peace): Murdered Prototyped Combat Thresher is exiled by Rest in Peace",
+      "summary": "Rest in Peace replaces Prototyped permanent's death with exile.",
+      "rules": [
+        "718.3b",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ct",
+            "card": "combat_thresher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ct",
+            "ability": "prototype",
+            "description": "A casts Combat Thresher prototyped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "1/1 Thresher enters and draws 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "ct",
+            "description": "B Murders Combat Thresher."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rest in Peace exiles Combat Thresher."
+          },
+          "checkpoint": {
+            "id": "proto-rip-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-prototype-x-rest-in-peace-exiles-on-death-inv",
+          "description": "Rest in Peace exiles dying prototyped permanent.",
+          "rules": [
+            "718.3b",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-offspring-x-doubling-season-creates-two-copies",
+      "name": "Wave 5 Matrix (Offspring x Doubling Season): Warren Warleader with Offspring creates two 1/1 copies under Doubling Season",
+      "summary": "Doubling Season doubles Offspring's 1/1 token copy trigger from 1 token to 2 tokens (total 4 permanents on battlefield).",
+      "rules": [
+        "702.175a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 4,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ww",
+            "card": "warren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ds",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ww",
+            "ability": "offspring",
+            "description": "A casts Warren Warleader with Offspring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Warren Warleader + 2 Offspring tokens + Doubling Season = 4 permanents."
+          },
+          "checkpoint": {
+            "id": "offspring-doubled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ww",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-offspring-x-doubling-season-creates-two-copies-inv",
+          "description": "Doubling Season doubles Offspring token copies.",
+          "rules": [
+            "702.175a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-offspring-x-torpor-orb-suppresses-token-copy",
+      "name": "Wave 5 Matrix (Offspring x Torpor Orb): Torpor Orb suppresses Warren Warleader's Offspring ETB token trigger",
+      "summary": "Even after paying Offspring cost, Torpor Orb prevents the ETB token-copy trigger from firing.",
+      "rules": [
+        "702.175a",
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 4,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ww",
+            "card": "warren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ww",
+            "ability": "offspring",
+            "description": "A casts Warren Warleader with Offspring under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Warren Warleader enters alone; no Offspring token created."
+          },
+          "checkpoint": {
+            "id": "offspring-torpor-suppressed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ww",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-offspring-x-torpor-orb-suppresses-token-copy-inv",
+          "description": "Torpor Orb suppresses Offspring ETB trigger.",
+          "rules": [
+            "702.175a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-saga-x-solemnity-enters-zero-lore-and-survives",
+      "name": "Wave 5 Matrix (Saga x Solemnity): Urza's Saga entering under Solemnity gets 0 lore counters and stays on battlefield",
+      "summary": "Solemnity prevents lore counters on Urza's Saga; CR 714.4 does not sacrifice it at 0 lore counters.",
+      "rules": [
+        "714.3a",
+        "714.4",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "us",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "us",
+            "description": "A plays Urza's Saga under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Urza's Saga has 0 lore counters and stays on battlefield."
+          },
+          "checkpoint": {
+            "id": "saga-solemnity-0-lore",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "us",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "us",
+                "counter_type": "lore",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-saga-x-solemnity-enters-zero-lore-and-survives-inv",
+          "description": "Solemnity prevents Saga lore counters without triggering CR 714.4 sacrifice.",
+          "rules": [
+            "714.3a",
+            "714.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-impending-x-solemnity-immediately-creature",
+      "name": "Wave 5 Matrix (Impending x Solemnity): Impending Overlord under Solemnity enters with 0 time counters and is immediately a 6/5 creature",
+      "summary": "Because Solemnity prevents time counters, Overlord has 0 time counters and retains Creature type.",
+      "rules": [
+        "702.176a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ov",
+            "card": "overlord",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ov",
+            "alternative_cost": "impending",
+            "description": "A casts Overlord for Impending under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Overlord enters with 0 time counters as a 6/5 Creature."
+          },
+          "checkpoint": {
+            "id": "impending-solemnity-creature",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ov",
+                "counter_type": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-types",
+                "object": "ov",
+                "types": [
+                  "Creature",
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "ov",
+                "power": 6,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-impending-x-solemnity-immediately-creature-inv",
+          "description": "Impending creature under Solemnity has 0 time counters and is immediately a creature.",
+          "rules": [
+            "702.176a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-adventure-x-drannith-magistrate-blocks-creature-cast",
+      "name": "Wave 5 Matrix (Adventure x Drannith Magistrate): Opponent's Drannith Magistrate blocks casting Bonecrusher Giant from Adventure exile",
+      "summary": "Stomp resolves sending Bonecrusher Giant to exile on an adventure; B's Drannith Magistrate blocks casting it from exile.",
+      "rules": [
+        "715.3d",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bc",
+            "card": "bonecrusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "drannith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bc",
+            "target": "B",
+            "ability": "adventure",
+            "description": "A casts Stomp adventure targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stomp deals 2 to B and exiles Bonecrusher Giant on an adventure."
+          },
+          "checkpoint": {
+            "id": "on-adventure-exile",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "bc",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bc",
+            "from_zone": "EXILE",
+            "description": "A illegally tries to cast Bonecrusher Giant from exile under Drannith."
+          },
+          "checkpoint": {
+            "id": "drannith-blocks-adventure",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bc",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-adventure-x-drannith-magistrate-blocks-creature-cast-inv",
+          "description": "Drannith Magistrate blocks casting creature from Adventure exile.",
+          "rules": [
+            "715.3d",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-disguise-x-blink-returns-face-up-2-1",
+      "name": "Wave 5 Matrix (Disguise x Blink): Cloudshifting face-down 2/2 Bubble Smuggler returns it face up as 2/1 without turn-face-up counters (CR 400.7 / 708.2)",
+      "summary": "Exiling a face-down Disguise permanent and returning it puts it onto the battlefield face up with printed 2/1 stats (not turned face up, so 0 +1/+1 counters).",
+      "rules": [
+        "400.7",
+        "708.2",
+        "702.168b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "bubble_smuggler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "alternative_cost": "disguise",
+            "description": "A casts Bubble Smuggler face down via Disguise."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 enters."
+          },
+          "checkpoint": {
+            "id": "disguise-2-2",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "bs",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "bs",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "bs",
+            "description": "A casts Cloudshift targeting face-down Bubble Smuggler."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bubble Smuggler returns face up as 2/1 with 0 +1/+1 counters!"
+          },
+          "checkpoint": {
+            "id": "disguise-blinked-2-1",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "bs",
+                "face_down": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "bs",
+                "power": 2,
+                "toughness": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "bs",
+                "counter_type": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-disguise-x-blink-returns-face-up-2-1-inv",
+          "description": "Blinking face-down Disguise creature returns it face up without triggering turn-face-up abilities.",
+          "rules": [
+            "400.7",
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cm-disguise-x-dress-down-strips-ward-2",
+      "name": "Wave 5 Matrix (Disguise x Dress Down): Dress Down strips Ward {2} from face-down Disguise creature so Shock kills it unpaid",
+      "summary": "Under Dress Down, face-down Bubble Smuggler loses Ward {2}, so B's Shock resolves cleanly and kills the 2/2.",
+      "rules": [
+        "702.168b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "bubble_smuggler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "alternative_cost": "disguise",
+            "description": "A casts Bubble Smuggler face down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "2/2 enters with Ward stripped by Dress Down."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "bs",
+            "description": "B casts Shock on face-down 2/2 with 0 mana left for Ward."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock kills 2/2 without triggering Ward."
+          },
+          "checkpoint": {
+            "id": "disguise-ward-stripped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bs",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cm-disguise-x-dress-down-strips-ward-2-inv",
+          "description": "Dress Down strips Ward {2} from face-down Disguise permanent.",
+          "rules": [
+            "702.168b",
+            "613.1f"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}
