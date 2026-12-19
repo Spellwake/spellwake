@@ -16,7 +16,7 @@
   "matchmaking": {
     "schemaVersion": 1,
     "label": "health-matchmaking",
-    "message": "pass \u00b7 74",
+    "message": "pass \u00b7 90",
     "color": "green",
     "isError": false
   },
@@ -37,21 +37,21 @@
   "cosmetics": {
     "schemaVersion": 1,
     "label": "health-cosmetics",
-    "message": "pass \u00b7 46",
+    "message": "pass \u00b7 52",
     "color": "green",
     "isError": false
   },
   "account-auth": {
     "schemaVersion": 1,
     "label": "health-account-auth",
-    "message": "pass \u00b7 202",
+    "message": "pass \u00b7 203",
     "color": "green",
     "isError": false
   },
   "decks-collection": {
     "schemaVersion": 1,
     "label": "health-decks-collection",
-    "message": "pass \u00b7 204",
+    "message": "pass \u00b7 208",
     "color": "green",
     "isError": false
   },
@@ -65,7 +65,7 @@
   "social": {
     "schemaVersion": 1,
     "label": "health-social",
-    "message": "pass \u00b7 86",
+    "message": "pass \u00b7 85",
     "color": "green",
     "isError": false
   },
@@ -79,7 +79,7 @@
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 2523",
+    "message": "pass \u00b7 2547",
     "color": "green",
     "isError": false
   },
@@ -93,7 +93,7 @@
   "rules-engine": {
     "schemaVersion": 1,
     "label": "health-rules-engine",
-    "message": "pass \u00b7 994",
+    "message": "pass \u00b7 1019",
     "color": "green",
     "isError": false
   },
@@ -107,7 +107,7 @@
   "rules-engine-benchmarks": {
     "schemaVersion": 1,
     "label": "Rules Benchmarks",
-    "message": "pass \u00b7 947/947 cases",
+    "message": "pass \u00b7 13830/13830 cases",
     "color": "green",
     "isError": false
   }
