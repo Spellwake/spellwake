@@ -62,7 +62,8 @@ impl EffectWindow {
                 ));
             }
             if let Some(frame) = self
-                .pending_turn_replacement_decision()
+                .pending_mana_conversion_decision()
+                .or_else(|| self.pending_turn_replacement_decision())
                 .or_else(|| self.pending_life_replacement_decision())
                 .or_else(|| self.pending_token_replacement_decision())
                 .or_else(|| self.pending_entering_attacker_decision())

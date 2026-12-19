@@ -922,6 +922,7 @@ impl EffectWindow {
             });
             self.triggers.expire_end_of_turn_watches();
             self.regeneration_shields.clear();
+            self.damaged_cant_regenerate_this_turn.clear();
             self.half_prevention_shields.retain(|shield| {
                 !shield
                     .duration
@@ -967,6 +968,8 @@ impl EffectWindow {
                     .expire_delayed_event_triggers_at_cleanup(&active_team, number);
             }
             self.damage.retain(|id, _| retained_damage_ids.contains(id));
+            self.damage_by_source
+                .retain(|id, _| retained_damage_ids.contains(id));
             self.damage_half
                 .retain(|id, _| retained_damage_ids.contains(id));
             self.damage_pi
@@ -997,6 +1000,8 @@ impl EffectWindow {
                 .expire_at_cleanup_excluding(&active_team, number, &suspended_ids)
         };
         self.damage.retain(|id, _| retained_damage_ids.contains(id));
+        self.damage_by_source
+            .retain(|id, _| retained_damage_ids.contains(id));
         self.damage_half
             .retain(|id, _| retained_damage_ids.contains(id));
         self.damage_pi
@@ -3419,8 +3424,25 @@ impl EffectWindow {
                     .times(&2.into())
                     .plus(&i64::from(pt.half_toughness).into());
                 let damage_halves = damage.times(&2.into()).plus(&i64::from(half_dmg).into());
+                let requires_single_source = characteristics.has_battlefield_rule(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::DamageRule {
+                            rule: crate::characteristics::StaticDamageRule::LethalRequiresSingleSource,
+                            ..
+                        }
+                    )
+                });
                 let is_lethal = if !has_any_damage {
                     false
+                } else if requires_single_source {
+                    let max_single = self
+                        .damage_by_source
+                        .get(object)
+                        .and_then(|by_src| by_src.values().max())
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    max_single.times(&2.into()) >= threshold_halves
                 } else if pi_dmg == 0 {
                     damage_halves >= threshold_halves
                 } else {
@@ -3656,24 +3678,34 @@ impl EffectWindow {
         detach.retain(|id| !self.sba_exempt_permanent(&current, *id));
         let mut losses = BTreeSet::new();
         for &player in &self.failed_draws {
+            let matches_empty_lib_exempt =
+                |rule_ctrl: SeatId, ab: &crate::characteristics::StaticContinuousAbility| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Restriction {
+                            rule: crate::characteristics::StaticRestriction::CantLoseForEmptyLibrary { player: rel },
+                            ..
+                        } if match rel {
+                            crate::program::PlayerRelation::Controller => rule_ctrl == player,
+                            crate::program::PlayerRelation::Opponent => rule_ctrl != player,
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        }
+                    )
+                };
             let exempt_empty_lib = current.objects.values().any(|perm| {
                 perm.zone == ObjectZone::Battlefield
                     && perm.controller.is_some_and(|rule_ctrl| {
-                        perm.active_battlefield_rules().any(|ab| {
-                            matches!(
-                                ab,
-                                crate::characteristics::StaticContinuousAbility::Restriction {
-                                    rule: crate::characteristics::StaticRestriction::CantLoseForEmptyLibrary { player: rel },
-                                    ..
-                                } if match rel {
-                                    crate::program::PlayerRelation::Controller => rule_ctrl == player,
-                                    crate::program::PlayerRelation::Opponent => rule_ctrl != player,
-                                    crate::program::PlayerRelation::AnyParticipant => true,
-                                }
-                            )
-                        })
+                        perm.active_battlefield_rules()
+                            .any(|ab| matches_empty_lib_exempt(rule_ctrl, ab))
                     })
-            });
+            }) || current
+                .emblem_rules
+                .iter()
+                .any(|(rule_ctrl, ab)| matches_empty_lib_exempt(*rule_ctrl, ab))
+                || self.temporary_rules.iter().any(|active| {
+                    self.active_temporary_static(active, &current)
+                        .is_some_and(|ab| matches_empty_lib_exempt(active.controller, ab))
+                });
             if self.window.participants().contains(&player)
                 && !exempt_empty_lib
                 && !self.player_cannot_lose(&current, player, false)?

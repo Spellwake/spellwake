@@ -446,6 +446,8 @@ pub struct ZoneReplacementBatch {
     phase: ZoneReplacementPhase,
     /// When `true`, destruction in this batch cannot be regenerated (CR 701.19a).
     prohibit_regenerate: bool,
+    /// Specific permanents that cannot be regenerated this turn (e.g. `DamagedCreaturesCannotBeRegenerated`).
+    prohibit_regenerate_objects: BTreeSet<ObjectId>,
 }
 struct PendingEntryCopy {
     object: ObjectId,
@@ -921,6 +923,9 @@ impl ZoneReplacementBatch {
                         }
                 )
             ) && (self.prohibit_regenerate
+                || self
+                    .prohibit_regenerate_objects
+                    .contains(&candidate.before.id())
                 || self
                     .evaluated
                     .get(candidate.before.id())
@@ -3152,6 +3157,7 @@ impl EffectWindow {
             stage: 0,
             phase: ZoneReplacementPhase::Selecting,
             prohibit_regenerate: false,
+            prohibit_regenerate_objects: self.damaged_cant_regenerate_this_turn.clone(),
         };
         if may_devour {
             batch.enable_devour(self, devour_rules);

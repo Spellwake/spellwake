@@ -118459,3 +118459,150 @@ fn wave_c57_megatron_destructive_force_excess_damage_overflow_and_convert_rider(
         "Without excess damage, Megatron must NOT convert back to Megatron, Tyrant"
     );
 }
+
+#[test]
+fn kruphix_god_of_horizons_converts_step_and_mana_short_and_prompts_with_omnath_locus_of_all() {
+    let vocab = test_vocab();
+    let kruphix = compile_card(
+        &vocab,
+        "Kruphix, God of Horizons",
+        "Legendary Enchantment Creature \u{2014} God",
+        Some("{3}{G}{U}"),
+        Some(("4", "7")),
+        "Indestructible\nAs long as your devotion to green and blue is less than seven, Kruphix isn't a creature.\nYou have no maximum hand size.\nIf you would lose unspent mana, that mana becomes colorless instead.",
+    );
+    let mana_short = compile_card(
+        &vocab,
+        "Mana Short",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Tap all lands target player controls and that player loses all unspent mana.",
+    );
+    let omnath_locus_of_all = compile_card(
+        &vocab,
+        "Omnath, Locus of All",
+        "Legendary Creature \u{2014} Phyrexian Elemental",
+        Some("{W}{U}{B/P}{R}{G}"),
+        Some(("4", "4")),
+        "If you would lose unspent mana, that mana becomes black instead.\nAt the beginning of your precombat main phase, look at the top card of your library. You may reveal that card if it has three or more colored mana symbols in its mana cost. If you do, add three mana in any combination of its colors and put it into your hand. If you don't reveal it, put it into your hand.",
+    );
+
+    // 1. Kruphix alone: devotion is 2 (< 7) so not a creature; Mana Short converts unspent mana to
+    //    colorless instead of emptying it; step transition keeps it colorless.
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kruphix.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mana_short.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Blue, 1),
+            (BOB, ManaType::Blue, 3),
+        ],
+        2,
+    );
+    {
+        let eval = game.execution().evaluated_characteristics().unwrap();
+        let kruphix_view = eval.get(object(&game, 1).id()).unwrap();
+        assert!(
+            !kruphix_view.is_creature(),
+            "Kruphix with devotion 2 (< 7) must not be a creature"
+        );
+    }
+    // Alice passes priority to Bob; Bob casts Mana Short targeting Alice.
+    game = pass(&game);
+    let mana_short_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastPaid {
+            spell: mana_short_id,
+            target: TargetRef::Player(ALICE),
+            payment: ManaPayment {
+                from_lots: BTreeMap::new(),
+                spend: vec![ManaSpend {
+                    mana_type: ManaType::Blue,
+                    amount: 3.into(),
+                }],
+            },
+        },
+    )
+    .into_state();
+    // Resolve Mana Short.
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(game.execution().mana(ALICE, ManaType::Green), 0.into());
+    assert_eq!(game.execution().mana(ALICE, ManaType::Blue), 0.into());
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        3.into(),
+        "Real Kruphix must convert Alice's 2G+1U to 3C when Mana Short resolves"
+    );
+
+    // Passing to Beginning of Combat preserves the 3C.
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(game.turn().unwrap().position().step, Step::BeginningCombat);
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        3.into(),
+        "Kruphix must keep the 3C across step change"
+    );
+
+    // 2. Kruphix + Omnath, Locus of All together: CR 616.1 choice between black and colorless.
+    let mut both = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kruphix,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: omnath_locus_of_all,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+        2,
+    );
+    both = pass(&both);
+    both = pass(&both);
+    let dec = both
+        .pending_decision()
+        .expect("Kruphix + Omnath, Locus of All must prompt Alice at step end");
+    let RuleFrame::PromptChoice(frame) = dec.frame() else {
+        panic!("expected PromptChoice frame, got {:?}", dec.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } = &frame.domain
+    else {
+        panic!("expected Options domain, got {:?}", frame.domain);
+    };
+    let black_idx = labels
+        .iter()
+        .position(|l| l.to_ascii_lowercase().contains("black"))
+        .expect("expected black option");
+    both = reply(
+        &both,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![black_idx as u8])),
+    );
+    assert_eq!(both.turn().unwrap().position().step, Step::BeginningCombat);
+    assert_eq!(both.execution().mana(ALICE, ManaType::Green), 0.into());
+    assert_eq!(both.execution().mana(ALICE, ManaType::Black), 2.into());
+    assert_eq!(both.execution().mana(ALICE, ManaType::Colourless), 0.into());
+}

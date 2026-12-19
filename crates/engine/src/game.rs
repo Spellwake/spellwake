@@ -3875,6 +3875,7 @@ impl GameState {
             (RuleFrame::ZoneReplacement(_), _) if self.execution.has_pending_cost_or_linked() => {
                 true
             }
+            (RuleFrame::PromptChoice(_), _) if self.execution.has_pending_mana_conversion() => true,
             (RuleFrame::OptionalEffect(_), TurnWork::Cleanup)
                 if self.execution.has_pending_turn_replacement() =>
             {
@@ -4823,6 +4824,15 @@ impl GameState {
         self.mandatory_event_loop.reset();
         let previous = previous_turn.position();
         let position = next.position();
+        if previous != position
+            && self.execution.maybe_suspend_step_mana_conversion(
+                &previous_turn,
+                &next,
+                preselected_active,
+            )?
+        {
+            return Ok(());
+        }
         let before = self.execution.window().active_player();
         let after = if previous.number != position.number {
             let next_active = if let Some(seat) = preselected_active {
