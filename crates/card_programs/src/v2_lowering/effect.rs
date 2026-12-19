@@ -13059,21 +13059,45 @@ fn emit_hybrid_mana_payment_choice(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    emit_hybrid_mana_payment_choice_for(
+        PlayerSelector::Resolving(payer_rp),
+        options,
+        extra_generic,
+        paid_slot,
+        acc,
+        ctx,
+    )
+}
+
+fn emit_hybrid_mana_payment_choice_for(
+    chooser: PlayerSelector,
+    options: Vec<ManaCost>,
+    extra_generic: EngineValueExpr,
+    paid_slot: BindingId,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     let bind_to = ctx.alloc_binding()?;
     let mut labels = Vec::with_capacity(options.len() + 1);
     let mut option_branches = Vec::with_capacity(options.len() + 1);
+    let fallback_rp = match &chooser {
+        PlayerSelector::Resolving(rp) => *rp,
+        _ => ResolvingPlayer::Controller,
+    };
     for (idx, opt_cost) in options.into_iter().enumerate() {
         labels.push(format!("Pay option {}", idx + 1));
+        let mut payment = PromptChoiceSpec::offer_dynamic_mana_payment(
+            fallback_rp,
+            opt_cost,
+            extra_generic.clone(),
+            1,
+            2,
+        );
+        payment.chooser = chooser.clone();
         option_branches.push(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::PromptChoice(Box::new(PromptChoiceSpec::offer_dynamic_mana_payment(
-                    payer_rp,
-                    opt_cost,
-                    extra_generic.clone(),
-                    1,
-                    2,
-                ))),
+                Instruction::PromptChoice(Box::new(payment)),
                 Instruction::BindEnv {
                     binding: paid_slot,
                     value: Box::new(ExecValue::Bool(true)),
@@ -13094,7 +13118,7 @@ fn emit_hybrid_mana_payment_choice(
         value: Box::new(ExecValue::Bool(false)),
     });
     acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
-        chooser: PlayerSelector::Resolving(payer_rp),
+        chooser,
         domain: PromptDomain::Options {
             labels,
             min: 1,
@@ -27930,6 +27954,10 @@ fn lower_unless(
             // so both single-target registration and Single->MultiTarget upgrades (e.g. Withdraw)
             // rewrite any earlier `Targets` references in `acc` before resolving `payer`.
             let prev_moved_before_body = ctx.last_moved_binding;
+            let pre_slot_count = match &acc.target {
+                BodyTarget::MultiTarget(spec) => spec.slots.len(),
+                _ => 0,
+            };
             let pre_len = acc.instructions.len();
             lower_effects_into(body, acc, ctx)?;
             let mut body_ins: Vec<Instruction> = acc.instructions.drain(pre_len..).collect();
@@ -28176,6 +28204,24 @@ fn lower_unless(
                     Some(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
                         loop_slot,
                     ))))
+                } else if let BodyTarget::MultiTarget(spec) = &acc.target
+                    && matches!(payer, Some(v2::PlayerRef::ItsController) | None)
+                    && spec.slots.len() > pre_slot_count
+                    && let Some(slot) = spec.slots[pre_slot_count..]
+                        .iter()
+                        .rev()
+                        .find(|s| {
+                            !matches!(
+                                s.kind,
+                                SingleTargetKind::Player { .. }
+                                    | SingleTargetKind::PlayerFiltered(_)
+                            )
+                        })
+                        .map(|s| s.bind_to)
+                {
+                    Some(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
+                        slot,
+                    ))))
                 } else if matches!(acc.target, BodyTarget::MultiTarget(_))
                     && matches!(payer, Some(v2::PlayerRef::ItsController) | None)
                     && let Some(slot) = body_acc
@@ -28244,8 +28290,8 @@ fn lower_unless(
                         *destination = after_body;
                     }
                 } else {
-                    emit_hybrid_mana_payment_choice(
-                        payer_rp,
+                    emit_hybrid_mana_payment_choice_for(
+                        bound_ctrl_selector.unwrap_or(PlayerSelector::Resolving(payer_rp)),
                         options,
                         extra_generic,
                         paid_slot,
@@ -32639,6 +32685,7 @@ fn lower_delayed_step_owner(
         }
         v2::StepOwner::EachPlayer
         | v2::StepOwner::EachOpponent
+        | v2::StepOwner::YourOpponents
         | v2::StepOwner::EachOtherPlayer
         | v2::StepOwner::FirstOfTheGame
         | v2::StepOwner::ExiledCardOwner => {

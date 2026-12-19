@@ -84,6 +84,7 @@ impl EffectWindow {
         let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry_id) else {
             return Err(EffectError::InconsistentProgram);
         };
+        payload.snapshot_body_before_splice();
         let delta = isize::try_from(inserted).map_err(|_| EffectError::InconsistentProgram)? - 1;
         for op in &mut payload.body.instructions {
             op.shift_jumps(delta, index + 1);
@@ -115,6 +116,7 @@ impl EffectWindow {
         let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry_id) else {
             return Err(EffectError::InconsistentProgram);
         };
+        payload.snapshot_body_before_splice();
         let delta = isize::try_from(inserted).map_err(|_| EffectError::InconsistentProgram)?;
         for op in &mut payload.body.instructions {
             op.shift_jumps(delta, index);

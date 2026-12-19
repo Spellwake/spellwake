@@ -914,6 +914,15 @@ pub(crate) fn lower_value_expr(
                             v2::SubjectRef::Anaphora(
                                 v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::RevealedCard
                             )
+                        ))
+                    || (ctx.last_reveal_binding == Some(binding)
+                        && matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::ThatCard
+                                    | v2::AnaphoraRef::RevealedCard
+                                    | v2::AnaphoraRef::ThatObject
+                            )
                         )))
             {
                 return Ok(EngineValueExpr::BoundStat {

@@ -553,7 +553,7 @@ impl EffectWindow {
                 // life total of each player on a team to a number, that team chooses one of its
                 // members; only that player is affected.
                 let mut effective_seats = seats;
-                if self.table_variant().uses_shared_team_turns() && !self.seat_teams().is_empty() {
+                if self.life.has_shared_team_life() && !self.seat_teams().is_empty() {
                     if let Some(reply) = self
                         .resolution_cursor_mut()
                         .and_then(|c| c.pending_prompt_reply.take())
@@ -1046,6 +1046,7 @@ impl EffectWindow {
             && let Some(crate::effects::StackPayload::Instructions(payload)) =
                 self.payloads.get_mut(&entry_id)
         {
+            payload.snapshot_body_before_splice();
             let insert_at = (index + 1).min(payload.body.instructions.len());
             payload
                 .body
@@ -1160,11 +1161,14 @@ impl EffectWindow {
                 }
                 if let Some(crate::effects::StackPayload::Instructions(payload)) =
                     self.payloads.get_mut(&entry.id())
-                    && let Some(slot) = payload.body.instructions.get_mut(index)
                 {
-                    let mut rewritten = DealDamageSpec::ordered_targets(resolved.clone(), resolved);
-                    rewritten.exile_if_dies = spec.exile_if_dies;
-                    *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
+                    payload.snapshot_body_before_splice();
+                    if let Some(slot) = payload.body.instructions.get_mut(index) {
+                        let mut rewritten =
+                            DealDamageSpec::ordered_targets(resolved.clone(), resolved);
+                        rewritten.exile_if_dies = spec.exile_if_dies;
+                        *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
+                    }
                 }
                 let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
                     let current = self.evaluated_characteristics()?;

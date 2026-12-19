@@ -2675,8 +2675,26 @@ struct InstructionPayload {
     cannot_be_countered_by_temp: bool,
     reflexive_context: Option<ReflexiveTriggerContext>,
     copiable_traits: Option<CopiableSpellTraits>,
+    /// Pristine cast-time body preserved before any mid-resolution instruction mutation
+    /// (`option_branches`, `ForEach`, `RepeatLoop`, gift delivery, Layer 3 text changes, etc.)
+    /// so CR 707.10 copies of a resolving spell copy its cast-time body rather than an
+    /// already-mutated runtime body.
+    original_body_before_splice: Option<Box<ExecutableBody>>,
     body: ExecutableBody,
     bindings: ExecutionBindings,
+}
+impl InstructionPayload {
+    pub(super) fn snapshot_body_before_splice(&mut self) {
+        if self.original_body_before_splice.is_none() {
+            self.original_body_before_splice = Some(Box::new(self.body.clone()));
+        }
+    }
+
+    pub(super) fn copiable_body(&self) -> &ExecutableBody {
+        self.original_body_before_splice
+            .as_deref()
+            .unwrap_or(&self.body)
+    }
 }
 /// Instruction spells own their copy values separately from execution bindings.
 /// Abilities have no spell traits; Some(empty) remains a nameless ordinary spell.
@@ -2802,6 +2820,7 @@ impl StackPayload {
             copy_run: None,
             pending_copy_targets: Vec::new(),
             copiable_traits,
+            original_body_before_splice: None,
             body,
             bindings: ExecutionBindings::default(),
         }))
@@ -6567,6 +6586,7 @@ impl EffectWindow {
                     copy_run: None,
                     pending_copy_targets: Vec::new(),
                     copiable_traits: None,
+                    original_body_before_splice: None,
                     body,
                     bindings: ExecutionBindings {
                         trigger: Some(trigger),
@@ -17907,6 +17927,7 @@ impl EffectWindow {
             return;
         };
         if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id()) {
+            payload.snapshot_body_before_splice();
             for instruction in &mut payload.body.instructions {
                 instruction.shift_jumps(1, 0);
             }
@@ -17952,6 +17973,7 @@ impl EffectWindow {
         if !color_changes.is_empty()
             && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id())
         {
+            payload.snapshot_body_before_splice();
             for (from, to) in color_changes {
                 crate::characteristics::text::rewrite_body_color_words(from, to, &mut payload.body);
             }

@@ -8994,6 +8994,7 @@ fn lower_step_owner_with_cond(
         v2::StepOwner::EachOpponent | v2::StepOwner::EachOtherPlayer => {
             Ok((TriggerPlayerScope::Relation(PlayerRelation::Opponent), None))
         }
+        v2::StepOwner::YourOpponents => Ok((TriggerPlayerScope::OpponentsTeam, None)),
         v2::StepOwner::EnchantedController => {
             Ok((TriggerPlayerScope::AttachedHostController, None))
         }

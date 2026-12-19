@@ -541,6 +541,7 @@ impl EffectWindow {
                                         if let Some(super::StackPayload::Instructions(payload)) =
                                             self.payloads.get_mut(&se_id)
                                         {
+                                            payload.snapshot_body_before_splice();
                                             crate::characteristics::text::adjust_first_number_in_body(
                                                 &mut payload.body,
                                                 &d,
@@ -1773,6 +1774,7 @@ impl EffectWindow {
             else {
                 return Err(EffectError::InconsistentProgram);
             };
+            payload.snapshot_body_before_splice();
             let delta =
                 isize::try_from(inserted).map_err(|_| EffectError::InconsistentProgram)? - 1;
             for op in &mut payload.body.instructions {

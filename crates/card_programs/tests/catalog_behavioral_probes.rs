@@ -36,6 +36,7 @@ use spellwake_content::{
 };
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary, names::NameRules};
 use spellwake_engine::{
+    activated::{CostExileZone, ExtraActivationCost},
     characteristics::{CardType, KeywordAbility},
     checks::CheckDecision,
     combat::{
@@ -50,13 +51,16 @@ use spellwake_engine::{
     },
     game::{GameCommand, GameContext, GameId, GameInput, GameState, RuleFrame},
     land::{CardNameIndex, EntryChoice, EntryTap},
-    mana::{CastMode, CastingPayment, FloatingMana, ManaCost, ManaPayment, ManaSpend, ManaType},
+    mana::{
+        CastMode, CastResource, CastingPayment, FloatingMana, ManaCost, ManaPayment, ManaSpend,
+        ManaType,
+    },
     object_identity::{CardId, ObjectDestination, ObjectId, ObjectZone},
     opening::{MulliganChoice, OpeningDecision},
     priority::{PriorityPhase, SeatId},
     program::{
-        BodyTarget, ExecutableBody, Program, ProgramKind, SingleTargetKind, SplitHalf, TargetBound,
-        TargetZone,
+        BodyTarget, ExecutableBody, Instruction, ObjectFilter, Program, ProgramKind,
+        SingleTargetKind, SplitHalf, TargetBound, TargetZone,
     },
     setup::GameSeed,
     shuffle::EntropyTape,
@@ -83,6 +87,178 @@ enum SandboxKind {
     StackResponseBoard,
     CombatStepBoard,
     GraveyardZoneBoard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StackFixtureKind {
+    /// Bob casts Divination ({2}{U} Sorcery, untargeted).
+    Divination,
+    /// Bob casts Lightning Bolt ({R} Instant, targeting Alice's Bear).
+    LightningBolt,
+    /// Bob casts Grizzly Bears ({1}{G} Creature spell).
+    GrizzlyBears,
+}
+
+fn select_stack_fixture(oracle_text: &str) -> StackFixtureKind {
+    let low = oracle_text.to_ascii_lowercase();
+    if low.contains("single target")
+        || low.contains("new target")
+        || low.contains("change the target")
+        || low.contains("mana value 1")
+        || low.contains("mana value 1 or less")
+        || low.contains("instant spell")
+        || low.contains("red spell")
+    {
+        StackFixtureKind::LightningBolt
+    } else if (low.contains("mana value 2")
+        || low.contains("mana value 2 or less")
+        || (low.contains("creature spell") && !low.contains("noncreature spell"))
+        || low.contains("green spell"))
+        && !low.contains("noncreature")
+    {
+        StackFixtureKind::GrizzlyBears
+    } else {
+        StackFixtureKind::Divination
+    }
+}
+
+fn is_in_game_only_noncastable_permanent(program: &Program, type_line: &str) -> bool {
+    if program.printed_mana_cost().is_some()
+        || program.has_type(CardType::Land)
+        || matches!(program.kind, ProgramKind::Spell(_))
+    {
+        return false;
+    }
+    let tl = type_line.trim();
+    tl.starts_with("Token")
+        || tl.starts_with("Legendary Token")
+        || tl.starts_with("Artifact Token")
+        || tl.starts_with("Enchantment Token")
+        || tl.starts_with("Emblem")
+        || tl == "Plane"
+        || tl.starts_with("Plane ")
+        || tl.starts_with("Plane —")
+        || tl == "Scheme"
+        || tl.starts_with("Scheme ")
+        || tl.starts_with("Ongoing Scheme")
+        || tl == "Vanguard"
+        || tl.starts_with("Vanguard ")
+        || tl == "Phenomenon"
+        || tl.starts_with("Phenomenon ")
+        || tl == "Conspiracy"
+        || tl.starts_with("Conspiracy ")
+        || tl == "Card"
+        || tl.starts_with("Card ")
+        || tl.starts_with("Hero")
+        || tl.starts_with("Dungeon")
+        || tl.starts_with("Stickers")
+        || tl.starts_with("Attraction")
+        || tl.starts_with("Contraption")
+        || tl.starts_with("Bounty")
+}
+
+/// Named cards referenced by Alchemy/Mystery-Booster conjure & token-copy effects across the
+/// canonical catalog. Compiled once from the loaded `Inventory` (plus synthetic Alchemy `Gunk`
+/// token-card template) and attached via `GameState::set_conjure_catalog`.
+const KNOWN_CONJURE_CARD_NAMES: &[&str] = &[
+    "Fblthp, the Lost",
+    "Pacifism",
+    "Chitterspitter",
+    "Black Lotus",
+    "Mox Pearl",
+    "Mox Sapphire",
+    "Mox Jet",
+    "Mox Ruby",
+    "Mox Emerald",
+    "Ancestral Recall",
+    "Time Walk",
+    "Timetwister",
+    "Stab Wound",
+    "Midnight Clock",
+    "Blood Artist",
+    "Elesh Norn, Mother of Machines",
+    "Jin-Gitaxias, Progress Tyrant",
+    "Sheoldred, the Apocalypse",
+    "Urabrask, Heretic Praetor",
+    "Vorinclex, Monstrous Raider",
+    "Ebon Praetor",
+    "Lightning Bolt",
+    "Abrupt Decay",
+    "Blightning",
+    "Bloodbraid Elf",
+    "Liliana of the Veil",
+    "Tarmogoyf",
+    "Sigardian Evangel",
+    "Plains",
+    "Island",
+    "Swamp",
+    "Mountain",
+    "Forest",
+];
+
+fn build_conjure_catalog(inventory: Option<&Inventory>) -> Arc<BTreeMap<String, Program>> {
+    let vocab = probe_vocab();
+    let mut map = BTreeMap::new();
+    // Synthetic "Gunk" token-card (colorless sorcery, no mana cost, Cycling {4}) referenced by
+    // Gunk Slug & Fludge, Gunk Guardian.
+    let mut gunk = compile_fixture(&vocab, "Gunk", "Artifact", None, None, None, "Cycling {4}");
+    gunk.card_types = [CardType::Sorcery].into_iter().collect();
+    map.insert("gunk".to_owned(), gunk);
+    if let Some(inv) = inventory {
+        let wanted: BTreeSet<&str> = KNOWN_CONJURE_CARD_NAMES.iter().copied().collect();
+        for card in &inv.cards {
+            if !wanted.contains(card.name.as_str()) {
+                continue;
+            }
+            let key = card.name.to_ascii_lowercase();
+            if map.contains_key(&key) {
+                continue;
+            }
+            let mut nonland = None;
+            if let Ok(prog) = compile_card_program_for_audit(card, inv, &vocab, &mut nonland) {
+                map.insert(key, *prog);
+            }
+        }
+    }
+    // Canonical Power Nine fallback templates (Scryfall bulk lists these under digital `vma`
+    // printings, which CataloguePolicy excludes; Oracle of the Alpha conjures all nine).
+    let power_nine: &[(&str, &str, &str, &str)] = &[
+        (
+            "Black Lotus",
+            "Artifact",
+            "{0}",
+            "{T}, Sacrifice Black Lotus: Add three mana of any one color.",
+        ),
+        ("Mox Pearl", "Artifact", "{0}", "{T}: Add {W}."),
+        ("Mox Sapphire", "Artifact", "{0}", "{T}: Add {U}."),
+        ("Mox Jet", "Artifact", "{0}", "{T}: Add {B}."),
+        ("Mox Ruby", "Artifact", "{0}", "{T}: Add {R}."),
+        ("Mox Emerald", "Artifact", "{0}", "{T}: Add {G}."),
+        (
+            "Ancestral Recall",
+            "Instant",
+            "{U}",
+            "Target player draws three cards.",
+        ),
+        (
+            "Time Walk",
+            "Sorcery",
+            "{1}{U}",
+            "Take an extra turn after this one.",
+        ),
+        (
+            "Timetwister",
+            "Sorcery",
+            "{2}{U}",
+            "Each player shuffles their hand and graveyard into their library, then draws seven cards.",
+        ),
+    ];
+    for &(name, tl, mc, oracle) in power_nine {
+        let key = name.to_ascii_lowercase();
+        map.entry(key)
+            .or_insert_with(|| compile_fixture(&vocab, name, tl, Some(mc), None, None, oracle));
+    }
+    Arc::new(map)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -451,12 +627,19 @@ fn select_sandbox(program: &Program, oracle_text: &str, type_line: &str) -> Sand
 fn build_sandbox_game(
     probe_program: Program,
     sandbox: SandboxKind,
+    stack_fixture: StackFixtureKind,
+    seed_on_battlefield: bool,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
 ) -> Result<(GameState, BTreeSet<CardId>), String> {
     let vocab = probe_vocab();
     let fixtures = sandbox_fixtures();
-    let probe_dest = match sandbox {
-        SandboxKind::GraveyardZoneBoard => ObjectDestination::Graveyard,
-        _ => ObjectDestination::Hand,
+    let probe_dest = if seed_on_battlefield {
+        ObjectDestination::Battlefield { controller: ALICE }
+    } else {
+        match sandbox {
+            SandboxKind::GraveyardZoneBoard => ObjectDestination::Graveyard,
+            _ => ObjectDestination::Hand,
+        }
     };
 
     let mut seeds = vec![
@@ -600,7 +783,11 @@ fn build_sandbox_game(
             card: CardId(23),
             owner: BOB,
             destination: ObjectDestination::Hand,
-            program: fixtures.bob_sorcery.clone(),
+            program: match stack_fixture {
+                StackFixtureKind::Divination => fixtures.bob_sorcery.clone(),
+                StackFixtureKind::LightningBolt => fixtures.bolt.clone(),
+                StackFixtureKind::GrizzlyBears => fixtures.bear.clone(),
+            },
         },
         SeedCard {
             card: CardId(24),
@@ -758,13 +945,33 @@ fn build_sandbox_game(
     .map_err(|e| format!("initialize_scheduled failed: {e:?}"))?
     .into_state()
     .with_entropy(EntropyTape::new(vec![3; 128]));
+    if let Some(catalog) = conjure_catalog {
+        game.set_conjure_catalog(Arc::clone(catalog));
+    }
 
     match sandbox {
         SandboxKind::StackResponseBoard => {
             let bob_spell_id = find_object_by_card(&game, CardId(23))
-                .ok_or_else(|| "missing Bob sorcery fixture".to_owned())?;
-            let mut bob_cost = ManaCost::generic(2.into());
-            bob_cost.required.insert(ManaType::Blue, 1.into());
+                .ok_or_else(|| "missing Bob stack fixture".to_owned())?;
+            let (bob_cost, bob_target) = match stack_fixture {
+                StackFixtureKind::Divination => {
+                    let mut c = ManaCost::generic(2.into());
+                    c.required.insert(ManaType::Blue, 1.into());
+                    (c, None)
+                }
+                StackFixtureKind::LightningBolt => {
+                    let mut c = ManaCost::free();
+                    c.required.insert(ManaType::Red, 1.into());
+                    let alice_bear = find_object_by_card(&game, CardId(2))
+                        .ok_or_else(|| "missing Alice bear target for Bob Bolt".to_owned())?;
+                    (c, Some(TargetRef::Object(alice_bear)))
+                }
+                StackFixtureKind::GrizzlyBears => {
+                    let mut c = ManaCost::generic(1.into());
+                    c.required.insert(ManaType::Green, 1.into());
+                    (c, None)
+                }
+            };
             let pay = build_mana_payment(&game, BOB, &bob_cost)
                 .ok_or_else(|| "Bob mana payment failed".to_owned())?;
             let cand = game
@@ -773,7 +980,7 @@ fn build_sandbox_game(
                     actor: BOB,
                     command: GameCommand::CastWithResources {
                         spell: bob_spell_id,
-                        target: None,
+                        target: bob_target,
                         payment: CastingPayment {
                             mana: Some(pay),
                             ..Default::default()
@@ -949,6 +1156,7 @@ fn build_mana_payment(game: &GameState, actor: SeatId, cost: &ManaCost) -> Optio
 }
 
 fn candidate_replies(
+    game: &GameState,
     frame: &RuleFrame,
     vocab: &CreatureTypeVocabulary,
     step_idx: usize,
@@ -1215,7 +1423,7 @@ fn candidate_replies(
             ));
         }
         RuleFrame::OptionalEffect(_) => {
-            if step_idx >= 8 {
+            if step_idx >= 4 {
                 out.push(DecisionReply::OptionalEffect(OptionalEffectChoice::Decline));
                 out.push(DecisionReply::OptionalEffect(OptionalEffectChoice::Take));
             } else {
@@ -1332,8 +1540,11 @@ fn candidate_replies(
                     out.push(DecisionReply::TriggerModes(Vec::new()));
                 }
             } else if let Some(slots) = tgt.target_slots() {
+                // Attempt 1: pick distinct targets across slots (respects "another target" /
+                // DistinctFromSlot constraints on triggers like Blue Dragon & Phantom Blade).
                 let mut slot_targets: Vec<Vec<TargetRef>> = Vec::with_capacity(slots.len());
                 let mut target_division = Vec::new();
+                let mut used_across_slots: BTreeSet<TargetRef> = BTreeSet::new();
                 for slot in slots {
                     let count = if let Some(total) = slot.division_total {
                         if slot.minimum == 0 && total > 0 && !slot.targets.is_empty() {
@@ -1347,7 +1558,25 @@ fn candidate_replies(
                             .min(slot.maximum)
                             .min(slot.targets.len())
                     };
-                    let chosen: Vec<TargetRef> = slot.targets.iter().copied().take(count).collect();
+                    let mut chosen: Vec<TargetRef> = Vec::new();
+                    for &cand in &slot.targets {
+                        if chosen.len() >= count {
+                            break;
+                        }
+                        if used_across_slots.insert(cand) {
+                            chosen.push(cand);
+                        }
+                    }
+                    if chosen.len() < slot.minimum {
+                        for &cand in &slot.targets {
+                            if chosen.len() >= slot.minimum {
+                                break;
+                            }
+                            if !chosen.contains(&cand) {
+                                chosen.push(cand);
+                            }
+                        }
+                    }
                     if let Some(total) = slot.division_total
                         && !chosen.is_empty()
                     {
@@ -1363,11 +1592,53 @@ fn candidate_replies(
                     slot_targets,
                     target_division,
                 });
+                // Attempt 2: minimum-count distinct fallback (covers optional second slots when
+                // only one distinct target is legal).
+                let mut min_slots: Vec<Vec<TargetRef>> = Vec::with_capacity(slots.len());
+                let mut min_div = Vec::new();
+                let mut used_min: BTreeSet<TargetRef> = BTreeSet::new();
+                for slot in slots {
+                    let count = slot.minimum.min(slot.targets.len());
+                    let mut chosen = Vec::new();
+                    for &cand in &slot.targets {
+                        if chosen.len() >= count {
+                            break;
+                        }
+                        if used_min.insert(cand) {
+                            chosen.push(cand);
+                        }
+                    }
+                    if let Some(total) = slot.division_total
+                        && !chosen.is_empty()
+                    {
+                        let k = u16::try_from(chosen.len()).unwrap_or(1);
+                        if total >= k {
+                            min_div.push(total - (k - 1));
+                            min_div.extend(std::iter::repeat_n(1, chosen.len() - 1));
+                        }
+                    }
+                    min_slots.push(chosen);
+                }
+                out.push(DecisionReply::TriggerSlotTargets {
+                    slot_targets: min_slots,
+                    target_division: min_div,
+                });
             } else if let Some((min, max)) = tgt
                 .permanent_target_bounds()
                 .or_else(|| tgt.ordered_any_target_bounds())
             {
                 let dom = tgt.domain();
+                // For 2-target triggers that require distinct controllers (e.g. Vedalken Plotter:
+                // "exchange control of target land you control and target land an opponent controls"),
+                // try pairing a first-half target with a last-half target first.
+                if min <= 2 && max >= 2 && dom.len() >= 2 {
+                    let first = dom[0];
+                    let last = dom[dom.len() - 1];
+                    if first != last {
+                        out.push(DecisionReply::TriggerPermanentTargets(vec![first, last]));
+                        out.push(DecisionReply::TriggerPermanentTargets(vec![last, first]));
+                    }
+                }
                 let mut cands = dom.to_vec();
                 cands.truncate(max.min(cands.len()).max(min.min(cands.len())));
                 out.push(DecisionReply::TriggerPermanentTargets(cands));
@@ -1375,7 +1646,10 @@ fn candidate_replies(
                 min_cands.truncate(min.min(min_cands.len()));
                 out.push(DecisionReply::TriggerPermanentTargets(min_cands));
             } else if let Some(&pick) = tgt.domain().first() {
-                out.push(DecisionReply::TriggerTarget(pick));
+                for &t in tgt.domain().iter().take(6) {
+                    out.push(DecisionReply::TriggerTarget(t));
+                }
+                let _ = pick;
             }
         }
         RuleFrame::Opening(opening) => match opening {
@@ -1393,7 +1667,27 @@ fn candidate_replies(
                 out.push(DecisionReply::OpeningBattlefield(Vec::new()));
             }
         },
-        RuleFrame::CopyTargets(_) => out.push(DecisionReply::CopyTargets(CopyTargetChoice::Retain)),
+        RuleFrame::CopyTargets(_) => {
+            // Try retargeting to a fresh legal target first (required by redirect spells like
+            // Bolt Bend / Deflecting Swat / Redirect), then fall back to Retain.
+            out.push(DecisionReply::CopyTargets(CopyTargetChoice::Change(
+                TargetRef::Player(BOB),
+            )));
+            out.push(DecisionReply::CopyTargets(CopyTargetChoice::Change(
+                TargetRef::Player(ALICE),
+            )));
+            for obj in game.execution().window().cards().iter() {
+                if obj.zone() == ObjectZone::Battlefield {
+                    out.push(DecisionReply::CopyTargets(CopyTargetChoice::Change(
+                        TargetRef::Object(obj.id()),
+                    )));
+                    if out.len() >= 10 {
+                        break;
+                    }
+                }
+            }
+            out.push(DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+        }
         RuleFrame::Damage(dmg) => match dmg {
             DamageDecision::Order(order) => {
                 if let Some(&app) = order.applications().first() {
@@ -1478,7 +1772,11 @@ fn candidate_replies(
                     && take == 1
                     && let Some(stop_idx) = labels.iter().position(|l| {
                         let low = l.to_ascii_lowercase();
-                        low.contains("stop") || low == "no" || low.contains("decline")
+                        low.contains("stop")
+                            || low == "no"
+                            || low.starts_with("no ")
+                            || low.starts_with("no —")
+                            || low.contains("decline")
                     })
                 {
                     out.push(DecisionReply::PromptChoice(PromptChoiceReply::Options(
@@ -1499,12 +1797,21 @@ fn candidate_replies(
                 let lo = min.to_usize().unwrap_or(0);
                 let hi = max.to_usize().unwrap_or(lo);
                 let pick = lo.saturating_add(1).min(hi);
-                out.push(DecisionReply::PromptChoice(PromptChoiceReply::Number(
-                    RulesInteger::from(i64::try_from(pick).unwrap_or(1)),
-                )));
-                out.push(DecisionReply::PromptChoice(PromptChoiceReply::Number(
-                    min.clone(),
-                )));
+                if step_idx >= 4 {
+                    out.push(DecisionReply::PromptChoice(PromptChoiceReply::Number(
+                        min.clone(),
+                    )));
+                    out.push(DecisionReply::PromptChoice(PromptChoiceReply::Number(
+                        RulesInteger::from(i64::try_from(pick).unwrap_or(1)),
+                    )));
+                } else {
+                    out.push(DecisionReply::PromptChoice(PromptChoiceReply::Number(
+                        RulesInteger::from(i64::try_from(pick).unwrap_or(1)),
+                    )));
+                    out.push(DecisionReply::PromptChoice(PromptChoiceReply::Number(
+                        min.clone(),
+                    )));
+                }
             }
             ResolvedPromptDomain::Color { allowed } => {
                 if let Some(&c) = allowed.iter().next() {
@@ -1801,10 +2108,19 @@ fn state_fingerprint(game: &GameState, ignore_card: Option<CardId>) -> Result<u6
             oid, zone, tapped, dmg, counters, pt, att, kws, types, ctrl, goaded
         ));
     }
-    // Also capture library order so Scry/Surveil/Brainstorm/Ponder count as measurable deltas!
+    // Also capture library order (Scry/Surveil/Brainstorm/Ponder) and remaining stack entries'
+    // targets (Bolt Bend / Deflecting Swat / Redirect changing a spell's target on the stack).
     for seat in [ALICE, BOB] {
         let lib = game.execution().window().cards().library(seat);
         buf.push_str(&format!("L{}:{:?};", seat.0, lib));
+    }
+    for entry in game.execution().window().entries() {
+        let is_ignored = ignore_card.is_some()
+            && matches!(entry.kind(), StackKind::CardSpell(oid)
+                if game.execution().window().cards().get(*oid).and_then(|o| o.card_id()) == ignore_card);
+        if !is_ignored {
+            buf.push_str(&format!("S{:?}:{:?};", entry.id(), entry.targets()));
+        }
     }
     Ok(fnv1a64_bytes(buf.as_bytes()))
 }
@@ -1834,18 +2150,21 @@ fn verify_object_conservation_and_sba(
             ));
         }
     }
+    let max_seeded_id = expected_cards.iter().map(|c| c.0).max().unwrap_or(0);
+    let unexpected_extra: Vec<_> = seen_cards
+        .difference(expected_cards)
+        .filter(|cid| cid.0 <= max_seeded_id)
+        .collect();
     if game.conclusion().is_none() {
-        if seen_cards != *expected_cards {
-            let missing: Vec<_> = expected_cards.difference(&seen_cards).collect();
-            let extra: Vec<_> = seen_cards.difference(expected_cards).collect();
+        let missing: Vec<_> = expected_cards.difference(&seen_cards).collect();
+        if !missing.is_empty() || !unexpected_extra.is_empty() {
             return Err(format!(
-                "physical card conservation violated: missing={missing:?} extra={extra:?}"
+                "physical card conservation violated: missing={missing:?} extra={unexpected_extra:?}"
             ));
         }
-    } else if !seen_cards.is_subset(expected_cards) {
-        let extra: Vec<_> = seen_cards.difference(expected_cards).collect();
+    } else if !unexpected_extra.is_empty() {
         return Err(format!(
-            "unexpected physical CardIds appeared after game conclusion: {extra:?}"
+            "unexpected physical CardIds appeared after game conclusion: {unexpected_extra:?}"
         ));
     }
     for seat in [ALICE, BOB] {
@@ -2022,7 +2341,7 @@ fn resolve_until_settled(
                 ));
             }
             decisions += 1;
-            let replies = candidate_replies(dec.frame(), vocab, decisions);
+            let replies = candidate_replies(game, dec.frame(), vocab, decisions);
             let mut advanced = false;
             let mut last_err = String::from("no candidate replies for frame");
             for reply in replies {
@@ -2231,56 +2550,54 @@ fn build_legal_targets(game: &GameState, body: &ExecutableBody) -> Vec<TargetRef
                 }
             }
         }
-        BodyTarget::Object { zone, .. } => match zone {
-            TargetZone::Exile { .. } => {
-                for obj in game.execution().window().cards().iter() {
-                    if obj.zone() == ObjectZone::Exile {
-                        targets.push(TargetRef::Object(obj.id()));
+        BodyTarget::Object { zone, filter } => {
+            let empty_excl = BTreeSet::new();
+            let mut matched = Vec::new();
+            let mut fallback = Vec::new();
+            for obj in game.execution().window().cards().iter() {
+                let zone_ok = match zone {
+                    TargetZone::Exile { .. } => obj.zone() == ObjectZone::Exile,
+                    TargetZone::OwnGraveyard => obj.zone() == ObjectZone::Graveyard(ALICE),
+                    TargetZone::AnyGraveyard { opponents_only, .. } => {
+                        if *opponents_only {
+                            obj.zone() == ObjectZone::Graveyard(BOB)
+                        } else {
+                            matches!(obj.zone(), ObjectZone::Graveyard(_))
+                        }
                     }
-                }
-            }
-            TargetZone::OwnGraveyard => {
-                for obj in game.execution().window().cards().iter() {
-                    if obj.zone() == ObjectZone::Graveyard(ALICE) {
-                        targets.push(TargetRef::Object(obj.id()));
+                    TargetZone::Hand { own_only } => {
+                        if *own_only {
+                            obj.zone() == ObjectZone::Hand(ALICE)
+                        } else {
+                            matches!(obj.zone(), ObjectZone::Hand(_))
+                        }
                     }
-                }
-            }
-            TargetZone::AnyGraveyard { opponents_only, .. } => {
-                for obj in game.execution().window().cards().iter() {
-                    let ok = if *opponents_only {
-                        obj.zone() == ObjectZone::Graveyard(BOB)
-                    } else {
-                        matches!(obj.zone(), ObjectZone::Graveyard(_))
-                    };
-                    if ok {
-                        targets.push(TargetRef::Object(obj.id()));
-                    }
-                }
-            }
-            TargetZone::Hand { own_only } => {
-                for obj in game.execution().window().cards().iter() {
-                    let ok = if *own_only {
-                        obj.zone() == ObjectZone::Hand(ALICE)
-                    } else {
-                        matches!(obj.zone(), ObjectZone::Hand(_))
-                    };
-                    if ok {
-                        targets.push(TargetRef::Object(obj.id()));
-                    }
-                }
-            }
-            _ => {
-                for obj in game.execution().window().cards().iter() {
-                    if matches!(
+                    TargetZone::Battlefield => obj.zone() == ObjectZone::Battlefield,
+                    _ => matches!(
                         obj.zone(),
                         ObjectZone::Battlefield | ObjectZone::Graveyard(_) | ObjectZone::Exile
-                    ) {
-                        targets.push(TargetRef::Object(obj.id()));
-                    }
+                    ),
+                };
+                if !zone_ok {
+                    continue;
+                }
+                let static_ok = eval.get(obj.id()).is_some_and(|view| {
+                    filter.matches_static_characteristics(view, &empty_excl, || {
+                        game.execution().permanent_mana_value(obj.id())
+                    })
+                });
+                if static_ok {
+                    matched.push(TargetRef::Object(obj.id()));
+                } else {
+                    fallback.push(TargetRef::Object(obj.id()));
                 }
             }
-        },
+            if matched.is_empty() {
+                targets.extend(fallback);
+            } else {
+                targets.extend(matched);
+            }
+        }
         _ => {
             targets.push(TargetRef::Player(BOB));
             targets.push(TargetRef::Player(ALICE));
@@ -2295,6 +2612,183 @@ fn build_legal_targets(game: &GameState, body: &ExecutableBody) -> Vec<TargetRef
         }
     }
     targets
+}
+
+fn match_alice_zone_objects(
+    game: &GameState,
+    zone: ObjectZone,
+    filter: Option<&ObjectFilter>,
+    exclude: &BTreeSet<ObjectId>,
+) -> Vec<ObjectId> {
+    let eval = match game.execution().evaluated_characteristics() {
+        Ok(e) => e,
+        Err(_) => return Vec::new(),
+    };
+    let empty_excl = BTreeSet::new();
+    let mut matched = Vec::new();
+    let mut fallback = Vec::new();
+    for obj in game.execution().window().cards().iter() {
+        if obj.zone() != zone || exclude.contains(&obj.id()) {
+            continue;
+        }
+        if zone == ObjectZone::Battlefield
+            && eval.get(obj.id()).and_then(|v| v.controller) != Some(ALICE)
+        {
+            continue;
+        }
+        let ok = match filter {
+            Some(f) => eval.get(obj.id()).is_some_and(|view| {
+                f.matches_static_characteristics(view, &empty_excl, || {
+                    game.execution().permanent_mana_value(obj.id())
+                })
+            }),
+            None => true,
+        };
+        if ok {
+            matched.push(obj.id());
+        } else {
+            fallback.push(obj.id());
+        }
+    }
+    if matched.is_empty() {
+        fallback
+    } else {
+        matched
+    }
+}
+
+fn collect_extra_activation_cost(
+    game: &GameState,
+    cost: &ExtraActivationCost,
+    probe_oid: ObjectId,
+    chosen_x: usize,
+    used: &mut BTreeSet<ObjectId>,
+    out: &mut Vec<CastResource>,
+) {
+    match cost {
+        ExtraActivationCost::SacrificePermanent { filter, count, .. }
+        | ExtraActivationCost::TapPermanent { filter, count, .. }
+        | ExtraActivationCost::BouncePermanent { filter, count, .. } => {
+            let need = count.map_or(chosen_x.max(1), |c| usize::from(c.get()));
+            let cands = match_alice_zone_objects(game, ObjectZone::Battlefield, Some(filter), used);
+            for oid in cands.into_iter().take(need) {
+                used.insert(oid);
+                out.push(CastResource::ExtraCost(oid));
+            }
+        }
+        ExtraActivationCost::DiscardCards {
+            filter,
+            count,
+            whole_hand,
+            ..
+        } => {
+            let mut ex = used.clone();
+            ex.insert(probe_oid);
+            let cands = match_alice_zone_objects(game, ObjectZone::Hand(ALICE), Some(filter), &ex);
+            let need = if *whole_hand {
+                cands.len()
+            } else {
+                count.map_or(chosen_x.max(1), |c| usize::from(c.get()))
+            };
+            for oid in cands.into_iter().take(need) {
+                used.insert(oid);
+                out.push(CastResource::ExtraCost(oid));
+            }
+        }
+        ExtraActivationCost::ExileObjects {
+            zone,
+            filter,
+            count,
+            ..
+        } => {
+            let need = count.map_or(chosen_x.max(1), |c| usize::from(c.get()));
+            let mut ex = used.clone();
+            ex.insert(probe_oid);
+            let target_zone = match zone {
+                CostExileZone::Battlefield => ObjectZone::Battlefield,
+                CostExileZone::Hand => ObjectZone::Hand(ALICE),
+                CostExileZone::Graveyard
+                | CostExileZone::GraveyardTopMatching
+                | CostExileZone::BattlefieldOrGraveyard => ObjectZone::Graveyard(ALICE),
+                CostExileZone::OutsideTheGame => return,
+            };
+            let cands = match_alice_zone_objects(game, target_zone, Some(filter), &ex);
+            for oid in cands.into_iter().take(need) {
+                used.insert(oid);
+                out.push(CastResource::ExtraCost(oid));
+            }
+        }
+        ExtraActivationCost::Either(left, right) => {
+            let before = out.len();
+            collect_extra_activation_cost(game, left, probe_oid, chosen_x, used, out);
+            if out.len() == before {
+                collect_extra_activation_cost(game, right, probe_oid, chosen_x, used, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn build_extra_cast_resources(
+    game: &GameState,
+    program: &Program,
+    probe_oid: ObjectId,
+    chosen_x: usize,
+) -> Vec<CastResource> {
+    let mut out = Vec::new();
+    let mut used = BTreeSet::new();
+    used.insert(probe_oid);
+
+    if program.sacrifice_creature_cast_cost {
+        let mut cands = match_alice_zone_objects(
+            game,
+            ObjectZone::Battlefield,
+            program.sacrifice_cast_cost_filter.as_ref(),
+            &used,
+        );
+        if program.sacrifice_cast_cost_filter.is_none() {
+            // Default filter is Creature (Alice's Bear).
+            if let Ok(eval) = game.execution().evaluated_characteristics() {
+                cands.retain(|id| eval.get(*id).is_some_and(|v| v.is_creature()));
+            }
+        }
+        if let Some(oid) = cands.into_iter().next() {
+            used.insert(oid);
+            out.push(CastResource::SacrificeForSpell(oid));
+        }
+    }
+    if program.discard_cast_cost {
+        let cands = match_alice_zone_objects(
+            game,
+            ObjectZone::Hand(ALICE),
+            program.discard_cast_cost_filter.as_ref(),
+            &used,
+        );
+        if let Some(oid) = cands.into_iter().next() {
+            used.insert(oid);
+            out.push(CastResource::DiscardForSpell(oid));
+        }
+    }
+    if program.graveyard_creature_exile_cost > 0 {
+        let need = usize::from(program.graveyard_creature_exile_cost);
+        let cands = match_alice_zone_objects(game, ObjectZone::Graveyard(ALICE), None, &used);
+        for oid in cands.into_iter().take(need) {
+            used.insert(oid);
+            out.push(CastResource::ExtraCost(oid));
+        }
+    }
+    if program.graveyard_exile_x_cost {
+        let need = chosen_x.max(1);
+        let cands = match_alice_zone_objects(game, ObjectZone::Graveyard(ALICE), None, &used);
+        for oid in cands.into_iter().take(need) {
+            used.insert(oid);
+            out.push(CastResource::ExtraCost(oid));
+        }
+    }
+    for ec in &program.extra_cast_costs {
+        collect_extra_activation_cost(game, ec, probe_oid, chosen_x, &mut used, &mut out);
+    }
+    out
 }
 
 fn try_cast_or_play(
@@ -2351,16 +2845,82 @@ fn try_cast_or_play(
         c
     };
     let payment = build_mana_payment(game, ALICE, &cost);
+    let extra_objects = build_extra_cast_resources(
+        game,
+        active_prog,
+        probe_oid,
+        chosen_x.as_ref().and_then(|x| x.to_usize()).unwrap_or(2),
+    );
     let base_payment = CastingPayment {
         mana: payment.clone(),
         chosen_x: chosen_x.clone(),
         split_half,
+        objects: extra_objects,
         ..Default::default()
     };
 
     let mut candidate_cmds: Vec<GameCommand> = Vec::new();
     if let ProgramKind::Spell(spell) = &active_prog.kind {
-        let targets = build_legal_targets(game, &spell.body);
+        let consumed_cost_oids: BTreeSet<ObjectId> = base_payment
+            .objects
+            .iter()
+            .copied()
+            .map(CastResource::object)
+            .collect();
+        let mut targets = build_legal_targets(game, &spell.body);
+        if !consumed_cost_oids.is_empty() {
+            let filtered: Vec<TargetRef> = targets
+                .iter()
+                .copied()
+                .filter(
+                    |t| !matches!(t, TargetRef::Object(oid) if consumed_cost_oids.contains(oid)),
+                )
+                .collect();
+            if !filtered.is_empty() {
+                targets = filtered;
+            }
+        }
+        let div_total: Option<u16> = spell.body.target_division_total().or_else(|| {
+            spell.body.target_division_expr().map(|_| {
+                chosen_x
+                    .as_ref()
+                    .and_then(|x| x.to_usize())
+                    .and_then(|n| u16::try_from(n).ok())
+                    .unwrap_or(2)
+            })
+        });
+        let fixed_clauses: Vec<&ExecutableBody> = spell
+            .body
+            .instructions
+            .iter()
+            .filter_map(|ins| match ins {
+                Instruction::FixedTargetClause(b) => Some(b.as_ref()),
+                _ => None,
+            })
+            .collect();
+        if !fixed_clauses.is_empty() {
+            let mut fixed_picked = Vec::with_capacity(fixed_clauses.len());
+            let mut used_fixed = BTreeSet::new();
+            for clause in &fixed_clauses {
+                let cands = build_legal_targets(game, clause);
+                if let Some(&t) = cands
+                    .iter()
+                    .find(|c| used_fixed.insert(**c))
+                    .or_else(|| cands.first())
+                {
+                    fixed_picked.push(t);
+                }
+            }
+            if fixed_picked.len() == fixed_clauses.len() {
+                let mut fp = base_payment.clone();
+                fp.fixed_targets = fixed_picked;
+                candidate_cmds.push(GameCommand::CastWithResources {
+                    spell: probe_oid,
+                    target: None,
+                    payment: fp,
+                });
+            }
+        }
         if let Some(modal) = &spell.modes {
             let needed = usize::from(modal.minimum).max(1);
             let total_modes = 1 + modal.additional.len();
@@ -2440,8 +3000,8 @@ fn try_cast_or_play(
                     for &t in cands.iter().take(16) {
                         let mut mp = base_payment.clone();
                         mp.slot_targets = vec![vec![t]];
-                        if spec.division_slot.is_some() {
-                            mp.target_division = vec![2];
+                        if spec.division_slot.is_some() || div_total.is_some() {
+                            mp.target_division = vec![div_total.unwrap_or(2).max(1)];
                         }
                         candidate_cmds.push(GameCommand::CastWithResources {
                             spell: probe_oid,
@@ -2453,6 +3013,13 @@ fn try_cast_or_play(
                 if min_n >= 2 && cands.len() >= min_n {
                     let mut mp = base_payment.clone();
                     mp.slot_targets = vec![cands.iter().copied().take(min_n).collect()];
+                    if let Some(total) = div_total
+                        && usize::from(total) >= min_n
+                    {
+                        let mut shares = vec![total - u16::try_from(min_n - 1).unwrap_or(0)];
+                        shares.extend(std::iter::repeat_n(1u16, min_n - 1));
+                        mp.target_division = shares;
+                    }
                     candidate_cmds.push(GameCommand::CastWithResources {
                         spell: probe_oid,
                         target: None,
@@ -2493,10 +3060,69 @@ fn try_cast_or_play(
                 }
                 let mut mp = base_payment.clone();
                 mp.slot_targets = picked_slots;
+                if let Some(total) = div_total
+                    && total > 0
+                {
+                    mp.target_division = vec![total];
+                }
                 candidate_cmds.push(GameCommand::CastWithResources {
                     spell: probe_oid,
                     target: None,
                     payment: mp,
+                });
+            }
+        }
+        if let Some(total) = div_total
+            && total > 0
+        {
+            for &t in targets.iter().take(8) {
+                let mut dp = base_payment.clone();
+                dp.permanent_targets = vec![t];
+                dp.target_division = vec![total];
+                candidate_cmds.push(GameCommand::CastWithResources {
+                    spell: probe_oid,
+                    target: None,
+                    payment: dp,
+                });
+            }
+            if targets.len() >= 2 && total >= 2 {
+                let mut dp = base_payment.clone();
+                dp.permanent_targets = vec![targets[0], targets[1]];
+                dp.target_division = vec![total - 1, 1];
+                candidate_cmds.push(GameCommand::CastWithResources {
+                    spell: probe_oid,
+                    target: None,
+                    payment: dp,
+                });
+            }
+        }
+        // Try multi-permanent targets (1, 2, 3) for `permanent_targets`-based spells (including
+        // `up to N target ...` like Life from the Loam, Travel Preparations, Switcheroo) BEFORE
+        // falling back to 0-target `target: None`.
+        if !targets.is_empty() && spell.body.permanent_target_bounds.is_some() {
+            let (min_t, max_t) = spell.body.permanent_target_bounds.unwrap_or((1, 1));
+            let min_u = usize::from(min_t);
+            let max_u = usize::from(max_t);
+            let desired = max_u
+                .min(targets.len())
+                .max(min_u.min(targets.len()))
+                .min(3);
+            if desired >= 1 {
+                let mut pm = base_payment.clone();
+                pm.permanent_targets = targets.iter().copied().take(desired).collect();
+                candidate_cmds.push(GameCommand::CastWithResources {
+                    spell: probe_oid,
+                    target: None,
+                    payment: pm,
+                });
+            }
+            for &t in targets.iter().take(6) {
+                let mut p1 = base_payment.clone();
+                p1.permanent_targets = vec![t];
+                candidate_cmds.push(GameCommand::CastWithResources {
+                    spell: probe_oid,
+                    target: None,
+                    payment: p1,
                 });
             }
         }
@@ -2514,6 +3140,15 @@ fn try_cast_or_play(
                 spell: probe_oid,
                 target: None,
                 payment: p2,
+            });
+        }
+        for &t in targets.iter().take(4) {
+            let mut p1 = base_payment.clone();
+            p1.permanent_targets = vec![t];
+            candidate_cmds.push(GameCommand::CastWithResources {
+                spell: probe_oid,
+                target: None,
+                payment: p1,
             });
         }
         candidate_cmds.push(GameCommand::CastWithResources {
@@ -2606,11 +3241,30 @@ fn execute_probe_once(
     program: &Program,
     oracle_text: &str,
     type_line: &str,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
 ) -> Result<(GameState, Option<String>), (FailureCategory, String)> {
     let vocab = probe_vocab();
     let sandbox = select_sandbox(program, oracle_text, type_line);
-    let (mut game, expected_cards) = build_sandbox_game(program.clone(), sandbox)
-        .map_err(|e| (FailureCategory::ActionRejected, e))?;
+    let stack_fixture = select_stack_fixture(oracle_text);
+    let in_game_only_bf = is_in_game_only_noncastable_permanent(program, type_line);
+    let (mut game, expected_cards) = build_sandbox_game(
+        program.clone(),
+        sandbox,
+        stack_fixture,
+        in_game_only_bf,
+        conjure_catalog,
+    )
+    .map_err(|e| (FailureCategory::ActionRejected, e))?;
+    if in_game_only_bf {
+        // InGameOnly non-castable objects (tokens, emblems, planes, schemes, etc.) cannot be
+        // cast from hand under CR 111.1/114.1. Seed directly on the battlefield and verify
+        // settlement, characteristics evaluation, physical conservation, SBA, and determinism.
+        resolve_until_settled(&mut game, &vocab, None)?;
+        verify_object_conservation_and_sba(&game, &expected_cards)
+            .map_err(|e| (FailureCategory::SbaViolation, e))?;
+        let _ = state_fingerprint(&game, None).map_err(|e| (FailureCategory::SbaViolation, e))?;
+        return Ok((game, None));
+    }
     let probe_oid = find_object_by_card(&game, PROBE_CARD_ID).ok_or_else(|| {
         (
             FailureCategory::ActionRejected,
@@ -2725,11 +3379,12 @@ fn probe_compiled_program(
     program: &Program,
     oracle_text: &str,
     type_line: &str,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
 ) -> ProbeOutcome {
     let res = catch_unwind(AssertUnwindSafe(
         || -> Result<(), (FailureCategory, String)> {
-            let (s1, noop1) = execute_probe_once(program, oracle_text, type_line)?;
-            let (s2, noop2) = execute_probe_once(program, oracle_text, type_line)?;
+            let (s1, noop1) = execute_probe_once(program, oracle_text, type_line, conjure_catalog)?;
+            let (s2, noop2) = execute_probe_once(program, oracle_text, type_line, conjure_catalog)?;
             if s1 != s2 {
                 return Err((
                     FailureCategory::Nondeterministic,
@@ -2950,7 +3605,10 @@ fn load_scryfall_jsonl_catalog(path: &Path) -> Vec<ProbeCardEntry> {
     entries
 }
 
-fn probe_entry(entry: &ProbeCardEntry) -> ProbeOutcome {
+fn probe_entry(
+    entry: &ProbeCardEntry,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
+) -> ProbeOutcome {
     let vocab = probe_vocab();
     let compiled: Result<Program, String> = match &entry.source {
         ProbeCardSource::CustomInput(input) => {
@@ -2975,6 +3633,7 @@ fn probe_entry(entry: &ProbeCardEntry) -> ProbeOutcome {
             &program,
             &entry.oracle_text,
             &entry.type_line,
+            conjure_catalog,
         ),
         Err(reason) => ProbeOutcome {
             key: entry.key.clone(),
@@ -3149,7 +3808,7 @@ fn tier_b_four_sandboxes_exercise_standard_stack_combat_and_graveyard_cards() {
                     expected_sb,
                     "{name} selected wrong sandbox"
                 );
-                let out = probe_compiled_program(key, name, &prog, oracle, tl);
+                let out = probe_compiled_program(key, name, &prog, oracle, tl, None);
                 assert!(
                     out.failure.is_none(),
                     "Tier B sandbox probe failed for {name}: {:?}",
@@ -3183,6 +3842,7 @@ fn tier_b_negative_control_detects_silent_noop_and_allowlist_ratchet() {
                 &noop_prog,
                 "If you have 100 or more life, draw a card.",
                 "Sorcery",
+                None,
             );
             assert!(
                 matches!(
@@ -3303,6 +3963,7 @@ fn tier_b_negative_control_detects_silent_noop_and_allowlist_ratchet() {
                 &noop_counter,
                 "If you have 100 or more life, counter target spell.",
                 "Instant",
+                None,
             );
             assert!(
                 matches!(
@@ -3399,9 +4060,14 @@ fn tier_b_loader_strictness_and_recall_skullcrack_pull_regression() {
                 None,
                 recall_text,
             );
-            let (pre_recall_game, _) =
-                build_sandbox_game(recall.clone(), SandboxKind::StandardMainBoard)
-                    .expect("build Recall sandbox");
+            let (pre_recall_game, _) = build_sandbox_game(
+                recall.clone(),
+                SandboxKind::StandardMainBoard,
+                StackFixtureKind::Divination,
+                false,
+                None,
+            )
+            .expect("build Recall sandbox");
             let pre_hand_oids: BTreeSet<ObjectId> = pre_recall_game
                 .execution()
                 .window()
@@ -3415,7 +4081,7 @@ fn tier_b_loader_strictness_and_recall_skullcrack_pull_regression() {
             assert_eq!(pre_hand_oids.len(), 2);
 
             let (recall_state, recall_noop) =
-                execute_probe_once(&recall, recall_text, "Sorcery")
+                execute_probe_once(&recall, recall_text, "Sorcery", None)
                     .expect("Recall must cast and resolve cleanly");
             assert!(
                 recall_noop.is_none(),
@@ -3477,6 +4143,7 @@ fn tier_b_loader_strictness_and_recall_skullcrack_pull_regression() {
                 &pull,
                 "Put target face-up exiled card into its owner's graveyard.",
                 "Instant",
+                None,
             );
             assert!(
                 pull_out.failure.is_none(),
@@ -3499,6 +4166,7 @@ fn tier_b_loader_strictness_and_recall_skullcrack_pull_regression() {
                 &skullcrack,
                 "Players can't gain life this turn. Damage can't be prevented this turn. Skullcrack deals 3 damage to target player or planeswalker.",
                 "Instant",
+                None,
             );
             assert!(
                 skull_out.failure.is_none(),
@@ -3550,6 +4218,15 @@ fn tier_b_catalog_behavioral_probes_enforce_ratcheting_allowlist() {
     );
     let _ = probe_vocab();
     let _ = sandbox_fixtures();
+    let conjure_catalog: Arc<BTreeMap<String, Program>> = all_entries
+        .iter()
+        .find_map(|e| match &e.source {
+            ProbeCardSource::InventoryIndex { inventory, .. } => {
+                Some(build_conjure_catalog(Some(inventory)))
+            }
+            ProbeCardSource::CustomInput(_) => None,
+        })
+        .unwrap_or_else(|| build_conjure_catalog(None));
 
     let worker_count = std::thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
@@ -3562,6 +4239,7 @@ fn tier_b_catalog_behavioral_probes_enforce_ratcheting_allowlist() {
     for _ in 0..worker_count {
         let selected = Arc::clone(&selected);
         let cursor = Arc::clone(&cursor);
+        let conjure_catalog = Arc::clone(&conjure_catalog);
         handles.push(
             std::thread::Builder::new()
                 .stack_size(64 * 1024 * 1024)
@@ -3572,7 +4250,7 @@ fn tier_b_catalog_behavioral_probes_enforce_ratcheting_allowlist() {
                         let Some(entry) = selected.get(idx) else {
                             break;
                         };
-                        local.push(probe_entry(entry));
+                        local.push(probe_entry(entry, Some(&conjure_catalog)));
                     }
                     local
                 })
@@ -3709,4 +4387,155 @@ fn tier_b_catalog_behavioral_probes_enforce_ratcheting_allowlist() {
         stale.len(),
         stale.join("\n")
     );
+}
+
+#[test]
+fn tier_b_wave6_engine_and_harness_regressions() {
+    type RegressionCase<'a> = (
+        &'a str,
+        &'a str,
+        Option<&'a str>,
+        Option<(&'a str, &'a str)>,
+        &'a str,
+    );
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let v = probe_vocab();
+            let conjure = build_conjure_catalog(None);
+            let cases: &[RegressionCase<'_>] = &[
+                // Engine/compiler fixes for all 7 Effect(InconsistentProgram) cards discovered in full canonical catalog run:
+                (
+                    "Withdraw",
+                    "Instant",
+                    Some("{U}{U}"),
+                    None,
+                    "Return target creature to its owner's hand. Then return another target creature to its owner's hand unless its controller pays {1}.",
+                ),
+                (
+                    "Joust",
+                    "Sorcery",
+                    Some("{1}{R}"),
+                    None,
+                    "Choose target creature you control and target creature you don't control. The creature you control gets +2/+1 until end of turn if it's a Knight. Then those creatures fight each other.",
+                ),
+                (
+                    "Hog-Monkey Rampage",
+                    "Instant",
+                    Some("{1}{R/G}"),
+                    None,
+                    "Choose target creature you control and target creature an opponent controls. Put a +1/+1 counter on the creature you control if it has power 4 or greater. Then those creatures fight each other.",
+                ),
+                (
+                    "Riddle of Lightning",
+                    "Instant",
+                    Some("{3}{R}{R}"),
+                    None,
+                    "Choose any target. Scry 3, then reveal the top card of your library. Riddle of Lightning deals damage equal to that card's mana value to that permanent or player.",
+                ),
+                (
+                    "Erratic Explosion",
+                    "Sorcery",
+                    Some("{2}{R}"),
+                    None,
+                    "Choose any target. Reveal cards from the top of your library until you reveal a nonland card. Erratic Explosion deals damage equal to that card's mana value to that permanent or player. Put the revealed cards on the bottom of your library in any order.",
+                ),
+                (
+                    "Explosive Revelation",
+                    "Sorcery",
+                    Some("{3}{R}{R}"),
+                    None,
+                    "Choose any target. Reveal cards from the top of your library until you reveal a nonland card. Explosive Revelation deals damage equal to that card's mana value to that permanent or player. Put the nonland card into your hand and the rest on the bottom of your library in any order.",
+                ),
+                (
+                    "Light Up the Night",
+                    "Sorcery",
+                    Some("{X}{R}"),
+                    None,
+                    "Light Up the Night deals X damage to any target. It deals X plus 1 damage instead if that target is a creature or planeswalker.\nFlashback—{3}{R}, Remove X loyalty counters from among planeswalkers you control. If you cast this spell this way, X can't be 0.",
+                ),
+                // Harness fixes for multi-target triggers, bounded Number loops, extra cast costs, divided damage, and UpTo targets:
+                (
+                    "Blue Dragon",
+                    "Creature — Dragon",
+                    Some("{5}{U}{U}"),
+                    Some(("5", "5")),
+                    "Flying\nLightning Breath — When this creature enters, until your next turn, target creature an opponent controls gets -3/-0, up to one other target creature gets -2/-0, and up to one other target creature gets -1/-0.",
+                ),
+                (
+                    "Vedalken Plotter",
+                    "Creature — Vedalken Wizard",
+                    Some("{2}{U}"),
+                    Some(("1", "1")),
+                    "When this creature enters, exchange control of target land you control and target land an opponent controls.",
+                ),
+                (
+                    "Plague of Vermin",
+                    "Sorcery",
+                    Some("{6}{B}"),
+                    None,
+                    "Starting with you, each player may pay any amount of life. Repeat this process until no one pays life. Each player creates a 1/1 black Rat creature token for each 1 life they paid this way.",
+                ),
+                (
+                    "Bone Splinters",
+                    "Sorcery",
+                    Some("{B}"),
+                    None,
+                    "As an additional cost to cast this spell, sacrifice a creature.\nDestroy target creature.",
+                ),
+                (
+                    "Crop Rotation",
+                    "Instant",
+                    Some("{G}"),
+                    None,
+                    "As an additional cost to cast this spell, sacrifice a land.\nSearch your library for a land card, put that card onto the battlefield, then shuffle.",
+                ),
+                (
+                    "Electrolyze",
+                    "Instant",
+                    Some("{1}{U}{R}"),
+                    None,
+                    "Electrolyze deals 2 damage divided as you choose among one or two targets.\nDraw a card.",
+                ),
+                (
+                    "Life from the Loam",
+                    "Sorcery",
+                    Some("{1}{G}"),
+                    None,
+                    "Return up to three target land cards from your graveyard to your hand.\nDredge 3",
+                ),
+                (
+                    "Essence Backlash",
+                    "Instant",
+                    Some("{2}{U}{R}"),
+                    None,
+                    "Counter target creature spell. Essence Backlash deals damage equal to that spell's power to its controller.",
+                ),
+                (
+                    "Oracle of the Alpha",
+                    "Creature — Bird Wizard",
+                    Some("{2}{U}"),
+                    Some(("2", "3")),
+                    "Flying\nWhen this creature enters, conjure the Power Nine into your library, then shuffle.\nWhenever this creature attacks, scry 1.",
+                ),
+                (
+                    "Barroom Brawl",
+                    "Sorcery",
+                    Some("{1}{G}"),
+                    None,
+                    "Target creature you control fights target creature the opponent to your left controls. Then that player may copy this spell and may choose new targets for the copy.",
+                ),
+            ];
+            for &(name, tl, mc, pt, oracle) in cases {
+                let prog = compile_fixture(&v, name, tl, mc, pt, None, oracle);
+                let out = probe_compiled_program(name, name, &prog, oracle, tl, Some(&conjure));
+                assert!(
+                    out.failure.is_none(),
+                    "Wave 6 regression card '{name}' failed: {:?}",
+                    out.failure
+                );
+            }
+        })
+        .expect("spawn thread");
+    handle.join().expect("thread join");
 }

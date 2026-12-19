@@ -11741,7 +11741,9 @@ fn try_lower_event_replacement_static(
             let engine_step = lower_step(*step)?;
             let player = match owner {
                 v2::StepOwner::Your => AffectedPlayers::One(ResolvingPlayer::Controller),
-                v2::StepOwner::EachOpponent => AffectedPlayers::EachOpponent,
+                v2::StepOwner::EachOpponent | v2::StepOwner::YourOpponents => {
+                    AffectedPlayers::EachOpponent
+                }
                 v2::StepOwner::Each | v2::StepOwner::Next | v2::StepOwner::NextThisTurn => {
                     AffectedPlayers::EachPlayer
                 }

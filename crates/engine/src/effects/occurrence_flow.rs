@@ -2604,6 +2604,7 @@ impl EffectWindow {
                                                                     })
                                                                 })
                                                         }
+                                                        crate::program::TriggerPlayerScope::OpponentsTeam => ctrl != player,
                                                     }
                                                 }
                                                 _ => false,

@@ -1501,6 +1501,8 @@ pub enum StepOwner {
     The,
     EachPlayer,
     EachOpponent,
+    /// Plural opponent team possessive (`your opponents' end step`), triggering once per shared team step.
+    YourOpponents,
     EachOtherPlayer,
     ThatPlayer,
     DefendingPlayer,
