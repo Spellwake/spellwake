@@ -1573,7 +1573,7 @@ export function CustomCardBuilderPage({
   const issueDiagnostics = diagnostics.filter((d) => d.severity !== "info");
   const engineState = showCompileSpinner
     ? "compiling"
-    : compileFailed && !hasCompileReport
+    : compileFailed
       ? "compiling"
       : playable
         ? "playable"
@@ -1629,7 +1629,7 @@ export function CustomCardBuilderPage({
       >
         {(() => {
           const statusLabel =
-            compileFailed && !hasCompileReport
+            compileFailed
               ? "Offline"
               : !hasCompileReport
                 ? "Checking…"
@@ -1638,6 +1638,7 @@ export function CustomCardBuilderPage({
                   : "Unplayable";
           const diagnosticSummary =
             !showCompileSpinner &&
+            !compileFailed &&
             hasCompileReport &&
             !playable &&
             issueDiagnostics[0]
@@ -1645,7 +1646,7 @@ export function CustomCardBuilderPage({
               : null;
           const tooltipText = showCompileSpinner
             ? null
-            : compileFailed && !hasCompileReport
+            : compileFailed
               ? "Rules validation service is temporarily unreachable."
               : !hasCompileReport
                 ? "Checking card rules…"

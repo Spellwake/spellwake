@@ -60,7 +60,7 @@ export async function startAfterCountdown(
     const delay = countdownResponse(result.data, expected);
     if (delay === null) return result;
     if (delay > 0 && attempt === 0) {
-      await new Promise((resolve) => setTimeout(resolve, delay + 150));
+      await new Promise((resolve) => setTimeout(resolve, delay + 250));
       if (signal.aborted) return null;
     }
     const current = await refresh();

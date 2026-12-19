@@ -485,8 +485,9 @@ export function TableLobbyView({
     ) {
       return;
     }
-    // PostgreSQL timestamps have finer precision than the JS millisecond clock.
-    const delayMs = Math.max(0, countdownEndMs + 1 - Date.now());
+    // PostgreSQL timestamps have finer precision than the JS millisecond clock;
+    // include a 350ms skew buffer so the initial /start call doesn't fire early.
+    const delayMs = Math.max(0, countdownEndMs + 350 - Date.now());
     const timer = window.setTimeout(() => {
       setExpiredDeadline(countdownEndMs);
       if (

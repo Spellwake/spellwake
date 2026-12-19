@@ -522,13 +522,33 @@ export function UnifiedEventLobbyRoute({
     queryFn: async ({ signal }) => {
       if (!owner || !services) return [];
       const token = await ownerBearer(services, owner);
-      const res = await services.api.listEvents(
-        token,
-        { playMode: activeMode, state: "lobby", limit: 50 },
-        signal,
-      );
-      if (res.status !== "success") return [];
-      return res.data.events.map(parseTableSummary);
+      const [lobbyRes, runningRes] = await Promise.all([
+        services.api.listEvents(
+          token,
+          { playMode: activeMode, state: "lobby", limit: 50 },
+          signal,
+        ),
+        services.api.listEvents(
+          token,
+          { playMode: activeMode, state: "running", limit: 25 },
+          signal,
+        ),
+      ]);
+      const lobbyTables =
+        lobbyRes.status === "success"
+          ? lobbyRes.data.events.map(parseTableSummary)
+          : [];
+      const runningTables =
+        runningRes.status === "success"
+          ? runningRes.data.events
+              .map(parseTableSummary)
+              .filter((t) => Boolean(t.activeMatchId))
+          : [];
+      const seen = new Set(lobbyTables.map((t) => t.id));
+      return [
+        ...lobbyTables,
+        ...runningTables.filter((t) => !seen.has(t.id)),
+      ];
     },
   });
 
