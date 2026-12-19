@@ -1552,7 +1552,12 @@ fn energy_counter_myriad_keyword_and_extended_counter_kinds_project_cleanly() {
     let bf_obj = snap
         .visible_objects
         .iter()
-        .find(|o| o.public_properties.is_some())
+        .find(|o| {
+            snap.zones.iter().any(|zone| {
+                zone.handle() == &o.zone
+                    && zone.zone_type() == crate::player_wire::PlayerZoneKind::Battlefield
+            })
+        })
         .unwrap();
     let props = bf_obj.public_properties.as_ref().unwrap();
     assert!(

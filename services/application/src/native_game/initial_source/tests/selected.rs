@@ -71,6 +71,70 @@ fn selection() -> Vec<NativeInitialSelection> {
 fn opening(source: &NativeProgramSource, r: &NativeReservedGameSource) -> PreparedNativeOpening {
     prepare_selected_initial(ids().context_id, source, r, spec(), selection()).unwrap()
 }
+#[test]
+#[ignore = "requires the genuine dynamic catalogue and its vocabulary"]
+fn planechase_shared_deck_replays_and_hides_unrevealed_planes() {
+    use crate::player_wire::PlayerObjectIdentity;
+    let source = source(NativeProgramPool::DynamicCatalog);
+    let mut value = reserved_value();
+    value["data"]["planechaseEnabled"] = json!(true);
+    let original = opening(source, &reservation(value));
+    let restored = read_root(
+        original.original_bytes(),
+        &expected(original.reference().clone()),
+        source,
+    )
+    .unwrap();
+    assert_eq!(original.candidate(), restored.candidate());
+    let checkpoint = NativeCheckpoint::initial(restored).unwrap();
+    let pc = checkpoint.state().planechase().unwrap();
+    assert_eq!(pc.planar_deck().len(), 39);
+    assert!(!pc.active_plane().unwrap().is_phenomenon);
+    assert_eq!(
+        pc.planar_deck().iter().filter(|c| c.is_phenomenon).count(),
+        4
+    );
+    let display = NativeImmutableDisplay::new(source, checkpoint.provenance().unwrap()).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for plane in pc.active_planes().iter().chain(pc.planar_deck()) {
+        assert!(seen.insert(plane.name.clone()));
+        let window = checkpoint.state().execution();
+        let object = window.window().cards().get(plane.object_id).unwrap();
+        let program = window.copiable_program(plane.object_id).unwrap();
+        let card = display.object(object, program).unwrap();
+        assert_eq!(card.characteristics.name, plane.name);
+    }
+    for viewer in seats() {
+        let mut scope =
+            NativeScope::new(checkpoint.state(), checkpoint.binding(viewer).unwrap()).unwrap();
+        let snapshot = scope
+            .project(
+                &NativeProjectionMetadata {
+                    through_event_sequence: crate::amount::Amount::from(0u64),
+                    deadline_at: None,
+                    disclosure: NativeDisclosure::LiveParticipant,
+                },
+                &display,
+            )
+            .unwrap();
+        let visible: Vec<_> = snapshot
+            .visible_objects
+            .iter()
+            .filter_map(|object| match &object.identity {
+                PlayerObjectIdentity::Known {
+                    characteristics, ..
+                } if seen.contains(&characteristics.name) => Some(&characteristics.name),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            visible.is_empty(),
+            "the plane stays face down during mulligans"
+        );
+        assert!(snapshot.planechase.is_none());
+    }
+}
+
 fn assert_origins(checkpoint: &NativeCheckpoint) {
     let provenance = checkpoint.provenance().unwrap();
     assert_eq!(provenance.scope(), (ids().game_id, ids().context_id));

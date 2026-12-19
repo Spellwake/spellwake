@@ -57,9 +57,10 @@ impl EffectWindow {
         &self.growth_last_known
     }
     pub(super) fn update_growth_last_known(&mut self, changes: &[RulesOccurrence]) {
-        let departures = changes
-            .iter()
-            .filter_map(RulesOccurrence::departing_permanent);
+        let departures = changes.iter().filter_map(|occ| match occ {
+            RulesOccurrence::ZoneChange(change) => Some(&change.before),
+            _ => None,
+        });
         if self.growth_last_known.is_empty() && departures.clone().next().is_none() {
             return;
         }
@@ -68,6 +69,12 @@ impl EffectWindow {
             .waiting()
             .values()
             .filter_map(|w| referenced(&w.body, w.source.object.id(), &w.causes));
+        let waiting_subjects = self.triggers.waiting().values().flat_map(|w| {
+            w.causes
+                .members()
+                .iter()
+                .filter_map(|m| m.subject_object_id())
+        });
         let stacked = self.payloads.values().filter_map(|p| match p {
             StackPayload::Instructions(p) => {
                 let b = p.bindings.trigger.as_ref()?;
@@ -75,6 +82,19 @@ impl EffectWindow {
             }
             _ => None,
         });
+        let stacked_subjects = self
+            .payloads
+            .values()
+            .flat_map(|p| match p {
+                StackPayload::Instructions(p) => p
+                    .bindings
+                    .trigger
+                    .as_ref()
+                    .map(|b| b.causes.members())
+                    .unwrap_or(&[]),
+                _ => &[],
+            })
+            .filter_map(|m| m.subject_object_id());
         let station = self
             .window
             .entries()
@@ -129,7 +149,9 @@ impl EffectWindow {
                 },
             );
         let mut needed: BTreeSet<_> = waiting
+            .chain(waiting_subjects)
             .chain(stacked)
+            .chain(stacked_subjects)
             .chain(station)
             .chain(source_names)
             .chain(first_targets)

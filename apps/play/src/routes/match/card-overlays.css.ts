@@ -31,15 +31,13 @@ export const inspectBackdrop = style({
   },
 });
 
-// On a phone the face and controls share one scroll surface.
-export const stackDetails = "(max-width: 699px), (max-width: 960px) and (max-height: 520px)";
+// Keep the face centered even when its controls share the scroll surface.
 export const inspectBelow = style({
   display: "grid",
   gap: t.space.sm,
-  flexShrink: 0,
-  width: "min(100%, 560PX)",
-  paddingTop: "14PX",
-  "@media": { "(max-height: 520px)": { paddingTop: "8PX", gap: t.space.xs } },
+  width: "100%",
+  paddingBottom: "max(12PX, env(safe-area-inset-bottom))",
+  "@media": { "(max-height: 520px)": { gap: t.space.xs } },
 });
 globalStyle(`${inspectBelow} > div`, {
   position: "static",
@@ -390,6 +388,16 @@ export const fanEmpty = style({
   margin: 0,
   color: t.ink.secondary,
   font: `400 ${t.type.lg}/1.3 ${t.font.face}`,
+  pointerEvents: "none",
+});
+
+export const fanPlane = style({
+  position: "absolute",
+  left: "50%",
+  top: "50%",
+  width: "calc(100% * 63 / 88)",
+  height: "calc(100% * 88 / 63)",
+  transform: "translate(-50%, -50%) rotate(90deg)",
   pointerEvents: "none",
 });
 

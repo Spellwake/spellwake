@@ -1,0 +1,1479 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/competitive-lines-ephemerate-yawgmoth-saga-hive-mind-and-citadel",
+  "title": "Competitive Lines (Source #5 Part 2): Ephemerate, Spellstutter, Yawgmoth+Undying, Urza's Saga+Dress Down, Hive Mind & Citadel+Top",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.88a",
+        "summary": "Rebound exiles a spell cast from hand on resolution and offers an optional free cast from exile at the next upkeep, after which it goes to graveyard."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "Spellstutter Sprite checks Faerie count both when targeting and again on resolution; if Faerie count drops below target spell's mana value, the trigger fizzles."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying returns a dying creature with a +1/+1 counter only if it had no +1/+1 counters on it when it died."
+      },
+      {
+        "rule": "704.5q",
+        "summary": "+1/+1 and -1/-1 counters on the same permanent cancel out in pairs as a state-based action."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Urza's Saga Construct token's +1/+1 ability is a Layer 7c effect, so removing abilities via Dress Down leaves it as a 0/0 that dies to SBA."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Hive Mind creates a copy of a spell directly on the stack without casting it, bypassing Silence."
+      },
+      {
+        "rule": "118.9",
+        "summary": "Bolas's Citadel lets its controller cast the top card of their library paying life equal to its mana value instead of its mana cost."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Aetherflux Reservoir triggers whenever its controller casts a spell, gaining 1 life for each spell cast this turn."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2D Source #5 — Multi-step competitive lines (Ephemerate Rebound, Spellstutter 608.2b, Yawgmoth+Undying, Urza's Saga+Dress Down, Hive Mind vs Silence, Citadel+Top+Aetherflux).",
+    "scope_notes": "Strict-mode multi-step lines with exact counter, zone, and life-total checkpoints."
+  },
+  "required_capabilities": [
+    "casting.top-of-library",
+    "copies.stack-bypass",
+    "counters.annihilation",
+    "rebound.cast",
+    "sagas.construct-layers",
+    "triggers.target-recheck"
+  ],
+  "cards": {
+    "aetherflux": {
+      "mana_cost": "{4}",
+      "name": "Aetherflux Reservoir",
+      "oracle_id": "5f15125e-ae89-471e-b055-226a783bc7c1",
+      "oracle_text": "Whenever you cast a spell, you gain 1 life for each spell you've cast this turn.\nPay 50 life: This artifact deals 50 damage to any target.",
+      "type_line": "Artifact"
+    },
+    "archaeomancer": {
+      "name": "Archaeomancer",
+      "oracle_id": "a91a3266-cadd-47a0-9b20-160307f14c07",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "When this creature enters, return target instant or sorcery card from your graveyard to your hand.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "bolas_citadel": {
+      "mana_cost": "{3}{B}{B}{B}",
+      "name": "Bolas's Citadel",
+      "oracle_id": "2bd111bb-ce02-414c-b5b7-e0e037d8d96b",
+      "oracle_text": "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.\n{T}, Sacrifice ten nonland permanents: Each opponent loses 10 life.",
+      "type_line": "Legendary Artifact"
+    },
+    "dress_down": {
+      "mana_cost": "{1}{U}",
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+      "type_line": "Enchantment"
+    },
+    "ephemerate": {
+      "name": "Ephemerate",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "hive_mind": {
+      "mana_cost": "{5}{U}",
+      "name": "Hive Mind",
+      "oracle_id": "f97e405d-4c24-4d4d-9e19-e349c073113c",
+      "oracle_text": "Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy.",
+      "type_line": "Enchantment"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "silence": {
+      "mana_cost": "{W}",
+      "name": "Silence",
+      "oracle_id": "8aed54cb-d1bb-45ad-adbe-38e55d84ff31",
+      "oracle_text": "Your opponents can't cast spells this turn.",
+      "type_line": "Instant"
+    },
+    "spellstutter": {
+      "mana_cost": "{1}{U}",
+      "name": "Spellstutter Sprite",
+      "oracle_id": "32e60fb4-e841-4f82-9c83-5e63766e8e6f",
+      "oracle_text": "Flash\nFlying\nWhen this creature enters, counter target spell with mana value X or less, where X is the number of Faeries you control.",
+      "power": "1",
+      "toughness": "1",
+      "type_line": "Creature — Faerie Wizard"
+    },
+    "strangleroot": {
+      "mana_cost": "{G}{G}",
+      "name": "Strangleroot Geist",
+      "oracle_id": "af12758f-4a7b-4156-8942-de4716aa0623",
+      "oracle_text": "Haste\nUndying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "2",
+      "toughness": "1",
+      "type_line": "Creature — Spirit"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "top": {
+      "name": "Sensei's Divining Top",
+      "oracle_id": "13575cf9-65c1-4861-b21e-eb2155e07766",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}: Look at the top three cards of your library, then put them back in any order.\n{T}: Draw a card, then put this artifact on top of its owner's library."
+    },
+    "urzas_saga": {
+      "layout": "saga",
+      "mana_cost": "",
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
+      "type_line": "Enchantment Land — Urza's Saga"
+    },
+    "yawgmoth": {
+      "name": "Yawgmoth, Thran Physician",
+      "oracle_id": "a1e232c0-dc38-47be-a5a0-f68bc1d86a29",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Creature — Human Cleric",
+      "oracle_text": "Protection from Humans\nPay 1 life, Sacrifice another creature: Put a -1/-1 counter on up to one target creature and draw a card.\n{B}{B}, Discard a card: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "young_wolf": {
+      "mana_cost": "{G}",
+      "name": "Young Wolf",
+      "oracle_id": "8b492764-10b6-4506-be11-22daa9220a91",
+      "oracle_text": "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "1",
+      "toughness": "1",
+      "type_line": "Creature — Wolf"
+    }
+  },
+  "cases": [
+    {
+      "id": "comp-11a-ephemerate-rebounds-from-exile-to-graveyard-returning-bolt",
+      "name": "Competitive #11a: Ephemerate exiles on hand cast, then rebounds from exile to graveyard on next upkeep",
+      "summary": "Casting Ephemerate from hand exiles it via Rebound (CR 702.88a) while blinking Archaeomancer to return Bolt; next upkeep it casts from exile and goes to graveyard.",
+      "rules": [
+        "702.88a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "ephemerate",
+            "card": "ephemerate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "arch",
+            "card": "archaeomancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority in end step."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "Tap Plains for W."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ephemerate",
+            "target": "arch",
+            "description": "A casts Ephemerate from hand blinking Archaeomancer."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "bolt"
+            },
+            "description": "Resolve Ephemerate (goes to Exile) and Archaeomancer returning Bolt."
+          },
+          "checkpoint": {
+            "id": "ephemerate-in-exile-bolt-in-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ephemerate",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "UPKEEP",
+            "description": "Enter A's upkeep triggering Rebound."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "rebound_cast": true,
+              "target": "arch",
+              "trigger_target": "shock"
+            },
+            "description": "Rebound Ephemerate blinking Archaeomancer to return Shock."
+          },
+          "checkpoint": {
+            "id": "ephemerate-now-in-graveyard-shock-in-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ephemerate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shock",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rebound-exile-then-graveyard-702-88a",
+          "rules": [
+            "702.88a"
+          ],
+          "description": "Ephemerate goes to exile from hand and to graveyard after rebounding."
+        }
+      ]
+    },
+    {
+      "id": "comp-11b-killing-sole-spellstutter-sprite-fizzles-counter-trigger-so-bolt-resolves",
+      "name": "Competitive #11b disruption: Killing sole Spellstutter Sprite in response makes MV 1 Bolt an illegal target (CR 608.2b)",
+      "summary": "With Spellstutter Sprite's ETB targeting MV 1 Lightning Bolt, Shock killing the sole Faerie reduces Faerie count to 0 (< 1), so the trigger fizzles on resolution and Bolt deals 3 to B.",
+      "rules": [
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sprite",
+            "card": "spellstutter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sprite",
+            "description": "B flashes in Spellstutter Sprite."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "B",
+            "choices": {
+              "trigger_target": "bolt"
+            },
+            "description": "Resolve Sprite; ETB targets Bolt (1 Faerie >= MV 1)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "A taps Mountain 2."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "sprite",
+            "description": "A Shocks Spellstutter Sprite in response."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Shock killing Sprite, fizzling ETB, and resolving Bolt."
+          },
+          "checkpoint": {
+            "id": "sprite-dead-and-bolt-dealt-3-to-b",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sprite",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spellstutter-rechecks-faeries-608-2b",
+          "rules": [
+            "608.2b"
+          ],
+          "description": "Killing sole Spellstutter Sprite reduces Faerie count to 0 so MV 1 Bolt still resolves."
+        }
+      ]
+    },
+    {
+      "id": "comp-12a-yawgmoth-undying-cancels-counters-on-surviving-creature",
+      "name": "Competitive #12a: Yawgmoth sacrifices Strangleroot Geist (0 counters) and puts -1/-1 on Young Wolf (+1/+1) resetting Wolf via CR 704.5q",
+      "summary": "Sacrificing Strangleroot Geist triggers Undying returning it with a +1/+1 counter; Yawgmoth's -1/-1 counter on Young Wolf annihilates its +1/+1 counter via CR 704.5q, priming Wolf for the next sacrifice.",
+      "rules": [
+        "702.93a",
+        "704.5q"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yawg",
+            "card": "yawgmoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wolf",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "geist",
+            "card": "strangleroot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "yawg",
+            "sacrifice": "geist",
+            "target": "wolf",
+            "description": "Activate Yawgmoth sacrificing Geist targeting Wolf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Geist's Undying and Yawgmoth's -1/-1 counter on Wolf."
+          },
+          "checkpoint": {
+            "id": "wolf-reset-to-0-counters-geist-has-1-plus-counter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "geist",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "geist",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "wolf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "wolf",
+                "counter": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "wolf",
+                "counter": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "yawgmoth-undying-704-5q",
+          "rules": [
+            "702.93a",
+            "704.5q"
+          ],
+          "description": "+1/+1 and -1/-1 counters annihilate on Wolf while Geist returns with +1/+1."
+        }
+      ]
+    },
+    {
+      "id": "comp-12b-sacrificing-undying-creature-with-plus-counter-stays-in-graveyard",
+      "name": "Competitive #12b negative control: Sacrificing Young Wolf that already has a +1/+1 counter does not trigger Undying",
+      "summary": "Paired negative control: sacrificing Young Wolf while it still has its +1/+1 counter leaves it permanently in the graveyard (CR 702.93a).",
+      "rules": [
+        "702.93a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yawg",
+            "card": "yawgmoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wolf",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "yawg",
+            "sacrifice": "wolf",
+            "target": "bears",
+            "description": "Activate Yawgmoth sacrificing +1/+1 Young Wolf targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Yawgmoth ability."
+          },
+          "checkpoint": {
+            "id": "wolf-stays-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wolf",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "-1/-1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "undying-blocked-by-plus-counter-702-93a",
+          "rules": [
+            "702.93a"
+          ],
+          "description": "Creature with +1/+1 counter does not return via Undying."
+        }
+      ]
+    },
+    {
+      "id": "comp-13b-dress-down-kills-urzas-saga-construct-token-as-0-0-while-saga-survives",
+      "name": "Competitive #13b: Dress Down removes Construct token's +1/+1 ability (killing it as 0/0) while noncreature Urza's Saga survives",
+      "summary": "Urza's Saga's Construct token's +1/+1 ability is Layer 7c (not a CDA), so Dress Down removes it leaving a 0/0 that dies to SBA (CR 704.5f), while Urza's Saga is not a creature and keeps its chapter abilities.",
+      "rules": [
+        "613.4c",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "lore": 2
+            },
+            "resolved_chapter_grants": [
+              "chapter-1-tap-add-c",
+              "chapter-2-create-construct"
+            ]
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dress",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "saga",
+            "ability": "chapter-2-create-construct",
+            "description": "A creates a Construct token with Urza's Saga."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Construct creation."
+          },
+          "checkpoint": {
+            "id": "construct-is-1-1-before-dress-down",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Construct",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Construct",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dress",
+            "description": "B flashes in Dress Down."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Dress Down killing the 0/0 Construct."
+          },
+          "checkpoint": {
+            "id": "construct-dead-saga-alive",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Construct",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-kills-construct-613-4c",
+          "rules": [
+            "613.4c",
+            "704.5f"
+          ],
+          "description": "Dress Down kills Urza's Saga's Construct token as 0/0 while Saga remains."
+        }
+      ]
+    },
+    {
+      "id": "comp-14b-hive-mind-copy-resolves-under-silence-because-copy-is-not-cast",
+      "name": "Competitive #14b control: Hive Mind creates a Lightning Bolt copy for Silenced opponent (CR 707.10)",
+      "summary": "Silence prohibits casting spells, not copying spells on the stack: when B casts Lightning Bolt while A is Silenced, Hive Mind still places a Bolt copy onto the stack for A that resolves cleanly.",
+      "rules": [
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hive",
+            "card": "hive_mind",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "silence",
+            "card": "silence",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_p1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_p1",
+            "description": "B taps Plains for W."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "silence",
+            "description": "B casts Silence preventing A from casting spells."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Silence (A is now silenced; B is not)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i5",
+            "description": "Tap Island 5."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i6",
+            "description": "Tap Island 6."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "hive",
+            "description": "B casts Hive Mind."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Hive Mind."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m1",
+            "description": "B taps Mountain for R."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt targeting A."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "choices": {
+              "copy_targets": {
+                "A": "B"
+              }
+            },
+            "description": "A's Hive Mind copy targets B and resolves despite Silence."
+          },
+          "checkpoint": {
+            "id": "both-players-took-3-from-bolt-and-hive-mind-copy",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hive-mind-bypasses-silence-707-10",
+          "rules": [
+            "707.10"
+          ],
+          "description": "Hive Mind copies are placed on the stack without being cast, so Silence does not stop them."
+        }
+      ]
+    },
+    {
+      "id": "comp-15a-citadel-top-aetherflux-two-cycle-zero-prior-spells-life-20-to-20-to-21",
+      "name": "Competitive #15a: Bolas's Citadel + Top + Aetherflux Reservoir with 0 prior spells goes 20 -> 20 -> 21",
+      "summary": "With 0 prior spells cast this turn, casting Top via Citadel pays 1 life and gains 1 life (net 20), tapping Top puts it back on top and draws, and casting Top a second time pays 1 and gains 2 (net 21).",
+      "rules": [
+        "118.9",
+        "603.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "citadel",
+            "card": "bolas_citadel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "aetherflux",
+            "card": "aetherflux",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "top",
+            "card": "top",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "top",
+            "description": "Cast Top #1 from library via Citadel (pay 1 life)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Aetherflux (+1 life -> 20) and Top."
+          },
+          "checkpoint": {
+            "id": "after-top-1-life-is-20",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "top",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "top",
+            "ability": "tap-draw-put-top",
+            "description": "Tap Top to draw lib_1 and put Top on top of library."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Top's tap ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "top",
+            "description": "Cast Top #2 from library via Citadel (pay 1 life)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Aetherflux (+2 life -> 21) and Top."
+          },
+          "checkpoint": {
+            "id": "after-top-2-life-is-21",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "top",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "citadel-top-aetherflux-life-math",
+          "rules": [
+            "118.9",
+            "603.2"
+          ],
+          "description": "Two Top cycles with 0 prior spells yield exact life progression 20 -> 20 -> 21."
+        }
+      ]
+    }
+  ]
+}

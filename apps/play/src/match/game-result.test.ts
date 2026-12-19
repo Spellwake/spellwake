@@ -76,6 +76,21 @@ describe("a game's row among its match's games", () => {
 describe("how a game came out for the viewer", () => {
   const two = table([{ seatId: ME }, { seatId: THEM }]);
 
+  test("a defeated Bandit shares the win when the King falls", () => {
+    const snapshot = table([{ seatId: ME, eliminated: true }, { seatId: THEM }, { seatId: THIRD }]);
+    const game: PlayerSnapshot = {
+      ...snapshot,
+      players: snapshot.players.map((p) => ({
+        ...p, kingdomsRole: p.seatId === THEM ? "king" : "bandit", kingdomsRevealed: true,
+      })),
+    };
+    expect(resultOf("completed", won([ME, THIRD], "native_concession"), game)).toEqual({
+      outcome: "won",
+      reason: "The King fell. Both Bandits win.",
+      winnerSeatIds: [ME, THIRD],
+    });
+  });
+
   test("is not known while the game is being played", () => {
     expect(resultOf("active", null, two)).toBeNull();
     expect(resultOf("reserved", null, two)).toBeNull();

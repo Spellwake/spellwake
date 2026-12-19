@@ -35,46 +35,6 @@ export const roomCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("leave"), command: leaveRoomSchema }),
 ]);
 export type RoomCommand = z.infer<typeof roomCommandSchema>;
-export const roomCommandErrorsSchema = z.union([
-  z.strictObject({ account: z.literal("unavailable") }),
-  z.strictObject({ configuration: z.literal("invalid") }),
-  z.strictObject({ format: z.literal("unavailable") }),
-  z.strictObject({ profile: z.literal("unavailable") }),
-  z.strictObject({ room: z.literal("unavailable") }),
-  z.strictObject({ revision: z.literal("conflict") }),
-  z.strictObject({ deck: z.literal("unavailable") }),
-  z.strictObject({ queue: z.enum(["unavailable", "already reserved"]) }),
-]);
-/** Call after schema parsing: a receipt is valid only for its original operation and target. */
-export function validRoomReceipt(
-  command: RoomCommand,
-  receipt:
-    | { state: "unknown" | "pending" }
-    | { state: "accepted"; response: { data: { resourceId: string } } }
-    | {
-        state: "rejected";
-        response: { data: z.infer<typeof roomCommandErrorsSchema> };
-      },
-): boolean {
-  if (receipt.state === "accepted")
-    return (
-      command.kind === "create" ||
-      command.command.roomId === receipt.response.data.resourceId
-    );
-  if (receipt.state !== "rejected") return true;
-  const errors = receipt.response.data;
-  if ("account" in errors) return true;
-  switch (command.kind) {
-    case "create":
-      return (
-        "configuration" in errors || "format" in errors || "profile" in errors
-      );
-    case "select_deck":
-      return "room" in errors || "revision" in errors || "deck" in errors;
-    case "leave":
-      return "room" in errors || "revision" in errors || "queue" in errors;
-  }
-}
 
 /** Public metadata preserves source state text without inferring gameplay qualification. */
 export const roomSummarySchema = z
@@ -247,19 +207,6 @@ export const hostRoomConfigurationSchema = z
         index === 0 || team.slotId > (value.teams[index - 1]?.slotId ?? ""),
     ),
   );
-export const roomConfigurationErrorsSchema = z.union([
-  z.strictObject({ account: z.literal("unavailable") }),
-  z.strictObject({ room: z.literal("unavailable") }),
-  z.strictObject({ revision: z.literal("conflict") }),
-  z.strictObject({ configuration: z.literal("unavailable") }),
-  z.strictObject({
-    teams: z.enum([
-      "complete slot assignment required",
-      "foreign slot",
-      "duplicate slot",
-    ]),
-  }),
-]);
 /** Required after shape parsing; a no-op keeps the basis, a changed configuration advances once. */
 export function validRoomConfigurationAck(
   command: ConfigureRoom,

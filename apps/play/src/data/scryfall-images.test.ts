@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { scryfallImage, setSymbolImage } from "./scryfall-images";
 
-test("Secret Lair uses its shared star while normal set codes stay intact", () => {
+test("Secret Lair and year-coded promo sets use the shared star, promo sets use their parent set symbol, and normal set codes stay intact", () => {
   expect(setSymbolImage("sld")).toBe("https://svgs.scryfall.io/sets/star.svg");
+  expect(setSymbolImage("pl26")).toBe("https://svgs.scryfall.io/sets/star.svg");
+  expect(setSymbolImage("pf27")).toBe("https://svgs.scryfall.io/sets/star.svg");
+  expect(setSymbolImage("lmar")).toBe("https://svgs.scryfall.io/sets/star.svg");
   expect(setSymbolImage("blb")).toBe("https://svgs.scryfall.io/sets/blb.svg");
+  expect(setSymbolImage("pblb")).toBe("https://svgs.scryfall.io/sets/blb.svg");
+  expect(setSymbolImage("pmid")).toBe("https://svgs.scryfall.io/sets/mid.svg");
+  expect(setSymbolImage("plst")).toBe("https://svgs.scryfall.io/sets/plst.svg");
 });
 
 describe("scryfallImage", () => {

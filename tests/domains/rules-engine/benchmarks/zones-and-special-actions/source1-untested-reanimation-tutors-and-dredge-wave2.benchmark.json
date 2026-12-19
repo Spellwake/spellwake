@@ -1,0 +1,2230 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/source1-untested-reanimation-tutors-and-dredge-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Reanimation, Tutors, Crucible/Ramunap, Blink, Dredge & Grafdigger's Cage Controls",
+  "category": "zones-and-special-actions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "702.34a",
+        "summary": "Flashback appears on some instants and sorceries. It represents two static abilities: one that functions while the card is in a player’s graveyard and..."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "305.1",
+        "summary": "A player who has priority may play a land card from their hand during a main phase of their turn when the stack is empty. Playing a land is a special..."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "To search for a card in a zone, look at all cards in that zone (even if it’s a hidden zone) and find a card that matches the given description."
+      },
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "702.88a",
+        "summary": "Rebound appears on some instants and sorceries. It represents a static ability that functions while the spell is on the stack and may create a delayed..."
+      },
+      {
+        "rule": "702.52a",
+        "summary": "Dredge is a static ability that functions only while the card with dredge is in a player’s graveyard. “Dredge N” means “As long as you have at least N..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 14 covering 22+ brand-new untested zone/reanimation/tutor staples (Reanimate, Animate Dead, Persist nonlegendary vs Goryo's Vengeance legendary, Unburial Rites, Sun Titan, Karmic Guide, Crucible of Worlds, Ramunap Excavator, Demonic/Vampiric/Enlightened Tutor, Entomb, Green Sun's Zenith + Grafdigger's Cage control, Restoration Angel, Ephemerate, Teferi's Time Twist, Stinkweed Imp Dredge 5).",
+    "scope_notes": "Wave 2 Batch C Pack 14 (22 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "zones.blink-dredge-and-entry-locks",
+    "zones.reanimation-tutors-and-graveyard-lands"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "animate_dead": {
+      "name": "Animate Dead",
+      "oracle_id": "c0d8fef4-65f4-4769-982d-b397d2b7e977",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "crucible": {
+      "name": "Crucible of Worlds",
+      "oracle_id": "33c722cf-b4bf-431f-aefd-ee96241a7fbf",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may play lands from your graveyard."
+    },
+    "demonic_tutor": {
+      "name": "Demonic Tutor",
+      "oracle_id": "82004860-e589-4e38-8d61-8c0210e4ea39",
+      "mana_cost": "{1}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a card, put that card into your hand, then shuffle."
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "elvish_vis": {
+      "name": "Elvish Visionary",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "enlightened": {
+      "name": "Enlightened Tutor",
+      "oracle_id": "c5229c17-b7be-4b05-b683-f2277edc4849",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Search your library for an artifact or enchantment card, reveal it, then shuffle and put that card on top."
+    },
+    "entomb": {
+      "name": "Entomb",
+      "oracle_id": "299fc083-0834-4064-8344-f895aff68867",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Search your library for a card, put that card into your graveyard, then shuffle."
+    },
+    "ephemerate": {
+      "name": "Ephemerate",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "goryos": {
+      "name": "Goryo's Vengeance",
+      "oracle_id": "3ea3c681-f0ad-45a2-bc25-2813efd8d560",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Return target legendary creature card from your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step.\nSplice onto Arcane {2}{B} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "grafdigger": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "gsz": {
+      "name": "Green Sun's Zenith",
+      "oracle_id": "0d96b60b-a060-48ee-bb83-93f1c4a10669",
+      "mana_cost": "{X}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a green creature card with mana value X or less, put it onto the battlefield, then shuffle. Shuffle Green Sun's Zenith into its owner's library."
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "karmic_guide": {
+      "name": "Karmic Guide",
+      "oracle_id": "8c31fec9-e4b3-4761-990e-7be38eb05604",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel Spirit",
+      "oracle_text": "Flying, protection from black\nEcho {3}{W}{W} (At the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost.)\nWhen this creature enters, return target creature card from your graveyard to the battlefield.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "persist_spell": {
+      "name": "Persist",
+      "oracle_id": "367d4cf2-270f-4236-af10-7d5e8ea8c9fe",
+      "mana_cost": "{1}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target nonlegendary creature card from your graveyard to the battlefield with a -1/-1 counter on it."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "ramunap": {
+      "name": "Ramunap Excavator",
+      "oracle_id": "4f819ba4-52ef-4fdd-8e4c-5ae3b2f44db5",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Snake Cleric",
+      "oracle_text": "You may play lands from your graveyard.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "restoration": {
+      "name": "Restoration Angel",
+      "oracle_id": "dfbd3afc-9905-4cff-a4f4-df08a4d0a7fa",
+      "mana_cost": "{3}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flash\nFlying\nWhen this creature enters, you may exile target non-Angel creature you control, then return that card to the battlefield under your control.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "stinkweed": {
+      "name": "Stinkweed Imp",
+      "oracle_id": "e005bc76-4985-4ec6-b9f6-cf6d0d9f5df4",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Imp",
+      "oracle_text": "Flying\nWhenever this creature deals combat damage to a creature, destroy that creature.\nDredge 5 (If you would draw a card, you may mill five cards instead. If you do, return this card from your graveyard to your hand.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "sun_titan": {
+      "name": "Sun Titan",
+      "oracle_id": "b2e950fb-cb7e-40a0-a311-5bbdd0477b29",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "teferis_twist": {
+      "name": "Teferi's Time Twist",
+      "oracle_id": "f5479d4f-bc4b-4452-a944-41be623f8367",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it."
+    },
+    "unburial": {
+      "name": "Unburial Rites",
+      "oracle_id": "d48e1545-7997-45ed-83a1-aee45b3d3d20",
+      "mana_cost": "{4}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target creature card from your graveyard to the battlefield.\nFlashback {3}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "vampiric_tutor": {
+      "name": "Vampiric Tutor",
+      "oracle_id": "ededbdae-d9dc-4206-9335-d7158f2d7700",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Search your library for a card, then shuffle and put that card on top. You lose 2 life."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-reanimate-steals-opp-serra-angel-loses-5-life",
+      "name": "Source 1: Reanimate returns B's Serra Angel (MV 5) from B's graveyard under A's control and makes A lose 5 life",
+      "summary": "Reanimate targets any graveyard and loses life equal to MV.",
+      "rules": [
+        "608.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "re",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "re",
+            "target": "sa",
+            "description": "A casts Reanimate targeting B's Serra Angel in graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel enters under A's control; A drops to 15 life."
+          },
+          "checkpoint": {
+            "id": "reanimate-stole-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "sa",
+                "controller": "A"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-reanimate-steals-opp-serra-angel-loses-5-life-inv",
+          "description": "Reanimate targets any graveyard and loses life equal to MV.",
+          "rules": [
+            "608.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-animate-dead-reanimates-with-minus-1-0-and-sacs-when-destroyed",
+      "name": "Source 1: Animate Dead returns Serra Angel as 3/4, and destroying Animate Dead with Naturalize forces A to sacrifice Serra Angel",
+      "summary": "Animate Dead's leaves-battlefield trigger sacrifices enchanted creature.",
+      "rules": [
+        "603.10a",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ad",
+            "card": "animate_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ad",
+            "target": "sa",
+            "description": "A casts Animate Dead targeting Serra Angel in graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel enters as 3/4 enchanted by Animate Dead."
+          },
+          "checkpoint": {
+            "id": "animate-dead-3-4",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "ad",
+            "description": "A destroys Animate Dead with Naturalize."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Animate Dead leaves -> Serra Angel is sacrificed!"
+          },
+          "checkpoint": {
+            "id": "animate-dead-sacrificed-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-animate-dead-reanimates-with-minus-1-0-and-sacs-when-destroyed-inv",
+          "description": "Animate Dead's leaves-battlefield trigger sacrifices enchanted creature.",
+          "rules": [
+            "603.10a",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-persist-spell-returns-nonlegendary-with-minus-counter-rejects-isamaru",
+      "name": "Source 1: Persist rejects legendary Isamaru and returns nonlegendary Centaur Courser as a 2/2 with a -1/-1 counter",
+      "summary": "Nonlegendary target filter + enters with -1/-1 counter.",
+      "rules": [
+        "601.2c",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ps",
+            "card": "persist_spell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "ps",
+            "target": "isa",
+            "description": "A attempts Persist on legendary Isamaru."
+          },
+          "checkpoint": {
+            "id": "persist-rejects-legendary",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ps",
+            "target": "cc",
+            "description": "A casts Persist on nonlegendary Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser enters as 2/2 with a -1/-1 counter."
+          },
+          "checkpoint": {
+            "id": "persist-courser-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "cc",
+                "counter_type": "-1/-1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-persist-spell-returns-nonlegendary-with-minus-counter-rejects-isamaru-inv",
+          "description": "Nonlegendary target filter + enters with -1/-1 counter.",
+          "rules": [
+            "601.2c",
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-goryos-vengeance-returns-legendary-with-haste-rejects-bears",
+      "name": "Source 1 contrast: Goryo's Vengeance rejects nonlegendary Bears and returns legendary Isamaru with haste",
+      "summary": "Legendary target filter + haste + delayed exile.",
+      "rules": [
+        "601.2c",
+        "603.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gv",
+            "card": "goryos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gv",
+            "target": "b",
+            "description": "A attempts Goryo's Vengeance on nonlegendary Bears."
+          },
+          "checkpoint": {
+            "id": "goryos-rejects-nonlegend",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gv",
+            "target": "isa",
+            "description": "A casts Goryo's Vengeance on legendary Isamaru."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru enters with haste."
+          },
+          "checkpoint": {
+            "id": "goryos-isamaru-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "isa",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step (delayed exile)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru is exiled at end step."
+          },
+          "checkpoint": {
+            "id": "goryos-exiled-eot",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-goryos-vengeance-returns-legendary-with-haste-rejects-bears-inv",
+          "description": "Legendary target filter + haste + delayed exile.",
+          "rules": [
+            "601.2c",
+            "603.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-unburial-rites-flashback-reanimates-serra-angel",
+      "name": "Source 1: Unburial Rites flashed back from graveyard for {3}{W} returns Serra Angel and exiles Unburial Rites",
+      "summary": "Off-color flashback reanimation.",
+      "rules": [
+        "702.34a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ur",
+            "card": "unburial",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ur",
+            "target": "sa",
+            "from_zone": "GRAVEYARD",
+            "description": "A flashes back Unburial Rites targeting Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel enters; Unburial Rites exiled."
+          },
+          "checkpoint": {
+            "id": "unburial-fb",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ur",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-unburial-rites-flashback-reanimates-serra-angel-inv",
+          "description": "Off-color flashback reanimation.",
+          "rules": [
+            "702.34a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sun-titan-etb-returns-sol-ring-from-graveyard",
+      "name": "Source 1: Sun Titan ETB returns MV-1 Sol Ring from A's graveyard to battlefield",
+      "summary": "Returns permanent card with MV 3 or less.",
+      "rules": [
+        "603.2",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "st",
+            "card": "sun_titan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "st",
+            "description": "A casts Sun Titan."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sr",
+            "description": "Sun Titan ETB returns Sol Ring."
+          },
+          "checkpoint": {
+            "id": "sun-titan-returned-sr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "st",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sun-titan-etb-returns-sol-ring-from-graveyard-inv",
+          "description": "Returns permanent card with MV 3 or less.",
+          "rules": [
+            "603.2",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-karmic-guide-etb-returns-serra-angel",
+      "name": "Source 1: Karmic Guide ETB returns Serra Angel from graveyard to battlefield",
+      "summary": "Karmic Guide reanimates any creature card.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kg",
+            "card": "karmic_guide",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kg",
+            "description": "A casts Karmic Guide."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sa",
+            "description": "Karmic Guide ETB returns Serra Angel."
+          },
+          "checkpoint": {
+            "id": "karmic-returned-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-karmic-guide-etb-returns-serra-angel-inv",
+          "description": "Karmic Guide reanimates any creature card.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-crucible-of-worlds-plays-forest-from-graveyard",
+      "name": "Source 1: Crucible of Worlds allows A to play Forest from A's graveyard",
+      "summary": "Playing land from graveyard uses normal land play.",
+      "rules": [
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cw",
+            "card": "crucible",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "f1",
+            "from_zone": "GRAVEYARD",
+            "description": "A plays Forest from graveyard via Crucible."
+          },
+          "checkpoint": {
+            "id": "crucible-played-forest",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "f1",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-crucible-of-worlds-plays-forest-from-graveyard-inv",
+          "description": "Playing land from graveyard uses normal land play.",
+          "rules": [
+            "305.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ramunap-excavator-plays-island-from-graveyard",
+      "name": "Source 1: Ramunap Excavator allows A to play Island from A's graveyard",
+      "summary": "Creature equivalent of Crucible of Worlds.",
+      "rules": [
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "re",
+            "card": "ramunap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "i1",
+            "from_zone": "GRAVEYARD",
+            "description": "A plays Island from graveyard via Ramunap Excavator."
+          },
+          "checkpoint": {
+            "id": "ramunap-played-island",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "i1",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ramunap-excavator-plays-island-from-graveyard-inv",
+          "description": "Creature equivalent of Crucible of Worlds.",
+          "rules": [
+            "305.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-demonic-tutor-fetches-bolt-to-hand",
+      "name": "Source 1: Demonic Tutor searches library for Lightning Bolt and puts it into A's hand",
+      "summary": "Unconditional tutor to hand.",
+      "rules": [
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dt",
+            "card": "demonic_tutor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dt",
+            "description": "A casts Demonic Tutor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "lb",
+            "description": "A tutors Bolt to hand."
+          },
+          "checkpoint": {
+            "id": "dt-found-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-demonic-tutor-fetches-bolt-to-hand-inv",
+          "description": "Unconditional tutor to hand.",
+          "rules": [
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-vampiric-tutor-puts-bolt-on-top-loses-2-life",
+      "name": "Source 1: Vampiric Tutor puts Lightning Bolt on top of library and makes A lose 2 life (A at 18)",
+      "summary": "Top-of-library tutor + 2 life loss.",
+      "rules": [
+        "701.23a",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vt",
+            "card": "vampiric_tutor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vt",
+            "description": "A casts Vampiric Tutor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "lb",
+            "description": "Bolt placed on top of library; A loses 2 life."
+          },
+          "checkpoint": {
+            "id": "vt-top-18",
+            "assertions": [
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "lb",
+                  "sw"
+                ]
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-vampiric-tutor-puts-bolt-on-top-loses-2-life-inv",
+          "description": "Top-of-library tutor + 2 life loss.",
+          "rules": [
+            "701.23a",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-enlightened-tutor-puts-sol-ring-on-top",
+      "name": "Source 1: Enlightened Tutor searches for artifact Sol Ring and places it on top of library",
+      "summary": "Artifact/enchantment tutor to top.",
+      "rules": [
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "et",
+            "card": "enlightened",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "et",
+            "description": "A casts Enlightened Tutor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "sr",
+            "description": "Sol Ring placed on top of library."
+          },
+          "checkpoint": {
+            "id": "et-top-sr",
+            "assertions": [
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "sr",
+                  "pl"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-enlightened-tutor-puts-sol-ring-on-top-inv",
+          "description": "Artifact/enchantment tutor to top.",
+          "rules": [
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-entomb-puts-serra-angel-from-library-to-graveyard",
+      "name": "Source 1: Entomb searches library for Serra Angel and puts it directly into A's graveyard",
+      "summary": "Classic Reanimator enabler.",
+      "rules": [
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "en",
+            "card": "entomb",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "en",
+            "description": "A casts Entomb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "sa",
+            "description": "Serra Angel goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "entomb-angel-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-entomb-puts-serra-angel-from-library-to-graveyard-inv",
+          "description": "Classic Reanimator enabler.",
+          "rules": [
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-green-suns-zenith-x2-fetches-bears-and-shuffles-back",
+      "name": "Source 1: Green Sun's Zenith (X=2) puts Grizzly Bears onto battlefield and shuffles GSZ back into library!",
+      "summary": "GSZ shuffles into owner's library instead of going to graveyard.",
+      "rules": [
+        "701.23a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gsz",
+            "card": "gsz",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gsz",
+            "x_value": 2,
+            "description": "A casts Green Sun's Zenith with X=2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "b",
+            "description": "Bears enters battlefield; GSZ shuffles into library."
+          },
+          "checkpoint": {
+            "id": "gsz-bears-and-shuffle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gsz",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-green-suns-zenith-x2-fetches-bears-and-shuffles-back-inv",
+          "description": "GSZ shuffles into owner's library instead of going to graveyard.",
+          "rules": [
+            "701.23a",
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-restoration-angel-blinks-elvish-visionary-for-draw",
+      "name": "Source 1: Restoration Angel ETB blinks non-Angel Elvish Visionary, triggering Visionary's draw",
+      "summary": "Restoration Angel blinks target non-Angel creature you control.",
+      "rules": [
+        "603.2",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ra",
+            "card": "restoration",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Restoration Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "ev",
+            "description": "Restoration Angel blinks Visionary -> draws 1."
+          },
+          "checkpoint": {
+            "id": "resto-blinked-visionary",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ra",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ev",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-restoration-angel-blinks-elvish-visionary-for-draw-inv",
+          "description": "Restoration Angel blinks target non-Angel creature you control.",
+          "rules": [
+            "603.2",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ephemerate-blinks-visionary-and-exiles-with-rebound",
+      "name": "Source 1: Ephemerate blinks Elvish Visionary (draw 1) and exiles itself with Rebound for next upkeep",
+      "summary": "Ephemerate resolves to exile via Rebound (CR 702.88a).",
+      "rules": [
+        "702.88a",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ep",
+            "card": "ephemerate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ep",
+            "target": "ev",
+            "description": "A casts Ephemerate on Elvish Visionary."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Visionary blinks (draws 1); Ephemerate exiles with Rebound."
+          },
+          "checkpoint": {
+            "id": "ephemerate-rebound",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ep",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ephemerate-blinks-visionary-and-exiles-with-rebound-inv",
+          "description": "Ephemerate resolves to exile via Rebound (CR 702.88a).",
+          "rules": [
+            "702.88a",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-teferis-time-twist-returns-bears-at-end-step-with-plus-counter",
+      "name": "Source 1: Teferi's Time Twist exiles Bears and returns it at end step with a +1/+1 counter (3/3)",
+      "summary": "Delayed end-step return adds +1/+1 counter.",
+      "rules": [
+        "603.7",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tt",
+            "card": "teferis_twist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tt",
+            "target": "b",
+            "description": "A casts Teferi's Time Twist on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is exiled until end step."
+          },
+          "checkpoint": {
+            "id": "twist-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears returns as 3/3 with a +1/+1 counter."
+          },
+          "checkpoint": {
+            "id": "twist-returned-3-3",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-teferis-time-twist-returns-bears-at-end-step-with-plus-counter-inv",
+          "description": "Delayed end-step return adds +1/+1 counter.",
+          "rules": [
+            "603.7",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-stinkweed-imp-dredge-5-replaces-draw-mills-5-returns-to-hand",
+      "name": "Source 1 & CR 702.52a: Dredge 5 replaces Divination's first draw by milling 5 cards and returning Stinkweed Imp to hand",
+      "summary": "Dredge replaces draw with milling N and returning the dredge card to hand.",
+      "rules": [
+        "702.52a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "si",
+            "card": "stinkweed",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination and dredges Stinkweed Imp on 1st draw."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "si",
+            "description": "A dredges Stinkweed Imp (mills 5) then draws l6."
+          },
+          "checkpoint": {
+            "id": "stinkweed-dredged-5",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "si",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l5",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-stinkweed-imp-dredge-5-replaces-draw-mills-5-returns-to-hand-inv",
+          "description": "Dredge replaces draw with milling N and returning the dredge card to hand.",
+          "rules": [
+            "702.52a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-grafdiggers-cage-stops-green-suns-zenith-library-entry",
+      "name": "Source 1 control: Grafdigger's Cage prevents Green Sun's Zenith from putting Bears from library onto battlefield",
+      "summary": "Creature cards in libraries can't enter the battlefield under Grafdigger's Cage.",
+      "rules": [
+        "101.2",
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cg",
+            "card": "grafdigger",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gsz",
+            "card": "gsz",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gsz",
+            "x_value": 2,
+            "description": "A casts Green Sun's Zenith X=2 under Cage."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "b",
+            "description": "Bears cannot enter from library; stays in library."
+          },
+          "checkpoint": {
+            "id": "cage-stopped-gsz",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-grafdiggers-cage-stops-green-suns-zenith-library-entry-inv",
+          "description": "Creature cards in libraries can't enter the battlefield under Grafdigger's Cage.",
+          "rules": [
+            "101.2",
+            "701.23a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

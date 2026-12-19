@@ -189,7 +189,7 @@ fn effect_body(text: &str, vocab: &CreatureTypeVocabulary) -> Option<ExecutableB
                 .collect::<Option<Vec<_>>>()?;
             let mut token =
                 Program::creature(None, p.into(), p.into(), types.iter().copied().collect());
-            token.color_indicator = Some([color].into());
+            token.effect_defined_colors = Some([color].into());
             let def = TokenDefinition::new(
                 token,
                 TokenName::Default {

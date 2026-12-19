@@ -11,19 +11,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, BufWriter, Cursor, Write};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use spellwake_card_programs::catalog_support::{
     SUPPORT_COMPILER_REVISION, compile_card_program_for_audit,
 };
 use spellwake_content::refresh::card_semantic_sha256;
-use spellwake_content::{BulkMetadata, InventoryCard, Legality, inventory as build_inventory};
-use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
+use spellwake_content::{InventoryCard, Legality};
+use spellwake_contracts::catalogue_policy::CardBucket;
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 use spellwake_engine::program::{
     AttackTriggerMode, Instruction, PlayerRelation, Program, ProgramKind, TriggerEvent,
@@ -71,40 +70,6 @@ fn load_creature_vocabulary(path: &Path) -> Result<CreatureTypeVocabulary, Strin
     members.dedup();
     CreatureTypeVocabulary::new("stage3-triage-vocab".to_owned(), [0u8; 32], members)
         .map_err(|e| format!("invalid creature vocabulary: {e:?}"))
-}
-
-#[derive(Deserialize)]
-struct RawFaceKey {
-    #[serde(default)]
-    oracle_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawCardHeader {
-    #[serde(default)]
-    id: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    type_line: Option<String>,
-    #[serde(default)]
-    oracle_id: Option<String>,
-    #[serde(default)]
-    layout: String,
-    #[serde(default)]
-    card_faces: Option<Vec<RawFaceKey>>,
-    #[serde(default)]
-    legalities: BTreeMap<String, String>,
-    #[serde(default)]
-    set: Option<String>,
-    #[serde(default)]
-    set_name: Option<String>,
-    #[serde(default)]
-    set_type: Option<String>,
-    #[serde(default)]
-    digital: Option<bool>,
-    #[serde(default)]
-    games: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,66 +156,6 @@ struct TriageSummary {
     static_lint_by_tier: BTreeMap<String, usize>,
     static_lint_counts: BTreeMap<String, usize>,
     static_lint_by_tier_and_tag: BTreeMap<String, BTreeMap<String, usize>>,
-}
-
-struct DedupRecord {
-    bucket: CardBucket,
-    is_base: bool,
-    line: String,
-}
-
-fn bucket_rank(bucket: CardBucket) -> u8 {
-    match bucket {
-        CardBucket::Collectible => 2,
-        CardBucket::InGameOnly => 1,
-        CardBucket::Excluded => 0,
-    }
-}
-
-fn is_ordinary_base_format(legalities: &BTreeMap<String, String>) -> bool {
-    CataloguePolicy::canonical().base_formats.iter().any(|fmt| {
-        matches!(
-            legalities.get(fmt.as_str()).map(String::as_str),
-            Some("legal" | "restricted")
-        )
-    })
-}
-
-fn classify_header(policy: &CataloguePolicy, raw: &RawCardHeader) -> CardBucket {
-    let has_paper = raw
-        .games
-        .as_ref()
-        .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
-    policy.classify_printing_full(
-        raw.set.as_deref().unwrap_or(""),
-        raw.set_name.as_deref().unwrap_or(""),
-        raw.set_type.as_deref(),
-        raw.digital.unwrap_or(false),
-        has_paper,
-        &raw.layout,
-        &raw.name,
-        raw.type_line.as_deref(),
-    )
-}
-
-fn canonical_card_key(raw: &RawCardHeader, seq: usize) -> String {
-    if let Some(oid) = raw.oracle_id.as_deref()
-        && !oid.trim().is_empty()
-    {
-        return oid.to_owned();
-    }
-    if let Some(faces) = raw.card_faces.as_ref()
-        && let Some(face_oid) = faces
-            .iter()
-            .filter_map(|f| f.oracle_id.as_deref())
-            .find(|s| !s.trim().is_empty())
-    {
-        return format!("face-oracle:{face_oid}");
-    }
-    if !raw.id.trim().is_empty() {
-        return format!("id:{}", raw.id);
-    }
-    format!("seq:{seq}")
 }
 
 fn card_oracle_key(card: &InventoryCard) -> String {
@@ -1632,7 +1537,7 @@ fn run_static_ir_lints(
 
     // Lint 51 (Ratchet: Valgavoth class — "play/cast cards exiled with ~" missing linked_to_source):
     // Cards granting static permission to play/cast cards exiled with self must set
-    // `linked_to_source: true` so unrelated cards in exile are not playable.
+    // a source link or a named exiler restriction so unrelated exiled cards stay unavailable.
     if (oracle_clean_lower.contains("may play cards exiled with")
         || oracle_clean_lower.contains("may cast spells from among cards exiled with")
         || oracle_clean_lower
@@ -1654,7 +1559,7 @@ fn run_static_ir_lints(
                     } if spec
                         .zones
                         .contains(&spellwake_engine::characteristics::CastPermissionZone::Exile)
-                        && !spec.linked_to_source
+                        && !spec.linked_to_source && spec.exiled_with_source_named.is_none()
                 )
             });
         if exile_perm_unlinked {
@@ -2844,6 +2749,10 @@ fn run_static_ir_lints(
     // ("untap a creature", "tap a creature", "goad a creature", etc.) in effect text (excluding
     // activation costs before ':') lowered with `MutateObject { source: ZoneScan { slice: All }, selection: All }`.
     let has_indefinite_singular_mutate = oracle_clean_lower.lines().any(|line| {
+        // Escalate is an additional cost, not an instruction to mutate a permanent.
+        if line.trim_start().starts_with("escalate—") {
+            return false;
+        }
         let effect_part = match line.split_once(':') {
             Some((_, rhs)) => rhs,
             None => line,
@@ -3122,6 +3031,117 @@ fn run_static_ir_lints(
         }
     }
 
+    // Lint 83 (Bloodchief Ascension class): Oracle text says "at the beginning of each <step>"
+    // (without an "at the beginning of your <step>" clause), yet a compiled Step trigger is
+    // restricted to `PlayerRelation::Controller`.
+    {
+        let step_phrases = [
+            (
+                "at the beginning of each end step",
+                "at the beginning of your end step",
+                spellwake_engine::turn::Step::End,
+            ),
+            (
+                "at the beginning of each upkeep",
+                "at the beginning of your upkeep",
+                spellwake_engine::turn::Step::Upkeep,
+            ),
+            (
+                "at the beginning of each draw step",
+                "at the beginning of your draw step",
+                spellwake_engine::turn::Step::Draw,
+            ),
+        ];
+        let mut bad_each_step = false;
+        for (each_phrase, your_phrase, step_kind) in step_phrases {
+            if oracle_clean_lower.contains(each_phrase)
+                && !oracle_clean_lower.contains(your_phrase)
+                && !oracle_clean_lower.contains("at the beginning of each of your")
+            {
+                let has_controller_only = all_programs.iter().any(|p| {
+                    p.triggered.iter().any(|t| {
+                        matches!(
+                            t.condition.event,
+                            spellwake_engine::program::TriggerEvent::StepBegan {
+                                step,
+                                player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                                    spellwake_engine::program::PlayerRelation::Controller,
+                                ),
+                            } if step == step_kind
+                        )
+                    })
+                });
+                let has_any_participant = all_programs.iter().any(|p| {
+                    p.triggered.iter().any(|t| {
+                        matches!(
+                            t.condition.event,
+                            spellwake_engine::program::TriggerEvent::StepBegan {
+                                step,
+                                player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                                    spellwake_engine::program::PlayerRelation::AnyParticipant,
+                                ),
+                            } if step == step_kind
+                        )
+                    })
+                });
+                if has_controller_only && !has_any_participant {
+                    bad_each_step = true;
+                }
+            }
+        }
+        if bad_each_step {
+            hits.push(LintHit {
+                bug_tag: "each_step_trigger_scoped_to_controller",
+                summary: "Oracle text triggers 'at the beginning of each <step>', but compiled TriggerEvent::Step is restricted to PlayerRelation::Controller.".to_owned(),
+                ir_clue: "TriggerEvent::Step { player: Controller } on 'each <step>' oracle text".to_owned(),
+            });
+        }
+    }
+
+    // Lint 84 (Attacked planeswalker collapse): Oracle text explicitly deals damage to
+    // "the player or planeswalker [it's|that creature is] attacking" (or player/planeswalker/battle),
+    // yet compiled DealDamage targets only `DamageTargetQuery::Players(Resolving(DefendingPlayer))`
+    // instead of `CapturedAttackedPlayerOrPlaneswalker` / `CapturedAttackedDefender`.
+    if oracle_clean_lower.contains("to the player or planeswalker it's attacking")
+        || oracle_clean_lower.contains("to the player or planeswalker it is attacking")
+        || oracle_clean_lower.contains("to the player or planeswalker that creature is attacking")
+        || oracle_clean_lower.contains("to the player, planeswalker, or battle it's attacking")
+        || oracle_clean_lower.contains("to the player, planeswalker, or battle it is attacking")
+        || oracle_clean_lower
+            .contains("to the player, planeswalker, or battle that creature is attacking")
+    {
+        let mut collapsed_attacked_pw = false;
+        for p in &all_programs {
+            for body in collect_bodies(p) {
+                for ins in &body.instructions {
+                    if let spellwake_engine::program::Instruction::DealDamage(spec) = ins
+                        && matches!(
+                            &spec.recipients,
+                            spellwake_engine::toolbox::DamageTargetQuery::Players(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::DefendingPlayer
+                                ) | spellwake_engine::toolbox::PlayerSelector::Group(
+                                    spellwake_engine::program::AffectedPlayers::One(
+                                        spellwake_engine::program::ResolvingPlayer::DefendingPlayer
+                                    )
+                                )
+                            )
+                        )
+                    {
+                        collapsed_attacked_pw = true;
+                    }
+                }
+            }
+        }
+        if collapsed_attacked_pw {
+            hits.push(LintHit {
+                bug_tag: "attacked_planeswalker_collapsed_to_defending_player",
+                summary: "Oracle text deals damage to the player or planeswalker being attacked, but compiled DealDamage targets only ResolvingPlayer::DefendingPlayer.".to_owned(),
+                ir_clue: "DealDamage recipients = Players(DefendingPlayer) instead of CapturedAttackedPlayerOrPlaneswalker".to_owned(),
+            });
+        }
+    }
+
     hits
 }
 
@@ -3144,99 +3164,9 @@ fn run_triage(
 ) -> Result<ExitCode, String> {
     let started = Instant::now();
     let vocabulary = load_creature_vocabulary(vocab_path)?;
-    let policy = CataloguePolicy::canonical();
-
-    let mut total_printings_scanned = 0usize;
-    let mut deduped: BTreeMap<String, DedupRecord> = BTreeMap::new();
-    let mut seq = 0usize;
-
-    let mut handle_line = |line: String, line_num: usize| -> Result<(), String> {
-        if line.trim().is_empty() {
-            return Ok(());
-        }
-        seq += 1;
-        total_printings_scanned += 1;
-        let header: RawCardHeader = serde_json::from_str(&line)
-            .map_err(|e| format!("malformed JSONL card at line {line_num}: {e}"))?;
-        let bucket = classify_header(policy, &header);
-        let is_base = is_ordinary_base_format(&header.legalities);
-        let key = canonical_card_key(&header, seq);
-        match deduped.get_mut(&key) {
-            Some(existing) => {
-                let new_rank = bucket_rank(bucket);
-                let old_rank = bucket_rank(existing.bucket);
-                let replace = if new_rank != old_rank {
-                    new_rank > old_rank
-                } else {
-                    is_base && !existing.is_base
-                };
-                if replace {
-                    *existing = DedupRecord {
-                        bucket,
-                        is_base,
-                        line,
-                    };
-                }
-            }
-            None => {
-                deduped.insert(
-                    key,
-                    DedupRecord {
-                        bucket,
-                        is_base,
-                        line,
-                    },
-                );
-            }
-        }
-        Ok(())
-    };
-
-    let is_gz = snapshot
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("gz"));
-    let file =
-        File::open(snapshot).map_err(|e| format!("failed to open {}: {e}", snapshot.display()))?;
-    if is_gz {
-        let reader = BufReader::new(GzDecoder::new(file));
-        for (idx, line_res) in reader.lines().enumerate() {
-            let line = line_res.map_err(|e| format!("i/o error at line {}: {e}", idx + 1))?;
-            handle_line(line, idx + 1)?;
-        }
-    } else {
-        let reader = BufReader::new(file);
-        for (idx, line_res) in reader.lines().enumerate() {
-            let line = line_res.map_err(|e| format!("i/o error at line {}: {e}", idx + 1))?;
-            handle_line(line, idx + 1)?;
-        }
-    }
-
-    let mut jsonl_buf = String::new();
-    for rec in deduped.into_values() {
-        let include = match filter {
-            BucketFilter::CollectibleOnly => rec.bucket == CardBucket::Collectible,
-            BucketFilter::EngineSupported => rec.bucket.is_engine_supported(),
-            BucketFilter::InGameOnly => rec.bucket == CardBucket::InGameOnly,
-        };
-        if include {
-            jsonl_buf.push_str(&rec.line);
-            jsonl_buf.push('\n');
-        }
-    }
-
-    let metadata = BulkMetadata {
-        object: "bulk_data".to_owned(),
-        id: "stage3-triage-snapshot".to_owned(),
-        kind: "oracle_cards".to_owned(),
-        updated_at: "2026-12-09T00:00:00Z".to_owned(),
-        jsonl_download_uri: "https://data.scryfall.io/oracle-cards/stage3-triage.jsonl.gz"
-            .to_owned(),
-        compressed_size: jsonl_buf.len().max(1) as u64,
-    };
-    let inventory = build_inventory(Cursor::new(jsonl_buf.as_bytes()), metadata, "0".repeat(64))
-        .map_err(|e| format!("failed to build inventory from deduplicated snapshot: {e}"))?;
-
+    let corpus = spellwake_card_programs::audit::load(snapshot)?;
+    let total_printings_scanned = corpus.source_rows;
+    let inventory = corpus.inventory;
     fs::create_dir_all(out_dir)
         .map_err(|e| format!("failed to create {}: {e}", out_dir.display()))?;
 
@@ -3264,13 +3194,22 @@ fn run_triage(
     let mut summary = TriageSummary {
         compiler_revision: SUPPORT_COMPILER_REVISION.to_owned(),
         total_printings_scanned,
-        total_unique_selected: inventory.cards.len(),
+        total_unique_selected: 0,
         ..TriageSummary::default()
     };
 
     let mut nonland_names = None;
 
     for (idx, card) in inventory.cards.iter().enumerate() {
+        let bucket = inventory.bucket_at(idx).ok_or("missing policy bucket")?;
+        if matches!(
+            (filter, bucket),
+            (BucketFilter::CollectibleOnly, CardBucket::InGameOnly)
+                | (BucketFilter::InGameOnly, CardBucket::Collectible)
+        ) {
+            continue;
+        }
+        summary.total_unique_selected += 1;
         let oracle_id = card_oracle_key(card);
         let semantic_sha256 = card_semantic_sha256(&inventory, idx)
             .map_err(|e| format!("semantic sha256 failed for {}: {e}", card.name))?;
@@ -3420,7 +3359,7 @@ fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter, bool), Strin
     let mut snapshot: Option<PathBuf> = None;
     let mut vocab: Option<PathBuf> = None;
     let mut out_dir = PathBuf::from("work/stage3-audit");
-    let mut filter = BucketFilter::CollectibleOnly;
+    let mut filter = BucketFilter::EngineSupported;
     let mut dump_ir = false;
 
     let mut args = std::env::args().skip(1);
@@ -3515,12 +3454,14 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod lint_negative_controls {
     use super::*;
+    use spellwake_content::{BulkMetadata, inventory as build_inventory};
     use spellwake_engine::mana::ManaCost;
     use spellwake_engine::program::{
         BodyTarget, CardType, ExecutableBody, MultiTargetSpec, SingleTargetKind, SpellDefinition,
         TargetBound, TargetSlotSpec, TargetZone,
     };
     use spellwake_engine::toolbox::BindingId;
+    use std::io::Cursor;
 
     fn dummy_card(name: &str, type_line: &str, oracle_text: &str) -> InventoryCard {
         let json = serde_json::json!({
@@ -3904,6 +3845,7 @@ mod lint_negative_controls {
                 op: ObjectMutation::Regenerate,
                 bind_mutated: None,
                 bind_succeeded: None,
+                require_exact_min: false,
             }))],
         ));
         let dbg_wp = format!("{bad_wp:?}");
@@ -3912,6 +3854,17 @@ mod lint_negative_controls {
                 .iter()
                 .any(|h| h.bug_tag == "indefinite_singular_mutate_uses_select_all"),
             "Lint 77 must fire on ZoneScan(All) + ZoneSelection::All for 'Untap a creature'"
+        );
+
+        let escalate = dummy_card(
+            "Additional cost",
+            "Sorcery",
+            "Escalate—Tap an untapped creature you control.\nUntap all creatures.",
+        );
+        assert!(
+            !run_static_ir_lints(&escalate, &bad_wp, &dbg_wp, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "indefinite_singular_mutate_uses_select_all")
         );
 
         // Lint 80: instruction[0] reads EventValue(LastActionCount) with no prior action or object cost
@@ -3995,6 +3948,114 @@ mod lint_negative_controls {
                 .iter()
                 .any(|h| h.bug_tag == "multitarget_body_leaves_raw_targets"),
             "Lint 82 must fire on MultiTarget(>=2) with raw ObjectQuery::Targets"
+        );
+
+        // Lint 83: Bloodchief Ascension class ("At the beginning of each end step" -> Controller)
+        let l83_card = dummy_card(
+            "Each End Step Test",
+            "Enchantment",
+            "At the beginning of each end step, if an opponent lost 2 or more life this turn, you may put a quest counter on this enchantment.",
+        );
+        let mut bad_l83 = base_spell_program(ExecutableBody::new(BodyTarget::None, vec![]));
+        bad_l83
+            .triggered
+            .push(spellwake_engine::program::TriggeredAbility {
+                id: spellwake_engine::program::TriggeredAbilityId(0),
+                condition: spellwake_engine::program::TriggerSpec {
+                    event: spellwake_engine::program::TriggerEvent::StepBegan {
+                        step: spellwake_engine::turn::Step::End,
+                        player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                            spellwake_engine::program::PlayerRelation::Controller,
+                        ),
+                    },
+                    zone: spellwake_engine::program::TriggerZone::Battlefield,
+                    intervening_if: None,
+                    recheck_on_resolution: false,
+                },
+                grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(BodyTarget::None, vec![]),
+            });
+        let dbg_l83_bad = format!("{bad_l83:?}");
+        assert!(
+            run_static_ir_lints(&l83_card, &bad_l83, &dbg_l83_bad, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "each_step_trigger_scoped_to_controller"),
+            "Lint 83 must fire when 'each end step' lowers to PlayerRelation::Controller"
+        );
+        let mut good_l83 = bad_l83.clone();
+        good_l83.triggered[0].condition.event =
+            spellwake_engine::program::TriggerEvent::StepBegan {
+                step: spellwake_engine::turn::Step::End,
+                player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                    spellwake_engine::program::PlayerRelation::AnyParticipant,
+                ),
+            };
+        let dbg_l83_good = format!("{good_l83:?}");
+        assert!(
+            !run_static_ir_lints(&l83_card, &good_l83, &dbg_l83_good, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "each_step_trigger_scoped_to_controller"),
+            "Lint 83 must NOT fire when PlayerRelation::AnyParticipant is used"
+        );
+
+        // Lint 84: Attacked planeswalker collapsed to ResolvingPlayer::DefendingPlayer
+        let l84_card = dummy_card(
+            "Attacked PW Ping",
+            "Creature — Devil",
+            "Whenever this creature attacks, it deals 2 damage to the player or planeswalker it's attacking.",
+        );
+        let mut bad_l84 = base_spell_program(ExecutableBody::new(BodyTarget::None, vec![]));
+        bad_l84
+            .triggered
+            .push(spellwake_engine::program::TriggeredAbility {
+                id: spellwake_engine::program::TriggeredAbilityId(0),
+                condition: spellwake_engine::program::TriggerSpec::attacks(
+                    ObjectFilter::self_object(),
+                    spellwake_engine::program::AttackTriggerMode::Individual {
+                        capture_defender: true,
+                    },
+                ),
+                grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec::new(
+                            spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                            spellwake_engine::toolbox::DamageTargetQuery::Players(
+                                PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer),
+                            ),
+                            spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::Literal(
+                                2.into(),
+                            )),
+                        ),
+                    ))],
+                ),
+            });
+        let dbg_l84_bad = format!("{bad_l84:?}");
+        assert!(
+            run_static_ir_lints(&l84_card, &bad_l84, &dbg_l84_bad, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "attacked_planeswalker_collapsed_to_defending_player"),
+            "Lint 84 must fire when 'player or planeswalker it's attacking' targets Players(DefendingPlayer)"
+        );
+        let mut good_l84 = bad_l84.clone();
+        good_l84.triggered[0].body.instructions[0] = Instruction::DealDamage(Box::new(
+            spellwake_engine::toolbox::DealDamageSpec::new(
+                spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                    spellwake_engine::program::DamageRecipientsRef::Group(
+                        spellwake_engine::program::DamageGroup::CapturedAttackedPlayerOrPlaneswalker,
+                    ),
+                )),
+                spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::Literal(2.into())),
+            ),
+        ));
+        let dbg_l84_good = format!("{good_l84:?}");
+        assert!(
+            !run_static_ir_lints(&l84_card, &good_l84, &dbg_l84_good, &vocab)
+                .iter()
+                .any(|h| h.bug_tag == "attacked_planeswalker_collapsed_to_defending_player"),
+            "Lint 84 must NOT fire when CapturedAttackedPlayerOrPlaneswalker is used"
         );
     }
 }

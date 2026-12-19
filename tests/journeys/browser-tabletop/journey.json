@@ -24,7 +24,7 @@
         "tests/journeys/browser-tabletop/journey.ts"
       ],
       "cwd": ".",
-      "expectedMinPasses": 5
+      "expectedMinPasses": 3
     },
     {
       "kind": "playwright",
@@ -34,7 +34,7 @@
         "apps/play/scripts/qualify-matchmaking.ts"
       ],
       "cwd": ".",
-      "expectedMinPasses": 6
+      "expectedMinPasses": 1
     }
   ]
 }

@@ -15,9 +15,11 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import {
-  CompactSpellStack,
   resolveFramePalette,
   type CardFrameAccent,
+} from "@spellwake/card-renderer";
+import {
+  CompactSpellStack,
   type StackEntry,
 } from "@spellwake/ui";
 import {
@@ -30,6 +32,11 @@ import { useAnchors } from "./anchors";
 import { currentObject } from "../../match/automatic-payment";
 import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
 import { TargetArrows } from "./TargetArrows";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import {
+  CompositedTriggerCard,
+  type CompositedTriggerCardSpec,
+} from "./CompositedTriggerCard";
 import type { CardMark, SeatMark } from "./combat";
 import * as hud from "./match-hud.css";
 import * as s from "./match-table.css";
@@ -439,6 +446,14 @@ export function MatchStack({
     });
   }, [active, rects, width, height]);
 
+  const colorMap: Record<string, "W" | "U" | "B" | "R" | "G"> = {
+    white: "W",
+    blue: "U",
+    black: "B",
+    red: "R",
+    green: "G",
+  };
+  const abilitySpecs = new Map<string, CompositedTriggerCardSpec>();
   const items = entries.map((entry: WireEntry): StackEntry => {
     const source = entry.sourceObject
       ? objects.get(entry.sourceObject)
@@ -463,8 +478,20 @@ export function MatchStack({
     }
     const known = source?.identity.kind === "known" ? source.identity : null;
     const frameAccent = stackFrameAccent(known?.characteristics);
+    const wubrg = (source?.publicProperties?.colors ?? [])
+      .map((c) => colorMap[c])
+      .filter((c): c is "W" | "U" | "B" | "R" | "G" => Boolean(c));
+    const artCropUrl = face ? (toArtCropUrl(face) ?? face) : undefined;
     if (isSpell && known) {
       // A spell with no picture: its printed words on the unified stack frame.
+      abilitySpecs.set(entry.handle, {
+        name: known.characteristics.name,
+        typeLine: known.characteristics.typeLine,
+        oracleText: known.characteristics.rulesText,
+        artUrl: artCropUrl,
+        frameAccent,
+        ...(wubrg.length ? { colorIndicator: wubrg } : {}),
+      });
       return {
         ...base,
         kind: "ability",
@@ -475,6 +502,15 @@ export function MatchStack({
       };
     }
     const typeLabel = entry.label;
+    const resolvedTypeLine = !name && controllerName ? controllerName : typeLabel;
+    abilitySpecs.set(entry.handle, {
+      name: name ?? entry.label,
+      typeLine: resolvedTypeLine,
+      oracleText: entry.oracleText ?? "",
+      artUrl: artCropUrl,
+      frameAccent,
+      ...(wubrg.length ? { colorIndicator: wubrg } : {}),
+    });
     return {
       ...base,
       kind: "ability",
@@ -483,10 +519,28 @@ export function MatchStack({
       name: name ?? entry.label,
       ...(face ? { artUrl: face, artSourceKind: "full_card" as const } : {}),
       frameAccent,
-      typeLabel: !name && controllerName ? controllerName : typeLabel,
+      typeLabel: resolvedTypeLine,
       effect: entry.oracleText ?? "",
     };
   });
+  const renderStackAbility = (
+    item: Extract<StackEntry, { kind: "ability" }>,
+  ) => {
+    const spec = abilitySpecs.get(item.id);
+    return (
+      <CompositedTriggerCard
+        spec={
+          spec ?? {
+            name: item.name,
+            typeLine: item.typeLabel,
+            oracleText: item.effect,
+            artUrl: item.artUrl ? (toArtCropUrl(item.artUrl) ?? item.artUrl) : undefined,
+            frameAccent: item.frameAccent,
+          }
+        }
+      />
+    );
+  };
 
   const topItem = items.at(-1);
   // Preview separately so moving across exposed title bars never reorders
@@ -653,7 +707,7 @@ export function MatchStack({
             transform: `translateX(-100%) scale(${Math.min(1.8, place.scale * 1.75, (place.x - 24) / CARD.width)})`,
           }}
         >
-          <CompactSpellStack items={[preview]} selectedId={null} onSelect={() => {}} titleStep={PEEK.y} />
+          <CompactSpellStack items={[preview]} selectedId={null} onSelect={() => {}} titleStep={PEEK.y} renderAbility={renderStackAbility} />
         </div>
       )}
       <AnimatePresence>
@@ -755,6 +809,7 @@ export function MatchStack({
                   titleStep={PEEK.y}
                   selectedId={reading}
                   offeredIds={targets ? [...targets.ids] : []}
+                  renderAbility={renderStackAbility}
                   onSelect={(id) => {
                     if (targets) setBrowsing(id);
                     else if (!pending && !locked && id !== PENDING)

@@ -1,0 +1,727 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/corpus-replacement-effects-part01-wave3",
+  "title": "Wave 3 External Corpus (replacement-effects, Part 01): Clean-Room Paired Rules Verification",
+  "category": "replacement-effects",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "119.7",
+        "summary": "If an effect says that a player can’t gain life, that player can’t make an exchange such that the player’s life total would become higher; in that..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room paired verification (Forge, XMage, Argentum, Magarena, Forge Puzzles)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios exercising printed card mechanics from novel Wave 3 corpus cards in replacement-effects (part 1)."
+  },
+  "required_capabilities": [
+    "wave3.replacement-effects-corpus-part-01"
+  ],
+  "cards": {
+    "c_heroes_reunion": {
+      "name": "Heroes' Reunion",
+      "oracle_id": "beab66e0-2b6c-478f-ba42-8c0c216a527e",
+      "mana_cost": "{G}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target player gains 7 life."
+    },
+    "c_nourish": {
+      "name": "Nourish",
+      "oracle_id": "9d5e82d3-79ac-4dbe-80e8-1db6dd6c8767",
+      "mana_cost": "{G}{G}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 6 life."
+    },
+    "c_whitesun_s_passage": {
+      "name": "Whitesun's Passage",
+      "oracle_id": "df702285-3577-47cc-aa1e-868921cdf6f2",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 5 life."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sulfuric_vortex": {
+      "name": "Sulfuric Vortex",
+      "oracle_id": "7652f328-e142-494b-a869-772ced10c26a",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each player's upkeep, this enchantment deals 2 damage to that player.\nIf a player would gain life, that player gains no life instead."
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-life-heroes-reunion-gains-7",
+      "name": "Heroes' Reunion positive control: gains 7 life (20 -> 27)",
+      "summary": "Casting Heroes' Reunion increases A's life total from 20 to 27.",
+      "rules": [
+        "119.3",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_heroes_reunion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "A",
+            "description": "A casts Heroes' Reunion."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 7 life."
+          },
+          "checkpoint": {
+            "id": "life-gained",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 27
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-life-heroes-reunion-gains-7-inv",
+          "description": "Heroes' Reunion gains 7 life.",
+          "rules": [
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-life-heroes-reunion-blocked-by-vortex",
+      "name": "Heroes' Reunion negative control: Sulfuric Vortex prevents life gain (CR 101.2)",
+      "summary": "Under Sulfuric Vortex, Heroes' Reunion resolves with A remaining at 20 life.",
+      "rules": [
+        "101.2",
+        "119.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_heroes_reunion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sv",
+            "card": "sulfuric_vortex",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "A",
+            "description": "A casts Heroes' Reunion under Sulfuric Vortex."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sulfuric Vortex blocks life gain."
+          },
+          "checkpoint": {
+            "id": "vortex-blocked-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-life-heroes-reunion-blocked-by-vortex-inv",
+          "description": "Sulfuric Vortex prevents life gain from Heroes' Reunion.",
+          "rules": [
+            "101.2",
+            "119.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-life-nourish-gains-6",
+      "name": "Nourish positive control: gains 6 life (20 -> 26)",
+      "summary": "Casting Nourish increases A's life total from 20 to 26.",
+      "rules": [
+        "119.3",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_nourish",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Nourish."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 6 life."
+          },
+          "checkpoint": {
+            "id": "life-gained",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 26
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-life-nourish-gains-6-inv",
+          "description": "Nourish gains 6 life.",
+          "rules": [
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-life-nourish-blocked-by-vortex",
+      "name": "Nourish negative control: Sulfuric Vortex prevents life gain (CR 101.2)",
+      "summary": "Under Sulfuric Vortex, Nourish resolves with A remaining at 20 life.",
+      "rules": [
+        "101.2",
+        "119.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_nourish",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sv",
+            "card": "sulfuric_vortex",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Nourish under Sulfuric Vortex."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sulfuric Vortex blocks life gain."
+          },
+          "checkpoint": {
+            "id": "vortex-blocked-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-life-nourish-blocked-by-vortex-inv",
+          "description": "Sulfuric Vortex prevents life gain from Nourish.",
+          "rules": [
+            "101.2",
+            "119.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-life-whitesun-s-passage-gains-5",
+      "name": "Whitesun's Passage positive control: gains 5 life (20 -> 25)",
+      "summary": "Casting Whitesun's Passage increases A's life total from 20 to 25.",
+      "rules": [
+        "119.3",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_whitesun_s_passage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Whitesun's Passage."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 5 life."
+          },
+          "checkpoint": {
+            "id": "life-gained",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 25
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-life-whitesun-s-passage-gains-5-inv",
+          "description": "Whitesun's Passage gains 5 life.",
+          "rules": [
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-life-whitesun-s-passage-blocked-by-vortex",
+      "name": "Whitesun's Passage negative control: Sulfuric Vortex prevents life gain (CR 101.2)",
+      "summary": "Under Sulfuric Vortex, Whitesun's Passage resolves with A remaining at 20 life.",
+      "rules": [
+        "101.2",
+        "119.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_whitesun_s_passage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sv",
+            "card": "sulfuric_vortex",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Whitesun's Passage under Sulfuric Vortex."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sulfuric Vortex blocks life gain."
+          },
+          "checkpoint": {
+            "id": "vortex-blocked-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-life-whitesun-s-passage-blocked-by-vortex-inv",
+          "description": "Sulfuric Vortex prevents life gain from Whitesun's Passage.",
+          "rules": [
+            "101.2",
+            "119.7"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

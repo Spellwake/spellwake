@@ -1,9 +1,7 @@
-import { BowArrow, Clock, Footprints, Snowflake, type LucideIcon } from "lucide-react";
-import {
-  BookSparkles, ClawMarks, Dove, Droplet, Eye, Fire, Ghost, Heart, Hourglass,
-  Lock, Seedling, Shield, ShieldCheck, ShieldHalved, Skull, Sparkles, Sword,
-  Swords, Wind, Zap, type IconComponent,
-} from "@spellwake/ui/icons";
+import { Clock, Snowflake, type LucideIcon } from "lucide-react";
+import { Droplet, Fire, Ghost, Seedling, type IconComponent } from "@spellwake/ui/icons";
+import { cardIcons, counterIcons, keywordIcons } from "@spellwake/card-renderer/card-icons";
+import { CardIcon, LoyaltyBadge } from "../../components/CardIcon";
 import type { PlayerObject } from "@spellwake/application-contracts";
 import { battlefieldCounters, battlefieldStats } from "../../match/battlefield-stats";
 import * as detail from "./card-overlays.css";
@@ -12,22 +10,24 @@ import * as s from "./match-table.css";
 type Counter = ReturnType<typeof battlefieldCounters>["marks"][number];
 
 // Presentation hints only. The snapshot owns the names, counts and effects.
-const keywords = new Map<string, IconComponent | LucideIcon>([
-  ["flying", Dove], ["reach", BowArrow], ["trample", Footprints],
-  ["vigilance", Eye], ["deathtouch", Skull], ["lifelink", Heart],
-  ["first strike", Sword], ["double strike", Swords], ["haste", Wind],
-  ["hexproof", ShieldHalved], ["indestructible", ShieldCheck],
-  ["menace", ClawMarks], ["shadow", Ghost], ["defender", Lock],
-]);
-const quantities = new Map<string, IconComponent | LucideIcon>([
-  ["charge", Zap], ["ice", Snowflake], ["time", Hourglass], ["age", Clock],
-  ["shield", Shield], ["stun", Sparkles], ["lore", BookSparkles],
+const symbols = new Map([...keywordIcons, ...counterIcons].map(name => [name.replaceAll("-", " "), name]));
+const keywords = new Set([...keywordIcons.map(name => name.replaceAll("-", " ")), "shadow"]);
+const otherIcons = new Map<string, IconComponent | LucideIcon>([
+  ["shadow", Ghost], ["ice", Snowflake], ["age", Clock],
   ["growth", Seedling], ["oil", Droplet], ["flame", Fire],
 ]);
 
+function counterSymbol(name: string) {
+  return cardIcons && symbols.get(name);
+}
+
 function CounterMark({ mark, labeled = false }: { mark: Counter; labeled?: boolean }) {
-  const keyword = keywords.get(mark.name);
-  const Icon = keyword ?? quantities.get(mark.name);
+  if (mark.name === "loyalty" && cardIcons && /^\d{1,2}$/.test(mark.count)) {
+    return <LoyaltyBadge value={mark.count} />;
+  }
+  const symbol = counterSymbol(mark.name);
+  const Icon = otherIcons.get(mark.name);
+  const keyword = (symbol || Icon) && keywords.has(mark.name);
   const signed = mark.tone !== "normal";
   return (
     <span className={s.counterMark} data-tone={mark.tone} data-counter={mark.name}>
@@ -41,11 +41,12 @@ function CounterMark({ mark, labeled = false }: { mark: Counter; labeled?: boole
           </span>
         </span>
       )}
+      {symbol && <CardIcon name={symbol} className={s.counterIcon} />}
       {Icon && <Icon className={s.counterIcon} strokeWidth={2.6} />}
       {!mark.delta && (!keyword || mark.count !== "1") && (
         <span className={s.counterCount}>{signed ? mark.text : mark.count}</span>
       )}
-      {!labeled && !mark.delta && !Icon && !signed && <span className={s.counterName}>{mark.name}</span>}
+      {!labeled && !mark.delta && !symbol && !Icon && !signed && <span className={s.counterName}>{mark.name}</span>}
     </span>
   );
 }
@@ -78,7 +79,7 @@ export function CardCounters({ marks }: { marks: readonly Counter[] }) {
   const overflow = marks.length > 4;
   const visible = overflow ? marks.slice(0, 3) : marks;
   const stackNames = marks.length === 2 && marks.some(mark =>
-    mark.tone === "normal" && !keywords.has(mark.name) && !quantities.has(mark.name));
+    mark.tone === "normal" && !counterSymbol(mark.name) && !otherIcons.has(mark.name));
   const split = stackNames ? 1 : 2;
   return (
     <span className={s.counterRow} data-card-counters="" aria-hidden="true"
@@ -117,8 +118,12 @@ export function StatPair({ stats }: { stats: Stats }) {
 
 /** The card face shows the printed values. Explain only live changes, with
  * the complete list even for a card collapsed to a dot on the table. */
-export function cardDetails(object: PlayerObject, onBattlefield: boolean) {
-  const stats = onBattlefield ? battlefieldStats(object) : null;
+export function cardDetails(
+  object: PlayerObject,
+  onBattlefield: boolean,
+  bakedPt?: { bakedPower: string | null; bakedToughness: string | null } | null,
+) {
+  const stats = onBattlefield ? battlefieldStats(object, bakedPt) : null;
   const { value, valueName, marks } = battlefieldCounters(object);
   const showValue = valueName && (onBattlefield || object.counters.some(c => c.name === valueName));
   if (!stats && !showValue && !marks.length) return null;
@@ -134,7 +139,7 @@ export function cardDetails(object: PlayerObject, onBattlefield: boolean) {
       {showValue && (
         <div className={detail.reading}>
           {valueName === "loyalty" ? "Loyalty" : "Defense"}
-          <strong>{value}</strong>
+          <strong>{valueName === "loyalty" && value !== null ? <LoyaltyBadge value={value} /> : value}</strong>
         </div>
       )}
       {marks.length > 0 && (

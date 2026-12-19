@@ -7,29 +7,6 @@ import { revisionRequestSchema } from "./room-controls.ts";
 import { roomConfigurationAckSchema } from "./rooms.ts";
 import { makeCommandDispositionSchema } from "./command-protocol.ts";
 export const roomAdmissionIntentSchema = revisionRequestSchema;
-export const readyRoomErrorsSchema = z.union([
-  z.strictObject({ account: z.literal("unavailable") }),
-  z.strictObject({ deck: z.literal("qualified selected revision required") }),
-  z.strictObject({ ready: z.literal("unavailable") }),
-  z.strictObject({ revision: z.literal("conflict") }),
-  z.strictObject({ room: z.literal("unavailable") }),
-]);
-export const forceStartErrorsSchema = z.union([
-  z.strictObject({ account: z.literal("unavailable") }),
-  z.strictObject({ decks: z.literal("qualification required") }),
-  z.strictObject({ revision: z.literal("conflict") }),
-  z.strictObject({
-    room: z.enum(["invalid slots or selected decks", "unavailable"]),
-  }),
-]);
-export const readyRoomDispositionSchema = makeCommandDispositionSchema(
-  readyRoomErrorsSchema,
-  roomConfigurationAckSchema,
-);
-export const forceStartDispositionSchema = makeCommandDispositionSchema(
-  forceStartErrorsSchema,
-  roomConfigurationAckSchema,
-);
 export const betweenGameIntentSchema = z.strictObject({
   requestId: identifierSchema,
   decisionId: identifierSchema,
@@ -94,24 +71,6 @@ export function validRoomAdmissionAck(
     ack.resourceId === room &&
     (ack.revision === original.expectedRevision ||
       BigInt(ack.revision) === BigInt(original.expectedRevision) + 1n)
-  );
-}
-/** Persisted result validation is separate from authorization and qualifier truth. */
-export function validRoomAdmissionDisposition(
-  original: RoomAdmissionIntent,
-  room: string,
-  force: boolean,
-  disposition: unknown,
-): boolean {
-  const parsed = (
-    force ? forceStartDispositionSchema : readyRoomDispositionSchema
-  ).safeParse(disposition);
-  return (
-    roomAdmissionIntentSchema.safeParse(original).success &&
-    identifierSchema.safeParse(room).success &&
-    parsed.success &&
-    (parsed.data.state !== "accepted" ||
-      validRoomAdmissionAck(original, room, parsed.data.response.data))
   );
 }
 export function validBetweenGameAck(

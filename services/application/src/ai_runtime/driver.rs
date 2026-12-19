@@ -9,7 +9,10 @@
 //!    single actions or atomic `cast-batch` sequences back into the shared
 //!    `CheckpointCache` (waking human SSE streams immediately).
 use super::{
-    affordances::{PriorityAffordances, auto_tap_plan, diagnose_rejection, fallback_command},
+    affordances::{
+        PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, fallback_command,
+        mana_color_name,
+    },
     compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_snapshot},
     knowledge::SeatKnowledgeView,
     langfuse::{
@@ -25,9 +28,13 @@ use crate::{
     ApiResponse,
     backend::{BackendClient, BackendConfig},
     native_game::{
-        NativeControllerViewOutcome, NativeGameRuntime, NativeHostOwner, NativeSourceRepository,
+        ControllerStepPreview, NativeControllerViewOutcome, NativeGameRuntime, NativeHostOwner,
+        NativeSourceRepository,
     },
-    player_wire::{PlayerAction, PlayerCommand, PlayerPhase, PlayerSnapshot, PlayerViewRequest},
+    player_wire::{
+        DecisionKind, ManaColor, PlayerAction, PlayerChoice, PlayerCommand, PlayerDomain,
+        PlayerPhase, PlayerSnapshot, PlayerViewRequest,
+    },
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -511,6 +518,262 @@ impl AiRuntimeService {
             Ok((crate::native_game::NativeActingSeat::Unavailable, _)) | Err(_) => (None, None),
         };
 
+        // Stage 1 — Scheduler-before-probing + Zero-View-Upload fast-pass:
+        // project a lightweight in-memory snapshot (ZERO Storage View upload, ZERO
+        // `publish_native_view_source` DB RPC) to handle bot-only concedes, model-granted
+        // delegated passes, and sound zero-play fast-passes before ever publishing a View.
+        let mut preview_seat_match = None;
+        for seat in seats
+            .iter()
+            .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
+        {
+            let Some(proof) = self.registry.ensure_possessed(
+                seat.grant_id,
+                seat.binding_id,
+                &seat.epoch,
+                &seat.secret_ref,
+            ) else {
+                continue;
+            };
+            let should_skip_probe = |snap: &PlayerSnapshot| {
+                let had_human = snap
+                    .players
+                    .iter()
+                    .any(|p| !seats.iter().any(|s| s.seat_id == p.seat_id));
+                let any_human_alive = snap
+                    .players
+                    .iter()
+                    .any(|p| !p.eliminated && !seats.iter().any(|s| s.seat_id == p.seat_id));
+                if had_human && !any_human_alive {
+                    return true;
+                }
+                state_map.lock().ok().is_some_and(|map| {
+                    map.get(&seat.seat_id).is_some_and(|st| {
+                        matches!(st.scheduler.evaluate(snap), ScheduleDecision::DelegatePass)
+                    })
+                })
+            };
+            if let Ok(Some(outcome)) = self.runtime.controller_step_preview(
+                &repository,
+                self.registry.secrets(),
+                &proof,
+                &view_req,
+                observed.take(),
+                should_skip_probe,
+            ) {
+                match outcome {
+                    ControllerStepPreview::FastPass(preview) => {
+                        let cmd = PlayerCommand {
+                            request_id: Uuid::new_v4(),
+                            basis: preview.basis.clone(),
+                            action: PlayerAction::Pass {},
+                        };
+                        if let Ok(ApiResponse::Success { .. }) =
+                            self.runtime.controller_command_viewless(
+                                &repository,
+                                self.registry.secrets(),
+                                &proof,
+                                &self.config.host_owner,
+                                &cmd,
+                            )
+                        {
+                            return DriverStep::Progressed;
+                        }
+                        return DriverStep::WaitingForOther;
+                    }
+                    ControllerStepPreview::Active(preview, cut) => {
+                        preview_seat_match = Some((seat, proof, preview, cut));
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some((seat, proof, preview, cut)) = preview_seat_match {
+            let had_human_player = preview
+                .players
+                .iter()
+                .any(|p| !seats.iter().any(|s| s.seat_id == p.seat_id));
+            let any_human_alive = preview
+                .players
+                .iter()
+                .any(|p| !p.eliminated && !seats.iter().any(|s| s.seat_id == p.seat_id));
+            if had_human_player && !any_human_alive {
+                let cmd = PlayerCommand {
+                    request_id: Uuid::new_v4(),
+                    basis: preview.basis.clone(),
+                    action: PlayerAction::Concede {},
+                };
+                return match self.runtime.controller_command_viewless(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &self.config.host_owner,
+                    &cmd,
+                ) {
+                    Ok(ApiResponse::Success { .. }) => {
+                        tracing::info!(
+                            game = %game_id,
+                            seat = %seat.seat_id,
+                            "AI conceded bot-only match after all humans departed"
+                        );
+                        DriverStep::Progressed
+                    }
+                    _ => DriverStep::WaitingForOther,
+                };
+            }
+
+            // Check model-authored pass delegation BEFORE running `probe_legal_surface`!
+            // `WakeCondition` inspects only turn/stack/board/hand/life/sequence on the
+            // lightweight snapshot — zero legal probing and zero View Storage writes needed.
+            if preview.decisions.is_empty() {
+                let decision = {
+                    let mut map = match state_map.lock() {
+                        Ok(m) => m,
+                        Err(_) => return DriverStep::Finished,
+                    };
+                    map.entry(seat.seat_id)
+                        .or_default()
+                        .scheduler
+                        .evaluate(&preview)
+                };
+                if matches!(decision, ScheduleDecision::DelegatePass) {
+                    let cmd = PlayerCommand {
+                        request_id: Uuid::new_v4(),
+                        basis: preview.basis.clone(),
+                        action: PlayerAction::Pass {},
+                    };
+                    return match self.runtime.controller_command_viewless(
+                        &repository,
+                        self.registry.secrets(),
+                        &proof,
+                        &self.config.host_owner,
+                        &cmd,
+                    ) {
+                        Ok(ApiResponse::Success { .. }) => {
+                            if let Ok(mut map) = state_map.lock()
+                                && let Some(st) = map.get_mut(&seat.seat_id)
+                            {
+                                st.scheduler.record_delegated_pass();
+                            }
+                            DriverStep::Progressed
+                        }
+                        _ => {
+                            if let Ok(mut map) = state_map.lock()
+                                && let Some(st) = map.get_mut(&seat.seat_id)
+                            {
+                                st.scheduler.revoke();
+                            }
+                            DriverStep::Progressed
+                        }
+                    };
+                }
+            }
+
+            // Stage 2 — Waking the seat (or required decision): issue verified live View +
+            // legal affordances using the exact same recovered cut (zero re-recovery).
+            let view = match self.runtime.controller_view_for_step(
+                &repository,
+                self.registry.secrets(),
+                &proof,
+                &view_req,
+                Some(cut),
+            ) {
+                Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
+                Ok(NativeControllerViewOutcome::Stale) => return DriverStep::Progressed,
+                Ok(NativeControllerViewOutcome::Unavailable) => return DriverStep::WaitingForOther,
+                Err(err) => {
+                    tracing::warn!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
+                    return DriverStep::WaitingForOther;
+                }
+            };
+            let snapshot = &view.snapshot;
+
+            // Opening hand decisions (Keep / Mulligan / London Bottom) use handle-bearing
+            // `Choose` actions, so they require the verified `native_view_v1` receipt published
+            // by `controller_view_for_step` above.
+            if let Some(command) = opening_command(snapshot) {
+                return match self.runtime.controller_command_fresh(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &self.config.host_owner,
+                    &command,
+                ) {
+                    Ok(ApiResponse::Success { .. }) => DriverStep::Progressed,
+                    _ => {
+                        tracing::warn!(game = %game_id, seat = %seat.seat_id, "AI opening command not confirmed");
+                        DriverStep::WaitingForOther
+                    }
+                };
+            }
+
+            // Deterministically resolve a pending `ManaColor` decision from an auto-tapped
+            // `ChooseColor` mana source (dual land, Snarl, Command Tower, Exotic Orchard, etc.)
+            // without wasting an extra LLM round-trip.
+            let pending_color = state_map
+                .lock()
+                .ok()
+                .and_then(|mut map| map.get_mut(&seat.seat_id)?.pending_mana_color.take());
+            if let Some(color) = pending_color
+                && let Some(command) = pending_mana_color_command(snapshot, color)
+                && let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command_fresh(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &self.config.host_owner,
+                    &command,
+                )
+            {
+                return DriverStep::Progressed;
+            }
+
+            // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
+            // so we NEVER silently skip any legal land play, spell from any zone, activated ability,
+            // or special action. Commits viewlessly.
+            if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
+                let cmd = PlayerCommand {
+                    request_id: Uuid::new_v4(),
+                    basis: snapshot.basis.clone(),
+                    action: PlayerAction::Pass {},
+                };
+                if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command_viewless(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &self.config.host_owner,
+                    &cmd,
+                ) {
+                    return DriverStep::Progressed;
+                }
+            }
+
+            let own_recent = state_map
+                .lock()
+                .ok()
+                .and_then(|m| {
+                    m.get(&seat.seat_id)
+                        .map(|s| s.recent.iter().cloned().collect::<Vec<_>>())
+                })
+                .unwrap_or_default();
+
+            return if self.execute_model_turn(
+                &repository,
+                &proof,
+                seat,
+                snapshot,
+                &view.affordances,
+                &view.knowledge,
+                &own_recent,
+                &view_req,
+                state_map,
+            ) {
+                DriverStep::Progressed
+            } else {
+                DriverStep::WaitingForOther
+            };
+        }
+
         let views = seats
             .iter()
             .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
@@ -544,10 +807,42 @@ impl AiRuntimeService {
         };
         let snapshot = &view.snapshot;
 
-        // Mulligans run in seat order. Resolve ordinary opening hands locally
-        // through exactly the same controller and frozen basis as a model turn.
+        // Fallback path when lightweight preview could not resolve an acting seat.
+        let had_human_player = snapshot
+            .players
+            .iter()
+            .any(|p| !seats.iter().any(|s| s.seat_id == p.seat_id));
+        let any_human_alive = snapshot
+            .players
+            .iter()
+            .any(|p| !p.eliminated && !seats.iter().any(|s| s.seat_id == p.seat_id));
+        if had_human_player && !any_human_alive {
+            let cmd = PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: snapshot.basis.clone(),
+                action: PlayerAction::Concede {},
+            };
+            return match self.runtime.controller_command_viewless(
+                &repository,
+                self.registry.secrets(),
+                &proof,
+                &self.config.host_owner,
+                &cmd,
+            ) {
+                Ok(ApiResponse::Success { .. }) => {
+                    tracing::info!(
+                        game = %game_id,
+                        seat = %seat.seat_id,
+                        "AI conceded bot-only match after all humans departed"
+                    );
+                    DriverStep::Progressed
+                }
+                _ => DriverStep::WaitingForOther,
+            };
+        }
+
         if let Some(command) = opening_command(snapshot) {
-            return match self.runtime.controller_command(
+            return match self.runtime.controller_command_fresh(
                 &repository,
                 self.registry.secrets(),
                 &proof,
@@ -557,23 +852,18 @@ impl AiRuntimeService {
                 Ok(ApiResponse::Success { .. }) => DriverStep::Progressed,
                 _ => {
                     tracing::warn!(game = %game_id, seat = %seat.seat_id, "AI opening command not confirmed");
-                    // Read a fresh controller view after an update or the next
-                    // poll. Never request a second choice on a stale basis.
                     DriverStep::WaitingForOther
                 }
             };
         }
 
-        // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
-        // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal
-        // land play, spell from any zone, activated ability, or special action.
         if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
             let cmd = PlayerCommand {
                 request_id: Uuid::new_v4(),
                 basis: snapshot.basis.clone(),
                 action: PlayerAction::Pass {},
             };
-            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command(
+            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command_viewless(
                 &repository,
                 self.registry.secrets(),
                 &proof,
@@ -602,7 +892,7 @@ impl AiRuntimeService {
                     basis: snapshot.basis.clone(),
                     action: PlayerAction::Pass {},
                 };
-                match self.runtime.controller_command(
+                match self.runtime.controller_command_viewless(
                     &repository,
                     self.registry.secrets(),
                     &proof,
@@ -695,6 +985,7 @@ impl AiRuntimeService {
         let langfuse = self.langfuse();
         let mut feedback: Option<String> = None;
 
+        let boundary_started = std::time::Instant::now();
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
             let Ok((prompt, codec)) = compact_prompt_with_knowledge(
                 snapshot,
@@ -710,6 +1001,7 @@ impl AiRuntimeService {
                 tier: seat.ai_tier,
                 game_id: snapshot.basis.game_id,
                 seat_id: seat.seat_id,
+                basis: Some(snapshot.basis.clone()),
                 prompt,
                 schema: schema.clone(),
                 cache_key: cache_key.clone(),
@@ -747,7 +1039,12 @@ impl AiRuntimeService {
                             delegate_pass: None,
                         });
                     }
-                    if !err.is_retryable() {
+                    // Never retry a long timeout past the multiplayer turn response budget
+                    // (e.g. a 105s Advanced timeout x 3 retries would stall for >5 minutes).
+                    if !err.is_retryable()
+                        || (matches!(err, crate::ai_runtime::provider::AiProviderError::Timeout)
+                            && boundary_started.elapsed() >= std::time::Duration::from_secs(60))
+                    {
                         break;
                     }
                     continue;
@@ -802,16 +1099,26 @@ impl AiRuntimeService {
                 }
             };
 
-            let plan = auto_tap_plan(
+            let (plan, pending_color) = auto_tap_plan_with_affordances(
                 expanded.plan,
                 snapshot,
-                &affordances.mana_sources,
+                affordances,
                 &snapshot.basis,
             );
+            if matches!(
+                &plan,
+                AiActionPlan::Single(cmd) if matches!(cmd.action, PlayerAction::Concede {})
+            ) {
+                feedback = Some(
+                    "Conceding is not allowed while opponents remain; choose a legal play or pass."
+                        .to_owned(),
+                );
+                continue;
+            }
             let action_summary = summarize_plan(&plan);
 
             let commit_result = match &plan {
-                AiActionPlan::Single(cmd) => self.runtime.controller_command(
+                AiActionPlan::Single(cmd) => self.runtime.controller_command_fresh(
                     repository,
                     self.registry.secrets(),
                     proof,
@@ -851,19 +1158,28 @@ impl AiRuntimeService {
                             delegate_pass: Some(expanded.delegate_pass),
                         });
                     }
-                    let post_snap = match self.runtime.controller_view_with_actions(
-                        repository,
-                        self.registry.secrets(),
-                        proof,
-                        view_req,
-                    ) {
-                        Ok(NativeControllerViewOutcome::Snapshot(v)) => Some(v.snapshot),
-                        _ => None,
+                    let post_snap = if expanded.delegate_pass && expanded.max_skips > 0 {
+                        match self.runtime.controller_view(
+                            repository,
+                            self.registry.secrets(),
+                            proof,
+                            view_req,
+                        ) {
+                            Ok(crate::native_game::NativeViewOutcome::Snapshot(snapshot)) => {
+                                Some(snapshot)
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        None
                     };
                     if let Ok(mut map) = state_map.lock() {
                         let st = map.entry(seat.seat_id).or_default();
+                        st.pending_mana_color = pending_color;
                         st.push_recent(action_summary);
-                        if let Some(post) = post_snap {
+                        if !expanded.delegate_pass || expanded.max_skips == 0 {
+                            st.scheduler.revoke();
+                        } else if let Some(post) = post_snap {
                             st.scheduler.record_model_acceptance(
                                 expanded.delegate_pass,
                                 expanded.wake,
@@ -929,7 +1245,7 @@ impl AiRuntimeService {
                 seat = %seat.seat_id,
                 "AI retries exhausted; committing safe fallback action"
             );
-            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command(
+            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command_fresh(
                 repository,
                 self.registry.secrets(),
                 proof,
@@ -962,6 +1278,35 @@ impl AiRuntimeService {
 struct SeatDriverState {
     scheduler: AiScheduler,
     recent: VecDeque<String>,
+    pending_mana_color: Option<ManaColor>,
+}
+
+fn pending_mana_color_command(
+    snapshot: &PlayerSnapshot,
+    desired: ManaColor,
+) -> Option<PlayerCommand> {
+    let decision = snapshot.decisions.first()?;
+    if decision.kind != DecisionKind::ManaColor {
+        return None;
+    }
+    let PlayerDomain::Options { options, .. } = &decision.domain else {
+        return None;
+    };
+    let target = mana_color_name(desired);
+    let opt = options.iter().find(|o| {
+        let lower = o.label.to_ascii_lowercase();
+        lower == target || (desired == ManaColor::Colourless && lower == "colorless")
+    })?;
+    Some(PlayerCommand {
+        request_id: Uuid::new_v4(),
+        basis: snapshot.basis.clone(),
+        action: PlayerAction::Choose {
+            decision: decision.decision.clone(),
+            response: PlayerChoice::Option {
+                option: opt.handle.clone(),
+            },
+        },
+    })
 }
 
 impl SeatDriverState {
@@ -1030,6 +1375,7 @@ fn summarize_action(action: &PlayerAction) -> String {
         PlayerAction::Cycle { .. } => "cycle".to_owned(),
         PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
         PlayerAction::Transmute { .. } => "transmute".to_owned(),
+        PlayerAction::RollPlanarDie {} => "roll-planar-die".to_owned(),
         PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
         PlayerAction::PayToIgnoreStatic { .. } => "pay-to-ignore-static".to_owned(),
         PlayerAction::RevealCompanion { .. } => "reveal-companion".to_owned(),

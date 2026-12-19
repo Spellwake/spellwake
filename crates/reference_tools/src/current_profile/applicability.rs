@@ -1112,6 +1112,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::DamageDealtToPermanent { .. }
             | TriggerRelated::CounterDelta { .. }
             | TriggerRelated::ReflexiveTrigger { .. }
+            | TriggerRelated::ActionAmount(_)
             | TriggerRelated::DieRollResult(_) => Ok(()),
         })
 });
@@ -1503,6 +1504,7 @@ native!(GameInput, self, {
         | GameCommand::TurnFaceUp { .. }
         | GameCommand::Foretell { .. }
         | GameCommand::Suspend { .. }
+        | GameCommand::RollPlanarDie
         | GameCommand::DiscardSpecialAction { .. }
         | GameCommand::Plot { .. }
         | GameCommand::CastWithResources { .. }
@@ -1688,6 +1690,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::Phased { .. }
         | RulesOccurrence::MiracleRevealed { .. }
         | RulesOccurrence::HandCardRevealed { .. }
+        | RulesOccurrence::Discovered { .. }
         | RulesOccurrence::Explored { .. }
         | RulesOccurrence::LibraryCardRevealed { .. } => Err(ApplicabilityError),
         RulesOccurrence::LoreCountersChanged { .. }

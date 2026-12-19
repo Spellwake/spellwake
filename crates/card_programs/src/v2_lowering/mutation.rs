@@ -2728,7 +2728,26 @@ pub(crate) fn lower_object_mutation(
                         ctx.has_object_target = saved_hot;
                         res
                     } else {
-                        lower_mutation_subject_query(other, acc, ctx)
+                        let res = lower_mutation_subject_query(other, acc, ctx);
+                        // CR 301.5c / 303.4d: An attachment cannot attach to itself. When the
+                        // attachment (`source`) bound `last_moved_binding` (e.g. returning an
+                        // Equipment/Aura to the battlefield before "then attach it to that
+                        // creature"), an anaphoric host colliding with `source` refers to the
+                        // prior antecedent (such as `TriggerSubject`) rather than the moved
+                        // attachment itself.
+                        if let Ok(ref host_q) = res
+                            && *host_q == source
+                            && matches!(source, ObjectQuery::Bound(_))
+                            && matches!(other, v2::SubjectRef::Anaphora(_))
+                            && ctx.last_moved_binding.is_some()
+                        {
+                            let saved_moved = ctx.last_moved_binding.take();
+                            let alt = lower_mutation_subject_query(other, acc, ctx);
+                            ctx.last_moved_binding = saved_moved;
+                            if alt.is_ok() { alt } else { res }
+                        } else {
+                            res
+                        }
                     };
                     AttachOp::ToObject {
                         host: Box::new(host_res?),
@@ -4206,10 +4225,15 @@ pub(crate) fn lower_player_mutation(
         return lower_player_mutation(v2::PlayerRef::ChosenPlayer, mutation, duration, acc, ctx);
     }
     if !ctx.in_loop_player
-        && let Some(group) = match player {
-            v2::PlayerRef::EachPlayer => Some(AffectedPlayers::EachPlayer),
-            v2::PlayerRef::EachOpponent => Some(AffectedPlayers::EachOpponent),
-            v2::PlayerRef::EachOtherPlayer => Some(AffectedPlayers::EachOtherPlayer),
+        && let Some(group_selector) = match player {
+            v2::PlayerRef::EachPlayer => Some(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            v2::PlayerRef::EachOpponent => {
+                Some(PlayerSelector::Group(AffectedPlayers::EachOpponent))
+            }
+            v2::PlayerRef::EachOtherPlayer => {
+                Some(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
+            }
+            v2::PlayerRef::EachDefendingPlayer => Some(PlayerSelector::EachDefendingPlayer),
             _ => None,
         }
     {
@@ -4248,7 +4272,7 @@ pub(crate) fn lower_player_mutation(
                 }
                 let sub_body = sub_acc.into_body()?;
                 acc.push(Instruction::ForEachPlayerQuery {
-                    selector: Box::new(PlayerSelector::Group(group)),
+                    selector: Box::new(group_selector),
                     bind_player: BindingId::LOOP_PLAYER,
                     body: Box::new(sub_body),
                 });
@@ -6997,6 +7021,10 @@ pub(crate) fn lower_grant_play_permission(
             ObjectQuery::Union(parts) if parts.len() >= 2 && !copy_card => parts,
             other => vec![other],
         };
+        let any_or_up_to = matches!(
+            subject,
+            v2::SubjectRef::Counted { count, .. } if count.any_number || count.up_to
+        );
         let allow_multiple = matches!(
             subject,
             v2::SubjectRef::Counted { count, .. } if count.any_number
@@ -7017,7 +7045,7 @@ pub(crate) fn lower_grant_play_permission(
                 ImmediateCastSpec {
                     query: q,
                     caster: ps.clone(),
-                    optional: false,
+                    optional: any_or_up_to,
                     without_paying_mana_cost: free,
                     allow_lands: !cast_only,
                     extra_mana_cost: None,
@@ -7250,6 +7278,44 @@ fn lower_grant_play_subject_query(
             });
         }
         strip_prior_preds(&mut cleaned, &mut from_prior, &mut from_exiled_this_way);
+        if cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            && (cleaned.zones.is_empty()
+                || cleaned.zones.iter().all(|z| z.zone == v2::ZoneKind::Exile))
+        {
+            cleaned.zones.clear();
+            cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            let exclude_last_moved = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                && ctx.last_moved_binding.is_some();
+            if exclude_last_moved {
+                cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+            }
+            effect::register_filter_player_targets(&cleaned, acc, ctx)?;
+            let mut ef = filter::lower_object_filter(&cleaned, ctx)?;
+            let ef_excludes_last_moved = ef.iter_clauses().any(|c| {
+                c.flags
+                    .contains(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED)
+            });
+            if ef_excludes_last_moved
+                && ctx.last_moved_binding.is_some()
+                && let EngineObjectFilter::Clause(ref mut clause) = ef
+            {
+                clause.flags = clause
+                    .flags
+                    .difference(spellwake_engine::program::ObjectFilterFlags::NOT_IN_LAST_MOVED);
+            }
+            let q = ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::LinkedExile {
+                    group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+                }),
+                filter: Box::new(ef),
+            };
+            if (exclude_last_moved || ef_excludes_last_moved)
+                && let Some(b) = ctx.last_moved_binding
+            {
+                return Ok(ObjectQuery::difference(q, ObjectQuery::Bound(b)));
+            }
+            return Ok(q);
+        }
         if from_prior && cleaned.zones.is_empty() {
             effect::register_filter_player_targets(&cleaned, acc, ctx)?;
             let ef = filter::lower_object_filter(&cleaned, ctx)?;
@@ -11145,6 +11211,68 @@ pub(crate) fn expand_hybrid_mana_cost(mc: &v2::ManaCost) -> Option<Vec<v2::ManaC
     (deduped.len() >= 2).then_some(deduped)
 }
 
+fn describe_inline_cost(cost: &v2::Cost) -> Option<String> {
+    fn describe_filter(filter: &v2::ObjectFilter) -> String {
+        if let Some(sub) = filter.subtypes.first() {
+            return sub.clone();
+        }
+        if filter.any_card {
+            return "card".to_owned();
+        }
+        "permanent".to_owned()
+    }
+    match cost {
+        v2::Cost::Exile {
+            count,
+            filter,
+            from,
+        } => {
+            let n = value::lower_value_const(count);
+            let noun = describe_filter(filter);
+            let plural = if n == Some(1) {
+                noun
+            } else {
+                format!("{noun}s")
+            };
+            let from_gy = from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard);
+            let count_str = match n {
+                Some(1) => "a".to_owned(),
+                Some(k) => k.to_string(),
+                None => "cards".to_owned(),
+            };
+            if from_gy {
+                Some(format!("Exile {count_str} {plural} from your graveyard"))
+            } else {
+                Some(format!("Exile {count_str} {plural}"))
+            }
+        }
+        v2::Cost::Sacrifice { count, filter } => {
+            let n = value::lower_value_const(count);
+            let noun = describe_filter(filter);
+            if n == Some(1) {
+                Some(format!("Sacrifice a {noun}"))
+            } else if let Some(k) = n {
+                Some(format!("Sacrifice {k} {noun}s"))
+            } else {
+                Some(format!("Sacrifice {noun}"))
+            }
+        }
+        v2::Cost::Discard { count, .. } => match value::lower_value_const(count) {
+            Some(1) => Some("Discard a card".to_owned()),
+            Some(k) => Some(format!("Discard {k} cards")),
+            None => Some("Discard cards".to_owned()),
+        },
+        v2::Cost::DiscardHand => Some("Discard your hand".to_owned()),
+        v2::Cost::PayLife(amount) => {
+            value::lower_value_const(amount).map(|n| format!("Pay {n} life"))
+        }
+        v2::Cost::SacrificeSelf => Some("Sacrifice this permanent".to_owned()),
+        v2::Cost::ExileSelf => Some("Exile this permanent".to_owned()),
+        v2::Cost::TapSelf => Some("Tap this permanent".to_owned()),
+        _ => None,
+    }
+}
+
 fn lower_inline_pay_cost(
     player: v2::PlayerRef,
     cost: &v2::Cost,
@@ -11482,7 +11610,9 @@ fn lower_inline_pay_cost(
                     });
                 }
                 let body = ExecutableBody::new(BodyTarget::None, branch_acc.instructions);
-                options.push((format!("Option {}", idx + 1), body));
+                let label =
+                    describe_inline_cost(opt_cost).unwrap_or_else(|| format!("Option {}", idx + 1));
+                options.push((label, body));
             }
             acc.push(Instruction::PromptChoice(Box::new(
                 PromptChoiceSpec::choose_option(chooser_rp, options),
@@ -11867,7 +11997,11 @@ fn lower_inline_pay_cost(
                 EngineObjectMutation::TapState(TapStateOp::Set(true)),
                 acc,
                 ctx,
-            )
+            )?;
+            if let Some(Instruction::MutateObject(spec)) = acc.instructions.last_mut() {
+                spec.require_exact_min = true;
+            }
+            Ok(())
         }
         v2::Cost::UntapTapped {
             count,
@@ -11898,7 +12032,11 @@ fn lower_inline_pay_cost(
                 EngineObjectMutation::TapState(TapStateOp::Set(false)),
                 acc,
                 ctx,
-            )
+            )?;
+            if let Some(Instruction::MutateObject(spec)) = acc.instructions.last_mut() {
+                spec.require_exact_min = true;
+            }
+            Ok(())
         }
         v2::Cost::ExileTop { zone, count } => {
             effect::register_value_expr_player_targets(count, acc, ctx)?;
@@ -12011,6 +12149,13 @@ fn lower_inline_pay_cost(
                 effect::register_value_expr_player_targets(count, acc, ctx)?;
             }
             let query = match subject {
+                Some(v2::SubjectRef::Counted {
+                    filter: subj_flt, ..
+                }) => lower_mutation_subject_query(
+                    &v2::SubjectRef::Group(subj_flt.clone()),
+                    acc,
+                    ctx,
+                )?,
                 Some(subj) => lower_mutation_subject_query(subj, acc, ctx)?,
                 None => ObjectQuery::Source,
             };
@@ -12080,12 +12225,40 @@ fn lower_inline_pay_cost(
                 CounterOp::Clear { kind: engine_kind }
             } else {
                 let amount = value::lower_value_expr(count, ctx)?;
-                CounterOp::Remove {
+                CounterOp::RemoveExact {
                     kind: engine_kind,
                     amount,
                 }
             };
-            emit_object_mutation(query, EngineObjectMutation::Counters(op), acc, ctx)
+            if let Some(v2::SubjectRef::Counted {
+                filter: subj_flt,
+                count: subj_count,
+            }) = subject
+            {
+                let ps = atoms::lower_player_ref(player, acc, ctx)?;
+                let subj_amt = value::lower_value_expr(&subj_count.count, ctx)?;
+                let selection = ZoneSelection::Prompt {
+                    chooser: ps,
+                    min: Box::new(subj_amt.clone()),
+                    max: Box::new(subj_amt),
+                    constraint: selection_constraint_local(subj_flt),
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                };
+                emit_object_mutation_selected(
+                    query,
+                    selection,
+                    EngineObjectMutation::Counters(op),
+                    acc,
+                    ctx,
+                )?;
+            } else {
+                emit_object_mutation(query, EngineObjectMutation::Counters(op), acc, ctx)?;
+            }
+            if let Some(Instruction::MutateObject(spec)) = acc.instructions.last_mut() {
+                spec.require_exact_min = true;
+            }
+            Ok(())
         }
         v2::Cost::PayAnyAmountMana => {
             let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
@@ -14034,10 +14207,14 @@ fn lower_mutation_source_and_selection(
                 let ef_no_ex =
                     atoms::lower_object_filter_resolving_attached_target(&f_no_ex, acc, ctx)?;
                 if ef_no_ex == EngineObjectFilter::any() {
-                    ObjectQuery::LinkedExile { group: None }
+                    ObjectQuery::LinkedExile {
+                        group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+                    }
                 } else {
                     ObjectQuery::Filtered {
-                        source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                        source: Box::new(ObjectQuery::LinkedExile {
+                            group: Some(spellwake_engine::program::LinkedExileGroup::Primary),
+                        }),
                         filter: Box::new(ef_no_ex),
                     }
                 }
@@ -17297,6 +17474,2086 @@ fn rewrite_offer_cost(cost: &v2::Cost, offer_actor: v2::PlayerRef) -> v2::Cost {
         v2::Cost::PayLife(val) => v2::Cost::PayLife(rewrite_offer_value_expr(val, offer_actor)),
         v2::Cost::PayEnergy(val) => v2::Cost::PayEnergy(rewrite_offer_value_expr(val, offer_actor)),
         v2::Cost::Mill(val) => v2::Cost::Mill(rewrite_offer_value_expr(val, offer_actor)),
+        other => other.clone(),
+    }
+}
+
+/// CR 702.21a: In a Ward keyword cost (`Ward—<cost>`), second-person pronouns (`you`/`your`)
+/// refer to the player paying the Ward cost (`ThatPlayer` / `UniqueRelatedPlayer`), distinct
+/// from CR 109.5 controller pronouns in ordinary offer-cost effects.
+fn rewrite_ward_controller_rel(rel: ast::ControllerRelation) -> ast::ControllerRelation {
+    match rel {
+        ast::ControllerRelation::You => ast::ControllerRelation::ThatPlayer,
+        ast::ControllerRelation::OwnerYou => ast::ControllerRelation::OwnerThatPlayer,
+        other => other,
+    }
+}
+
+fn rewrite_ward_player_ref(player: v2::PlayerRef) -> v2::PlayerRef {
+    match player {
+        v2::PlayerRef::You => v2::PlayerRef::ThatPlayer,
+        other => other,
+    }
+}
+
+fn rewrite_ward_zone_owner(owner: v2::ZoneOwner) -> v2::ZoneOwner {
+    match owner {
+        v2::ZoneOwner::You | v2::ZoneOwner::Default => v2::ZoneOwner::ThatPlayer,
+        other => other,
+    }
+}
+
+fn rewrite_ward_zone_ref(mut zone: v2::ZoneRef) -> v2::ZoneRef {
+    zone.owner = rewrite_ward_zone_owner(zone.owner);
+    zone
+}
+
+fn rewrite_ward_zone_dest(dest: &v2::ZoneDest) -> v2::ZoneDest {
+    v2::ZoneDest {
+        zone: dest.zone,
+        owner: rewrite_ward_zone_owner(dest.owner),
+        library_position: dest.library_position,
+        library_order: dest.library_order,
+        under_control: dest.under_control.map(rewrite_ward_zone_owner),
+    }
+}
+
+fn rewrite_ward_count_spec(spec: &v2::CountSpec) -> v2::CountSpec {
+    v2::CountSpec {
+        count: rewrite_ward_value_expr(&spec.count),
+        up_to: spec.up_to,
+        any_number: spec.any_number,
+    }
+}
+
+fn rewrite_ward_condition_expr(cond: &v2::ConditionExpr) -> v2::ConditionExpr {
+    match cond {
+        v2::ConditionExpr::Compare { lhs, op, rhs } => v2::ConditionExpr::Compare {
+            lhs: Box::new(rewrite_ward_value_expr(lhs)),
+            op: *op,
+            rhs: Box::new(rewrite_ward_value_expr(rhs)),
+        },
+        v2::ConditionExpr::Controls {
+            player,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::Controls {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::ControlsSubject { player, subject } => {
+            v2::ConditionExpr::ControlsSubject {
+                player: rewrite_ward_player_ref(*player),
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+            }
+        }
+        v2::ConditionExpr::ControlsMoreThan {
+            player,
+            other,
+            filter,
+        } => v2::ConditionExpr::ControlsMoreThan {
+            player: rewrite_ward_player_ref(*player),
+            other: rewrite_ward_player_ref(*other),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ConditionExpr::HasKeyword { subject, keyword } => v2::ConditionExpr::HasKeyword {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            keyword: *keyword,
+        },
+        v2::ConditionExpr::SubjectState { subject, state } => v2::ConditionExpr::SubjectState {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            state: *state,
+        },
+        v2::ConditionExpr::SubjectMatches { subject, filter } => {
+            v2::ConditionExpr::SubjectMatches {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::SubjectCombatWith { subject, other } => {
+            v2::ConditionExpr::SubjectCombatWith {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                other: Box::new(rewrite_ward_object_filter(other)),
+            }
+        }
+        v2::ConditionExpr::SubjectAttachedTo { subject, target } => {
+            v2::ConditionExpr::SubjectAttachedTo {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                target: Box::new(rewrite_ward_object_filter(target)),
+            }
+        }
+        v2::ConditionExpr::AttachedCount {
+            subject,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::AttachedCount {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::SharesTypeWith {
+            subject,
+            other,
+            kind,
+        } => v2::ConditionExpr::SharesTypeWith {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            other: Box::new(rewrite_ward_subject_ref(other)),
+            kind: *kind,
+        },
+        v2::ConditionExpr::HasGreaterStatThan {
+            subject,
+            other,
+            stat,
+        } => v2::ConditionExpr::HasGreaterStatThan {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            other: Box::new(rewrite_ward_subject_ref(other)),
+            stat: *stat,
+        },
+        v2::ConditionExpr::TargetsFilter { subject, filter } => v2::ConditionExpr::TargetsFilter {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ConditionExpr::ManaCostContains { subject, symbol } => {
+            v2::ConditionExpr::ManaCostContains {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                symbol: symbol.clone(),
+            }
+        }
+        v2::ConditionExpr::InZone { subject, zone } => v2::ConditionExpr::InZone {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            zone: rewrite_ward_zone_ref(*zone),
+        },
+        v2::ConditionExpr::CastFromZone { subject, zone } => v2::ConditionExpr::CastFromZone {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            zone: rewrite_ward_zone_ref(*zone),
+        },
+        v2::ConditionExpr::ZoneHasCount {
+            filter,
+            zone,
+            min_count,
+        } => v2::ConditionExpr::ZoneHasCount {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            zone: rewrite_ward_zone_ref(*zone),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::TopCardMatches { zone, filter } => v2::ConditionExpr::TopCardMatches {
+            zone: rewrite_ward_zone_ref(*zone),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ConditionExpr::ZoneMetric {
+            zone,
+            kind,
+            min_count,
+        } => v2::ConditionExpr::ZoneMetric {
+            zone: rewrite_ward_zone_ref(*zone),
+            kind: *kind,
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::PlayerTurnEvent {
+            player,
+            event,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::PlayerTurnEvent {
+            player: rewrite_ward_player_ref(*player),
+            event: *event,
+            filter: filter
+                .as_ref()
+                .map(|f| Box::new(rewrite_ward_object_filter(f))),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::PlayerHasCounters {
+            player,
+            kind,
+            min_count,
+        } => v2::ConditionExpr::PlayerHasCounters {
+            player: rewrite_ward_player_ref(*player),
+            kind: kind.clone(),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::PermanentEnteredThisTurn {
+            filter,
+            controller,
+            min_count,
+        } => v2::ConditionExpr::PermanentEnteredThisTurn {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            controller: rewrite_ward_player_ref(*controller),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::SacrificedPermanentThisTurn { player, filter } => {
+            v2::ConditionExpr::SacrificedPermanentThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::PriorActionMatched { action, filter } => {
+            v2::ConditionExpr::PriorActionMatched {
+                action: *action,
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::PlayerCheck { player, kind } => v2::ConditionExpr::PlayerCheck {
+            player: rewrite_ward_player_ref(*player),
+            kind: *kind,
+        },
+        v2::ConditionExpr::SubjectCheck { subject, kind } => v2::ConditionExpr::SubjectCheck {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            kind: kind.clone(),
+        },
+        v2::ConditionExpr::FilterCheck {
+            filter,
+            kind,
+            value,
+        } => v2::ConditionExpr::FilterCheck {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            kind: *kind,
+            value: *value,
+        },
+        v2::ConditionExpr::Not(inner) => {
+            v2::ConditionExpr::Not(Box::new(rewrite_ward_condition_expr(inner)))
+        }
+        v2::ConditionExpr::And(a, b) => v2::ConditionExpr::And(
+            Box::new(rewrite_ward_condition_expr(a)),
+            Box::new(rewrite_ward_condition_expr(b)),
+        ),
+        v2::ConditionExpr::Or(a, b) => v2::ConditionExpr::Or(
+            Box::new(rewrite_ward_condition_expr(a)),
+            Box::new(rewrite_ward_condition_expr(b)),
+        ),
+        v2::ConditionExpr::ValueParity { expr, odd } => v2::ConditionExpr::ValueParity {
+            expr: Box::new(rewrite_ward_value_expr(expr)),
+            odd: *odd,
+        },
+        v2::ConditionExpr::ValueIsPrime(expr) => {
+            v2::ConditionExpr::ValueIsPrime(Box::new(rewrite_ward_value_expr(expr)))
+        }
+        v2::ConditionExpr::RingTemptedAtLeast { player, min_count } => {
+            v2::ConditionExpr::RingTemptedAtLeast {
+                player: rewrite_ward_player_ref(*player),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::PlayerChoseOption {
+            player,
+            option_name,
+        } => v2::ConditionExpr::PlayerChoseOption {
+            player: rewrite_ward_player_ref(*player),
+            option_name: option_name.clone(),
+        },
+        v2::ConditionExpr::PlayerPaysCost {
+            player,
+            cost,
+            scale,
+        } => v2::ConditionExpr::PlayerPaysCost {
+            player: rewrite_ward_player_ref(*player),
+            cost: Box::new(rewrite_ward_cost(cost)),
+            scale: scale.as_ref().map(|v| Box::new(rewrite_ward_value_expr(v))),
+        },
+        v2::ConditionExpr::SourcesDealtDamageThisTurn {
+            controller,
+            min_count,
+        } => v2::ConditionExpr::SourcesDealtDamageThisTurn {
+            controller: rewrite_ward_player_ref(*controller),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::CardsPutIntoGraveyardsThisTurn { filter, min_count } => {
+            v2::ConditionExpr::CardsPutIntoGraveyardsThisTurn {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::AttackedWithFilterThisTurn {
+            player,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::AttackedWithFilterThisTurn {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::CardsLeftGraveyardThisTurn { player, min_count } => {
+            v2::ConditionExpr::CardsLeftGraveyardThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::SacrificedCountThisTurn {
+            player,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::SacrificedCountThisTurn {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::BothFiltersAttackedThisCombat(a, b) => {
+            v2::ConditionExpr::BothFiltersAttackedThisCombat(
+                Box::new(rewrite_ward_object_filter(a)),
+                Box::new(rewrite_ward_object_filter(b)),
+            )
+        }
+        v2::ConditionExpr::DealtDamageByAnyOf {
+            target,
+            source,
+            combat_only,
+        } => v2::ConditionExpr::DealtDamageByAnyOf {
+            target: Box::new(rewrite_ward_subject_ref(target)),
+            source: Box::new(rewrite_ward_object_filter(source)),
+            combat_only: *combat_only,
+        },
+        v2::ConditionExpr::CardsPutIntoGraveyardExcludingBattlefield {
+            filter,
+            zone,
+            min_count,
+        } => v2::ConditionExpr::CardsPutIntoGraveyardExcludingBattlefield {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            zone: rewrite_ward_zone_ref(*zone),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::DidntDiscardCountThisWay {
+            player,
+            filter,
+            op,
+            count,
+        } => v2::ConditionExpr::DidntDiscardCountThisWay {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            op: *op,
+            count: *count,
+        },
+        v2::ConditionExpr::SubjectEntersThisWay(flt) => {
+            v2::ConditionExpr::SubjectEntersThisWay(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ConditionExpr::CastSpellOrPutPermanentLastTurn {
+            player,
+            spell_filter,
+            permanent_filter,
+        } => v2::ConditionExpr::CastSpellOrPutPermanentLastTurn {
+            player: rewrite_ward_player_ref(*player),
+            spell_filter: Box::new(rewrite_ward_object_filter(spell_filter)),
+            permanent_filter: Box::new(rewrite_ward_object_filter(permanent_filter)),
+        },
+        v2::ConditionExpr::HasNegativePower(s) => {
+            v2::ConditionExpr::HasNegativePower(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::MostCommonColorMatches { filter, tied_ok } => {
+            v2::ConditionExpr::MostCommonColorMatches {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                tied_ok: *tied_ok,
+            }
+        }
+        v2::ConditionExpr::CounterPutOnPermanentThisTurn { kind, subject } => {
+            v2::ConditionExpr::CounterPutOnPermanentThisTurn {
+                kind: kind.clone(),
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+            }
+        }
+        v2::ConditionExpr::CounterRemovedThisTurn { kind, subject } => {
+            v2::ConditionExpr::CounterRemovedThisTurn {
+                kind: kind.clone(),
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+            }
+        }
+        v2::ConditionExpr::DealtNoncombatDamageThisTurn(s) => {
+            v2::ConditionExpr::DealtNoncombatDamageThisTurn(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::DieRollExtremeResult {
+            player,
+            highest,
+            tied_ok,
+        } => v2::ConditionExpr::DieRollExtremeResult {
+            player: rewrite_ward_player_ref(*player),
+            highest: *highest,
+            tied_ok: *tied_ok,
+        },
+        v2::ConditionExpr::UnlockedDoorsAtLeast {
+            player,
+            min_count,
+            different_names,
+        } => v2::ConditionExpr::UnlockedDoorsAtLeast {
+            player: rewrite_ward_player_ref(*player),
+            min_count: *min_count,
+            different_names: *different_names,
+        },
+        v2::ConditionExpr::PermanentDestroyedByControllerThisTurn { filter, by } => {
+            v2::ConditionExpr::PermanentDestroyedByControllerThisTurn {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                by: rewrite_ward_player_ref(*by),
+            }
+        }
+        v2::ConditionExpr::ReturnedToHandFromBattlefieldThisTurn { filter, hand_owner } => {
+            v2::ConditionExpr::ReturnedToHandFromBattlefieldThisTurn {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                hand_owner: rewrite_ward_zone_owner(*hand_owner),
+            }
+        }
+        v2::ConditionExpr::DealtDamageByFilterCountThisTurn { filter, min_count } => {
+            v2::ConditionExpr::DealtDamageByFilterCountThisTurn {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::AttackedWithExactlyOneOther {
+            filter,
+            this_combat,
+        } => v2::ConditionExpr::AttackedWithExactlyOneOther {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            this_combat: *this_combat,
+        },
+        v2::ConditionExpr::EnteredUnderYourControlLastTurn(flt) => {
+            v2::ConditionExpr::EnteredUnderYourControlLastTurn(Box::new(
+                rewrite_ward_object_filter(flt),
+            ))
+        }
+        v2::ConditionExpr::PutCountersOnObjectsThisWay {
+            player,
+            kind,
+            filter,
+            op,
+            count,
+        } => v2::ConditionExpr::PutCountersOnObjectsThisWay {
+            player: rewrite_ward_player_ref(*player),
+            kind: kind.clone(),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            op: *op,
+            count: *count,
+        },
+        v2::ConditionExpr::PutCountersCountThisWay {
+            player,
+            kind,
+            filter,
+            op,
+            count,
+        } => v2::ConditionExpr::PutCountersCountThisWay {
+            player: rewrite_ward_player_ref(*player),
+            kind: kind.clone(),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            op: *op,
+            count: *count,
+        },
+        v2::ConditionExpr::PutObjectsIntoZoneThisWay {
+            player,
+            filter,
+            dest,
+            tapped,
+            op,
+            count,
+        } => v2::ConditionExpr::PutObjectsIntoZoneThisWay {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            dest: *dest,
+            tapped: *tapped,
+            op: *op,
+            count: *count,
+        },
+        v2::ConditionExpr::OwnsSubject(s) => {
+            v2::ConditionExpr::OwnsSubject(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::FirstLandPlayedFilterThisTurn(flt) => {
+            v2::ConditionExpr::FirstLandPlayedFilterThisTurn(Box::new(rewrite_ward_object_filter(
+                flt,
+            )))
+        }
+        v2::ConditionExpr::SacrificedFilterToActivate(flt) => {
+            v2::ConditionExpr::SacrificedFilterToActivate(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ConditionExpr::OpponentsOfPlayerDealtDamageThisTurn { player, none } => {
+            v2::ConditionExpr::OpponentsOfPlayerDealtDamageThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                none: *none,
+            }
+        }
+        v2::ConditionExpr::PlayerPutCardIntoZoneThisWay {
+            player,
+            subject,
+            dest,
+        } => v2::ConditionExpr::PlayerPutCardIntoZoneThisWay {
+            player: rewrite_ward_player_ref(*player),
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            dest: rewrite_ward_zone_dest(dest),
+        },
+        v2::ConditionExpr::RolledExactValueCount {
+            player,
+            value,
+            exact_count,
+        } => v2::ConditionExpr::RolledExactValueCount {
+            player: rewrite_ward_player_ref(*player),
+            value: *value,
+            exact_count: *exact_count,
+        },
+        v2::ConditionExpr::PlayerCycledThisTurn { player, min_count } => {
+            v2::ConditionExpr::PlayerCycledThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { player, min_count } => {
+            v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate {
+                player: rewrite_ward_player_ref(*player),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { filter, min_damage } => {
+            v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                min_damage: *min_damage,
+            }
+        }
+        v2::ConditionExpr::SubjectHasAnotherActivatedAbility(s) => {
+            v2::ConditionExpr::SubjectHasAnotherActivatedAbility(Box::new(
+                rewrite_ward_subject_ref(s),
+            ))
+        }
+        v2::ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(p) => {
+            v2::ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(rewrite_ward_player_ref(
+                *p,
+            ))
+        }
+        v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn { player, min_damage } => {
+            v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                min_damage: *min_damage,
+            }
+        }
+        v2::ConditionExpr::AnySubjectStatEqualsChosenNumber {
+            subjects,
+            power,
+            toughness,
+        } => v2::ConditionExpr::AnySubjectStatEqualsChosenNumber {
+            subjects: Box::new(rewrite_ward_subject_ref(subjects)),
+            power: *power,
+            toughness: *toughness,
+        },
+        v2::ConditionExpr::BlockingComposition {
+            target,
+            required,
+            forbidden,
+        } => v2::ConditionExpr::BlockingComposition {
+            target: Box::new(rewrite_ward_subject_ref(target)),
+            required: Box::new(rewrite_ward_object_filter(required)),
+            forbidden: Box::new(rewrite_ward_object_filter(forbidden)),
+        },
+        v2::ConditionExpr::EachCouldExchangeBlockers {
+            subject,
+            as_attackers,
+        } => v2::ConditionExpr::EachCouldExchangeBlockers {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            as_attackers: *as_attackers,
+        },
+        v2::ConditionExpr::SubjectAttackingOrBlockingAlone(s) => {
+            v2::ConditionExpr::SubjectAttackingOrBlockingAlone(Box::new(rewrite_ward_subject_ref(
+                s,
+            )))
+        }
+        v2::ConditionExpr::EntersAsFilter(flt) => {
+            v2::ConditionExpr::EntersAsFilter(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(s) => {
+            v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(Box::new(
+                rewrite_ward_subject_ref(s),
+            ))
+        }
+        v2::ConditionExpr::SubjectExploited(a, b) => v2::ConditionExpr::SubjectExploited(
+            Box::new(rewrite_ward_subject_ref(a)),
+            Box::new(rewrite_ward_subject_ref(b)),
+        ),
+        v2::ConditionExpr::SubjectRegeneratedThisTurn(s) => {
+            v2::ConditionExpr::SubjectRegeneratedThisTurn(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::SubjectHasMinColoredManaSymbols { subject, min_count } => {
+            v2::ConditionExpr::SubjectHasMinColoredManaSymbols {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::SubjectAndOthersAttackedThisCombat {
+            subject,
+            min_others,
+        } => v2::ConditionExpr::SubjectAndOthersAttackedThisCombat {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            min_others: *min_others,
+        },
+        v2::ConditionExpr::LibraryContainsExactChosenCount { player, filter } => {
+            v2::ConditionExpr::LibraryContainsExactChosenCount {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::PlayerPaidOnlyCost { player, cost } => {
+            v2::ConditionExpr::PlayerPaidOnlyCost {
+                player: rewrite_ward_player_ref(*player),
+                cost: Box::new(rewrite_ward_cost(cost)),
+            }
+        }
+        v2::ConditionExpr::SubjectUnattachedFrom(flt) => {
+            v2::ConditionExpr::SubjectUnattachedFrom(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ConditionExpr::SubjectHadFilter(s, flt) => v2::ConditionExpr::SubjectHadFilter(
+            Box::new(rewrite_ward_subject_ref(s)),
+            Box::new(rewrite_ward_object_filter(flt)),
+        ),
+        v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(s) => {
+            v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(Box::new(
+                rewrite_ward_subject_ref(s),
+            ))
+        }
+        v2::ConditionExpr::PlayerGuessedForCardsNamed { player, name } => {
+            v2::ConditionExpr::PlayerGuessedForCardsNamed {
+                player: rewrite_ward_player_ref(*player),
+                name: name.clone(),
+            }
+        }
+        v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player,
+            name,
+            filter,
+        } => v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player: rewrite_ward_player_ref(*player),
+            name: name.clone(),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ConditionExpr::SubjectNotTurnedFaceUp(s) => {
+            v2::ConditionExpr::SubjectNotTurnedFaceUp(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::CostPaidTimesAtLeast { player, min_times } => {
+            v2::ConditionExpr::CostPaidTimesAtLeast {
+                player: rewrite_ward_player_ref(*player),
+                min_times: *min_times,
+            }
+        }
+        v2::ConditionExpr::RevealedExactChosenCount { player, filter } => {
+            v2::ConditionExpr::RevealedExactChosenCount {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn {
+            player,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::PutIntoZoneUntilFilterOrCount {
+            filter,
+            max_cards,
+            zone,
+        } => v2::ConditionExpr::PutIntoZoneUntilFilterOrCount {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            max_cards: Box::new(rewrite_ward_value_expr(max_cards)),
+            zone: rewrite_ward_zone_ref(*zone),
+        },
+        v2::ConditionExpr::CantPerformAction {
+            player,
+            sacrifice,
+            subject,
+        } => v2::ConditionExpr::CantPerformAction {
+            player: rewrite_ward_player_ref(*player),
+            sacrifice: *sacrifice,
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+        },
+        v2::ConditionExpr::PlayerChoseOrdinalObject {
+            player,
+            ordinal,
+            filter,
+        } => v2::ConditionExpr::PlayerChoseOrdinalObject {
+            player: rewrite_ward_player_ref(*player),
+            ordinal: *ordinal,
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ConditionExpr::PlayerLastChoseNamedOption { player, option } => {
+            v2::ConditionExpr::PlayerLastChoseNamedOption {
+                player: rewrite_ward_player_ref(*player),
+                option: option.clone(),
+            }
+        }
+        v2::ConditionExpr::ControlledCreatureAttackedAloneThisTurn { player, filter } => {
+            v2::ConditionExpr::ControlledCreatureAttackedAloneThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::ObjectArtBy { subject, artist } => v2::ConditionExpr::ObjectArtBy {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            artist: artist.clone(),
+        },
+        v2::ConditionExpr::ObjectHasWatermark { subject, watermark } => {
+            v2::ConditionExpr::ObjectHasWatermark {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                watermark: watermark.clone(),
+            }
+        }
+        v2::ConditionExpr::ControlDistinctCreaturesFromList { player, count } => {
+            v2::ConditionExpr::ControlDistinctCreaturesFromList {
+                player: rewrite_ward_player_ref(*player),
+                count: rewrite_ward_value_expr(count),
+            }
+        }
+        v2::ConditionExpr::ObjectRefersToAnyCounter(s) => {
+            v2::ConditionExpr::ObjectRefersToAnyCounter(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::ZoneCardCount { zone, op, value } => v2::ConditionExpr::ZoneCardCount {
+            zone: rewrite_ward_zone_ref(*zone),
+            op: *op,
+            value: Box::new(rewrite_ward_value_expr(value)),
+        },
+        v2::ConditionExpr::PlayerCount { op, count } => v2::ConditionExpr::PlayerCount {
+            op: *op,
+            count: rewrite_ward_value_expr(count),
+        },
+        v2::ConditionExpr::PlayerHasEmblems { player, min_count } => {
+            v2::ConditionExpr::PlayerHasEmblems {
+                player: rewrite_ward_player_ref(*player),
+                min_count: *min_count,
+            }
+        }
+        v2::ConditionExpr::MaximumHandSizeNot { player, size } => {
+            v2::ConditionExpr::MaximumHandSizeNot {
+                player: rewrite_ward_player_ref(*player),
+                size: *size,
+            }
+        }
+        v2::ConditionExpr::WasPlayedFromZone { subject, zone } => {
+            v2::ConditionExpr::WasPlayedFromZone {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                zone: rewrite_ward_zone_ref(*zone),
+            }
+        }
+        v2::ConditionExpr::ObjectHasNonKeywordAbilities(s) => {
+            v2::ConditionExpr::ObjectHasNonKeywordAbilities(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::ConditionExpr::ObjectHasRarity { subject, rarities } => {
+            v2::ConditionExpr::ObjectHasRarity {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                rarities: rarities.clone(),
+            }
+        }
+        v2::ConditionExpr::StartingLibraryOverMinimum { player, min_excess } => {
+            v2::ConditionExpr::StartingLibraryOverMinimum {
+                player: rewrite_ward_player_ref(*player),
+                min_excess: *min_excess,
+            }
+        }
+        v2::ConditionExpr::DoesntShareExpansionSymbolWith { subject, others } => {
+            v2::ConditionExpr::DoesntShareExpansionSymbolWith {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                others: others.iter().map(rewrite_ward_object_filter).collect(),
+            }
+        }
+        v2::ConditionExpr::PlayerWayBehind(p) => {
+            v2::ConditionExpr::PlayerWayBehind(rewrite_ward_player_ref(*p))
+        }
+        v2::ConditionExpr::LostGameThisMatch(p) => {
+            v2::ConditionExpr::LostGameThisMatch(rewrite_ward_player_ref(*p))
+        }
+        v2::ConditionExpr::ControlsAllAlphabetLetters(p) => {
+            v2::ConditionExpr::ControlsAllAlphabetLetters(rewrite_ward_player_ref(*p))
+        }
+        v2::ConditionExpr::NotStartingPlayer(p) => {
+            v2::ConditionExpr::NotStartingPlayer(rewrite_ward_player_ref(*p))
+        }
+        v2::ConditionExpr::PlayerHasNoCardsWithChosenNameInHand(p) => {
+            v2::ConditionExpr::PlayerHasNoCardsWithChosenNameInHand(rewrite_ward_player_ref(*p))
+        }
+        v2::ConditionExpr::PlayerDidNotRevealHand(p) => {
+            v2::ConditionExpr::PlayerDidNotRevealHand(rewrite_ward_player_ref(*p))
+        }
+        v2::ConditionExpr::PlayerDidNotTapPermanentThisTurn { player, filter } => {
+            v2::ConditionExpr::PlayerDidNotTapPermanentThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ConditionExpr::PlayerAfraidOf { player, of } => v2::ConditionExpr::PlayerAfraidOf {
+            player: rewrite_ward_player_ref(*player),
+            of: rewrite_ward_player_ref(*of),
+        },
+        v2::ConditionExpr::ObjectSwitchState { subject, on } => {
+            v2::ConditionExpr::ObjectSwitchState {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                on: *on,
+            }
+        }
+        v2::ConditionExpr::CoolnessAtLeast { player, percent } => {
+            v2::ConditionExpr::CoolnessAtLeast {
+                player: rewrite_ward_player_ref(*player),
+                percent: *percent,
+            }
+        }
+        v2::ConditionExpr::PlayerWearingHat { player } => v2::ConditionExpr::PlayerWearingHat {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ConditionExpr::ObjectHasHat { subject } => v2::ConditionExpr::ObjectHasHat {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+        },
+        v2::ConditionExpr::PlayerStanding { player } => v2::ConditionExpr::PlayerStanding {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ConditionExpr::PlayerEating { player } => v2::ConditionExpr::PlayerEating {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ConditionExpr::HeldAboveBattlefield { subject } => {
+            v2::ConditionExpr::HeldAboveBattlefield {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+            }
+        }
+        v2::ConditionExpr::PlayerHeightComparison {
+            player,
+            other,
+            taller,
+        } => v2::ConditionExpr::PlayerHeightComparison {
+            player: rewrite_ward_player_ref(*player),
+            other: rewrite_ward_player_ref(*other),
+            taller: *taller,
+        },
+        v2::ConditionExpr::BystanderChoseSameObject { player } => {
+            v2::ConditionExpr::BystanderChoseSameObject {
+                player: rewrite_ward_player_ref(*player),
+            }
+        }
+        v2::ConditionExpr::CanSeePlayerFromSeat { viewer, target } => {
+            v2::ConditionExpr::CanSeePlayerFromSeat {
+                viewer: rewrite_ward_player_ref(*viewer),
+                target: rewrite_ward_player_ref(*target),
+            }
+        }
+        v2::ConditionExpr::FlipTurnedOver {
+            object,
+            must_land_face_up,
+            negated,
+        } => v2::ConditionExpr::FlipTurnedOver {
+            object: Box::new(rewrite_ward_subject_ref(object)),
+            must_land_face_up: *must_land_face_up,
+            negated: *negated,
+        },
+        v2::ConditionExpr::CaughtWithOneHand { player, object } => {
+            v2::ConditionExpr::CaughtWithOneHand {
+                player: rewrite_ward_player_ref(*player),
+                object: Box::new(rewrite_ward_subject_ref(object)),
+            }
+        }
+        v2::ConditionExpr::PlayerTouchingCards { player } => {
+            v2::ConditionExpr::PlayerTouchingCards {
+                player: rewrite_ward_player_ref(*player),
+            }
+        }
+        v2::ConditionExpr::PlayerSwatsTableWithinSeconds { player, seconds } => {
+            v2::ConditionExpr::PlayerSwatsTableWithinSeconds {
+                player: rewrite_ward_player_ref(*player),
+                seconds: *seconds,
+            }
+        }
+        v2::ConditionExpr::MorePeopleInRoomOfDifferentGender { player } => {
+            v2::ConditionExpr::MorePeopleInRoomOfDifferentGender {
+                player: rewrite_ward_player_ref(*player),
+            }
+        }
+        v2::ConditionExpr::HandsTouchingAtLeast { target, min_hands } => {
+            v2::ConditionExpr::HandsTouchingAtLeast {
+                target: Box::new(rewrite_ward_subject_ref(target)),
+                min_hands: *min_hands,
+            }
+        }
+        v2::ConditionExpr::PlayerTouchingOwnHand { player, negated } => {
+            v2::ConditionExpr::PlayerTouchingOwnHand {
+                player: rewrite_ward_player_ref(*player),
+                negated: *negated,
+            }
+        }
+        v2::ConditionExpr::DroppedCardsCompletelyCover { target } => {
+            v2::ConditionExpr::DroppedCardsCompletelyCover {
+                target: Box::new(rewrite_ward_subject_ref(target)),
+            }
+        }
+        v2::ConditionExpr::ThrownCardTouches { target } => v2::ConditionExpr::ThrownCardTouches {
+            target: Box::new(rewrite_ward_subject_ref(target)),
+        },
+        v2::ConditionExpr::StackedDiceAtLeast { player, min_dice } => {
+            v2::ConditionExpr::StackedDiceAtLeast {
+                player: rewrite_ward_player_ref(*player),
+                min_dice: *min_dice,
+            }
+        }
+        v2::ConditionExpr::SangSongWhileSearchingAndShuffling { player } => {
+            v2::ConditionExpr::SangSongWhileSearchingAndShuffling {
+                player: rewrite_ward_player_ref(*player),
+            }
+        }
+        v2::ConditionExpr::GuessedCorrectly { player } => v2::ConditionExpr::GuessedCorrectly {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ConditionExpr::SpelledWordCorrectly { player } => {
+            v2::ConditionExpr::SpelledWordCorrectly {
+                player: rewrite_ward_player_ref(*player),
+            }
+        }
+        v2::ConditionExpr::ArtCracksCompletelyCovered { subject } => {
+            v2::ConditionExpr::ArtCracksCompletelyCovered {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+            }
+        }
+        v2::ConditionExpr::PlayerSees { player, subject } => v2::ConditionExpr::PlayerSees {
+            player: rewrite_ward_player_ref(*player),
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+        },
+        v2::ConditionExpr::SubjectHasNoBodyPart { subject, part } => {
+            v2::ConditionExpr::SubjectHasNoBodyPart {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                part: *part,
+            }
+        }
+        // Pure scalar/contextual condition variants with no embedded player/filter/subject/zone.
+        v2::ConditionExpr::LibraryHasAtMost { .. }
+        | v2::ConditionExpr::DealtExcessDamageThisWay
+        | v2::ConditionExpr::ColoredManaSpent { .. }
+        | v2::ConditionExpr::Flag(_)
+        | v2::ConditionExpr::EventCheck(_)
+        | v2::ConditionExpr::VoteOutcome { .. }
+        | v2::ConditionExpr::TwoCardsSharedPropertyMilled { .. }
+        | v2::ConditionExpr::CompletedNamedDungeon(_)
+        | v2::ConditionExpr::CardsWithDifferentManaValues { .. }
+        | v2::ConditionExpr::EitherColorOtherIsnt
+        | v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(_)
+        | v2::ConditionExpr::CastAnotherSpellNamedThisGame(_)
+        | v2::ConditionExpr::CycledCardNamedThisGame { .. }
+        | v2::ConditionExpr::EachOpponentChoseOption(_)
+        | v2::ConditionExpr::DamageEventRecipientDealtExact { .. }
+        | v2::ConditionExpr::ChosenModeLabel(_)
+        | v2::ConditionExpr::BountyTargetDealtCombatDamageThisTurn(_)
+        | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors
+        | v2::ConditionExpr::RevealedTotalManaValue { .. }
+        | v2::ConditionExpr::SharesManaValueWithUncrossedDigit
+        | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. }
+        | v2::ConditionExpr::ObjectCreatureTypeOnBuddyList
+        | v2::ConditionExpr::ItemInArt { .. }
+        | v2::ConditionExpr::NotedLetterNotAlreadyNoted
+        | v2::ConditionExpr::DieRollResultNotStoredOnSource
+        | v2::ConditionExpr::ChosenFaceDownCardIsSelf
+        | v2::ConditionExpr::AllChecklistItemsMarked { .. }
+        | v2::ConditionExpr::RolledAnyOf(_)
+        | v2::ConditionExpr::RolledAnyOtherTotal
+        | v2::ConditionExpr::RolledNotedTotal
+        | v2::ConditionExpr::NamedCardsCorrectly
+        | v2::ConditionExpr::CurrentSeason(_)
+        | v2::ConditionExpr::SinglePlayerWonMostGamesToday
+        | v2::ConditionExpr::DarkOutdoors
+        | v2::ConditionExpr::BystanderAnswered { .. }
+        | v2::ConditionExpr::BystanderGuessInCardName
+        | v2::ConditionExpr::ExternalObjectHasTrait(_)
+        | v2::ConditionExpr::BystanderLaughed
+        | v2::ConditionExpr::ClearedJumpedObjects
+        | v2::ConditionExpr::OpponentGuessedWrong => cond.clone(),
+    }
+}
+
+/// Inside `ValueExpr::CountPlayersWithCondition`, `ThatPlayer` denotes the quantified player
+/// being counted while `You` denotes the comparison anchor (lowered to `UniqueRelatedPlayer`
+/// via `ctx.ward_payer_as_you`). Preserve that distinction instead of collapsing `You` onto
+/// `ThatPlayer`, while still rewriting inner filters/zones/sub-conditions.
+fn rewrite_ward_quantified_condition_expr(cond: &v2::ConditionExpr) -> v2::ConditionExpr {
+    match cond {
+        v2::ConditionExpr::ControlsMoreThan {
+            player,
+            other,
+            filter,
+        } => v2::ConditionExpr::ControlsMoreThan {
+            player: *player,
+            other: *other,
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ConditionExpr::Controls {
+            player: v2::PlayerRef::You,
+            filter,
+            min_count,
+        } => v2::ConditionExpr::Controls {
+            player: v2::PlayerRef::You,
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+        },
+        v2::ConditionExpr::Compare { lhs, op, rhs } => {
+            let keep_quantified = |expr: &v2::ValueExpr| -> v2::ValueExpr {
+                match expr {
+                    v2::ValueExpr::PlayerStat {
+                        player: v2::PlayerRef::You | v2::PlayerRef::ThatPlayer,
+                        ..
+                    }
+                    | v2::ValueExpr::Count(_) => expr.clone(),
+                    v2::ValueExpr::Add(a, b) => v2::ValueExpr::Add(
+                        Box::new(match a.as_ref() {
+                            v2::ValueExpr::Count(_) => (**a).clone(),
+                            _ => rewrite_ward_value_expr(a),
+                        }),
+                        Box::new(match b.as_ref() {
+                            v2::ValueExpr::Count(_) => (**b).clone(),
+                            _ => rewrite_ward_value_expr(b),
+                        }),
+                    ),
+                    other => rewrite_ward_value_expr(other),
+                }
+            };
+            v2::ConditionExpr::Compare {
+                lhs: Box::new(keep_quantified(lhs)),
+                op: *op,
+                rhs: Box::new(keep_quantified(rhs)),
+            }
+        }
+        v2::ConditionExpr::Not(inner) => {
+            v2::ConditionExpr::Not(Box::new(rewrite_ward_quantified_condition_expr(inner)))
+        }
+        v2::ConditionExpr::And(a, b) => v2::ConditionExpr::And(
+            Box::new(rewrite_ward_quantified_condition_expr(a)),
+            Box::new(rewrite_ward_quantified_condition_expr(b)),
+        ),
+        v2::ConditionExpr::Or(a, b) => v2::ConditionExpr::Or(
+            Box::new(rewrite_ward_quantified_condition_expr(a)),
+            Box::new(rewrite_ward_quantified_condition_expr(b)),
+        ),
+        other => rewrite_ward_condition_expr(other),
+    }
+}
+
+fn rewrite_ward_value_expr(expr: &v2::ValueExpr) -> v2::ValueExpr {
+    match expr {
+        v2::ValueExpr::Count(flt) => {
+            v2::ValueExpr::Count(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::CounterCount { subject, kind } => v2::ValueExpr::CounterCount {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            kind: kind.clone(),
+        },
+        v2::ValueExpr::PlayerCounterCount { player, kind } => v2::ValueExpr::PlayerCounterCount {
+            player: rewrite_ward_player_ref(*player),
+            kind: kind.clone(),
+        },
+        v2::ValueExpr::DistinctCardTypes(zone) => {
+            v2::ValueExpr::DistinctCardTypes(rewrite_ward_zone_ref(*zone))
+        }
+        v2::ValueExpr::DomainCount(player) => {
+            v2::ValueExpr::DomainCount(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::PartySize(player) => {
+            v2::ValueExpr::PartySize(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::ColorCount(subject) => {
+            v2::ValueExpr::ColorCount(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::ObjectStat { subject, stat } => v2::ValueExpr::ObjectStat {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            stat: *stat,
+        },
+        v2::ValueExpr::AggregateStat { op, stat, filter } => v2::ValueExpr::AggregateStat {
+            op: *op,
+            stat: *stat,
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ValueExpr::PlayerStat { player, stat } => v2::ValueExpr::PlayerStat {
+            player: rewrite_ward_player_ref(*player),
+            stat: *stat,
+        },
+        v2::ValueExpr::EventCountThisTurn {
+            event,
+            player,
+            exclude_first,
+        } => v2::ValueExpr::EventCountThisTurn {
+            event: *event,
+            player: player.map(rewrite_ward_player_ref),
+            exclude_first: *exclude_first,
+        },
+        v2::ValueExpr::ManaSpentFromFilter(flt) => {
+            v2::ValueExpr::ManaSpentFromFilter(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::Speed(player) => v2::ValueExpr::Speed(rewrite_ward_player_ref(*player)),
+        v2::ValueExpr::DistinctManaValues(zone) => {
+            v2::ValueExpr::DistinctManaValues(rewrite_ward_zone_ref(*zone))
+        }
+        v2::ValueExpr::CommanderCastCount(player) => {
+            v2::ValueExpr::CommanderCastCount(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::ObjectIntensity(subject) => {
+            v2::ValueExpr::ObjectIntensity(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::DistinctCounterKinds(flt) => {
+            v2::ValueExpr::DistinctCounterKinds(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::DistinctCardTypesAmong(flt) => {
+            v2::ValueExpr::DistinctCardTypesAmong(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+            v2::ValueExpr::DamageDealtToPlayerThisTurn(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::StatDifference(subject) => {
+            v2::ValueExpr::StatDifference(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::DifferenceBetween(a, b) => v2::ValueExpr::DifferenceBetween(
+            Box::new(rewrite_ward_value_expr(a)),
+            Box::new(rewrite_ward_value_expr(b)),
+        ),
+        v2::ValueExpr::Add(a, b) => v2::ValueExpr::Add(
+            Box::new(rewrite_ward_value_expr(a)),
+            Box::new(rewrite_ward_value_expr(b)),
+        ),
+        v2::ValueExpr::Sub(a, b) => v2::ValueExpr::Sub(
+            Box::new(rewrite_ward_value_expr(a)),
+            Box::new(rewrite_ward_value_expr(b)),
+        ),
+        v2::ValueExpr::Mul(a, b) => v2::ValueExpr::Mul(
+            Box::new(rewrite_ward_value_expr(a)),
+            Box::new(rewrite_ward_value_expr(b)),
+        ),
+        v2::ValueExpr::Div {
+            expr,
+            denom,
+            rounding,
+        } => v2::ValueExpr::Div {
+            expr: Box::new(rewrite_ward_value_expr(expr)),
+            denom: *denom,
+            rounding: *rounding,
+        },
+        v2::ValueExpr::StartingLifeTotal(player) => {
+            v2::ValueExpr::StartingLifeTotal(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
+            v2::ValueExpr::HalfStartingLifeTotal {
+                player: rewrite_ward_player_ref(*player),
+                rounding: *rounding,
+            }
+        }
+        v2::ValueExpr::VotesCount {
+            option_name,
+            for_player,
+        } => v2::ValueExpr::VotesCount {
+            option_name: option_name.clone(),
+            for_player: for_player.map(rewrite_ward_player_ref),
+        },
+        v2::ValueExpr::ModesChosenCount(subject) => {
+            v2::ValueExpr::ModesChosenCount(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::ChromaInManaCost { color, subject } => v2::ValueExpr::ChromaInManaCost {
+            color: *color,
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+        },
+        v2::ValueExpr::ChromaInActivationCosts { color, subject } => {
+            v2::ValueExpr::ChromaInActivationCosts {
+                color: *color,
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+            }
+        }
+        v2::ValueExpr::ChromaInZone { color, filter } => v2::ValueExpr::ChromaInZone {
+            color: *color,
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ValueExpr::MaxPlayerCount {
+            filter,
+            opponents_only,
+        } => v2::ValueExpr::MaxPlayerCount {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            opponents_only: *opponents_only,
+        },
+        v2::ValueExpr::MinPlayerCount {
+            filter,
+            opponents_only,
+        } => v2::ValueExpr::MinPlayerCount {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            opponents_only: *opponents_only,
+        },
+        v2::ValueExpr::PlayerPriorActionCount { player, action } => {
+            v2::ValueExpr::PlayerPriorActionCount {
+                player: rewrite_ward_player_ref(*player),
+                action: *action,
+            }
+        }
+        v2::ValueExpr::CountersPutThisTurn {
+            player,
+            kind,
+            filter,
+        } => v2::ValueExpr::CountersPutThisTurn {
+            player: player.map(rewrite_ward_player_ref),
+            kind: kind.clone(),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ValueExpr::EnergyTurnCount { player, paid, lost } => v2::ValueExpr::EnergyTurnCount {
+            player: rewrite_ward_player_ref(*player),
+            paid: *paid,
+            lost: *lost,
+        },
+        v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(flt) => {
+            v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(Box::new(
+                rewrite_ward_object_filter(flt),
+            ))
+        }
+        v2::ValueExpr::RingTemptedCount(player) => {
+            v2::ValueExpr::RingTemptedCount(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter } => {
+            v2::ValueExpr::SpellsCastByPlayerThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ValueExpr::TargetsMatchingCount { spell, filter } => {
+            v2::ValueExpr::TargetsMatchingCount {
+                spell: Box::new(rewrite_ward_subject_ref(spell)),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ValueExpr::MaxSharedCreatureTypeCount(flt) => {
+            v2::ValueExpr::MaxSharedCreatureTypeCount(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::TokensCreatedThisTurn { player, filter } => {
+            v2::ValueExpr::TokensCreatedThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: filter
+                    .as_ref()
+                    .map(|f| Box::new(rewrite_ward_object_filter(f))),
+            }
+        }
+        v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
+            v2::ValueExpr::PermanentsSacrificedThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+            }
+        }
+        v2::ValueExpr::CardsPutIntoGraveyardThisTurn {
+            zone_owner,
+            from,
+            exclude_from,
+        } => v2::ValueExpr::CardsPutIntoGraveyardThisTurn {
+            zone_owner: rewrite_ward_zone_owner(*zone_owner),
+            from: *from,
+            exclude_from: *exclude_from,
+        },
+        v2::ValueExpr::PlayersAttackedThisCombat {
+            attacker,
+            opponents_only,
+        } => v2::ValueExpr::PlayersAttackedThisCombat {
+            attacker: rewrite_ward_player_ref(*attacker),
+            opponents_only: *opponents_only,
+        },
+        v2::ValueExpr::PlayersAttackedThisTurn {
+            attacker,
+            opponents_only,
+        } => v2::ValueExpr::PlayersAttackedThisTurn {
+            attacker: rewrite_ward_player_ref(*attacker),
+            opponents_only: *opponents_only,
+        },
+        v2::ValueExpr::AttackingPlayersTargetsCount {
+            attacker,
+            opponents_only,
+        } => v2::ValueExpr::AttackingPlayersTargetsCount {
+            attacker: rewrite_ward_player_ref(*attacker),
+            opponents_only: *opponents_only,
+        },
+        v2::ValueExpr::TimesDescendedThisTurn(player) => {
+            v2::ValueExpr::TimesDescendedThisTurn(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::DistinctColorPairsAmong(flt) => {
+            v2::ValueExpr::DistinctColorPairsAmong(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::DistinctSubtypesAmong { filter, category } => {
+            v2::ValueExpr::DistinctSubtypesAmong {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                category: *category,
+            }
+        }
+        v2::ValueExpr::DistinctSubtypesOfSubject(subject) => {
+            v2::ValueExpr::DistinctSubtypesOfSubject(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::DistinctCounterKindsOfSubject(subject) => {
+            v2::ValueExpr::DistinctCounterKindsOfSubject(Box::new(rewrite_ward_subject_ref(
+                subject,
+            )))
+        }
+        v2::ValueExpr::TotalTypesAndSubtypes(subject) => {
+            v2::ValueExpr::TotalTypesAndSubtypes(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::GenericManaInCost(subject) => {
+            v2::ValueExpr::GenericManaInCost(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn {
+            source,
+            target,
+            include_players,
+        } => v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn {
+            source: Box::new(rewrite_ward_object_filter(source)),
+            target: Box::new(rewrite_ward_object_filter(target)),
+            include_players: *include_players,
+        },
+        v2::ValueExpr::SpellsCastOutsideHandThisTurn(player) => {
+            v2::ValueExpr::SpellsCastOutsideHandThisTurn(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::CrimesCommittedThisTurn(player) => {
+            v2::ValueExpr::CrimesCommittedThisTurn(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::DistinctCardTypesSacrificedThisTurn { player, filter } => {
+            v2::ValueExpr::DistinctCardTypesSacrificedThisTurn {
+                player: rewrite_ward_player_ref(*player),
+                filter: filter
+                    .as_ref()
+                    .map(|f| Box::new(rewrite_ward_object_filter(f))),
+            }
+        }
+        v2::ValueExpr::DistinctManaCostsAmong(flt) => {
+            v2::ValueExpr::DistinctManaCostsAmong(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::DungeonsCompleted { player, distinct } => v2::ValueExpr::DungeonsCompleted {
+            player: rewrite_ward_player_ref(*player),
+            distinct: *distinct,
+        },
+        v2::ValueExpr::KeywordsAmongListCount { filter, keywords } => {
+            v2::ValueExpr::KeywordsAmongListCount {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                keywords: keywords.clone(),
+            }
+        }
+        v2::ValueExpr::ExcessOverYourCount {
+            player,
+            filter,
+            your_filter,
+        } => v2::ValueExpr::ExcessOverYourCount {
+            player: rewrite_ward_player_ref(*player),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            your_filter: Box::new(rewrite_ward_object_filter(your_filter)),
+        },
+        v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
+            v2::ValueExpr::DamageDealtToSubjectThisTurn {
+                target: Box::new(rewrite_ward_subject_ref(target)),
+                source: source
+                    .as_ref()
+                    .map(|f| Box::new(rewrite_ward_object_filter(f))),
+            }
+        }
+        v2::ValueExpr::UnspentManaCount { player, color } => v2::ValueExpr::UnspentManaCount {
+            player: rewrite_ward_player_ref(*player),
+            color: *color,
+        },
+        v2::ValueExpr::TimesAttackedThisTurn(subject) => {
+            v2::ValueExpr::TimesAttackedThisTurn(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::MatchingChosenColorsCount(subject) => {
+            v2::ValueExpr::MatchingChosenColorsCount(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::KeywordNumericValue { subject, keyword } => {
+            v2::ValueExpr::KeywordNumericValue {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                keyword: *keyword,
+            }
+        }
+        v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(player) => {
+            v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::RingBearerPower(player) => {
+            v2::ValueExpr::RingBearerPower(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::ManaByPlayerThisWay { player, lost } => v2::ValueExpr::ManaByPlayerThisWay {
+            player: rewrite_ward_player_ref(*player),
+            lost: *lost,
+        },
+        v2::ValueExpr::Pow { base, exp } => v2::ValueExpr::Pow {
+            base: *base,
+            exp: Box::new(rewrite_ward_value_expr(exp)),
+        },
+        v2::ValueExpr::Min(a, b) => v2::ValueExpr::Min(
+            Box::new(rewrite_ward_value_expr(a)),
+            Box::new(rewrite_ward_value_expr(b)),
+        ),
+        v2::ValueExpr::StickerStatTotal { filter, stat } => v2::ValueExpr::StickerStatTotal {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            stat: *stat,
+        },
+        v2::ValueExpr::LifeTotalAtTurnStart(player) => {
+            v2::ValueExpr::LifeTotalAtTurnStart(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::LifeLostWhenEntered(subject) => {
+            v2::ValueExpr::LifeLostWhenEntered(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::ManaProducedBySubject(subject) => {
+            v2::ValueExpr::ManaProducedBySubject(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::CappedBy { expr, caps } => v2::ValueExpr::CappedBy {
+            expr: Box::new(rewrite_ward_value_expr(expr)),
+            caps: caps.iter().map(rewrite_ward_value_expr).collect(),
+        },
+        v2::ValueExpr::LifeTotalBeforeDamage(subject) => {
+            v2::ValueExpr::LifeTotalBeforeDamage(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::LoyaltyBeforeDamage(subject) => {
+            v2::ValueExpr::LoyaltyBeforeDamage(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::ItemsRevealed(player) => {
+            v2::ValueExpr::ItemsRevealed(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::NumberGuessed(player) => {
+            v2::ValueExpr::NumberGuessed(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::TimesRegeneratedThisTurn(subject) => {
+            v2::ValueExpr::TimesRegeneratedThisTurn(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::DamageMarkedOn(subject) => {
+            v2::ValueExpr::DamageMarkedOn(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::NotedTypesCount { card_name, subject } => v2::ValueExpr::NotedTypesCount {
+            card_name: card_name.clone(),
+            subject: subject
+                .as_ref()
+                .map(|s| Box::new(rewrite_ward_subject_ref(s))),
+        },
+        v2::ValueExpr::PlayerStatDifferenceFromMax { player, stat } => {
+            v2::ValueExpr::PlayerStatDifferenceFromMax {
+                player: rewrite_ward_player_ref(*player),
+                stat: *stat,
+            }
+        }
+        v2::ValueExpr::CountersChangedThisWay {
+            kind,
+            removed,
+            filter,
+        } => v2::ValueExpr::CountersChangedThisWay {
+            kind: kind.clone(),
+            removed: *removed,
+            filter: filter
+                .as_ref()
+                .map(|f| Box::new(rewrite_ward_object_filter(f))),
+        },
+        v2::ValueExpr::DamageDealtBySourceThisTurn {
+            source,
+            single_source,
+        } => v2::ValueExpr::DamageDealtBySourceThisTurn {
+            source: Box::new(rewrite_ward_object_filter(source)),
+            single_source: *single_source,
+        },
+        v2::ValueExpr::CountWatermarks { watermark, filter } => v2::ValueExpr::CountWatermarks {
+            watermark: watermark.clone(),
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+        },
+        v2::ValueExpr::TurnsTakenThisGame(player) => {
+            v2::ValueExpr::TurnsTakenThisGame(rewrite_ward_player_ref(*player))
+        }
+        v2::ValueExpr::DistinctNonCreatureSubtypesInZone(zone) => {
+            v2::ValueExpr::DistinctNonCreatureSubtypesInZone(rewrite_ward_zone_ref(*zone))
+        }
+        v2::ValueExpr::MaxWordsInNameAmong(flt) => {
+            v2::ValueExpr::MaxWordsInNameAmong(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::UniqueVowelsInName(subject) => {
+            v2::ValueExpr::UniqueVowelsInName(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::LinesOfFlavorText(subject) => {
+            v2::ValueExpr::LinesOfFlavorText(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::CapitalLettersInRulesText(subject) => {
+            v2::ValueExpr::CapitalLettersInRulesText(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::PunctuationMarksInTextBox(subject) => {
+            v2::ValueExpr::PunctuationMarksInTextBox(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::LetterCountInName(subject) => {
+            v2::ValueExpr::LetterCountInName(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::NumberInTextBox(subject) => {
+            v2::ValueExpr::NumberInTextBox(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::DistinctExpansionSymbols(flt) => {
+            v2::ValueExpr::DistinctExpansionSymbols(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::MaxSimultaneousDistinctStackSourcesThisTurn(flt) => {
+            v2::ValueExpr::MaxSimultaneousDistinctStackSourcesThisTurn(Box::new(
+                rewrite_ward_object_filter(flt),
+            ))
+        }
+        v2::ValueExpr::Squared(inner) => {
+            v2::ValueExpr::Squared(Box::new(rewrite_ward_value_expr(inner)))
+        }
+        v2::ValueExpr::CardsRevealedThisTurn { player } => v2::ValueExpr::CardsRevealedThisTurn {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ValueExpr::PlayerAge { player } => v2::ValueExpr::PlayerAge {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ValueExpr::DiceInStack { target } => v2::ValueExpr::DiceInStack {
+            target: Box::new(rewrite_ward_subject_ref(target)),
+        },
+        v2::ValueExpr::CountPeopleWhoSigned { subject } => v2::ValueExpr::CountPeopleWhoSigned {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+        },
+        v2::ValueExpr::PlayerAgeInDecades { player } => v2::ValueExpr::PlayerAgeInDecades {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ValueExpr::PlayerHeightInFeet {
+            player,
+            round_to_nearest_half,
+        } => v2::ValueExpr::PlayerHeightInFeet {
+            player: rewrite_ward_player_ref(*player),
+            round_to_nearest_half: *round_to_nearest_half,
+        },
+        v2::ValueExpr::PlayerAmericanShoeSize {
+            player,
+            round_to_nearest_half,
+        } => v2::ValueExpr::PlayerAmericanShoeSize {
+            player: rewrite_ward_player_ref(*player),
+            round_to_nearest_half: *round_to_nearest_half,
+        },
+        v2::ValueExpr::MagicBrandedItemsWorn { player } => v2::ValueExpr::MagicBrandedItemsWorn {
+            player: rewrite_ward_player_ref(*player),
+        },
+        v2::ValueExpr::DiceStackedAbove { player, threshold } => v2::ValueExpr::DiceStackedAbove {
+            player: rewrite_ward_player_ref(*player),
+            threshold: *threshold,
+        },
+        v2::ValueExpr::UntouchedItemsInArt { subject } => v2::ValueExpr::UntouchedItemsInArt {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+        },
+        v2::ValueExpr::PeopleWhoHighFived { player, seconds } => {
+            v2::ValueExpr::PeopleWhoHighFived {
+                player: rewrite_ward_player_ref(*player),
+                seconds: *seconds,
+            }
+        }
+        v2::ValueExpr::DistinctArtists(flt) => {
+            v2::ValueExpr::DistinctArtists(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::ValueExpr::LetterCountInNameStickers { subject, letter } => {
+            v2::ValueExpr::LetterCountInNameStickers {
+                subject: Box::new(rewrite_ward_subject_ref(subject)),
+                letter: *letter,
+            }
+        }
+        v2::ValueExpr::GreatestStoredResultsOfSameValue(subject) => {
+            v2::ValueExpr::GreatestStoredResultsOfSameValue(Box::new(rewrite_ward_subject_ref(
+                subject,
+            )))
+        }
+        v2::ValueExpr::StickerCountOn {
+            subject,
+            kind,
+            min_letters,
+            max_letters,
+            starts_with_chosen_letter,
+        } => v2::ValueExpr::StickerCountOn {
+            subject: Box::new(rewrite_ward_subject_ref(subject)),
+            kind: *kind,
+            min_letters: *min_letters,
+            max_letters: *max_letters,
+            starts_with_chosen_letter: *starts_with_chosen_letter,
+        },
+        v2::ValueExpr::WordsInName(subject) => {
+            v2::ValueExpr::WordsInName(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::LinesOfRulesText(subject) => {
+            v2::ValueExpr::LinesOfRulesText(Box::new(rewrite_ward_subject_ref(subject)))
+        }
+        v2::ValueExpr::CountPlayersWithCondition {
+            opponents_only,
+            condition,
+        } => v2::ValueExpr::CountPlayersWithCondition {
+            opponents_only: *opponents_only,
+            condition: Box::new(rewrite_ward_quantified_condition_expr(condition)),
+        },
+        // Pure scalar/contextual variants with no embedded player, zone, subject, or object filter.
+        v2::ValueExpr::Const(_)
+        | v2::ValueExpr::Var(_)
+        | v2::ValueExpr::PriorActionCount(_)
+        | v2::ValueExpr::Devotion(_)
+        | v2::ValueExpr::TimesKicked
+        | v2::ValueExpr::OpponentsCount
+        | v2::ValueExpr::SnowManaSpent
+        | v2::ValueExpr::ManaPaidThisWay
+        | v2::ValueExpr::ColorsOfManaSpent
+        | v2::ValueExpr::TargetsBeyondFirst
+        | v2::ValueExpr::DamageDealtToOpponentsThisTurn { .. }
+        | v2::ValueExpr::MutatedCount
+        | v2::ValueExpr::PlayersWhoDidThisTurn { .. }
+        | v2::ValueExpr::HighestLifeTotal
+        | v2::ValueExpr::ConvokedCount
+        | v2::ValueExpr::VisitedAttractionsThisTurn
+        | v2::ValueExpr::CoinsHeadsCount
+        | v2::ValueExpr::CoinsTailsCount
+        | v2::ValueExpr::ManaSymbolSpentOnX(_)
+        | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
+        | v2::ValueExpr::HighestOpponentLife
+        | v2::ValueExpr::LowestOpponentLife
+        | v2::ValueExpr::DieRollDistinctResults
+        | v2::ValueExpr::FreshDieRoll { .. }
+        | v2::ValueExpr::PriorDifference
+        | v2::ValueExpr::HighBid
+        | v2::ValueExpr::PlayersBeingAttackedCount { .. }
+        | v2::ValueExpr::TargetCount
+        | v2::ValueExpr::SharedCardTypesWithExiledBySelf
+        | v2::ValueExpr::GreatestNotedNumber
+        | v2::ValueExpr::ExtremeChosenNumber(_)
+        | v2::ValueExpr::ManaGroupSpentToCast(_)
+        | v2::ValueExpr::PlayersWhoLostGame
+        | v2::ValueExpr::ManaColorsSpentThisWay(_)
+        | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
+        | v2::ValueExpr::DevotionToChosenColor
+        | v2::ValueExpr::MinimumDeckSize
+        | v2::ValueExpr::UniqueVowelsOnSticker
+        | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
+        | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
+        | v2::ValueExpr::DieRollResultIndex(_)
+        | v2::ValueExpr::DieRollMatchingCount { .. }
+        | v2::ValueExpr::LastNotedLifeTotal
+        | v2::ValueExpr::CreaturesChosenBeforeIt
+        | v2::ValueExpr::AdditionalCostPaidCount(_)
+        | v2::ValueExpr::ThoseCardTypesCount
+        | v2::ValueExpr::DilemmasFacedThisTurn
+        | v2::ValueExpr::HalfUnits(_)
+        | v2::ValueExpr::ManaPaidForTax
+        | v2::ValueExpr::ChosenNumber
+        | v2::ValueExpr::CountInThatBand
+        | v2::ValueExpr::Pi
+        | v2::ValueExpr::BingoRowsWithCounter(_)
+        | v2::ValueExpr::ChosenLetterOccurrencesInSpellName
+        | v2::ValueExpr::StoredDieResultsOnSource
+        | v2::ValueExpr::CurrentHourTwelveHour
+        | v2::ValueExpr::LettersInSpelledWord
+        | v2::ValueExpr::GamesLostToOpponentSinceLastWin
+        | v2::ValueExpr::FoldsOnNamedPermanent { .. }
+        | v2::ValueExpr::VisibleFromSeatCount { .. }
+        | v2::ValueExpr::OutsidePeopleWhoApplauded
+        | v2::ValueExpr::ChosenDieResult { .. }
+        | v2::ValueExpr::DeckChoiceSlotCount(_) => expr.clone(),
+    }
+}
+
+fn rewrite_ward_predicate(pred: &v2::FilterPredicate) -> v2::FilterPredicate {
+    match pred {
+        v2::FilterPredicate::AnyOf(filters) => {
+            v2::FilterPredicate::AnyOf(filters.iter().map(rewrite_ward_object_filter).collect())
+        }
+        v2::FilterPredicate::AnyOfFilters(filters) => v2::FilterPredicate::AnyOfFilters(
+            filters.iter().map(rewrite_ward_object_filter).collect(),
+        ),
+        v2::FilterPredicate::HasAttached(flt) => {
+            v2::FilterPredicate::HasAttached(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::FilterPredicate::AttachedTo(subj) => {
+            v2::FilterPredicate::AttachedTo(Box::new(rewrite_ward_subject_ref(subj)))
+        }
+        v2::FilterPredicate::Exclude(subj) => {
+            v2::FilterPredicate::Exclude(Box::new(rewrite_ward_subject_ref(subj)))
+        }
+        v2::FilterPredicate::TargetsSubject(subj) => {
+            v2::FilterPredicate::TargetsSubject(Box::new(rewrite_ward_subject_ref(subj)))
+        }
+        v2::FilterPredicate::SharesPropertyWith {
+            property,
+            reference,
+            negated,
+        } => v2::FilterPredicate::SharesPropertyWith {
+            property: *property,
+            reference: Box::new(rewrite_ward_subject_ref(reference)),
+            negated: *negated,
+        },
+        v2::FilterPredicate::AttackedPlayerThisTurn(p) => {
+            v2::FilterPredicate::AttackedPlayerThisTurn(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::DealtDamageToPlayerThisTurn(p) => {
+            v2::FilterPredicate::DealtDamageToPlayerThisTurn(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::OfChosenPlayer(p) => {
+            v2::FilterPredicate::OfChosenPlayer(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::GreatestStat { stat, scope } => v2::FilterPredicate::GreatestStat {
+            stat: *stat,
+            scope: Box::new(rewrite_ward_object_filter(scope)),
+        },
+        v2::FilterPredicate::LeastStat { stat, scope } => v2::FilterPredicate::LeastStat {
+            stat: *stat,
+            scope: Box::new(rewrite_ward_object_filter(scope)),
+        },
+        v2::FilterPredicate::DealtDamageBy {
+            source,
+            combat_only,
+            this_turn,
+        } => v2::FilterPredicate::DealtDamageBy {
+            source: Box::new(rewrite_ward_object_filter(source)),
+            combat_only: *combat_only,
+            this_turn: *this_turn,
+        },
+        v2::FilterPredicate::DealtDamageToPlayer {
+            player,
+            combat_only,
+        } => v2::FilterPredicate::DealtDamageToPlayer {
+            player: rewrite_ward_player_ref(*player),
+            combat_only: *combat_only,
+        },
+        v2::FilterPredicate::PutCountersOnThisTurn { by, kind } => {
+            v2::FilterPredicate::PutCountersOnThisTurn {
+                by: by.map(rewrite_ward_player_ref),
+                kind: kind.clone(),
+            }
+        }
+        v2::FilterPredicate::CrewedBy(s) => {
+            v2::FilterPredicate::CrewedBy(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::CanEnchant(s) => {
+            v2::FilterPredicate::CanEnchant(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::CanBeEnchantedBy(s) => {
+            v2::FilterPredicate::CanBeEnchantedBy(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::CouldTarget(s) => {
+            v2::FilterPredicate::CouldTarget(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::CouldBeTargetedBy(s) => {
+            v2::FilterPredicate::CouldBeTargetedBy(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::AttackingTarget(s) => {
+            v2::FilterPredicate::AttackingTarget(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::BlockingTarget(s) => {
+            v2::FilterPredicate::BlockingTarget(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::BlockedByTarget(s) => {
+            v2::FilterPredicate::BlockedByTarget(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::SharesAnyCardTypeWith(s) => {
+            v2::FilterPredicate::SharesAnyCardTypeWith(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::SharesChosenTypeWith(s) => {
+            v2::FilterPredicate::SharesChosenTypeWith(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::OfPlayerChoice(p) => {
+            v2::FilterPredicate::OfPlayerChoice(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::CardsAboveInGraveyard {
+            filter,
+            min_count,
+            directly,
+        } => v2::FilterPredicate::CardsAboveInGraveyard {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            min_count: *min_count,
+            directly: *directly,
+        },
+        v2::FilterPredicate::ControlledByPlayerMatching(cond) => {
+            v2::FilterPredicate::ControlledByPlayerMatching(Box::new(rewrite_ward_condition_expr(
+                cond,
+            )))
+        }
+        v2::FilterPredicate::ControlledByPlayerRef(p) => {
+            v2::FilterPredicate::ControlledByPlayerRef(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::PreviouslyDealtDamageBy {
+            source,
+            combat_only,
+        } => v2::FilterPredicate::PreviouslyDealtDamageBy {
+            source: Box::new(rewrite_ward_subject_ref(source)),
+            combat_only: *combat_only,
+        },
+        v2::FilterPredicate::ControlledContinuouslySinceTurnStart(p) => {
+            v2::FilterPredicate::ControlledContinuouslySinceTurnStart(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::AttackedLastTurn(p) => {
+            v2::FilterPredicate::AttackedLastTurn(p.map(rewrite_ward_player_ref))
+        }
+        v2::FilterPredicate::NotBlockedByOther {
+            blocker,
+            this_combat,
+        } => v2::FilterPredicate::NotBlockedByOther {
+            blocker: Box::new(rewrite_ward_object_filter(blocker)),
+            this_combat: *this_combat,
+        },
+        v2::FilterPredicate::ColorNotInCommanderIdentity(p) => {
+            v2::FilterPredicate::ColorNotInCommanderIdentity(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::DealtCombatDamageByCount { filter, min_count } => {
+            v2::FilterPredicate::DealtCombatDamageByCount {
+                filter: Box::new(rewrite_ward_object_filter(filter)),
+                min_count: *min_count,
+            }
+        }
+        v2::FilterPredicate::CastByPlayerThisTurn(p) => {
+            v2::FilterPredicate::CastByPlayerThisTurn(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::SurveilledThisTurn(p) => {
+            v2::FilterPredicate::SurveilledThisTurn(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::EnteredSinceLastTurnEnded(p) => {
+            v2::FilterPredicate::EnteredSinceLastTurnEnded(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::AttackingSameTargetAs {
+            reference,
+            opponents_only,
+        } => v2::FilterPredicate::AttackingSameTargetAs {
+            reference: Box::new(rewrite_ward_subject_ref(reference)),
+            opponents_only: *opponents_only,
+        },
+        v2::FilterPredicate::PutIntoHandThisWay { actor } => {
+            v2::FilterPredicate::PutIntoHandThisWay {
+                actor: actor.map(rewrite_ward_player_ref),
+            }
+        }
+        v2::FilterPredicate::FromSource(flt) => {
+            v2::FilterPredicate::FromSource(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::FilterPredicate::WithSticker {
+            kind,
+            min_letters,
+            max_letters,
+            starts_with_chosen_letter,
+            max_ticket_cost,
+        } => v2::FilterPredicate::WithSticker {
+            kind: *kind,
+            min_letters: *min_letters,
+            max_letters: *max_letters,
+            starts_with_chosen_letter: *starts_with_chosen_letter,
+            max_ticket_cost: max_ticket_cost
+                .as_ref()
+                .map(|v| Box::new(rewrite_ward_value_expr(v))),
+        },
+        v2::FilterPredicate::BlockedOrWasBlockedThisTurn {
+            by,
+            only_by,
+            negated_other_blocker,
+        } => v2::FilterPredicate::BlockedOrWasBlockedThisTurn {
+            by: by.as_ref().map(|f| Box::new(rewrite_ward_object_filter(f))),
+            only_by: only_by
+                .as_ref()
+                .map(|s| Box::new(rewrite_ward_subject_ref(s))),
+            negated_other_blocker: *negated_other_blocker,
+        },
+        v2::FilterPredicate::CouldProduceAnyManaOf(s) => {
+            v2::FilterPredicate::CouldProduceAnyManaOf(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(s) => {
+            v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(Box::new(
+                rewrite_ward_subject_ref(s),
+            ))
+        }
+        v2::FilterPredicate::CycledOrDiscardedThisTurn(p) => {
+            v2::FilterPredicate::CycledOrDiscardedThisTurn(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::BlockedBySubjectThisTurn(s) => {
+            v2::FilterPredicate::BlockedBySubjectThisTurn(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::PlayerStatComparison {
+            stat,
+            op,
+            reference,
+        } => v2::FilterPredicate::PlayerStatComparison {
+            stat: *stat,
+            op: *op,
+            reference: rewrite_ward_player_ref(*reference),
+        },
+        v2::FilterPredicate::PlayerFilterCountComparison {
+            filter,
+            op,
+            reference,
+            is_opponent,
+        } => v2::FilterPredicate::PlayerFilterCountComparison {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            op: *op,
+            reference: rewrite_ward_player_ref(*reference),
+            is_opponent: *is_opponent,
+        },
+        v2::FilterPredicate::CastBeforeThisTurn(p) => {
+            v2::FilterPredicate::CastBeforeThisTurn(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::DealtDamageToSubjectThisTurn(s) => {
+            v2::FilterPredicate::DealtDamageToSubjectThisTurn(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::HistoricalBlockerZoneOwner {
+            controlled,
+            blocker,
+        } => v2::FilterPredicate::HistoricalBlockerZoneOwner {
+            controlled: Box::new(rewrite_ward_subject_ref(controlled)),
+            blocker: Box::new(rewrite_ward_subject_ref(blocker)),
+        },
+        v2::FilterPredicate::NotTargetedBy(flt) => {
+            v2::FilterPredicate::NotTargetedBy(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::FilterPredicate::RevealedBy(p) => {
+            v2::FilterPredicate::RevealedBy(rewrite_ward_player_ref(*p))
+        }
+        v2::FilterPredicate::DealtDamageToPlayerThisCombat {
+            player,
+            combat_only,
+        } => v2::FilterPredicate::DealtDamageToPlayerThisCombat {
+            player: rewrite_ward_player_ref(*player),
+            combat_only: *combat_only,
+        },
+        v2::FilterPredicate::CausedDieRoll { roller } => v2::FilterPredicate::CausedDieRoll {
+            roller: rewrite_ward_player_ref(*roller),
+        },
+        v2::FilterPredicate::WordsInNameCount { count, exact } => {
+            v2::FilterPredicate::WordsInNameCount {
+                count: Box::new(rewrite_ward_value_expr(count)),
+                exact: *exact,
+            }
+        }
+        v2::FilterPredicate::FirstAlphabeticallyAmong(flt) => {
+            v2::FilterPredicate::FirstAlphabeticallyAmong(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::FilterPredicate::LowestCollectorNumberAmong(flt) => {
+            v2::FilterPredicate::LowestCollectorNumberAmong(Box::new(rewrite_ward_object_filter(
+                flt,
+            )))
+        }
+        v2::FilterPredicate::RefersToInRulesText(flt) => {
+            v2::FilterPredicate::RefersToInRulesText(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::FilterPredicate::FlavorTextLinesCount(val) => {
+            v2::FilterPredicate::FlavorTextLinesCount(Box::new(rewrite_ward_value_expr(val)))
+        }
+        v2::FilterPredicate::SharesCompleteWordInNameWith(s) => {
+            v2::FilterPredicate::SharesCompleteWordInNameWith(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::AdjacentTo(s) => {
+            v2::FilterPredicate::AdjacentTo(Box::new(rewrite_ward_subject_ref(s)))
+        }
+        v2::FilterPredicate::TouchedBy {
+            source,
+            negated,
+            as_entered,
+        } => v2::FilterPredicate::TouchedBy {
+            source: Box::new(rewrite_ward_subject_ref(source)),
+            negated: *negated,
+            as_entered: *as_entered,
+        },
+        v2::FilterPredicate::NameLetterCountCompare { op, reference } => {
+            v2::FilterPredicate::NameLetterCountCompare {
+                op: *op,
+                reference: Box::new(rewrite_ward_subject_ref(reference)),
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+fn rewrite_ward_object_filter(flt: &v2::ObjectFilter) -> v2::ObjectFilter {
+    let mut out = flt.clone();
+    out.controller = out.controller.map(rewrite_ward_controller_rel);
+    out.owner = out.owner.map(rewrite_ward_controller_rel);
+    for z in &mut out.zones {
+        z.owner = rewrite_ward_zone_owner(z.owner);
+    }
+    for sb in &mut out.stat_bounds {
+        *sb.value = rewrite_ward_value_expr(&sb.value);
+    }
+    let had_owned_and_controlled_by_you = out
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::OwnedAndControlledByYou));
+    if had_owned_and_controlled_by_you {
+        out.controller = Some(ast::ControllerRelation::ThatPlayer);
+        out.owner = Some(ast::ControllerRelation::OwnerThatPlayer);
+    }
+    out.predicates = out
+        .predicates
+        .iter()
+        .filter(|p| !matches!(p, v2::FilterPredicate::OwnedAndControlledByYou))
+        .map(rewrite_ward_predicate)
+        .collect();
+    out
+}
+
+fn rewrite_ward_subject_ref(subj: &v2::SubjectRef) -> v2::SubjectRef {
+    match subj {
+        v2::SubjectRef::Player(v2::PlayerRef::You | v2::PlayerRef::ThatPlayer)
+        | v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them) => {
+            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        }
+        v2::SubjectRef::HandOf(v2::PlayerRef::You | v2::PlayerRef::ThatPlayer) => {
+            v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer)
+        }
+        v2::SubjectRef::Group(flt) => {
+            v2::SubjectRef::Group(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::SubjectRef::All(flt) => v2::SubjectRef::All(Box::new(rewrite_ward_object_filter(flt))),
+        v2::SubjectRef::Each(flt) => {
+            v2::SubjectRef::Each(Box::new(rewrite_ward_object_filter(flt)))
+        }
+        v2::SubjectRef::Counted { filter, count } => v2::SubjectRef::Counted {
+            filter: Box::new(rewrite_ward_object_filter(filter)),
+            count: rewrite_ward_count_spec(count),
+        },
+        v2::SubjectRef::Compound(items) => {
+            v2::SubjectRef::Compound(items.iter().map(rewrite_ward_subject_ref).collect())
+        }
+        v2::SubjectRef::CompoundChoice { items, and_or } => v2::SubjectRef::CompoundChoice {
+            items: items.iter().map(rewrite_ward_subject_ref).collect(),
+            and_or: *and_or,
+        },
+        other => other.clone(),
+    }
+}
+
+pub(super) fn rewrite_ward_cost(cost: &v2::Cost) -> v2::Cost {
+    match cost {
+        v2::Cost::PayLife(val) => v2::Cost::PayLife(rewrite_ward_value_expr(val)),
+        v2::Cost::PayEnergy(val) => v2::Cost::PayEnergy(rewrite_ward_value_expr(val)),
+        v2::Cost::Mill(val) => v2::Cost::Mill(rewrite_ward_value_expr(val)),
+        v2::Cost::CollectEvidence(val) => v2::Cost::CollectEvidence(rewrite_ward_value_expr(val)),
+        v2::Cost::Blight(val) => v2::Cost::Blight(rewrite_ward_value_expr(val)),
+        v2::Cost::Behold(flt) => v2::Cost::Behold(rewrite_ward_object_filter(flt)),
+        v2::Cost::Sacrifice { count, filter } => v2::Cost::Sacrifice {
+            count: rewrite_ward_value_expr(count),
+            filter: rewrite_ward_object_filter(filter),
+        },
+        v2::Cost::Discard {
+            count,
+            filter,
+            random,
+        } => v2::Cost::Discard {
+            count: rewrite_ward_value_expr(count),
+            filter: filter.as_ref().map(rewrite_ward_object_filter),
+            random: *random,
+        },
+        v2::Cost::Exile {
+            count,
+            filter,
+            from,
+        } => v2::Cost::Exile {
+            count: rewrite_ward_value_expr(count),
+            filter: rewrite_ward_object_filter(filter),
+            from: from.iter().copied().map(rewrite_ward_zone_ref).collect(),
+        },
+        v2::Cost::ExileTop { zone, count } => v2::Cost::ExileTop {
+            zone: rewrite_ward_zone_ref(*zone),
+            count: rewrite_ward_value_expr(count),
+        },
+        v2::Cost::TapUntapped { count, filter } => v2::Cost::TapUntapped {
+            count: rewrite_ward_value_expr(count),
+            filter: rewrite_ward_object_filter(filter),
+        },
+        v2::Cost::UntapTapped { count, filter } => v2::Cost::UntapTapped {
+            count: rewrite_ward_value_expr(count),
+            filter: rewrite_ward_object_filter(filter),
+        },
+        v2::Cost::RevealFromHand { count, filter } => v2::Cost::RevealFromHand {
+            count: rewrite_ward_value_expr(count),
+            filter: rewrite_ward_object_filter(filter),
+        },
+        v2::Cost::ReturnToHand { subject } => v2::Cost::ReturnToHand {
+            subject: rewrite_ward_subject_ref(subject),
+        },
+        v2::Cost::PutZone { subject, dest } => v2::Cost::PutZone {
+            subject: rewrite_ward_subject_ref(subject),
+            dest: dest.clone(),
+        },
+        v2::Cost::PutCounters {
+            kind,
+            count,
+            subject,
+        } => v2::Cost::PutCounters {
+            kind: kind.clone(),
+            count: rewrite_ward_value_expr(count),
+            subject: rewrite_ward_subject_ref(subject),
+        },
+        v2::Cost::RemoveCounters {
+            kind,
+            count,
+            subject,
+            all,
+        } => v2::Cost::RemoveCounters {
+            kind: kind.clone(),
+            count: rewrite_ward_value_expr(count),
+            subject: subject.as_ref().map(rewrite_ward_subject_ref),
+            all: *all,
+        },
         other => other.clone(),
     }
 }

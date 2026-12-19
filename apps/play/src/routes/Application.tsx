@@ -72,9 +72,6 @@ const CustomCardsStudioRoute = lazy(() =>
 const CustomCardBuilderRoute = lazy(() =>
   routeLoaders.customCards().then((m) => ({ default: m.CustomCardBuilderRoute })),
 );
-const LobbyRoute = lazy(() =>
-  routeLoaders.lobby().then((m) => ({ default: m.LobbyRoute })),
-);
 const UnifiedEventLobbyRoute = lazy(() =>
   routeLoaders.eventsLobby().then((m) => ({ default: m.UnifiedEventLobbyRoute })),
 );
@@ -226,16 +223,6 @@ const router = createBrowserRouter(
           element: gated(<TournamentHubPage />),
         },
         {
-          path: "open-play/lobby",
-          element: gated(<LobbyRoute key="lobby-open" mode="open" />),
-        },
-        {
-          path: "collection/lobby",
-          element: gated(
-            <LobbyRoute key="lobby-collection" mode="collection" />,
-          ),
-        },
-        {
           path: "collection",
           element: <Navigate to="/collection/decks" replace />,
         },
@@ -349,7 +336,7 @@ const router = createBrowserRouter(
           handle: entry,
           element: lazyRoute(<PatreonReturnRoute />),
         },
-        { path: "lobby", element: <Navigate to="/open-play/lobby" replace /> },
+        { path: "lobby", element: <Navigate to="/open-play/tables" replace /> },
         { path: "match", handle: immersive, element: gated(<MatchRoute />) },
         {
           path: "match/:gameId",
@@ -395,7 +382,7 @@ const router = createBrowserRouter(
  * owns the one query cache, so a change of sign-in clears every owner's data.
  */
 function inTable() {
-  return /^\/(match|spectate|probe\/table)(\/|$)/.test(router.state.location.pathname);
+  return /^\/(match|spectate)(\/|$)/.test(router.state.location.pathname);
 }
 
 export function Application(): ReactElement {

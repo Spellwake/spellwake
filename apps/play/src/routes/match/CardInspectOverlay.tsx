@@ -1,11 +1,10 @@
-import { visiblePrint, type MatchPrints } from "../../match/match-prints";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import {
-  StageZoomOverlay,
-  ZoomCardFace,
-  computeZoomOrigin,
-  type CardZoomOrigin,
-} from "../cards/CardZoomOverlay";
+import type { KingdomFace } from "./kingdoms-card";
+import { visiblePrint, type matchPrint, type MatchPrints } from "../../match/match-prints";
+import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
+import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
+import { permanentRotation } from "../../match/table-model";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { CardZoomOverlay } from "../cards/CardZoomOverlay";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { PlayerObject } from "@spellwake/application-contracts";
 import type { SpecialActionItem } from "../../match/action-wiring";
@@ -19,15 +18,21 @@ import * as s from "./card-overlays.css";
 function cardLabel(object: PlayerObject): string {
   return object.identity.kind === "known"
     ? object.identity.characteristics.name
-    : "Face-down card";
+    : faceDownLabel(object.faceDown);
 }
+
+/** History exposes a public printing without a live, actionable game object. */
+export type HistoryCard = { id: string; name: string; print: ReturnType<typeof matchPrint> };
 
 /** Keep the entire printed face readable above the available actions. */
 export function CardInspectOverlay({
   object,
+  historyCard,
+  roleCard,
   fromPile = false,
   onBattlefield,
   artUrl,
+  reconstructedDescriptor,
   sourceRect,
   prints,
   hasPriority,
@@ -42,9 +47,12 @@ export function CardInspectOverlay({
   onClose,
 }: {
   object: PlayerObject | null;
+  historyCard?: HistoryCard;
+  roleCard?: KingdomFace;
   fromPile?: boolean;
   onBattlefield: boolean;
   artUrl: string | undefined;
+  reconstructedDescriptor?: ReconstructedCardDescriptor | undefined;
   sourceRect?: DOMRect | null | undefined;
   prints: MatchPrints;
   hasPriority: boolean;
@@ -65,89 +73,77 @@ export function CardInspectOverlay({
   const dialog = useRef<HTMLDialogElement>(null);
   const pileTap = useRef<{ x: number; y: number } | null>(null);
   const [closing, setClosing] = useState(false);
-  const [origin, setOrigin] = useState<CardZoomOrigin | null>(null);
   const [arrived, setArrived] = useState(false);
   const allowsMotion = useAllowsControlMotion();
-  const handle = object?.handle;
-  const details = object && cardDetails(object, onBattlefield);
+  const handle = object?.handle ?? historyCard?.id ?? roleCard?.name;
+  const details = object && cardDetails(object, onBattlefield, reconstructedDescriptor);
   const showAbilities = hasPriority && abilities.length > 0;
   const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
   const showSpecialActions =
     hasPriority && specialActions.length > 0 && Boolean(onSpecialAction);
   const hasDetails = !!details || showAbilities;
   const hasActions = showCastOrPlay || showSpecialActions;
-  const below = useRef<HTMLDivElement>(null);
-  const [stacked, setStacked] = useState(false);
-  const [panelHeight, setPanelHeight] = useState(0);
-  useLayoutEffect(() => {
-    const node = below.current;
-    if (!node || !stacked) return;
-    const measure = () => setPanelHeight(node.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [stacked, handle]);
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element || !handle) {
-      setStacked(false);
-      setOrigin(null);
-      setArrived(false);
-      setClosing(false);
-      return;
-    }
-    const measure = () => {
-      // Shortcuts need a centered origin when no physical card was clicked.
-      const rect =
-        sourceRect ??
-        new DOMRect(
-          window.innerWidth / 2 - 40,
-          window.innerHeight / 2 - 56,
-          80,
-          112,
+  const knownTypeLine =
+    object?.identity.kind === "known"
+      ? object.identity.characteristics.typeLine
+      : undefined;
+  const print = object ? visiblePrint(prints, object) : historyCard?.print;
+  const sourceRotation = object && onBattlefield && !fromPile
+    ? permanentRotation(object)
+    : print?.layout === "planar" ? 90 : 0;
+  const fullTypeLine = reconstructedDescriptor
+    ? reconstructedDescriptor.input.face.typeLine
+    : (print?.typeLine ?? knownTypeLine);
+  const isTransformedOnTable = Boolean(object?.transformFace?.backFaceUp);
+  // When a transformed DFC (back face up) is reconstructed, `artUrl` is the
+  // reconstructed back face — bind it to `backUrl` and keep the real front
+  // scan on `url` so opening inspect shows the reconstructed back face and
+  // flipping reveals the real front face.
+  const frontArtUrl =
+    object?.identity.kind === "concealed"
+      ? (artUrl ?? faceDownScryfallUrl(object.faceDown))
+      : (
+          roleCard?.url ??
+          (reconstructedDescriptor && !isTransformedOnTable ? artUrl : undefined) ??
+          print?.url ??
+          artUrl
         );
-      const stack = (hasDetails || hasActions) && window.matchMedia(s.stackDetails).matches;
-      setStacked(stack);
-      const clearance = hasActions ? Math.min(184, 124 + window.innerHeight * 0.085) : 100;
-      const next = computeZoomOrigin(rect, {
-        maxWidth: hasDetails && !stack ? Math.min(440, window.innerWidth - 478) : 440,
-        verticalClearance: stack ? Math.min(panelHeight + 36, window.innerHeight * 0.6) : clearance,
-      });
-      if (stack) next.dy += panelHeight / 2;
-      setOrigin(next);
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [handle, sourceRect, hasActions, hasDetails, panelHeight]);
-
+  const backArtUrl =
+    reconstructedDescriptor && isTransformedOnTable
+      ? (artUrl ?? print?.backUrl)
+      : print?.backUrl;
+  const effectiveLayout =
+    roleCard || object?.identity.kind === "concealed"
+      ? "normal"
+      : (reconstructedDescriptor?.input.layout ?? print?.layout);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) return;
     setClosing(false);
+    setArrived(false);
     element.showModal();
     element.focus({ preventScroll: true });
     return () => element.close();
   }, [handle]);
 
-  if (!object) return null;
-  const dismiss = () => setClosing(true);
-  const title = cardLabel(object);
-  const print = visiblePrint(prints, object);
-  // The printing extends 0.697 widths below center. Leave extra room
-  // for the lower corners to swing forward during perspective tilt.
-  const controlsTop = origin ? Math.round(origin.width * 0.775) : 0;
+  useEffect(() => {
+    if (!handle || !closing) return;
+    const timer = window.setTimeout(() => onClose(), 320);
+    return () => window.clearTimeout(timer);
+  }, [handle, closing, onClose]);
 
-  const controls = (
+  const title = object ? cardLabel(object) : historyCard?.name ?? roleCard?.name;
+  if (title === undefined) return null;
+  const dismiss = () => setClosing(true);
+  const controls = (visualCardWidth: number, controlsTop: number, stacked: boolean, tools: React.ReactNode) => (
     <>
-      {origin && hasDetails && (
+      {hasDetails && (
         <div
           className={s.inspectDetails}
-          style={{ "--card-width": `${origin.width}px` } as CSSProperties}
+          style={{ "--card-width": `${visualCardWidth}px` } as CSSProperties}
         >
           {details}
-          {showAbilities && (
+          {object && showAbilities && (
             <div className={s.inspectAbilities} role="group" aria-label={`Abilities of ${title}`}>
               {abilities.map(ability => (
                 <div key={ability.handle} className={choice.option}>
@@ -169,7 +165,7 @@ export function CardInspectOverlay({
         </div>
       )}
 
-      {origin && hasActions && (
+      {(hasActions || tools) && (
         <div
           className={sheet.inspectActionRow}
           style={stacked ? undefined : {
@@ -179,7 +175,7 @@ export function CardInspectOverlay({
           role="group"
           aria-label={`Actions for ${title}`}
         >
-          {showCastOrPlay && onCastOrPlay && (
+          {object && showCastOrPlay && onCastOrPlay && (
             <button
               type="button"
               className={sheet.inspectPrimaryActionButton}
@@ -192,7 +188,7 @@ export function CardInspectOverlay({
               {castOrPlayLabel}
             </button>
           )}
-          {showSpecialActions &&
+          {object && showSpecialActions &&
             onSpecialAction &&
             specialActions.map((item) => (
               <button
@@ -208,6 +204,7 @@ export function CardInspectOverlay({
                 {item.label}
               </button>
             ))}
+          {tools}
         </div>
       )}
     </>
@@ -222,6 +219,12 @@ export function CardInspectOverlay({
         dismiss();
       }}
       onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss();
+          return;
+        }
         event.stopPropagation();
         if (
           fromPile &&
@@ -262,48 +265,53 @@ export function CardInspectOverlay({
         dismiss();
       }}
     >
-      {origin && (
-        <StageZoomOverlay
-          portal={false}
-          belowCard={stacked && (
-            <div
-              className={s.inspectBelow}
-              ref={below}
-              style={{ visibility: !closing && (arrived || !allowsMotion) ? "visible" : "hidden" }}
-              onClick={event => event.stopPropagation()}
-            >
-              {controls}
-            </div>
-          )}
-          ariaLabel={title}
-          isOpen={!closing}
-          origin={origin}
-          onClose={dismiss}
-          onExitComplete={onClose}
-          onArrive={() => setArrived(true)}
-        >
-          {artUrl ? (
-            <ZoomCardFace card={{
-              url: artUrl,
-              name: title,
-              finish: print?.finish,
-              setCode: print?.setCode,
-              layout: print?.layout,
-              collectorNumber: print?.collectorNumber,
-              promoTypes: print?.promoTypes,
-              squareCorners: print?.squareCorners,
-              borderColor: print?.treatment.borderColor,
-            }} />
-          ) : (
+      <CardZoomOverlay
+        key={handle}
+        card={{
+          url: frontArtUrl ?? null,
+          backUrl: backArtUrl,
+          name: title,
+          finish: print?.finish,
+          setCode: print?.setCode,
+          layout: effectiveLayout,
+          rulesText: object?.identity.kind === "known" ? object.identity.characteristics.rulesText : undefined,
+          typeLine: fullTypeLine,
+          flipped: isTransformedOnTable,
+          collectorNumber: print?.collectorNumber,
+          promoTypes: print?.promoTypes,
+          squareCorners: print?.squareCorners,
+          borderColor: print?.treatment.borderColor,
+        }}
+        origin={null}
+        sourceRect={sourceRect}
+        sourceRotation={sourceRotation}
+        portal={false}
+        closing={closing}
+        onClose={dismiss}
+        onExitComplete={onClose}
+        onArrive={() => setArrived(true)}
+        hasDetails={hasDetails}
+        hasActions={hasActions}
+        panel={({width, top, stacked, tools}) => (
+          <div className={stacked ? s.inspectBelow : undefined}
+            style={{
+              display: stacked ? "grid" : "contents",
+              visibility: !closing && (arrived || !allowsMotion) ? "visible" : "hidden",
+            }}>
+            {controls(width, top, stacked, tools)}
+          </div>
+        )}
+        fallback={
             <div className={s.inspectFallbackFace} data-zoom-card="">
               <div className={s.inspectFallbackHeader}>
                 <span>{title}</span>
-                {object.identity.kind === "known" &&
+                {object?.identity.kind === "known" &&
                   object.identity.characteristics.manaCost && (
                     <span>{object.identity.characteristics.manaCost}</span>
                   )}
               </div>
-              {object.identity.kind === "known" && (
+              {roleCard && <p className={s.inspectFallbackRules}>{roleCard.oracleText}</p>}
+              {object?.identity.kind === "known" && (
                 <>
                   <span className={s.inspectFallbackType}>
                     {object.identity.characteristics.typeLine}
@@ -315,11 +323,8 @@ export function CardInspectOverlay({
                 </>
               )}
             </div>
-          )}
-        </StageZoomOverlay>
-      )}
-
-      {!stacked && !closing && (arrived || !allowsMotion) && controls}
+        }
+      />
     </dialog>
   );
 }

@@ -1,6 +1,6 @@
 [package]
 name = "spellwake-app"
-version = "1.0.1"
+version = "1.0.2"
 description = "Spellwake native application"
 edition = "2024"
 publish = false

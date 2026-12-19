@@ -22,10 +22,12 @@ export type ShowcaseBadgeState = {
 
 export type InspectorCardPreview = {
   url: string | null;
+  backUrl?: string | null;
   name: string;
   finish?: string | null;
   setCode?: string | null;
   layout?: string | null;
+  typeLine?: string | null;
   collectorNumber?: string | null;
   promoTypes?: readonly string[] | null;
   hideFinishTag?: boolean;
@@ -71,6 +73,7 @@ function InspectorPreview({ card }: { card: InspectorCardPreview }): ReactElemen
               finish={face.finish || "Nonfoil"}
               pending={!face.url}
               size="builder"
+              showControls={current}
               {...(incoming ? { onStateChange: onIncomingState } : {})}
             />
           </div>

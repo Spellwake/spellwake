@@ -930,8 +930,18 @@ impl EffectWindow {
         expr: &crate::program::ValueExpr,
         source_id: Option<ObjectId>,
         step_override: Option<crate::turn::Step>,
+        cursor: Option<&ResolutionCursor>,
     ) -> Result<RulesInteger, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
+        let related_player = self
+            .resolving_player_identity_at(
+                crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                cursor,
+            )
+            .ok();
+        let defending_player = self
+            .resolving_player_identity_at(crate::program::ResolvingPlayer::DefendingPlayer, cursor)
+            .ok();
         let ctx = crate::characteristics::WorldEvalCtx {
             active_player: self.window.active_player(),
             step: step_override.or(self.current_step),
@@ -946,8 +956,8 @@ impl EffectWindow {
             controller,
             name_rules: &self.name_rules,
             trigger_subject: None,
-            related_player: None,
-            defending_player: None,
+            related_player,
+            defending_player,
             mana: Some(&self.mana),
         };
         Ok(crate::characteristics::eval_world_value_expr(&ctx, expr))
@@ -1133,9 +1143,13 @@ impl EffectWindow {
             | ValueExpr::Devotion(_)
             | ValueExpr::PartyCount(_)
             | ValueExpr::DistinctColors { .. }
-            | ValueExpr::CountAttackingController => {
-                self.eval_via_world_at(controller, expr, resolve_ability_source(), step_override)
-            }
+            | ValueExpr::CountAttackingController => self.eval_via_world_at(
+                controller,
+                expr,
+                resolve_ability_source(),
+                step_override,
+                cursor,
+            ),
             ValueExpr::DevotionToChosenColor => {
                 let mask = cursor
                     .and_then(|c| c.chosen_effect_color)
@@ -1154,6 +1168,7 @@ impl EffectWindow {
                     &ValueExpr::Devotion(mask),
                     resolve_ability_source(),
                     step_override,
+                    cursor,
                 )
             }
             ValueExpr::CommanderStat { player, stat } => {
@@ -1170,6 +1185,7 @@ impl EffectWindow {
                     },
                     resolve_ability_source(),
                     step_override,
+                    cursor,
                 )
             }
             ValueExpr::OpponentMaxCount { zone, filter }
@@ -1205,7 +1221,13 @@ impl EffectWindow {
                         filter: Box::new(bound_filter),
                     },
                 };
-                self.eval_via_world_at(controller, &bound_expr, ability_source, step_override)
+                self.eval_via_world_at(
+                    controller,
+                    &bound_expr,
+                    ability_source,
+                    step_override,
+                    cursor,
+                )
             }
             ValueExpr::CountOtherSharingSourceSubtype => {
                 let source = resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
@@ -1662,6 +1684,15 @@ impl EffectWindow {
                                 .get(&(source_id, def))
                                 .copied()
                                 .unwrap_or(0)
+                        } else if let Some(StackPayload::Instructions(payload)) =
+                            cursor.and_then(|c| self.payloads.get(&c.entry))
+                            && let Some(origin) = &payload.activated_ability
+                        {
+                            self.characteristics
+                                .activated_resolutions_this_turn
+                                .get(&(source_id, origin.clone()))
+                                .copied()
+                                .unwrap_or(0)
                         } else {
                             self.characteristics
                                 .ability_resolutions_by_source_this_turn
@@ -1673,7 +1704,13 @@ impl EffectWindow {
                     }
                     _ => {
                         let source_id = source_id_opt.ok_or(EffectError::InconsistentProgram)?;
-                        self.eval_via_world_at(controller, expr, Some(source_id), step_override)?
+                        self.eval_via_world_at(
+                            controller,
+                            expr,
+                            Some(source_id),
+                            step_override,
+                            cursor,
+                        )?
                     }
                 };
                 Ok(val)
@@ -2910,30 +2947,99 @@ impl EffectWindow {
                         Err(_) if entry.targets().targets().is_empty() => return Ok(0.into()),
                         Err(err) => return Err(err),
                     };
-                    let TargetRef::Object(id) = bound.choice().target else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    if let Some(stats) = self
-                        .current_characteristics(id)?
-                        .and_then(|value| value.power_toughness)
-                    {
-                        Ok(if *stat == ObjectStatKind::Power {
-                            stats.derived.power
-                        } else {
-                            stats.derived.toughness
-                        })
-                    } else if let Some(lki) = cursor
-                        .or_else(|| self.resolution_cursor())
-                        .and_then(|c| c.results.target_lki.get(&id))
-                    {
-                        let raw = if *stat == ObjectStatKind::Power {
-                            lki.power.as_ref()
-                        } else {
-                            lki.toughness.as_ref()
-                        };
-                        raw.cloned().ok_or(EffectError::InconsistentProgram)
-                    } else {
-                        Err(EffectError::InconsistentProgram)
+                    match bound.choice().target {
+                        TargetRef::Object(id) => {
+                            if let Some(stats) = self
+                                .current_characteristics(id)?
+                                .and_then(|value| value.power_toughness)
+                            {
+                                Ok(if *stat == ObjectStatKind::Power {
+                                    stats.derived.power
+                                } else {
+                                    stats.derived.toughness
+                                })
+                            } else if let Some(lki) = cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.results.target_lki.get(&id))
+                            {
+                                let raw = if *stat == ObjectStatKind::Power {
+                                    lki.power.as_ref()
+                                } else {
+                                    lki.toughness.as_ref()
+                                };
+                                raw.cloned().ok_or(EffectError::InconsistentProgram)
+                            } else {
+                                Err(EffectError::InconsistentProgram)
+                            }
+                        }
+                        TargetRef::Stack(sid) => {
+                            // A counter instruction can remove the targeted creature spell
+                            // before the next instruction reads its power or toughness.
+                            // Prefer the captured counter LKI, then fall back to a live
+                            // stack spell (e.g. an uncounterable spell still on the stack)
+                            // or the countered card's characteristics / printed P/T.
+                            let observed = cursor
+                                .or_else(|| self.resolution_cursor())
+                                .filter(|c| c.results.counter_target_entry == Some(sid))
+                                .and_then(|c| c.results.counter_target_lki.as_deref());
+                            if let Some(stats) = observed.and_then(|o| o.power_toughness.as_ref()) {
+                                return Ok(if *stat == ObjectStatKind::Power {
+                                    stats.derived.power.clone()
+                                } else {
+                                    stats.derived.toughness.clone()
+                                });
+                            }
+                            let stack_card = self
+                                .window
+                                .entries()
+                                .iter()
+                                .chain(self.window.resolving())
+                                .find(|e| e.id() == sid)
+                                .and_then(|e| self.window.spell_object(e))
+                                .or_else(|| {
+                                    cursor.or_else(|| self.resolution_cursor()).and_then(|c| {
+                                        (c.results.counter_target_entry == Some(sid))
+                                            .then_some(c.results.counter_target_card)
+                                            .flatten()
+                                    })
+                                });
+                            if let Some(id) = stack_card {
+                                if let Some(stats) = self
+                                    .current_characteristics(id)?
+                                    .and_then(|value| value.power_toughness)
+                                {
+                                    return Ok(if *stat == ObjectStatKind::Power {
+                                        stats.derived.power
+                                    } else {
+                                        stats.derived.toughness
+                                    });
+                                }
+                                if let Some(lki) = cursor
+                                    .or_else(|| self.resolution_cursor())
+                                    .and_then(|c| c.results.target_lki.get(&id))
+                                    && let Some(raw) = if *stat == ObjectStatKind::Power {
+                                        lki.power.as_ref()
+                                    } else {
+                                        lki.toughness.as_ref()
+                                    }
+                                {
+                                    return Ok(raw.clone());
+                                }
+                                if let Some(pt) = self
+                                    .copiable_program(id)
+                                    .and_then(Program::permanent)
+                                    .and_then(|perm| perm.printed_pt.as_ref())
+                                {
+                                    return Ok(if *stat == ObjectStatKind::Power {
+                                        pt.power.baseline()
+                                    } else {
+                                        pt.toughness.baseline()
+                                    });
+                                }
+                            }
+                            Ok(0.into())
+                        }
+                        TargetRef::Player(_) => Err(EffectError::InconsistentProgram),
                     }
                 }
                 (ValueObjectRef::TargetObject, ObjectStatKind::MarkedDamage) => {
@@ -4144,7 +4250,7 @@ impl EffectWindow {
                     } else {
                         self.resolving_player_at(*role, cursor)?
                     };
-                    Ok(i64::from(self.window.active_player() == seat).into())
+                    Ok(i64::from(self.is_active_seat(seat)).into())
                 }
                 PlayerStatExpr::LastCoinFlipOutcome(role) => {
                     let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -4518,7 +4624,13 @@ impl EffectWindow {
                                     rec.previous_controller == Some(seat)
                                         || (rec.previous_controller.is_none() && rec.owner == seat)
                                 })
-                                && matches_zone_move_record(**filter, rec, controller, &opp_vec)
+                                && matches_zone_move_record(
+                                    **filter,
+                                    rec,
+                                    controller,
+                                    &opp_vec,
+                                    &self.seat_teams,
+                                )
                         })
                         .count();
                     Ok(RulesInteger::from_usize(count))
@@ -4902,7 +5014,13 @@ impl EffectWindow {
                             count += records
                                 .iter()
                                 .filter(|rec| {
-                                    matches_zone_move_record(**filter, rec, controller, &opp_vec)
+                                    matches_zone_move_record(
+                                        **filter,
+                                        rec,
+                                        controller,
+                                        &opp_vec,
+                                        &self.seat_teams,
+                                    )
                                 })
                                 .count();
                         }
@@ -5435,7 +5553,7 @@ impl EffectWindow {
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            seat == self.window.active_player()
+                            self.is_active_seat(seat)
                         }
                     };
                     Ok(i64::from(step_ok && player_ok).into())
@@ -5471,7 +5589,7 @@ impl EffectWindow {
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            seat == self.window.active_player()
+                            self.is_active_seat(seat)
                         }
                     };
                     Ok(i64::from(phase_ok && player_ok).into())
@@ -6248,7 +6366,13 @@ impl EffectWindow {
                             count += records
                                 .iter()
                                 .filter(|rec| {
-                                    matches_zone_move_record(**filter, rec, controller, &opp_vec)
+                                    matches_zone_move_record(
+                                        **filter,
+                                        rec,
+                                        controller,
+                                        &opp_vec,
+                                        &self.seat_teams,
+                                    )
                                 })
                                 .count();
                         }
@@ -6982,11 +7106,8 @@ impl EffectWindow {
                         }
                     };
                     let count = self
-                        .window
-                        .participants()
-                        .iter()
-                        .copied()
-                        .filter(|&p| p != seat)
+                        .opponents_of(seat)?
+                        .into_iter()
                         .filter(|opp| {
                             self.characteristics
                                 .players_dealt_damage_this_turn
@@ -7000,6 +7121,7 @@ impl EffectWindow {
                     expr,
                     resolve_ability_source(),
                     step_override,
+                    cursor,
                 ),
             },
             ValueExpr::ObjectMatches { subject, filter } => {
@@ -7192,7 +7314,7 @@ impl EffectWindow {
                                     })
                                 }
                             }
-                            _ => return Err(EffectError::InconsistentProgram),
+                            TargetRef::Player(_) => false,
                         }
                     }
                     MatchObjectRef::TriggerSubject => {
@@ -8175,10 +8297,12 @@ impl EffectWindow {
                 EventValueKind::LastNonlandDiscarded => {
                     Ok(i64::from(cursor.map_or(0, |c| c.results.last_nonland_discarded)).into())
                 }
-                EventValueKind::DamagePreventedThisWay => Ok(cursor.map_or_else(
-                    || 0.into(),
-                    |c| c.results.damage_prevented_this_resolution.clone(),
-                )),
+                EventValueKind::DamagePreventedThisWay | EventValueKind::DamageAttemptedThisWay => {
+                    Ok(cursor.map_or_else(
+                        || 0.into(),
+                        |c| c.results.damage_prevented_this_resolution.clone(),
+                    ))
+                }
                 EventValueKind::DamageDealtThisResolution => Ok(cursor.map_or_else(
                     || 0.into(),
                     |c| c.results.damage_dealt_this_resolution.clone(),
@@ -8609,15 +8733,21 @@ impl EffectWindow {
                             .turn_damage_records
                             .iter()
                             .filter(|rec| {
-                                (*any_recipient || rec.target_player == Some(seat))
+                                self.characteristics.turn_damage_record_within_roi(
+                                    self.window.participants(),
+                                    controller,
+                                    rec,
+                                    evaluated.as_ref().map(|ev| &ev.objects),
+                                ) && (*any_recipient || rec.target_player == Some(seat))
                                     && (!*combat_only || rec.combat)
                                     && (!*noncombat_only || !rec.combat)
                                     && matches_turn_damage_record(
                                         rec,
                                         source_filter.as_deref(),
-                                        seat,
+                                        controller,
                                         ability_source,
                                         &opponents,
+                                        &self.seat_teams,
                                         evaluated
                                             .as_ref()
                                             .and_then(|ev| ev.get(rec.source))
@@ -8667,15 +8797,21 @@ impl EffectWindow {
                             .turn_damage_records
                             .iter()
                             .filter(|rec| {
-                                rec.target_object == Some(target_id)
+                                self.characteristics.turn_damage_record_within_roi(
+                                    self.window.participants(),
+                                    controller,
+                                    rec,
+                                    evaluated.as_ref().map(|ev| &ev.objects),
+                                ) && rec.target_object == Some(target_id)
                                     && (!*combat_only || rec.combat)
                                     && (!*noncombat_only || !rec.combat)
                                     && matches_turn_damage_record(
                                         rec,
                                         source_filter.as_deref(),
-                                        seat,
+                                        controller,
                                         ability_source,
                                         &opponents,
+                                        &self.seat_teams,
                                         evaluated
                                             .as_ref()
                                             .and_then(|ev| ev.get(rec.source))
@@ -8709,16 +8845,22 @@ impl EffectWindow {
                         .turn_damage_records
                         .iter()
                         .filter(|rec| {
-                            if let Some(ids) = bound_ids {
+                            self.characteristics.turn_damage_record_within_roi(
+                                self.window.participants(),
+                                controller,
+                                rec,
+                                evaluated.as_ref().map(|ev| &ev.objects),
+                            ) && if let Some(ids) = bound_ids {
                                 ids.contains(&rec.source)
                             } else {
                                 rec.source_controller == Some(seat)
                                     && matches_turn_damage_record(
                                         rec,
                                         source_filter.as_deref(),
-                                        seat,
+                                        controller,
                                         ability_source,
                                         &opponents,
+                                        &self.seat_teams,
                                         evaluated
                                             .as_ref()
                                             .and_then(|ev| ev.get(rec.source))
@@ -8770,7 +8912,13 @@ impl EffectWindow {
                                 && (from_zones.is_empty()
                                     || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
                                 && filter.as_deref().is_none_or(|flt| {
-                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                    matches_zone_move_record(
+                                        *flt,
+                                        rec,
+                                        controller,
+                                        &opponents,
+                                        &self.seat_teams,
+                                    )
                                 })
                         })
                         .count();
@@ -8784,7 +8932,13 @@ impl EffectWindow {
                         .filter(|rec| {
                             rec.owner == seat
                                 && filter.as_deref().is_none_or(|flt| {
-                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                    matches_zone_move_record(
+                                        *flt,
+                                        rec,
+                                        controller,
+                                        &opponents,
+                                        &self.seat_teams,
+                                    )
                                 })
                         })
                         .count();
@@ -8860,7 +9014,13 @@ impl EffectWindow {
                         let count = records
                             .iter()
                             .filter(|rec| {
-                                matches_zone_move_record(*filter.as_ref(), rec, seat, &opponents)
+                                matches_zone_move_record(
+                                    *filter.as_ref(),
+                                    rec,
+                                    controller,
+                                    &opponents,
+                                    &self.seat_teams,
+                                )
                             })
                             .count();
                         RulesInteger::from_usize(count)
@@ -8878,7 +9038,13 @@ impl EffectWindow {
                             .iter()
                             .filter(|rec| {
                                 filter.as_deref().is_none_or(|flt| {
-                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                    matches_zone_move_record(
+                                        *flt,
+                                        rec,
+                                        controller,
+                                        &opponents,
+                                        &self.seat_teams,
+                                    )
                                 })
                             })
                             .count();
@@ -8893,7 +9059,13 @@ impl EffectWindow {
                             .iter()
                             .filter(|rec| {
                                 filter.as_deref().is_none_or(|flt| {
-                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                    matches_zone_move_record(
+                                        *flt,
+                                        rec,
+                                        controller,
+                                        &opponents,
+                                        &self.seat_teams,
+                                    )
                                 })
                             })
                             .count();
@@ -8910,7 +9082,13 @@ impl EffectWindow {
                             .iter()
                             .filter(|rec| {
                                 filter.as_deref().is_none_or(|flt| {
-                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                    matches_zone_move_record(
+                                        *flt,
+                                        rec,
+                                        controller,
+                                        &opponents,
+                                        &self.seat_teams,
+                                    )
                                 })
                             })
                             .count();
@@ -9437,23 +9615,33 @@ impl EffectWindow {
                 TurnEventMetric::SpellsOrAbilitiesCausedGuessOrPile => RulesInteger::from_usize(
                     self.characteristics.guess_or_pile_entry_count_this_turn(),
                 ),
-                TurnEventMetric::VotedRelativeToController { same_choice } => {
+                TurnEventMetric::VotedRelativeToPlayer {
+                    anchor,
+                    same_choice,
+                } => {
+                    let anchor_seat = if *anchor == crate::program::ResolvingPlayer::Controller {
+                        Some(controller)
+                    } else {
+                        self.resolving_player_identity_at(*anchor, cursor).ok()
+                    };
                     let latest_vote_turn = self
                         .choice_history
                         .iter()
                         .rev()
                         .find(|r| r.category == crate::toolbox::ChoiceCategory::Vote)
                         .map(|r| r.turn);
-                    let your_vote = latest_vote_turn.and_then(|turn| {
-                        self.choice_history
-                            .iter()
-                            .rev()
-                            .find(|r| {
-                                r.turn == turn
-                                    && r.category == crate::toolbox::ChoiceCategory::Vote
-                                    && r.chooser == controller
-                            })
-                            .map(|r| &r.option_indices)
+                    let your_vote = anchor_seat.and_then(|anchor_seat| {
+                        latest_vote_turn.and_then(|turn| {
+                            self.choice_history
+                                .iter()
+                                .rev()
+                                .find(|r| {
+                                    r.turn == turn
+                                        && r.category == crate::toolbox::ChoiceCategory::Vote
+                                        && r.chooser == anchor_seat
+                                })
+                                .map(|r| &r.option_indices)
+                        })
                     });
                     let their_vote = latest_vote_turn.and_then(|turn| {
                         self.choice_history
@@ -9467,7 +9655,13 @@ impl EffectWindow {
                             .map(|r| &r.option_indices)
                     });
                     let matched = your_vote.is_some_and(|yv| {
-                        their_vote.is_some_and(|tv| if *same_choice { tv == yv } else { tv != yv })
+                        their_vote.is_some_and(|tv| {
+                            if *same_choice {
+                                tv.iter().any(|choice| yv.contains(choice))
+                            } else {
+                                tv.iter().any(|choice| !yv.contains(choice))
+                            }
+                        })
                     });
                     i64::from(matched).into()
                 }

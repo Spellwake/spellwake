@@ -700,6 +700,24 @@ fn lower_compare_condition(
     rhs: &v2::ValueExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    if matches!(
+        (lhs, op, rhs),
+        (
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::AnyPlayer,
+                stat: ast::PlayerStatKind::LifeTotal
+            },
+            ast::CompareOp::Le,
+            v2::ValueExpr::HalfStartingLifeTotal {
+                player: v2::PlayerRef::ThatPlayer,
+                ..
+            }
+        )
+    ) {
+        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::PlayersAtMostHalfStartingLife,
+        )));
+    }
     if let Some(rc) = try_lower_most_player_stat_compare(lhs, op, rhs, ctx)? {
         return Ok(rc);
     }
@@ -729,16 +747,34 @@ fn lower_compare_condition(
             player: v2::PlayerRef::AnyOpponent,
             stat: ast::PlayerStatKind::LifeTotal,
         },
-        ast::CompareOp::Lt,
+        ast::CompareOp::Lt | ast::CompareOp::Le,
         v2::ValueExpr::HalfStartingLifeTotal {
             player: v2::PlayerRef::ThatPlayer | v2::PlayerRef::AnyOpponent,
             ..
         },
     ) = (lhs, op, rhs)
     {
-        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsBelowHalfStartingLife,
-        )));
+        let anchor = if ctx.ward_payer_as_you {
+            ResolvingPlayer::UniqueRelatedPlayer
+        } else {
+            ResolvingPlayer::Controller
+        };
+        let stat = if op == ast::CompareOp::Le {
+            PlayerStatExpr::PlayersMatchingAnchorComparison {
+                anchor,
+                opponents_only: true,
+                kind: spellwake_engine::program::AnchorPlayerComparison::AtMostHalfStartingLife,
+            }
+        } else if ctx.ward_payer_as_you {
+            PlayerStatExpr::PlayersMatchingAnchorComparison {
+                anchor,
+                opponents_only: true,
+                kind: spellwake_engine::program::AnchorPlayerComparison::BelowHalfStartingLife,
+            }
+        } else {
+            PlayerStatExpr::OpponentsBelowHalfStartingLife
+        };
+        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(stat)));
     }
     if let (
         v2::ValueExpr::EventCountThisTurn {
@@ -3268,6 +3304,23 @@ pub(crate) fn lower_resolution_condition(
             let mref = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(mref, obj_filter)))
         }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if filter.is_source
+                && filter.any_permanent
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+                ) =>
+        {
+            // A damage source can be a spell on the stack.
+            let mut damage_source = filter.clone();
+            damage_source.any_permanent = false;
+            let matcher = lower_object_filter(&damage_source, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                MatchObjectRef::TriggerSubject,
+                matcher,
+            )))
+        }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
             if let Some((property, reference, negated, remaining)) =
                 split_shares_stat_predicate(filter)
@@ -3379,26 +3432,39 @@ pub(crate) fn lower_resolution_condition(
                 && filter.combat.is_none()
                 && filter.flags.is_empty()
                 && filter.predicates.len() == 1
-                && let Some(metric) = match &filter.predicates[0] {
-                    v2::FilterPredicate::TappedLandForManaThisTurn => {
-                        Some(spellwake_engine::program::TurnEventMetric::TappedLandForMana)
+                && let Some(metric) = {
+                    let vote_anchor = if ctx.ward_payer_as_you {
+                        ResolvingPlayer::UniqueRelatedPlayer
+                    } else {
+                        ResolvingPlayer::Controller
+                    };
+                    match &filter.predicates[0] {
+                        v2::FilterPredicate::TappedLandForManaThisTurn => {
+                            Some(spellwake_engine::program::TurnEventMetric::TappedLandForMana)
+                        }
+                        v2::FilterPredicate::VotedSameChoiceAsYou => Some(
+                            spellwake_engine::program::TurnEventMetric::VotedRelativeToPlayer {
+                                anchor: vote_anchor,
+                                same_choice: true,
+                            },
+                        ),
+                        v2::FilterPredicate::VotedDifferentChoiceFromYou => Some(
+                            spellwake_engine::program::TurnEventMetric::VotedRelativeToPlayer {
+                                anchor: vote_anchor,
+                                same_choice: false,
+                            },
+                        ),
+                        _ => None,
                     }
-                    v2::FilterPredicate::VotedSameChoiceAsYou => Some(
-                        spellwake_engine::program::TurnEventMetric::VotedRelativeToController {
-                            same_choice: true,
-                        },
-                    ),
-                    v2::FilterPredicate::VotedDifferentChoiceFromYou => Some(
-                        spellwake_engine::program::TurnEventMetric::VotedRelativeToController {
-                            same_choice: false,
-                        },
-                    ),
-                    _ => None,
                 }
             {
                 let players = match player_ref {
                     v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
-                        AffectedPlayers::EachOpponent
+                        if ctx.ward_payer_as_you {
+                            AffectedPlayers::OpponentsOf(ResolvingPlayer::UniqueRelatedPlayer)
+                        } else {
+                            AffectedPlayers::EachOpponent
+                        }
                     }
                     v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                         AffectedPlayers::EachPlayer
@@ -9373,11 +9439,26 @@ fn lower_player_check_condition(
                 )),
             }),
             v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OpponentsBelowHalfStartingLife,
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor: if ctx.ward_payer_as_you {
+                        ResolvingPlayer::UniqueRelatedPlayer
+                    } else {
+                        ResolvingPlayer::Controller
+                    },
+                    opponents_only: true,
+                    kind: spellwake_engine::program::AnchorPlayerComparison::AtMostHalfStartingLife,
+                },
             ))),
-            _ => Err(LoweringError::Unsupported(
-                "v2:cond:player:life-at-most-half-starting-other",
-            )),
+            other => {
+                let rp = lower_world_resolving_player(other, ctx).map_err(|_| {
+                    LoweringError::Unsupported("v2:cond:player:life-at-most-half-starting-other")
+                })?;
+                Ok(ResolutionCondition {
+                    left: EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLife(rp)).scaled(2),
+                    comparison: Comparison::LessOrEqual,
+                    right: EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(rp)),
+                })
+            }
         },
         // --- Stage 4B Pillar 5 ---
         v2::PlayerConditionKind::RolledDiceThisTurn(n) => {
@@ -9469,7 +9550,16 @@ fn lower_player_check_condition(
                 )),
             }),
             v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OpponentsBelowHalfStartingLife,
+                if ctx.ward_payer_as_you {
+                    PlayerStatExpr::PlayersMatchingAnchorComparison {
+                        anchor: ResolvingPlayer::UniqueRelatedPlayer,
+                        opponents_only: true,
+                        kind:
+                            spellwake_engine::program::AnchorPlayerComparison::BelowHalfStartingLife,
+                    }
+                } else {
+                    PlayerStatExpr::OpponentsBelowHalfStartingLife
+                },
             ))),
             other => {
                 let rp = lower_world_resolving_player(other, ctx).map_err(|_| {

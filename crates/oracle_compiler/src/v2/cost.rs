@@ -820,11 +820,28 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             }
         }
         if ts.eat_word("from") {
-            let _ = ts.eat_word("among");
+            let from_among = ts.eat_word("among");
+            let is_singular_article = !from_among
+                && ts.peek_word().is_some_and(|w| {
+                    w.eq_ignore_ascii_case("a")
+                        || w.eq_ignore_ascii_case("an")
+                        || w.eq_ignore_ascii_case("one")
+                });
             let subject = if ts.eat_tilde() {
                 None
             } else {
                 let first = parse_subject_ref(ts)?;
+                let first = match first {
+                    SubjectRef::Group(flt) if is_singular_article => SubjectRef::Counted {
+                        filter: flt,
+                        count: crate::v2::ir::CountSpec {
+                            count: ValueExpr::Const(1),
+                            up_to: false,
+                            any_number: false,
+                        },
+                    },
+                    other => other,
+                };
                 let or_cp = ts.checkpoint();
                 if ts.eat_word("or")
                     && let Ok(second) = try_parse(ts, parse_subject_ref)

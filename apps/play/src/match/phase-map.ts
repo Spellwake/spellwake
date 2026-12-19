@@ -1,5 +1,11 @@
 import type { PlayerTurn } from "@spellwake/application-contracts";
-import type { MatchPhase } from "@spellwake/ui";
+
+export type MatchPhase =
+  | "beginning"
+  | "first-main"
+  | "combat"
+  | "second-main"
+  | "end";
 
 /** Maps authoritative engine turn phases to UI phase identifiers and labels (used by Replay & Spectator). */
 export const PHASE_MAP: Record<

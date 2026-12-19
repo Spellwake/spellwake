@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -296,11 +297,7 @@ def evaluate_stage3_qualifications(
 def _resolve_command(package: str, binary: str, binary_override: Path | None) -> list[str]:
     if binary_override is not None:
         return [str(binary_override)]
-    for profile in ("release", "debug"):
-        path = ROOT / "target" / profile / (binary + (".exe" if os.name == "nt" else ""))
-        if path.is_file():
-            return [str(path)]
-    return ["cargo", "run", "--locked", "-p", package, "--bin", binary, "--"]
+    return ["cargo", "run", "--locked", "--release", "-p", package, "--bin", binary, "--"]
 
 
 def _run_audit(
@@ -340,6 +337,14 @@ def run_parser_semantic_audit(
     }
 
 
+def combine_snapshots(oracle: Path, printings: Path, output: Path) -> None:
+    """Stream both gzip members. A representative printing can be digital-only."""
+    with output.open("wb") as joined:
+        for path in (oracle, printings):
+            with path.open("rb") as source:
+                shutil.copyfileobj(source, joined)
+
+
 def run_full_catalog_audit(snapshot_path: Path, vocab_path: Path) -> dict[str, Any]:
     """Measure both stages on the same canonical collectible and in-game-only cards."""
     audit = _run_audit(
@@ -366,6 +371,8 @@ def run_full_catalog_audit(snapshot_path: Path, vocab_path: Path) -> dict[str, A
         "totalCards": total,
         "stage1AstParsed": parsed,
         "stage2EngineBound": bound,
+        "stage2EngineBlocked": total - bound,
+        "excludedIdentities": buckets.get("excluded", 0),
     }
 
 
@@ -532,27 +539,25 @@ def run_catalog_refresh(
         required_oracle_ids,
         game_log_path=game_log_path,
     )
-    parser_audit = (
-        None
-        if skip_parser_audit
-        else run_parser_semantic_audit(
-            snapshot_path,
-            vocab_path,
-            audit_binary_override=audit_binary_override,
+    if fetch_scryfall:
+        full_meta, full_catalog_snapshot, full_downloaded = fetch_or_reuse_scryfall_snapshot(
+            state_dir, None, full_catalog=True, force_download=force_full_recompile,
         )
-    )
-
-    full_catalog = None
-    if badges_dir is not None:
-        if fetch_scryfall:
-            # One Oracle representative can hide an eligible paper printing.
-            full_meta, full_catalog_snapshot, full_downloaded = fetch_or_reuse_scryfall_snapshot(
-                state_dir, None, full_catalog=True, force_download=force_full_recompile,
-            )
-        full_catalog = run_full_catalog_audit(full_catalog_snapshot or snapshot_path, vocab_path)
-        if fetch_scryfall:
-            full_catalog["updatedAt"] = json.loads(full_meta.read_bytes())["updated_at"]
-            full_catalog["downloadedNewSnapshot"] = full_downloaded
+    with tempfile.TemporaryDirectory(dir=state_dir) as tmp:
+        audit_input = snapshot_path
+        if full_catalog_snapshot is not None:
+            audit_input = Path(tmp) / "catalogue.jsonl.gz"
+            combine_snapshots(snapshot_path, full_catalog_snapshot, audit_input)
+        full_catalog = run_full_catalog_audit(audit_input, vocab_path)
+        parser_audit = None if skip_parser_audit else run_parser_semantic_audit(
+            audit_input, vocab_path, audit_binary_override=audit_binary_override,
+        )
+    if parser_audit is not None and parser_audit["totalCards"] != full_catalog["totalCards"]:
+        raise ValueError("Parser and engine disagree on the policy-eligible card count")
+    full_catalog["scope"] = "oracle-and-printings" if full_catalog_snapshot else "supplied-snapshot"
+    if fetch_scryfall:
+        full_catalog["updatedAt"] = json.loads(full_meta.read_bytes())["updated_at"]
+        full_catalog["downloadedNewSnapshot"] = full_downloaded
 
     ordinary = report["ordinaryBaseFormats"]
     preview = report["previewFormats"]
@@ -620,7 +625,7 @@ def run_catalog_refresh(
 
     badge_svg.write_atomic_json(output_path, summary)
 
-    if badges_dir is not None and full_catalog is not None:
+    if badges_dir is not None:
         total = full_catalog["totalCards"]
         s3_verified = stage3["verifiedCompleteCards"]
         badge_svg.write_badge(
@@ -702,11 +707,11 @@ def main() -> int:
     parser.add_argument("--metadata", type=Path, help="Local saved Scryfall bulk metadata JSON")
     parser.add_argument("--snapshot", type=Path, help="Local saved Scryfall oracle-cards .jsonl.gz")
     parser.add_argument("--full-catalog-snapshot", type=Path,
-                        help="Local default-cards JSONL for badge replay (defaults to --snapshot)")
+                        help="Additional default-cards JSONL gzip for offline replay")
     parser.add_argument(
         "--fetch-scryfall",
         action="store_true",
-        help="Fetch oracle_cards and, for badges, default_cards. Reuse unchanged snapshots.",
+        help="Fetch oracle_cards and default_cards. Reuse unchanged snapshots.",
     )
     parser.add_argument("--vocab", type=Path, help="Explicit retained vocabulary for reproducible runs")
     parser.add_argument("--state-dir", type=Path, required=True)

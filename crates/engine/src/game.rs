@@ -418,6 +418,7 @@ pub enum GameCommand {
         ability: crate::characteristics::StaticAbilityId,
         payment: Option<ManaPayment>,
     },
+    RollPlanarDie,
     DiscardSpecialAction {
         source: ObjectId,
     },
@@ -928,10 +929,58 @@ impl MandatoryEventLoopTracker {
     }
 }
 
+/// Owns `EffectWindow` inside `GameState`, unsealing its characteristic cache on any mutable
+/// borrow so stale cached evaluations are impossible across mutations.
+#[derive(Debug, PartialEq, Eq)]
+struct SealedExecution(Box<EffectWindow>);
+
+impl SealedExecution {
+    fn from_box(mut inner: Box<EffectWindow>) -> Self {
+        inner.unseal_evaluated_cache();
+        Self(inner)
+    }
+
+    fn from_window(mut inner: EffectWindow) -> Self {
+        inner.unseal_evaluated_cache();
+        Self(Box::new(inner))
+    }
+
+    fn seal(&mut self) {
+        self.0.seal_evaluated_cache();
+    }
+
+    fn clone_window(&self) -> EffectWindow {
+        (*self.0).clone()
+    }
+}
+
+impl Clone for SealedExecution {
+    fn clone(&self) -> Self {
+        Self(Box::new(self.0.clone_for_game_state()))
+    }
+}
+
+impl std::ops::Deref for SealedExecution {
+    type Target = EffectWindow;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SealedExecution {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.unseal_evaluated_cache();
+        &mut self.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameState {
     basis: GameBasis,
-    execution: Box<EffectWindow>,
+    execution: SealedExecution,
     attack_mana: Option<std::sync::Arc<attack_mana::AttackManaHistory>>,
     pending: Option<Box<DecisionState>>,
     pending_turn_draw_queue: Option<std::collections::VecDeque<(SeatId, usize)>>,
@@ -1223,9 +1272,9 @@ impl GameState {
         self.execution.kingdoms()
     }
 
-    /// Shared-team turn and priority state for Two-Headed Giant, if enabled (CR 810).
+    /// Shared-team turn and priority state derived live from authoritative `StackWindow` state (CR 805 / 810).
     #[must_use]
-    pub fn shared_team_turn(&self) -> Option<&crate::variants::SharedTeamTurnState> {
+    pub fn shared_team_turn(&self) -> Option<crate::variants::SharedTeamTurnState> {
         self.execution.shared_team_turn()
     }
 
@@ -1245,7 +1294,10 @@ impl GameState {
         seed: GameSeed,
         start: TurnStart,
     ) -> Result<NativeCandidate, GameError> {
-        let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
+        let scheduler = TurnScheduler::new(start, skip_first_draw)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
     }
     /// Initialize a scheduled game and run `setup` on the pre-drive state (to attach initial
@@ -1261,7 +1313,10 @@ impl GameState {
     where
         F: FnOnce(&mut Self) -> Result<(), GameError>,
     {
-        let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
+        let scheduler = TurnScheduler::new(start, skip_first_draw)?;
         Self::initialize_boundary_with_setup(
             game,
             context,
@@ -1284,7 +1339,10 @@ impl GameState {
     where
         F: FnOnce(&mut Self) -> Result<(), GameError>,
     {
-        let mut scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        let skip_first_draw = seed.seats.len() == 2
+            || (seed.table_variant.uses_shared_team_turns()
+                && seed.table_variant != crate::variants::TableVariant::Archenemy);
+        let mut scheduler = TurnScheduler::new(start, skip_first_draw)?;
         scheduler.skip_current_step_work();
         Self::initialize_boundary_with_setup(
             game,
@@ -1444,7 +1502,8 @@ impl GameState {
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
     ///
     /// # Errors
-    /// Requires 100 cards, one or two command cards and 40 starting life per participant,
+    /// Requires 100 cards, one or two command cards and 40 starting life per participant
+    /// (50 for the King in Kingdoms),
     /// in addition to the ordinary opening requirements.
     pub fn initialize_commander_opening(
         game: GameId,
@@ -1461,6 +1520,22 @@ impl GameState {
                 .iter_mut()
                 .filter(|card| card.owner == seat)
             {
+                if setup.seed.archenemy.is_some()
+                    && card.destination == crate::object_identity::ObjectDestination::Command
+                    && card.program.has_type(crate::program::CardType::Scheme)
+                {
+                    continue;
+                }
+                if setup.seed.planechase.is_some()
+                    && card.destination == crate::object_identity::ObjectDestination::Command
+                    && (card.program.has_type(crate::program::CardType::Plane)
+                        || card.program.has_type(crate::program::CardType::Phenomenon))
+                {
+                    continue;
+                }
+                if card.destination == crate::object_identity::ObjectDestination::OutsideTheGame {
+                    continue;
+                }
                 personal += 1;
                 if card.destination == crate::object_identity::ObjectDestination::Command {
                     if card
@@ -1474,20 +1549,31 @@ impl GameState {
                     designated.insert(card.card);
                 }
             }
+            let expected_life =
+                if setup.seed.table_variant == crate::variants::TableVariant::Archenemy {
+                    60.into()
+                } else if setup.seed.table_variant == crate::variants::TableVariant::Kingdoms {
+                    setup
+                        .seed
+                        .kingdoms
+                        .as_ref()
+                        .ok_or(OpeningError::InvalidSetup)?
+                        .starting_life_for(seat, 40.into())
+                } else {
+                    40.into()
+                };
             if personal != 100
                 || !(1..=2).contains(&commanders)
                 || !setup
                     .seed
                     .life
                     .iter()
-                    .any(|life| life.player == seat && life.total == 40.into())
+                    .any(|life| life.player == seat && life.total == expected_life)
             {
                 return Err(OpeningError::InvalidSetup.into());
             }
         }
-        let mut opening = Self::initialize_opening(game, context, setup)?;
-        opening.next.execution.designate_commanders(designated);
-        Ok(opening)
+        Self::initialize_opening_with_commanders(game, context, setup, designated)
     }
     /// Start a Commander opening with the trusted, deck-admitted combined identity for each player.
     /// Partner and pregame color choices must already be included in each set.
@@ -1529,6 +1615,15 @@ impl GameState {
         context: GameContext,
         setup: OpeningSetup,
     ) -> Result<NativeCandidate, GameError> {
+        Self::initialize_opening_with_commanders(game, context, setup, BTreeSet::new())
+    }
+
+    fn initialize_opening_with_commanders(
+        game: GameId,
+        context: GameContext,
+        setup: OpeningSetup,
+        designated: BTreeSet<crate::object_identity::CardId>,
+    ) -> Result<NativeCandidate, GameError> {
         let unique: BTreeSet<_> = setup.seed.seats.iter().copied().collect();
         if !setup.seed.mana.is_empty()
             || !(2..=6).contains(&setup.seed.seats.len())
@@ -1547,7 +1642,8 @@ impl GameState {
                 | crate::object_identity::ObjectDestination::LibraryBottom => {
                     *counts.entry(card.owner).or_default() += 1
                 }
-                crate::object_identity::ObjectDestination::Command => {}
+                crate::object_identity::ObjectDestination::Command
+                | crate::object_identity::ObjectDestination::OutsideTheGame => {}
                 _ => return Err(OpeningError::InvalidSetup.into()),
             }
         }
@@ -1559,11 +1655,17 @@ impl GameState {
         {
             return Err(OpeningError::InvalidSetup.into());
         }
-        Self::initialize_boundary(
+        Self::initialize_boundary_with_setup(
             game,
             context,
             setup.seed,
             InitialBoundary::Opening(setup.entropy),
+            |state| {
+                if !designated.is_empty() {
+                    state.execution.designate_commanders(designated);
+                }
+                Ok(())
+            },
         )
     }
     fn initialize_boundary(
@@ -1684,7 +1786,7 @@ impl GameState {
                 epoch: 0,
                 revision: 0,
             },
-            execution: Box::new(execution),
+            execution: SealedExecution::from_window(execution),
             search_reveal: None,
             face_down_reveals: Vec::new(),
             library_reveals: Vec::new(),
@@ -1703,19 +1805,14 @@ impl GameState {
             #[cfg(debug_assertions)]
             developer_adjusted: false,
         };
-        if next.opening.is_some() {
-            let order = next.opening_order()?;
-            for &player in &order {
-                next.shuffle_opening(player, OpeningShufflePhase::Initial, &mut facts)?;
-            }
-            for player in order {
-                next.draw_opening(player, &mut facts)?;
-            }
-        }
         setup(&mut next)?;
+        if next.opening.is_none() {
+            next.execution.close_initial_companion_choices();
+        }
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
+        next.execution.seal();
         Ok(NativeCandidate { base, next, facts })
     }
     pub fn basis(&self) -> &GameBasis {
@@ -1880,9 +1977,23 @@ impl GameState {
     pub fn conclusion(&self) -> Option<&GameConclusion> {
         self.conclusion.as_ref()
     }
+    /// Restore an already revealed companion in a midgame seed. A partial deck
+    /// cannot establish what was in the starting deck at the time of reveal.
+    ///
+    /// # Errors
+    /// Rejects a missing or ineligible card or a second companion for a seat.
+    pub fn seed_revealed_companion(
+        &mut self,
+        card: crate::object_identity::CardId,
+    ) -> Result<(), GameError> {
+        self.execution.seed_revealed_companion(card)?;
+        Ok(())
+    }
+
     /// Designate physical cards as commanders in a seeded game state.
     pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
         self.execution.designate_commanders(designated);
+        self.execution.close_initial_companion_choices();
     }
     /// Set each seat's commander color identity (CR 903.4) for Commander-format mana abilities
     /// (e.g. Command Tower, Arcane Signet, Exotic Orchard resolving against opponent Command Tower).
@@ -2219,8 +2330,12 @@ impl GameState {
                 next.mandatory_event_loop.reset();
             }
         }
+        let close_companion_choice = self.pending.is_none()
+            && self.execution.has_companion_choices()
+            && !matches!(&input.command, GameCommand::RevealCompanion { .. });
         let mut facts = TransitionFacts::default();
         let mut mana_progress = None;
+        let mut planar_choice = None;
         let progress = match (&self.pending, input.command) {
             (Some(pending), GameCommand::Reply { decision, choice }) => {
                 if decision != pending.id {
@@ -2241,6 +2356,22 @@ impl GameState {
                     )?;
                     next.pending = None;
                     None
+                } else if let RuleFrame::OptionIndex(frame) = &pending.frame
+                    && frame.is_planar()
+                {
+                    let DecisionReply::OptionIndex(index) = choice else {
+                        return Err(EffectError::WrongDecisionKind.into());
+                    };
+                    let turn = self
+                        .turn
+                        .as_ref()
+                        .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                    let transition =
+                        self.execution
+                            .resume_planar_roll(input.actor, turn, frame, index)?;
+                    next.pending = None;
+                    planar_choice = next.accept_execution(transition, &mut facts);
+                    None
                 } else if let RuleFrame::TransformOrder(frame) = &pending.frame
                     && self.pending_turn_work() == Some(TurnWork::Untap)
                 {
@@ -2260,7 +2391,7 @@ impl GameState {
                     next.pending = None;
                     None
                 } else if let RuleFrame::Opening(frame) = &pending.frame {
-                    next.reply_opening(frame, choice)?;
+                    next.reply_opening(frame, choice, &mut facts)?;
                     next.pending = None;
                     None
                 } else if let RuleFrame::LibraryTop(frame) = &pending.frame
@@ -2596,7 +2727,10 @@ impl GameState {
                             | RuleFrame::LibraryTop(_)
                     ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 let mana_actor = match &pending.frame {
@@ -2628,7 +2762,10 @@ impl GameState {
                         | RuleFrame::LibraryTop(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 let mana_actor = match &pending.frame {
@@ -2658,7 +2795,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_mana_activation_for_player(
@@ -2685,7 +2825,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(
@@ -2716,7 +2859,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_mana_activation_with_payment(
@@ -2742,7 +2888,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_hybrid_mana_activation(
@@ -2768,7 +2917,10 @@ impl GameState {
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
                 ) =>
             {
-                if input.actor != pending.chooser {
+                if !self
+                    .execution
+                    .can_activate_mana_for_pending(input.actor, pending.chooser)
+                {
                     return Err(GameError::WrongChooser);
                 }
                 mana_progress = Some(self.execution.begin_mana_activation_with_bundle(
@@ -2811,7 +2963,7 @@ impl GameState {
                 None
             }
             (None, GameCommand::Pass) => {
-                next.execution = Box::new(
+                next.execution = SealedExecution::from_window(
                     self.execution
                         .pass(self.execution.revision(), input.actor)?,
                 );
@@ -2868,6 +3020,22 @@ impl GameState {
                     turn,
                 )?;
                 next.accept_execution(transition, &mut facts);
+                None
+            }
+            (None, GameCommand::RollPlanarDie) => {
+                let turn = self
+                    .turn
+                    .as_ref()
+                    .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                let (faces, entropy) = next.execution.planar_die_faces(
+                    input.actor,
+                    self.random.as_ref().ok_or(EntropyError::Exhausted)?,
+                )?;
+                let transition = next
+                    .execution
+                    .roll_planar_die_action(input.actor, turn, faces)?;
+                next.random = Some(entropy);
+                planar_choice = next.accept_execution(transition, &mut facts);
                 None
             }
             (None, GameCommand::DiscardSpecialAction { source }) => {
@@ -2956,8 +3124,10 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule =
-                    turn.record_land_play(&self.execution.land_play_allowance(input.actor)?)?;
+                let schedule = turn.record_land_play_for(
+                    input.actor,
+                    &self.execution.land_play_allowance(input.actor)?,
+                )?;
                 let progress = self.execution.begin_land_play(
                     self.execution.revision(),
                     input.actor,
@@ -2973,8 +3143,10 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule =
-                    turn.record_land_play(&self.execution.land_play_allowance(input.actor)?)?;
+                let schedule = turn.record_land_play_for(
+                    input.actor,
+                    &self.execution.land_play_allowance(input.actor)?,
+                )?;
                 let progress = self.execution.begin_land_play(
                     self.execution.revision(),
                     input.actor,
@@ -2990,8 +3162,10 @@ impl GameState {
                     .turn
                     .as_ref()
                     .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
-                let schedule =
-                    turn.record_land_play(&self.execution.land_play_allowance(input.actor)?)?;
+                let schedule = turn.record_land_play_for(
+                    input.actor,
+                    &self.execution.land_play_allowance(input.actor)?,
+                )?;
                 let progress = self.execution.begin_land_play(
                     self.execution.revision(),
                     input.actor,
@@ -3569,15 +3743,23 @@ impl GameState {
             }
         };
         next.basis.revision = revision;
+        if let Some(frame) = planar_choice {
+            next.bind_decision(RuleFrame::OptionIndex(frame))?;
+        }
         if let Some(progress) = progress {
             next.accept_rule_progress(progress, &mut facts)?;
         }
         if let Some(progress) = mana_progress {
             next.accept_mana_progress(progress, &mut facts)?;
         }
+        // A seat cannot defer its choice after using or passing its first priority.
+        if close_companion_choice {
+            next.execution.close_companion_choice(input.actor);
+        }
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
+        next.execution.seal();
         Ok(NativeCandidate {
             base: CandidateBase::Advance(self.basis.clone()),
             next,
@@ -3750,7 +3932,7 @@ impl GameState {
         let loop_fp = self.execution.fragmented_loop_fingerprint();
         let loop_key = (request.source, request.ability, request.origin.clone());
         if self.execution.window().entries().is_empty()
-            && actor == self.execution.window().active_player()
+            && self.execution.is_active_seat(actor)
             && let Some(prev_idx) =
                 self.fragmented_loop_history
                     .iter()
@@ -3802,7 +3984,7 @@ impl GameState {
         if let Some(entropy) = state.take_cost_entropy() {
             self.random = Some(entropy);
         }
-        self.execution = state;
+        self.execution = SealedExecution::from_box(state);
         result
     }
     fn accept_rule_progress(
@@ -3826,7 +4008,7 @@ impl GameState {
         for seat in state.take_resolution_land_plays_consumed() {
             if let Some(turn) = self.turn.as_ref()
                 && let Ok(allowance) = state.land_play_allowance(seat)
-                && let Ok(updated) = turn.record_land_play(&allowance)
+                && let Ok(updated) = turn.record_land_play_for(seat, &allowance)
             {
                 self.turn = Some(updated);
             }
@@ -3851,6 +4033,10 @@ impl GameState {
             } => {
                 facts.check_journal.append(checks);
                 facts.draw_journal.append(draws);
+                facts
+                    .draw_journal
+                    .events
+                    .extend(state.take_inline_replacement_draw_events());
                 facts.damage_journal.append(journal);
                 facts.combat_declarations.extend(declarations);
                 facts.combat_assignments.extend(assignments);
@@ -3951,7 +4137,7 @@ impl GameState {
                     facts.shuffle_journal.push(shuffle);
                     return self.accept_rule_progress(next, facts);
                 }
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
                 self.pending = None;
                 if let Some((deferred_schedule, preselected_active)) =
                     self.execution.take_deferred_turn_schedule()
@@ -3971,6 +4157,10 @@ impl GameState {
             } => {
                 facts.check_journal.append(checks);
                 facts.draw_journal.append(draws);
+                facts
+                    .draw_journal
+                    .events
+                    .extend(state.take_inline_replacement_draw_events());
                 facts.damage_journal.append(journal);
                 facts.combat_declarations.extend(declarations);
                 facts.combat_assignments.extend(assignments);
@@ -3993,7 +4183,7 @@ impl GameState {
                     return self.accept_rule_progress(next, facts);
                 }
                 self.bind_decision(frame.into())?;
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
             }
         }
         Ok(())
@@ -4022,6 +4212,10 @@ impl GameState {
     ) -> Result<(), GameError> {
         let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        facts
+            .draw_journal
+            .events
+            .extend(state.take_inline_replacement_draw_events());
         let executed_stops = state.take_executed_life_stops();
         if !executed_stops.is_empty() {
             self.mandatory_event_loop
@@ -4032,17 +4226,17 @@ impl GameState {
         }
         match result {
             ManaActivationResult::Complete { production } => {
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
                 self.pending = None;
                 facts.mana_production = Some(production);
             }
             ManaActivationResult::Pending { frame } => {
                 self.bind_decision(RuleFrame::ManaColor(frame))?;
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
             }
             ManaActivationResult::PendingRule { frame } => {
                 self.bind_decision(frame.into())?;
-                self.execution = state;
+                self.execution = SealedExecution::from_box(state);
             }
         }
         Ok(())
@@ -4209,7 +4403,7 @@ impl GameState {
                     .preflight_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                 let (next, entropy, shuffle) = self
                     .execution
-                    .clone()
+                    .clone_window()
                     .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                 self.random = Some(entropy);
                 facts.shuffle_journal.push(shuffle);
@@ -4224,7 +4418,7 @@ impl GameState {
                     if self.execution.graveyard_shuffle_ready() {
                         let (next, entropy, shuffle) = self
                             .execution
-                            .clone()
+                            .clone_window()
                             .finish_graveyard_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                         self.random = Some(entropy);
                         facts.shuffle_journal.push(shuffle);
@@ -4239,7 +4433,7 @@ impl GameState {
                     )?;
                     let (next, entropy, shuffle) = self
                         .execution
-                        .clone()
+                        .clone_window()
                         .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
                     self.random = Some(entropy);
                     facts.shuffle_journal.push(shuffle);
@@ -4250,7 +4444,7 @@ impl GameState {
                     let empty = EntropyTape::new(vec![]);
                     let (next, entropy) = self
                         .execution
-                        .clone()
+                        .clone_window()
                         .finish_random_resolution(self.random.as_ref().unwrap_or(&empty))?;
                     self.random = Some(entropy);
                     self.accept_rule_progress(next, facts)?;
@@ -4336,11 +4530,21 @@ impl GameState {
                         PriorityCompleted::Ordinary
                     };
                     let active_player = self.execution.window().active_player();
-                    let skip_draw = turn.position().step == Step::Upkeep
-                        && self.execution.should_skip_step(active_player, Step::Draw)?;
+                    let active_team = self.execution.active_team_seats();
+                    // CR 805.8: If an effect causes a player to skip a step or phase, that effect
+                    // applies to that player's team instead in a shared-team-turns game.
+                    let effect_skip_draw = turn.position().step == Step::Upkeep
+                        && active_team.iter().try_fold(false, |any_skip, &seat| {
+                            Ok::<bool, crate::effects::EffectError>(
+                                any_skip || self.execution.should_skip_step(seat, Step::Draw)?,
+                            )
+                        })?;
+                    let team_first_draw_skip = turn.position().step == Step::Upkeep
+                        && self.execution.is_starting_team_first_turn(active_player);
+                    let skip_draw = effect_skip_draw || team_first_draw_skip;
                     let mut skip_err: Option<crate::effects::EffectError> = None;
                     let mut consumed_skips: Vec<Step> = Vec::new();
-                    if skip_draw {
+                    if effect_skip_draw {
                         consumed_skips.push(Step::Draw);
                     }
                     let reverse_phases = self.execution.has_static_modifier(|rule| {
@@ -4353,28 +4557,40 @@ impl GameState {
                         completed,
                         skip_draw,
                         reverse_phases,
-                        |candidate| match self.execution.should_skip_step(active_player, candidate)
-                        {
-                            Ok(skip) => {
-                                if skip {
-                                    consumed_skips.push(candidate);
+                        |candidate| {
+                            let mut skip_any = false;
+                            for &seat in &active_team {
+                                match self.execution.should_skip_step(seat, candidate) {
+                                    Ok(skip) => {
+                                        if skip {
+                                            skip_any = true;
+                                        }
+                                    }
+                                    Err(err) => {
+                                        if skip_err.is_none() {
+                                            skip_err = Some(err);
+                                        }
+                                    }
                                 }
-                                skip
                             }
-                            Err(err) => {
-                                if skip_err.is_none() {
-                                    skip_err = Some(err);
-                                }
-                                false
+                            if skip_any {
+                                consumed_skips.push(candidate);
                             }
+                            skip_any
                         },
                     )?;
                     if let Some(err) = skip_err {
                         return Err(err.into());
                     }
                     for skipped in consumed_skips {
-                        self.execution
-                            .consume_skipped_step(active_player, skipped)?;
+                        // CR 805.8 + CR 614.10a: Consume only ONE pending skip effect for the
+                        // skipped step so independent skip effects on teammates are preserved.
+                        for &seat in &active_team {
+                            if self.execution.should_skip_step(seat, skipped)? {
+                                self.execution.consume_skipped_step(seat, skipped)?;
+                                break;
+                            }
+                        }
                     }
                     if matches!(turn.position().step, Step::EndCombat | Step::PostcombatMain)
                         && self.execution.take_additional_combat(turn.position().step)
@@ -4410,9 +4626,7 @@ impl GameState {
                             }
                             WorkCompleted::Untap
                         }
-                        TurnWork::Draw
-                            if self.execution.window().active_participant().is_none() =>
-                        {
+                        TurnWork::Draw if self.execution.active_team_seats().is_empty() => {
                             WorkCompleted::Draw
                         }
                         TurnWork::Draw => {
@@ -4422,17 +4636,29 @@ impl GameState {
                                 .ok_or(GameError::UnexpectedKernelPhase)?
                                 .position();
                             if self.pending_turn_draw_queue.is_none() {
-                                let active_player = self.execution.window().active_player();
+                                let active_team = self.execution.active_team_seats();
                                 let evaluated = self.execution.evaluated_characteristics()?;
                                 let mut queue = std::collections::VecDeque::new();
-                                queue.push_back((active_player, 1));
+                                // CR 805.4d: In shared-team variants, every active teammate draws
+                                // a card during their team's draw step unless individually skipping it.
+                                for &seat in &active_team {
+                                    if self.execution.should_skip_step(seat, Step::Draw)? {
+                                        self.execution.consume_skipped_step(seat, Step::Draw)?;
+                                    } else {
+                                        queue.push_back((seat, 1));
+                                    }
+                                }
                                 for seat in self
                                     .execution
                                     .window()
                                     .apnap_players()
                                     .map_err(EffectError::from)?
-                                    .filter(|seat| *seat != active_player)
+                                    .filter(|seat| !active_team.contains(seat))
                                 {
+                                    if self.execution.window().is_active(seat) {
+                                        queue.push_back((seat, 1));
+                                        continue;
+                                    }
                                     let count = evaluated.controlled_rules(seat, |rule| {
                                         matches!(
                                             rule,
@@ -4539,7 +4765,36 @@ impl GameState {
                         .complete_work_with_reverse(result, reverse_phases)?;
                     self.accept_schedule(next, facts)?;
                 }
+                WindowPhase::Priority(PriorityPhase::Ready { holder })
+                    if self.execution.window().entries().is_empty()
+                        && self.execution.waiting_triggers().next().is_none()
+                        && self.planechase().is_some_and(|pc| pc.encounter_complete()) =>
+                {
+                    let transition = self
+                        .execution
+                        .finish_planar_encounter(holder, self.turn.as_ref())?;
+                    self.accept_execution(transition, facts);
+                }
                 WindowPhase::Priority(PriorityPhase::Ready { .. }) | WindowPhase::StepEnded => {
+                    if self
+                        .archenemy()
+                        .is_some_and(|ae| ae.last_set_in_motion().is_some())
+                    {
+                        let pending =
+                            self.execution.window().entries().iter().any(|entry| {
+                                let crate::stack_window::StackKind::TriggeredAbility { source } =
+                                    entry.kind()
+                                else {
+                                    return false;
+                                };
+                                self.execution.copiable_program(source.id()).is_some_and(
+                                    |program| program.has_type(crate::program::CardType::Scheme),
+                                )
+                            });
+                        if !pending && let Some(ae) = self.execution.archenemy_mut() {
+                            ae.finish_reveal();
+                        }
+                    }
                     return Ok(self);
                 }
                 _ => return Err(GameError::UnexpectedKernelPhase),
@@ -4782,7 +5037,7 @@ mod tests {
                 epoch: 0,
                 revision: 0,
             },
-            execution: Box::new(execution),
+            execution: SealedExecution::from_window(execution),
             search_reveal: None,
             face_down_reveals: Vec::new(),
             library_reveals: Vec::new(),
@@ -6161,6 +6416,89 @@ mod combat_tests {
     const B: SeatId = SeatId(4);
     const C: SeatId = SeatId(90);
     const D: SeatId = SeatId(2);
+
+    #[test]
+    fn emperor_deployment_requires_a_teammate_taps_and_resolves_on_the_stack() {
+        use crate::variants::{DEPLOY_CREATURE, TableVariant};
+        let vocabulary = crate::test_support::creature_types::synthetic_vocabulary();
+        let names = std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names());
+        let context = GameContext::new(
+            "r".into(),
+            "qualification-synthetic".into(),
+            "c".into(),
+            "p".into(),
+            "emperor".into(),
+            vocabulary.id(),
+            names.id(),
+        )
+        .unwrap();
+        let mut seed = GameSeed::with_uniform_life(
+            (0..6).map(SeatId).collect(),
+            SeatId(1),
+            vec![SeedCard {
+                card: CardId(1),
+                owner: SeatId(1),
+                destination: ObjectDestination::Battlefield {
+                    controller: SeatId(1),
+                },
+                program: Program::creature(
+                    None,
+                    2.into(),
+                    4.into(),
+                    std::collections::BTreeSet::new(),
+                )
+                .with_printed_keywords([crate::characteristics::KeywordAbility::Haste]),
+            }],
+            vec![CardId(1)],
+            vec![],
+            40.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocabulary,
+            names,
+        );
+        seed.table_variant = TableVariant::Emperor;
+        let game = GameState::initialize_scheduled(
+            GameId(809),
+            context,
+            seed,
+            TurnStart {
+                number: 2,
+                step: Step::PrecombatMain,
+            },
+        )
+        .unwrap()
+        .into_state();
+        assert!(game.seats_within_range_of_influence(SeatId(1), SeatId(3)));
+        assert!(!game.seats_within_range_of_influence(SeatId(3), SeatId(1)));
+        assert!(!game.seats_within_range_of_influence(SeatId(1), SeatId(4)));
+        let source = object(&game, 1);
+        let deploy = |id| {
+            command(
+                &game,
+                SeatId(1),
+                GameCommand::ActivateAbility {
+                    source,
+                    ability: DEPLOY_CREATURE,
+                    target: TargetRef::Player(SeatId(id)),
+                    payment: None,
+                },
+            )
+        };
+        let before = game.clone();
+        for id in [1, 3, 4, 5] {
+            assert!(game.advance(deploy(id)).is_err());
+            assert_eq!(game, before);
+        }
+        let pending = game.advance(deploy(2)).unwrap().into_state();
+        let card = pending.execution.window().cards().get(source).unwrap();
+        assert_eq!(card.tapped(), Some(true));
+        assert_eq!(card.controller(), Some(SeatId(1)));
+        let resolved = round(&pending);
+        let card = resolved.execution.window().cards().get(source).unwrap();
+        assert_eq!(card.controller(), Some(SeatId(2)));
+        assert_eq!(card.owner(), SeatId(1));
+        assert_eq!(card.tapped(), Some(true));
+    }
 
     fn fixture(multiplayer: bool) -> GameState {
         let mut cards = vec![];

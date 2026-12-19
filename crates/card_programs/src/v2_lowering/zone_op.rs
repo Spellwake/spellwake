@@ -3669,6 +3669,69 @@ fn lower_separate_into_piles(
     Ok(())
 }
 
+/// Rewrite any `LastMoved`-relative flags or relation predicates on `filter` to reference
+/// `prev_slot` (`RelationReference::Bound(prev_slot)`) so a subsequent `ZoneOp` (such as
+/// `ExileUntilReveal`'s library scan) cannot clobber `last_moved_objects` before a follow-up
+/// `BoundFiltered` split re-applies the filter.
+fn rebind_last_moved_filter_to_slot(
+    filter: EngineObjectFilter,
+    prev_slot: BindingId,
+) -> EngineObjectFilter {
+    use spellwake_engine::program::{
+        ObjectClause, ObjectFilterFlags, ObjectRelationPredicate, RelationReference,
+        SharedObjectProperty,
+    };
+    let rewrite_clause = |mut c: ObjectClause| -> ObjectClause {
+        if let Some(ref mut rp) = c.relation_predicate
+            && rp.reference == RelationReference::LastMoved
+        {
+            rp.reference = RelationReference::Bound(prev_slot);
+        }
+        let flag_to_prop = [
+            (
+                ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LAST_MOVED,
+                SharedObjectProperty::CardType,
+            ),
+            (
+                ObjectFilterFlags::SHARES_COLOR_WITH_LAST_SACRIFICED,
+                SharedObjectProperty::Color,
+            ),
+            (
+                ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_LAST_MOVED,
+                SharedObjectProperty::CreatureType,
+            ),
+            (
+                ObjectFilterFlags::SAME_NAME_AS_LAST_MOVED,
+                SharedObjectProperty::Name,
+            ),
+        ];
+        for (flag, prop) in flag_to_prop {
+            if c.flags.contains(flag) && c.relation_predicate.is_none() {
+                c.flags = c.flags.without(flag);
+                c.relation_predicate = Some(ObjectRelationPredicate {
+                    property: prop,
+                    reference: RelationReference::Bound(prev_slot),
+                    negated: false,
+                    match_all: false,
+                });
+            }
+        }
+        c
+    };
+    match filter {
+        EngineObjectFilter::Clause(c) => EngineObjectFilter::Clause(rewrite_clause(c)),
+        EngineObjectFilter::Either(a, b) => {
+            EngineObjectFilter::Either(rewrite_clause(a), rewrite_clause(b))
+        }
+        EngineObjectFilter::AnyOf { mut clauses, len } => {
+            for c in clauses.iter_mut().take(usize::from(len).min(4)) {
+                *c = rewrite_clause(*c);
+            }
+            EngineObjectFilter::AnyOf { clauses, len }
+        }
+    }
+}
+
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
 #[allow(clippy::too_many_arguments)]
 fn lower_exile_until_reveal(
@@ -3803,7 +3866,13 @@ fn lower_exile_until_reveal(
             ..
         })
     ) {
-        EngineZoneDest::exile()
+        EngineZoneDest::Exile {
+            face_down: false,
+            viewer: None,
+            link_to_source: ctx.link_exiles_to_source,
+            delayed_return: None,
+            link_group: None,
+        }
     } else {
         EngineZoneDest::RevealOnly
     };
@@ -3812,12 +3881,17 @@ fn lower_exile_until_reveal(
     exile_spec.bind_moved = Some(scanned_slot);
     acc.push(Instruction::ZoneOp(Box::new(exile_spec)));
 
+    let matched_filter = if let Some(prev_slot) = ctx.last_moved_binding {
+        rebind_last_moved_filter_to_slot(ef, prev_slot)
+    } else {
+        ef
+    };
     let matched_slot = ctx.alloc_binding()?;
     let matched_ok = ctx.alloc_binding()?;
     let mut matched_spec = ZoneOpSpec::move_all(
         ObjectQuery::BoundFiltered {
             binding: scanned_slot,
-            filter: Box::new(ef),
+            filter: Box::new(matched_filter),
         },
         EngineZoneDest::None,
     );
@@ -5506,6 +5580,7 @@ fn search_dest_zone_kind(dest: SearchDestination) -> Option<v2::ZoneKind> {
         SearchDestination::Exile { .. } => Some(v2::ZoneKind::Exile),
         SearchDestination::LibraryTop => Some(v2::ZoneKind::Library),
         SearchDestination::SplitBattlefieldTappedAndHand
+        | SearchDestination::BattlefieldIfNamed(_)
         | SearchDestination::HandOrBattlefieldIfCreatureDied
         | SearchDestination::SplitHandAndGraveyard
         | SearchDestination::BindOnly => None,

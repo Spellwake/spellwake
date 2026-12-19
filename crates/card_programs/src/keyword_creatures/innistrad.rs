@@ -2573,9 +2573,10 @@ fn compile_part_3(
                 spellwake_engine::program::TriggerSpec::step_began(Step::End, PlayerRelation::Controller),
                 NoTarget,
                 vec![
-                    OptionalSequence { chooser: ResolvingPlayer::Controller, instructions: 2 },
-                    Instruction::ZoneOp(Box::new(
-                        spellwake_engine::toolbox::ZoneOpSpec::simple(
+                    OptionalSequence { chooser: ResolvingPlayer::Controller, instructions: 3 },
+                    Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec {
+                        bind_succeeded: Some(spellwake_engine::toolbox::BindingId(1)),
+                        ..spellwake_engine::toolbox::ZoneOpSpec::simple(
                             spellwake_engine::toolbox::ObjectQuery::zone(
                                 spellwake_engine::toolbox::QueryZone::Battlefield,
                                 ObjectFilter::creature().nontoken().controlled(),
@@ -2593,8 +2594,14 @@ fn compile_part_3(
                             spellwake_engine::toolbox::ZoneDest::Graveyard {
                                 semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
                             },
-                        ),
-                    )),
+                        )
+                    })),
+                    Instruction::BranchCondition {
+                        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::BoundBool(
+                            spellwake_engine::toolbox::BindingId(1),
+                        )),
+                        destination: 4,
+                    },
                     tokens("a 2/2 green Wolf creature token", spellwake_engine::program::ValueExpr::object_stat(spellwake_engine::program::ValueObjectRef::LastSacrificedCreature, spellwake_engine::program::ObjectStatKind::Toughness), false, vocabulary)?,
                 ],
             );

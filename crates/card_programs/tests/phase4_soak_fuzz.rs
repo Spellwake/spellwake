@@ -671,6 +671,9 @@ fn build_decision_replies(
                 cards.truncate(*count);
                 replies.push(DecisionReply::Bottom(cards));
             }
+            OpeningDecision::Companion { .. } => {
+                replies.push(DecisionReply::OpeningBattlefield(vec![]))
+            }
             OpeningDecision::PregameBattlefield { .. } => {
                 replies.push(DecisionReply::OpeningBattlefield(vec![]));
             }

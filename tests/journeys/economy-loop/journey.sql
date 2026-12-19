@@ -750,7 +750,9 @@ BEGIN
       'totalPrice', (v_fair_price * 5)::text
     ))
   );
-  IF v_res->>'status' IS DISTINCT FROM 'fail' OR coalesce(v_res#>>'{data,restriction}', '') NOT ILIKE '%fair-market%' THEN
+  IF v_res->>'status' IS DISTINCT FROM 'fail'
+     OR (coalesce(v_res#>>'{data,restriction}', '') NOT ILIKE '%fair value%'
+         AND coalesce(v_res#>>'{data,restriction}', '') NOT ILIKE '%fair-market%') THEN
     RAISE EXCEPTION 'Day-0 seller should hit fair-market band restriction for 5x price: %', v_res;
   END IF;
 

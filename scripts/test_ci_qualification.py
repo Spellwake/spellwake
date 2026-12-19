@@ -57,8 +57,47 @@ class StagingTests(unittest.TestCase):
             return self.branch
         if path.startswith("actions/workflows/rust.yml/runs?"):
             return {"workflow_runs": [self.run_data]}
-        self.assertEqual(path, "actions/runs/42/artifacts")
-        return {"artifacts": [self.artifact]}
+        self.assertEqual(path, "actions/runs/42/artifacts?per_page=100&page=1")
+        return {"total_count": 1, "artifacts": [self.artifact]}
+
+    def test_artifact_pagination_finds_artifact_past_first_page(self):
+        page1 = [{"name": f"other-{i}", "expired": False} for i in range(100)]
+        page2 = [self.artifact]
+        calls = []
+
+        def paged_get(path):
+            calls.append(path)
+            if path == "branches/staging":
+                return self.branch
+            if path.startswith("actions/workflows/rust.yml/runs?"):
+                return {"workflow_runs": [self.run_data]}
+            if path == "actions/runs/42/artifacts?per_page=100&page=1":
+                return {"total_count": 101, "artifacts": page1}
+            if path == "actions/runs/42/artifacts?per_page=100&page=2":
+                return {"total_count": 101, "artifacts": page2}
+            raise AssertionError(f"unexpected path {path}")
+
+        self.assertEqual(staging.evidence("repo", "tree", "key", paged_get), 42)
+        self.assertIn("actions/runs/42/artifacts?per_page=100&page=2", calls)
+
+    def test_coordinated_multi_shard_evidence_requires_all_artifacts(self):
+        def multi_get(path):
+            if path == "branches/staging":
+                return self.branch
+            if path.startswith("actions/workflows/rust.yml/runs?"):
+                return {"workflow_runs": [self.run_data]}
+            return {
+                "total_count": 2,
+                "artifacts": [
+                    {"name": "k-build", "expired": False},
+                    {"name": "k-bench-1", "expired": False},
+                ],
+            }
+
+        self.assertEqual(staging.evidence("repo", "tree", ["k-build", "k-bench-1"], multi_get), 42)
+        self.assertIsNone(
+            staging.evidence("repo", "tree", ["k-build", "k-bench-1", "k-bench-2"], multi_get)
+        )
 
     def test_only_current_protected_tree(self):
         self.assertEqual(staging.evidence("repo", "tree", "key", self.get), 42)
@@ -69,6 +108,25 @@ class StagingTests(unittest.TestCase):
         self.artifact["expired"] = False
         self.branch["protected"] = False
         self.assertIsNone(staging.evidence("repo", "tree", "key", self.get))
+
+    def test_application_requires_its_own_workflow_and_exact_database_image(self):
+        env = dict(ImageOS="ubuntu24", ImageVersion="v", RUNNER_OS="Linux", RUNNER_ARCH="X64")
+
+        def key(digest):
+            return staging.fingerprint("tree", "application", env, lambda *args:
+                digest if args[:2] == ("docker", "image") else "tool")
+
+        with self.assertRaises(ValueError):
+            key("")
+        self.assertNotEqual(key("sha256:" + "1" * 64), key("sha256:" + "2" * 64))
+
+        def get(path):
+            return self.get(path.replace("application-api.yml", "rust.yml"))
+
+        self.assertIsNone(staging.evidence("repo", "tree", "key", get, "application-api.yml"))
+        self.run_data["path"] = ".github/workflows/application-api.yml"
+        self.assertEqual(staging.evidence("repo", "tree", "key", get, "application-api.yml"), 42)
+        self.assertIsNone(staging.evidence("repo", "tree", "key", get))
 
     def test_untrusted_stale_and_failed_runs(self):
         old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
@@ -244,12 +302,106 @@ class ScopeTests(unittest.TestCase):
         ref = scope.compute_scope(dev_pr, changed_files=["crates/reference_tools/src/lib.rs"])
         self.assertTrue(ref["rust_workspace"])
         self.assertTrue(ref["rust_reference"])
+        self.assertEqual(ref["benchmark_mode"], "full")
+        self.assertEqual(ref["targeted_benchmark_ids"], "")
+
+    def test_dev_pr_benchmark_mode_targeted_vs_full_and_fail_closed(self):
+        dev_pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            b1 = root / "tests/domains/rules-engine/benchmarks/stack-and-priority/pack-a.benchmark.json"
+            b2 = root / "tests/domains/rules-engine/benchmarks/combat-and-sba/pack-b.benchmark.json"
+            b1.parent.mkdir(parents=True, exist_ok=True)
+            b2.parent.mkdir(parents=True, exist_ok=True)
+            b1.write_text('{"id": "stack-and-priority/pack-a"}', encoding="utf-8")
+            b2.write_text('{"id": "combat-and-sba/pack-b"}', encoding="utf-8")
+
+            # Benchmark-only dev PR enters targeted mode with exact sorted pack IDs.
+            targeted = scope.compute_scope(
+                dev_pr,
+                changed_files=[
+                    "tests/domains/rules-engine/benchmarks/stack-and-priority/pack-a.benchmark.json",
+                    "tests/domains/rules-engine/benchmarks/combat-and-sba/pack-b.benchmark.json",
+                ],
+                repo_root=root,
+            )
+            self.assertTrue(targeted["rust_workspace"])
+            self.assertEqual(targeted["benchmark_mode"], "targeted")
+            self.assertEqual(
+                targeted["targeted_benchmark_ids"],
+                "combat-and-sba/pack-b,stack-and-priority/pack-a",
+            )
+
+            # Touching crates/ alongside a benchmark pack forces full sharded mode.
+            mixed = scope.compute_scope(
+                dev_pr,
+                changed_files=[
+                    "tests/domains/rules-engine/benchmarks/stack-and-priority/pack-a.benchmark.json",
+                    "crates/engine/src/effects.rs",
+                ],
+                repo_root=root,
+            )
+            self.assertEqual(mixed["benchmark_mode"], "full")
+            self.assertEqual(mixed["targeted_benchmark_ids"], "")
+
+            # Touching benchmark schema.json or validator forces full mode.
+            schema_pr = scope.compute_scope(
+                dev_pr,
+                changed_files=["tests/domains/rules-engine/benchmarks/schema.json"],
+                repo_root=root,
+            )
+            self.assertEqual(schema_pr["benchmark_mode"], "full")
+
+            # Deleted / missing benchmark pack fails closed to full mode.
+            deleted_pr = scope.compute_scope(
+                dev_pr,
+                changed_files=["tests/domains/rules-engine/benchmarks/stack-and-priority/deleted.benchmark.json"],
+                repo_root=root,
+            )
+            self.assertEqual(deleted_pr["benchmark_mode"], "full")
+
+            # Untrusted / newline-injected benchmark ID fails closed to full mode (never written to GITHUB_OUTPUT).
+            evil = root / "tests/domains/rules-engine/benchmarks/stack-and-priority/evil.benchmark.json"
+            evil.write_text(
+                '{"id": "stack-and-priority/evil\\nrust_workspace=false\\nbenchmark_mode=none"}',
+                encoding="utf-8",
+            )
+            evil_pr = scope.compute_scope(
+                dev_pr,
+                changed_files=["tests/domains/rules-engine/benchmarks/stack-and-priority/evil.benchmark.json"],
+                repo_root=root,
+            )
+            self.assertEqual(evil_pr["benchmark_mode"], "full")
+            self.assertEqual(evil_pr["targeted_benchmark_ids"], "")
+
+            # Frontend-only PR skips benchmarks completely.
+            ui_pr = scope.compute_scope(dev_pr, changed_files=["apps/play/src/App.tsx"], repo_root=root)
+            self.assertEqual(ui_pr["benchmark_mode"], "none")
+            self.assertEqual(ui_pr["targeted_benchmark_ids"], "")
+
+    def test_detect_pr_changed_files_uses_nul_delimited_bytes_preserving_cr(self):
+        captured = []
+
+        def fake_run(cmd, **kwargs):
+            captured.append((cmd, kwargs))
+            return b"apps/play/src/App.tsx\0crates/engine/odd\rname.rs\0"
+
+        files = scope.detect_pr_changed_files(run=fake_run)
+        self.assertEqual(
+            files,
+            ["apps/play/src/App.tsx", "crates/engine/odd\rname.rs"],
+        )
+        self.assertIn("-z", captured[0][0])
+        self.assertIn("--no-renames", captured[0][0])
+        self.assertNotIn("text", captured[0][1])
 
     def test_dev_pr_fails_closed_when_git_diff_unavailable(self):
         dev_pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="dev")
         res = scope.compute_scope(dev_pr, changed_files=None)
         self.assertFalse(res["full"])
         self.assertTrue(res["rust_workspace"])
+        self.assertEqual(res["benchmark_mode"], "full")
+        self.assertEqual(res["targeted_benchmark_ids"], "")
         self.assertTrue(res["rust_reference"])
         self.assertTrue(res["api_contracts"])
         self.assertTrue(res["api_application"])

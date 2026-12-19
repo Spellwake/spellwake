@@ -63,11 +63,11 @@
   </main>
 </div>
 <button id="skip">Skip intro</button>
-<div class="interface" inert>
+<div class="interface" data-brand-module="@brandModule" inert>
  <header>
   <button class="brand brand-mark" aria-label="Spellwake home"><img src="@asset(logo.svg)" alt=""><span aria-hidden="true"></span></button>
   <div class="tools">
-    <button class="action primary" id="download-jump" data-jump="4" aria-controls="get-spellwake">@icon(Download)Download</button>
+    <button class="action primary" id="download-jump" aria-controls="downloads" aria-haspopup="dialog">@icon(Download)Download</button>
     <button id="menu" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="navigation" aria-expanded="false"><span></span><span></span></button>
   </div>
  </header>
@@ -106,14 +106,14 @@
       <button data-jump="1">For everyone @icon(ArrowRight)</button>
       <button data-jump="2">Free forever @icon(ArrowRight)</button>
       <button data-jump="3">Open source @icon(ArrowRight)</button>
-      <button data-jump="4">Download @icon(ArrowRight)</button>
+      <button data-jump="4" aria-controls="downloads" aria-haspopup="dialog">Download @icon(ArrowRight)</button>
       <a id="policy-link" href="@policyPage" data-module="@policyModule" aria-haspopup="dialog" target="_blank" rel="noopener noreferrer">
         @icon(Handshake)Policy &amp; Terms @icon(ArrowRight)
       </a>
       <a href="https://discord.gg/KBquKDGFuA" target="_blank" rel="noopener noreferrer">
         @icon(Discord)Discord @icon(ArrowUpRight)
       </a>
-      <a href="https://patreon.spellwake.com/membership" target="_blank" rel="noopener noreferrer">
+      <a href="https://patreon.spellwake.com/join" target="_blank" rel="noopener noreferrer">
         @icon(Patreon)Patreon @icon(ArrowUpRight)
       </a>
     </div>
@@ -136,9 +136,6 @@
         <div class="platform-panel" id="install-windows" role="region" aria-labelledby="device-windows" inert>
           <div class="install-content">
             @installers(windows)
-            <a class="action primary install-web" href="https://app.spellwake.com/" target="_blank" rel="noopener noreferrer">
-              @icon(Globe)Open in browser
-            </a>
           </div>
         </div>
       </div>
@@ -151,9 +148,6 @@
         <div class="platform-panel" id="install-mac" role="region" aria-labelledby="device-mac" inert>
           <div class="install-content">
             @installers(mac)
-            <a class="action primary install-web" href="https://app.spellwake.com/" target="_blank" rel="noopener noreferrer">
-              @icon(Globe)Open in browser
-            </a>
           </div>
         </div>
       </div>
@@ -166,9 +160,6 @@
         <div class="platform-panel" id="install-linux" role="region" aria-labelledby="device-linux" inert>
           <div class="install-content">
             @installers(linux)
-            <a class="action primary install-web" href="https://app.spellwake.com/" target="_blank" rel="noopener noreferrer">
-              @icon(Globe)Open in browser
-            </a>
           </div>
         </div>
       </div>
@@ -181,9 +172,6 @@
         <div class="platform-panel" id="install-iphone" role="region" aria-labelledby="device-iphone" inert>
           <div class="install-content">
             @installSteps(iphone)
-            <a class="action primary install-web" href="https://app.spellwake.com/install/?device=iphone" target="_blank" rel="noopener noreferrer">
-              Open Spellwake @icon(ArrowUpRight)
-            </a>
           </div>
         </div>
       </div>
@@ -196,9 +184,6 @@
         <div class="platform-panel" id="install-android" role="region" aria-labelledby="device-android" inert>
           <div class="install-content">
             @installSteps(android)
-            <a class="action primary install-web" href="https://app.spellwake.com/install/?device=android" target="_blank" rel="noopener noreferrer">
-              Open Spellwake @icon(ArrowUpRight)
-            </a>
           </div>
         </div>
       </div>
@@ -215,6 +200,5 @@
   <p>@spellwakeCollectionPlay</p>
   <a class="action primary" href="https://app.spellwake.com/">@icon(Globe)Open in browser</a>
 </noscript>
-<script type="application/json" id="brand-motion">/* BRAND MOTION */</script>
 <script>/* ENGINE */</script>
 </body></html>

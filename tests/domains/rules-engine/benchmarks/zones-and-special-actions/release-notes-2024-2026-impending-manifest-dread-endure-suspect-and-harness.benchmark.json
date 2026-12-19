@@ -1,0 +1,1876 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/release-notes-2024-2026-impending-manifest-dread-endure-suspect-and-harness",
+  "title": "2024-2026 Release Notes (Source #4 Part 2): Impending + Dress Down/Solemnity, Manifest Dread, Endure LKI, Suspect & Harness/Infinity",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.176a",
+        "summary": "Impending causes a permanent cast for its impending cost to enter with N time counters and not be a creature while it has a time counter on it."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Pre-existing Dress Down removes Impending's entry replacement ability as the permanent enters, so it enters as a creature with 0 time counters."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 type-changing effects (Impending's noncreature status) apply before Layer 6 ability removal."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Dress Down resolving after an Impending permanent is on battlefield removes abilities in Layer 6 without making it a creature."
+      },
+      {
+        "rule": "701.62a",
+        "summary": "Manifest dread looks at top two cards, manifests one face down as a 2/2 creature, and puts the other into graveyard."
+      },
+      {
+        "rule": "708.9",
+        "summary": "A face-down creature dying does not trigger its face-up dies ability and is revealed when it leaves the battlefield."
+      },
+      {
+        "rule": "701.63a",
+        "summary": "Endure N puts N +1/+1 counters on the creature or creates an N/N Spirit token if it cannot receive counters."
+      },
+      {
+        "rule": "701.64",
+        "summary": "Harnessing a permanent gives it the harnessed designation, activating its Infinity ability."
+      },
+      {
+        "rule": "702.186",
+        "summary": "An Infinity ability is active only while the permanent is harnessed."
+      },
+      {
+        "rule": "701.60b",
+        "summary": "Suspected is a designation a permanent can have; it is neither an ability nor part of the permanent's copiable values."
+      },
+      {
+        "rule": "701.60c",
+        "summary": "A suspected permanent has menace and 'This creature can't block' for as long as it's suspected (which Layer 6 ability removal can still remove)."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2B Source #4 — 2024-2026 WotC Release Notes keywords (Impending 702.176a, Manifest Dread 701.62a, Endure 701.63a-b, Suspect 701.60, Harness 701.64, Infinity 702.186).",
+    "scope_notes": "Strict-mode release-notes benchmarks with two-timing Dress Down CR 614.12 vs 613.1d/f controls and zero-coverage Harness/Infinity."
+  },
+  "required_capabilities": [
+    "endure.lki",
+    "harness.infinity",
+    "impending.layers",
+    "manifest-dread.face-down",
+    "suspect.designation"
+  ],
+  "cards": {
+    "clone": {
+      "mana_cost": "{3}{U}",
+      "name": "Clone",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "power": "0",
+      "toughness": "0"
+    },
+    "dress_down": {
+      "mana_cost": "{1}{U}",
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+      "type_line": "Enchantment"
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "fortress_kin_guard": {
+      "name": "Fortress Kin-Guard",
+      "oracle_id": "fa3ed0f6-e44e-433d-80d3-824de5e6135a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Dog Soldier",
+      "oracle_text": "When this creature enters, it endures 1. (Put a +1/+1 counter on it or create a 1/1 white Spirit creature token.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "frantic_scapegoat": {
+      "name": "Frantic Scapegoat",
+      "oracle_id": "d181310f-404b-4f26-8024-b7b537d1fd90",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goat",
+      "oracle_text": "Haste\nWhen this creature enters, suspect it. (It has menace and can't block.)\nWhenever one or more other creatures you control enter, if this creature is suspected, you may suspect one of the other creatures. If you do, this creature is no longer suspected.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "manifest_dread": {
+      "mana_cost": "{1}{G}",
+      "name": "Manifest Dread",
+      "oracle_id": "df5a66d1-61f6-44d9-b464-3ee739e78dce",
+      "oracle_text": "Manifest dread. (Look at the top two cards of your library. Put one onto the battlefield face down as a 2/2 creature and the other into your graveyard. Turn it face up any time for its mana cost if it's a creature card.)",
+      "type_line": "Sorcery"
+    },
+    "midnight_reaper": {
+      "mana_cost": "{2}{B}",
+      "name": "Midnight Reaper",
+      "oracle_id": "e8c7566d-7cc0-48af-a986-83223ec7e06c",
+      "oracle_text": "Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.",
+      "power": "3",
+      "toughness": "2",
+      "type_line": "Creature — Zombie Knight"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "murder": {
+      "mana_cost": "{1}{B}{B}",
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "oracle_text": "Destroy target creature.",
+      "type_line": "Instant"
+    },
+    "overlord_balemurk": {
+      "name": "Overlord of the Balemurk",
+      "oracle_id": "652e87af-7cf0-407f-9fb7-1a630fb8dd47",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Enchantment Creature — Avatar Horror",
+      "oracle_text": "Impending 5—{1}{B} (If you cast this spell for its impending cost, it enters with five time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, mill four cards, then you may return a non-Avatar creature card or a planeswalker card from your graveyard to your hand.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "solemnity": {
+      "mana_cost": "{2}{W}",
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands.",
+      "type_line": "Enchantment"
+    },
+    "soul_stone": {
+      "name": "The Soul Stone",
+      "oracle_id": "92cfba68-12f6-4f97-9187-0f6a39656a0f",
+      "mana_cost": "{1}{B}",
+      "type_line": "Legendary Artifact — Infinity Stone",
+      "oracle_text": "Indestructible\n{T}: Add {B}.\n{6}{B}, {T}, Exile a creature you control: Harness The Soul Stone. (Once harnessed, its ∞ ability is active.)\n∞ — At the beginning of your upkeep, return target creature card from your graveyard to the battlefield."
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    }
+  },
+  "cases": [
+    {
+      "id": "rn-impending-under-solemnity-enters-as-creature-with-zero-time-counters",
+      "name": "CR 702.176a + Solemnity: Impending Overlord enters with 0 time counters and is immediately a creature",
+      "summary": "Solemnity prevents Overlord of the Balemurk from entering with time counters; with 0 time counters it is immediately a 5/5 Enchantment Creature.",
+      "rules": [
+        "702.176a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "solemnity",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "overlord",
+            "card": "overlord_balemurk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overlord",
+            "alternative_cost": "impending",
+            "description": "Cast Overlord of the Balemurk for Impending {1}{B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Overlord under Solemnity."
+          },
+          "checkpoint": {
+            "id": "overlord-is-creature-with-0-time-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "overlord",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "overlord",
+                "counter": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-types",
+                "object": "overlord",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "impending-solemnity-is-creature",
+          "rules": [
+            "702.176a"
+          ],
+          "description": "With 0 time counters under Solemnity, Overlord is a creature."
+        }
+      ]
+    },
+    {
+      "id": "rn-impending-under-existing-dress-down-enters-as-creature-with-zero-counters",
+      "name": "CR 702.176a + 614.12: Impending Overlord entering under existing Dress Down enters as a creature with 0 time counters",
+      "summary": "Two-timing Dress Down control #1: pre-existing Dress Down removes Overlord's Impending entry ability during entry evaluation (CR 614.12), so it enters with 0 time counters as a creature.",
+      "rules": [
+        "702.176a",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dress",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 3
+          },
+          {
+            "alias": "overlord",
+            "card": "overlord_balemurk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overlord",
+            "alternative_cost": "impending",
+            "description": "Cast Overlord for Impending while Dress Down is already on battlefield."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Overlord under existing Dress Down."
+          },
+          "checkpoint": {
+            "id": "overlord-entered-as-creature-0-time-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "overlord",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "overlord",
+                "counter": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-types",
+                "object": "overlord",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "impending-existing-dress-down-614-12",
+          "rules": [
+            "702.176a",
+            "614.12"
+          ],
+          "description": "Pre-existing Dress Down strips Impending entry counters so Overlord enters as a creature."
+        }
+      ]
+    },
+    {
+      "id": "rn-impending-then-dress-down-stays-noncreature-enchantment",
+      "name": "CR 702.176a + 613.1d/f: Dress Down resolving AFTER Impending Overlord leaves it a noncreature Enchantment",
+      "summary": "Two-timing Dress Down control #2: once Overlord has entered with 5 time counters, its Layer 4 type removal applies before Dress Down's Layer 6 ability removal, so it stays a noncreature Enchantment.",
+      "rules": [
+        "702.176a",
+        "613.1d",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "overlord",
+            "card": "overlord_balemurk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "dress",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overlord",
+            "alternative_cost": "impending",
+            "description": "Cast Overlord for Impending {1}{B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Overlord with 5 time counters."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dress",
+            "description": "B flashes in Dress Down after Overlord entered."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Dress Down."
+          },
+          "checkpoint": {
+            "id": "overlord-stays-noncreature-enchantment",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "overlord",
+                "counter": "time",
+                "count": 5
+              },
+              {
+                "kind": "object-types",
+                "object": "overlord",
+                "types": [
+                  "Enchantment"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "impending-after-dress-down-613-1d",
+          "rules": [
+            "702.176a",
+            "613.1d",
+            "613.1f"
+          ],
+          "description": "Layer 4 noncreature status from Impending survives subsequent Dress Down."
+        }
+      ]
+    },
+    {
+      "id": "rn-manifest-dread-midnight-reaper-dies-face-down-no-trigger-and-reveals",
+      "name": "CR 701.62a + 708.9: Manifested Midnight Reaper dies with 0 triggers and is publicly revealed",
+      "summary": "Manifest Dread puts Midnight Reaper face down as a 2/2 and the second card into graveyard; Shocks killing the face-down Reaper triggers no face-up dies ability and reveals it via CR 708.9.",
+      "rules": [
+        "701.62a",
+        "708.9"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dread",
+            "card": "manifest_dread",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reaper",
+            "card": "midnight_reaper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dread",
+            "description": "Cast Manifest Dread."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choice": "reaper",
+            "description": "Manifest Midnight Reaper face down and put Bolt in graveyard."
+          },
+          "checkpoint": {
+            "id": "reaper-face-down-bolt-in-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reaper",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "reaper",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "reaper",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_bolt",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m1",
+            "description": "B taps Mountain for R."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "reaper",
+            "description": "B Shocks the face-down 2/2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Shock killing face-down Reaper."
+          },
+          "checkpoint": {
+            "id": "reaper-dead-no-draw-and-revealed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reaper",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "face-down-revealed",
+                "object": "reaper",
+                "revealed": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "manifest-dread-701-62a-708-9",
+          "rules": [
+            "701.62a",
+            "708.9"
+          ],
+          "description": "Manifested Reaper dies with 0 triggers and reveals publicly."
+        }
+      ]
+    },
+    {
+      "id": "rn-endure-lki-source-killed-in-response-creates-spirit-token",
+      "name": "CR 701.63a: Killing Fortress Kin-Guard in response to Endure 1 ETB forces creating a 1/1 Spirit token",
+      "summary": "When Fortress Kin-Guard dies before its Endure 1 ETB resolves, counters cannot be placed on it so CR 701.63a creates a 1/1 white Spirit token.",
+      "rules": [
+        "701.63a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "guard",
+            "card": "fortress_kin_guard",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_s1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_s2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_s3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "Tap Plains 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p2",
+            "description": "Tap Plains 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "guard",
+            "description": "Cast Fortress Kin-Guard."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Resolve Kin-Guard (Endure 1 ETB goes on stack)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s3",
+            "description": "Tap Swamp 3."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "guard",
+            "description": "B Murders Kin-Guard in response to Endure 1."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Murder and Endure 1 fallback."
+          },
+          "checkpoint": {
+            "id": "spirit-token-created-via-lki",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "guard",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Spirit",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Spirit",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "endure-lki-spirit-701-63a",
+          "rules": [
+            "701.63a"
+          ],
+          "description": "Killing Endure 1 source before resolution creates a 1/1 Spirit token."
+        }
+      ]
+    },
+    {
+      "id": "rn-suspect-designation-not-copiable-and-grants-menace",
+      "name": "CR 701.60b/c: Suspected grants Menace, is not copiable by Clone, and Menace is removed by Dress Down",
+      "summary": "Frantic Scapegoat enters suspected and transfers suspected to Grizzly Bears (giving Bears Menace); Clone copying suspected Grizzly Bears does NOT inherit the suspected designation or Menace (CR 701.60b); Dress Down removes Menace from suspected Bears in Layer 6 (CR 701.60c).",
+      "rules": [
+        "701.60b",
+        "701.60c",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "goat",
+            "card": "frantic_scapegoat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dress_down",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain for R."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "goat",
+            "description": "Cast Frantic Scapegoat."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Scapegoat and its suspect ETB."
+          },
+          "checkpoint": {
+            "id": "scapegoat-suspected-has-menace",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "goat",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "goat",
+                "abilities": [
+                  "Menace"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "description": "Cast Grizzly Bears."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Scapegoat transfers suspected designation to Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "bears-suspected-goat-unsuspected",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "Menace"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "goat",
+                "abilities": [
+                  "Menace"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "Cast Clone copying suspected Grizzly Bears."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "copy_donor": "bears"
+            },
+            "description": "Clone enters as a copy of Grizzly Bears without inheriting suspected."
+          },
+          "checkpoint": {
+            "id": "clone-copy-not-suspected",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "clone",
+                "abilities": [
+                  "Menace"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "Menace"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "Tap B Island 1."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "Tap B Island 2."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dress_down",
+            "description": "B casts Dress Down."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Dress Down."
+          },
+          "checkpoint": {
+            "id": "dress-down-removes-menace-from-suspected",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "bears",
+                "abilities": [
+                  "Menace"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suspect-not-copiable-and-layer6-701-60",
+          "rules": [
+            "701.60b",
+            "701.60c",
+            "613.1f"
+          ],
+          "description": "Suspected grants Menace, is not a copiable value, and Menace is removed by Dress Down."
+        }
+      ]
+    },
+    {
+      "id": "rn-harness-and-infinity-soul-stone-activates-upkeep-reanimation",
+      "name": "CR 701.64 + 702.186: Harnessing The Soul Stone activates its ∞ upkeep reanimation trigger",
+      "summary": "Before harnessing, The Soul Stone's ∞ ability does not trigger; after paying {6}{B}, {T}, exiling a creature to harness it, its ∞ upkeep trigger returns Grizzly Bears from graveyard to battlefield.",
+      "rules": [
+        "701.64",
+        "702.186"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "stone",
+            "card": "soul_stone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fodder",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gy_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s3",
+            "description": "Tap Swamp 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s4",
+            "description": "Tap Swamp 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s5",
+            "description": "Tap Swamp 5."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s6",
+            "description": "Tap Swamp 6."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s7",
+            "description": "Tap Swamp 7."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "stone",
+            "ability": "harness",
+            "exile": "fodder",
+            "description": "Activate The Soul Stone's Harness ability exiling fodder."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Harness on The Soul Stone."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "choices": {
+              "trigger_target": "gy_bear"
+            },
+            "description": "Advance back to A's upkeep triggering ∞ reanimation targeting gy_bear."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve ∞ trigger returning gy_bear to battlefield."
+          },
+          "checkpoint": {
+            "id": "soul-stone-infinity-reanimated-bear",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fodder",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_bear",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "harness-activates-infinity-701-64-702-186",
+          "rules": [
+            "701.64",
+            "702.186"
+          ],
+          "description": "Harnessing The Soul Stone activates its Infinity upkeep reanimation."
+        }
+      ]
+    },
+    {
+      "id": "rn-unharnessed-soul-stone-does-not-trigger-infinity-ability",
+      "name": "CR 701.64 + 702.186 negative control: Unharnessed Soul Stone does not trigger its ∞ upkeep ability",
+      "summary": "Paired negative control: without harnessing The Soul Stone, entering A's upkeep does not trigger its ∞ reanimation ability and gy_bear stays in graveyard.",
+      "rules": [
+        "701.64",
+        "702.186"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "stone",
+            "card": "soul_stone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gy_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "UPKEEP",
+            "description": "Enter A's upkeep with unharnessed Soul Stone."
+          },
+          "checkpoint": {
+            "id": "unharnessed-stone-no-trigger",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_bear",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unharnessed-no-infinity-702-186",
+          "rules": [
+            "701.64",
+            "702.186"
+          ],
+          "description": "Unharnessed Infinity Stone never triggers its Infinity ability."
+        }
+      ]
+    }
+  ]
+}

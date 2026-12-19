@@ -25,6 +25,7 @@ export function exposedPileCard(
   stride: number,
   x: number,
   y: number,
+  landscape = false,
 ) {
   for (let i = Math.min(first + 6, poses.length - 1); i >= first; i--) {
     const pose = poses[i];
@@ -37,7 +38,7 @@ export function exposedPileCard(
     const half = (width * slot.scale) / 2;
     if (
       Math.abs(dx * cos + dy * sin) <= half &&
-      Math.abs(dy * cos - dx * sin) <= (half * 88) / 63
+      Math.abs(dy * cos - dx * sin) <= half * (landscape ? 63 / 88 : 88 / 63)
     )
       return i;
   }

@@ -32,15 +32,6 @@ export interface TabletopZoneBand {
   readonly items: readonly TabletopFocusItem[];
 }
 
-export const TABLETOP_ZONE_ORDER: readonly TabletopZoneKind[] = [
-  "hand",
-  "your_lands",
-  "your_creatures",
-  "stack",
-  "opponent_board",
-  "seat_bar",
-];
-
 /**
  * Pure directional focus transition across ordered tabletop zone bands.
  * - Entering from `null`: picks the first priority item (playable/targetable),

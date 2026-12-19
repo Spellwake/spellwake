@@ -133,6 +133,18 @@ function useCustomCardsSource(): CustomCardsStudioSource {
           };
         }
       },
+      listCardDecks: async (cardId) => {
+        if (!services) return [];
+        try {
+          const res = await services.api.listCustomCardDecks(
+            await getToken(),
+            cardId,
+          );
+          return res.status === "success" ? res.data.items : [];
+        } catch {
+          return [];
+        }
+      },
       saveCard: async (input) => {
         if (!services) {
           return {
@@ -154,24 +166,44 @@ function useCustomCardsSource(): CustomCardsStudioSource {
             collectorNote: input.collectorNote,
             art: input.art,
             ...(input.setPlugin ? { setPlugin: input.setPlugin } : {}),
+            ...(input.confirmRemoveFromDecks
+              ? { confirmRemoveFromDecks: true }
+              : {}),
           };
           const res = input.cardId
             ? await services.api.saveCustomCardRevision(token, input.cardId, req)
             : await services.api.createCustomCard(token, req);
           if (res.status === "success") {
             void queries.invalidateQueries({ queryKey: ["custom-cards-vault"] });
+            void queries.invalidateQueries({
+              queryKey: ["open-play-builder-custom-cards"],
+            });
+            if (input.cardId) {
+              void queries.invalidateQueries({ queryKey: ["decks"] });
+              void queries.invalidateQueries({ queryKey: ["deck"] });
+            }
             return {
               ok: true,
               cardId: res.data.customCardId,
               revisionId: res.data.revisionId,
               compile: res.data.compile,
+              ...(res.data.removedFromDecks &&
+              res.data.removedFromDecks.length > 0
+                ? { removedFromDecks: res.data.removedFromDecks }
+                : {}),
             };
           }
+          const unplayableInDecks =
+            res.status === "fail" && res.data.decks === "unplayable_in_decks";
           const msg =
             res.status === "fail"
               ? friendlyFailMessage(res.data, "Couldn’t save custom card.")
               : friendlyErrorMessage(res.message, "Couldn’t save custom card.");
-          return { ok: false, message: msg };
+          return {
+            ok: false,
+            message: msg,
+            ...(unplayableInDecks ? { unplayableInDecks: true } : {}),
+          };
         } catch {
           return {
             ok: false,

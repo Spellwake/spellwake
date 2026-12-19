@@ -9718,6 +9718,8 @@ impl MilestoneGameTracker {
             EventCause::TurnFaceUp { actor, .. }
             | EventCause::Foretell { actor, .. }
             | EventCause::Suspend { actor, .. }
+            | EventCause::EncounterEnded { actor }
+            | EventCause::RollPlanarDie { actor }
             | EventCause::DiscardSpecialAction { actor, .. }
             | EventCause::Plot { actor, .. }
             | EventCause::LandPlay { actor }

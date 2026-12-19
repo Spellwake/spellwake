@@ -333,3 +333,36 @@ export const choiceName = style({
   WebkitLineClamp: 2,
   WebkitBoxOrient: "vertical",
 });
+
+export const openingTitle = style({
+  display: "grid",
+  justifyItems: "center",
+  gap: "1.6dvh",
+});
+export const reveals = style({
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  maxWidth: "86vw",
+  columnGap: "1.5em",
+  maxHeight: "10dvh",
+  overflowY: "auto",
+  pointerEvents: "auto",
+});
+export const reveal = style({
+  border: 0,
+  background: "none",
+  color: t.ink.secondary,
+  font: `500 ${t.type.md}/1.5 ${t.font.display}`,
+  cursor: "zoom-in",
+  ":hover": { color: t.ink.primary },
+});
+globalStyle(`${reveal} strong`, { color: t.ink.goldBright, fontWeight: 500 });
+globalStyle(`${hand}[data-companion] ${face}`, {
+  flexBasis: "min(29vw, 26dvh)",
+  marginInline: "1vw",
+  "@media": { [portrait]: { flexBasis: "44%" } },
+});
+globalStyle(`${hand}[data-companion] ${face}:only-child`, {
+  flexBasis: "min(55vw, 31dvh)",
+});

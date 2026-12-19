@@ -1137,7 +1137,13 @@ impl EffectWindow {
                     .or_else(|| {
                         self.execution_bindings(entry.id())
                             .and_then(|binding| binding.trigger.as_ref())
-                            .map(|trigger| self.waiting_protection_source(&trigger.source, current))
+                            .map(|trigger| {
+                                self.waiting_protection_source(
+                                    Some(&trigger.source),
+                                    entry.controller(),
+                                    current,
+                                )
+                            })
                     })
                     .or_else(|| {
                         source
@@ -1179,40 +1185,48 @@ impl EffectWindow {
 
     pub(super) fn waiting_protection_source(
         &self,
-        source: &SupportedAppearance,
+        source: Option<&SupportedAppearance>,
+        controller: SeatId,
         current: &EvaluatedCharacteristics,
     ) -> ProtectionSource {
-        let mut out = current
-            .get(source.object.id())
-            .map(ProtectionSource::from)
-            .or_else(|| {
-                self.departed_damage_sources
-                    .get(&source.object.id())
-                    .map(|source| ProtectionSource {
-                        colors: source.colors.clone(),
-                        creature_subtypes: source.creature_subtypes.clone(),
-                        card_types: BTreeSet::new(),
-                        is_creature: source.was_creature,
-                        controller: None,
-                        is_ability: true,
-                        is_activated_ability: false,
-                        is_aura: false,
-                        object_id: Some(source.object.id()),
-                        ..Default::default()
-                    })
-            })
-            .unwrap_or_else(|| ProtectionSource {
-                colors: source.colors.clone(),
-                creature_subtypes: source.creature_subtypes.clone(),
-                card_types: source.types.clone(),
-                is_creature: source.types.contains(&CardType::Creature),
-                controller: source.object.controller(),
-                is_ability: true,
-                is_activated_ability: false,
-                is_aura: false,
-                object_id: Some(source.object.id()),
-                ..Default::default()
-            });
+        let mut out = match source {
+            Some(source) => current
+                .get(source.object.id())
+                .map(ProtectionSource::from)
+                .or_else(|| {
+                    self.departed_damage_sources
+                        .get(&source.object.id())
+                        .map(|source| ProtectionSource {
+                            colors: source.colors.clone(),
+                            creature_subtypes: source.creature_subtypes.clone(),
+                            card_types: BTreeSet::new(),
+                            is_creature: source.was_creature,
+                            controller: None,
+                            is_ability: true,
+                            is_activated_ability: false,
+                            is_aura: false,
+                            object_id: Some(source.object.id()),
+                            ..Default::default()
+                        })
+                })
+                .unwrap_or_else(|| ProtectionSource {
+                    colors: source.colors.clone(),
+                    creature_subtypes: source.creature_subtypes.clone(),
+                    card_types: source.types.clone(),
+                    is_creature: source.types.contains(&CardType::Creature),
+                    controller: source.object.controller(),
+                    is_ability: true,
+                    is_activated_ability: false,
+                    is_aura: false,
+                    object_id: Some(source.object.id()),
+                    ..Default::default()
+                }),
+            None => ProtectionSource::default(),
+        };
+        // CR 603.3a / CR 702.11b: Hexproof and controller-sensitive targeting protections check
+        // the controller of the triggered ability on the stack, not the current controller of its
+        // source permanent (which may have changed before the trigger is put onto the stack).
+        out.controller = Some(controller);
         out.is_ability = true;
         out.is_activated_ability = false;
         out.is_spell = false;

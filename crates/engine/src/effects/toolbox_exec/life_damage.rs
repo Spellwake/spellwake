@@ -549,8 +549,76 @@ impl EffectWindow {
                 }
             }
             LifeOp::Set(expr) => {
+                // CR 810.9d: In Two-Headed Giant (shared team life), if an effect would set the
+                // life total of each player on a team to a number, that team chooses one of its
+                // members; only that player is affected.
+                let mut effective_seats = seats;
+                if self.life.has_shared_team_life() && !self.seat_teams().is_empty() {
+                    if let Some(reply) = self
+                        .resolution_cursor_mut()
+                        .and_then(|c| c.pending_prompt_reply.take())
+                    {
+                        let crate::toolbox::PromptChoiceReply::Players(chosen) = reply else {
+                            return Err(EffectError::WrongDecisionKind);
+                        };
+                        if let Some(&picked) = chosen.first()
+                            && let Some(&team) = self.seat_teams().get(&picked)
+                            && let Some(cur) = self.resolution_cursor_mut()
+                        {
+                            cur.chosen_team_life_recipients.insert(team, picked);
+                        }
+                    }
+                    let mut by_team: BTreeMap<crate::variants::TeamId, Vec<SeatId>> =
+                        BTreeMap::new();
+                    for &seat in &effective_seats {
+                        if let Some(&team) = self.seat_teams().get(&seat) {
+                            let list = by_team.entry(team).or_default();
+                            if !list.contains(&seat) {
+                                list.push(seat);
+                            }
+                        }
+                    }
+                    let already_chosen = self
+                        .resolution_cursor()
+                        .map(|c| c.chosen_team_life_recipients.clone())
+                        .unwrap_or_default();
+                    for (team, members) in &by_team {
+                        if members.len() > 1 && !already_chosen.contains_key(team) {
+                            let frame = crate::toolbox::PromptChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: members[0],
+                                category: crate::toolbox::ChoiceCategory::Generic,
+                                domain: crate::toolbox::ResolvedPromptDomain::Players {
+                                    candidates: members.clone(),
+                                    min: 1,
+                                    max: 1,
+                                },
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_prompt_frame = Some(frame.clone());
+                            }
+                            return Ok(StepOutcome::Pending(
+                                crate::effects::EffectDecision::PromptChoice(frame),
+                            ));
+                        }
+                    }
+                    if !already_chosen.is_empty() {
+                        let seat_teams = self.seat_teams().clone();
+                        effective_seats.retain(|seat| {
+                            seat_teams
+                                .get(seat)
+                                .and_then(|t| already_chosen.get(t))
+                                .is_none_or(|picked| picked == seat)
+                        });
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.chosen_team_life_recipients.clear();
+                        }
+                    }
+                }
                 let amt = self.resolve_value_expr(controller, expr)?;
-                if !seats.is_empty() {
+                if !effective_seats.is_empty() {
                     if let Some(src) = match entry.kind() {
                         crate::stack_window::StackKind::ActivatedAbility { source }
                         | crate::stack_window::StackKind::TriggeredAbility { source } => {
@@ -558,8 +626,8 @@ impl EffectWindow {
                         }
                         crate::stack_window::StackKind::CardSpell(id) => Some(*id),
                         _ => None,
-                    } && seats.len() == 1
-                        && let Some(old_life) = self.life.get(seats[0])
+                    } && effective_seats.len() == 1
+                        && let Some(old_life) = self.life.get(effective_seats[0])
                     {
                         let lost = old_life.minus(&amt).max(0.into());
                         self.state_tracks.set(
@@ -570,7 +638,7 @@ impl EffectWindow {
                             crate::toolbox::StateTrackValue::Int(lost),
                         );
                     }
-                    let adjustments: BTreeMap<SeatId, LifeAdjustment> = seats
+                    let adjustments: BTreeMap<SeatId, LifeAdjustment> = effective_seats
                         .iter()
                         .copied()
                         .map(|p| (p, LifeAdjustment::Set(amt.clone())))
@@ -584,10 +652,7 @@ impl EffectWindow {
                 let evaluated = self.evaluated_characteristics()?;
                 let mut all_paid = !seats.is_empty();
                 for seat in seats {
-                    if !cost.is_positive()
-                        || (!evaluated.life_and_creature_costs_prohibited()
-                            && self.can_pay_life_at(&evaluated, seat, &cost))
-                    {
+                    if !cost.is_positive() || self.can_pay_life_at(&evaluated, seat, &cost) {
                         if cost.is_positive() {
                             self.pay_life_at_cut(
                                 seat,
@@ -625,6 +690,8 @@ impl EffectWindow {
                 if amt.is_positive() {
                     let before = self.rules_snapshot(None)?;
                     let prohibited = self.life_gain_prohibitions(&before.view().evaluated)?;
+                    let cant_change = self.life_total_cant_change_players(&before.view().evaluated);
+                    let loss_prohibited = self.life_loss_prohibitions();
                     let mut components: Vec<(
                         SeatId,
                         crate::life::LifeChangeKind,
@@ -633,7 +700,10 @@ impl EffectWindow {
                     )> = Vec::new();
                     let mut total_lost: RulesInteger = 0.into();
                     for seat in &seats {
-                        if self.window.participants().contains(seat) {
+                        if self.window.participants().contains(seat)
+                            && !cant_change.contains(seat)
+                            && !loss_prohibited.contains(seat)
+                        {
                             components.push((
                                 *seat,
                                 crate::life::LifeChangeKind::Loss,
@@ -654,6 +724,7 @@ impl EffectWindow {
                         for gainer in gainers {
                             if self.window.participants().contains(&gainer)
                                 && !prohibited.contains(&gainer)
+                                && !cant_change.contains(&gainer)
                             {
                                 components.push((
                                     gainer,
@@ -975,6 +1046,7 @@ impl EffectWindow {
             && let Some(crate::effects::StackPayload::Instructions(payload)) =
                 self.payloads.get_mut(&entry_id)
         {
+            payload.snapshot_body_before_splice();
             let insert_at = (index + 1).min(payload.body.instructions.len());
             payload
                 .body
@@ -1089,11 +1161,14 @@ impl EffectWindow {
                 }
                 if let Some(crate::effects::StackPayload::Instructions(payload)) =
                     self.payloads.get_mut(&entry.id())
-                    && let Some(slot) = payload.body.instructions.get_mut(index)
                 {
-                    let mut rewritten = DealDamageSpec::ordered_targets(resolved.clone(), resolved);
-                    rewritten.exile_if_dies = spec.exile_if_dies;
-                    *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
+                    payload.snapshot_body_before_splice();
+                    if let Some(slot) = payload.body.instructions.get_mut(index) {
+                        let mut rewritten =
+                            DealDamageSpec::ordered_targets(resolved.clone(), resolved);
+                        rewritten.exile_if_dies = spec.exile_if_dies;
+                        *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
+                    }
                 }
                 let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
                     let current = self.evaluated_characteristics()?;
@@ -1417,8 +1492,27 @@ impl EffectWindow {
                             )
                         }
                     };
-                let first_objs = resolve_side(first)?;
-                let second_objs = resolve_side(second)?;
+                // In a single two-target clause both operands use Targets.
+                // Fight the two distinct legal targets once (CR 701.12).
+                let (first_objs, second_objs) = if matches!(
+                    (&**first, &**second),
+                    (
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ObjectQuery::Targets
+                    )
+                ) {
+                    match self
+                        .legal_permanent_targets()?
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .as_slice()
+                    {
+                        [a, b] => (vec![*a], vec![*b]),
+                        _ => (Vec::new(), Vec::new()),
+                    }
+                } else {
+                    (resolve_side(first)?, resolve_side(second)?)
+                };
                 let mut pairs = Vec::new();
                 if pairwise {
                     for (a, b) in first_objs.into_iter().zip(second_objs) {
@@ -2129,8 +2223,13 @@ impl EffectWindow {
                             | StackKind::Monarch
                             | StackKind::Speed => ObjectId::SENTINEL,
                         };
-                        self.won_by_effect = Some((winner, source));
-                        return Ok(StepOutcome::Complete(RuleCompletion::GameEnded));
+                        let win_cause = EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        };
+                        if self.record_effect_win(winner, source, win_cause, None, ctx.append)? {
+                            return Ok(StepOutcome::Complete(RuleCompletion::GameEnded));
+                        }
                     }
                 }
             }
@@ -2189,7 +2288,16 @@ impl EffectWindow {
                 let before = self.rules_snapshot(None)?;
                 let current = &before.view().evaluated;
                 let mut created_occs = Vec::new();
+                // CR 805.8: If one effect gives multiple teammates an extra turn, it gives that
+                // team only ONE extra turn.
+                let mut seen_extra_teams = BTreeSet::new();
                 for player in seats {
+                    if self.table_variant.uses_shared_team_turns()
+                        && let Some(&team) = self.seat_teams.get(&player)
+                        && !seen_extra_teams.insert(team)
+                    {
+                        continue;
+                    }
                     let skip_extra_turn = current.objects.values().any(|perm| {
                             let Some(ctrl) = perm.controller else {
                                 return false;
@@ -2246,7 +2354,7 @@ impl EffectWindow {
                 }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::EndTurn) => {
-                if !seats.contains(&self.window.active_player()) {
+                if !seats.iter().any(|s| self.is_active_seat(*s)) {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
@@ -3068,7 +3176,7 @@ impl EffectWindow {
                         .and_then(|pc| pc.active_plane())
                         .is_some_and(|p| !p.is_phenomenon);
                     let outcome = self.planechase.as_mut().and_then(|pc| {
-                        pc.roll_planar_die_with_overrides(
+                        pc.roll_from_effect(
                             seat,
                             chosen_entropy,
                             blank_is_chaos,
@@ -3327,7 +3435,22 @@ impl EffectWindow {
                     .characteristics
                     .nonlegendary_creature_card_names
                     .clone();
-                *self.characteristics = crate::characteristics::CharacteristicState::default();
+                let mut restarted = crate::characteristics::CharacteristicState::default();
+                if let Some(ae) = &self.archenemy {
+                    restarted.initialize_schemes(ae);
+                    for scheme in ae.ongoing_schemes() {
+                        if let Some(&seat) = self
+                            .characteristics
+                            .entry_player_choices
+                            .get(&scheme.object_id)
+                        {
+                            restarted
+                                .entry_player_choices
+                                .insert(scheme.object_id, seat);
+                        }
+                    }
+                }
+                *self.characteristics = restarted;
                 self.characteristics.track_damage_dealt_by = preserve_damage_track;
                 self.characteristics.commander_cards = preserve_commander_cards;
                 self.characteristics.commander_chosen_colors = preserve_commander_colors;
@@ -3380,7 +3503,9 @@ impl EffectWindow {
                 self.crank_counters.clear();
                 self.revealed_companions.clear();
                 self.used_companion_action.clear();
+                self.qualify_companions();
                 self.characteristics.turns_started_by_seat.clear();
+                self.characteristics.roi_turn_start_seats = self.window.participants().to_vec();
                 self.characteristics
                     .turns_started_by_seat
                     .insert(self.window.active_player(), 1);
@@ -3571,8 +3696,10 @@ impl EffectWindow {
                                 let frame = crate::effects::EffectDecision::OptionIndex(
                                     crate::effects::OptionIndexFrame {
                                         revision: self.revision,
-                                        entry: entry.id(),
-                                        instruction: index,
+                                        origin: crate::effects::OptionOrigin::Resolution {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
                                         chooser: controller,
                                         count,
                                         labels,
@@ -4518,7 +4645,7 @@ impl EffectWindow {
 
     /// Return true when an active static or temporary rule turns blank planar die rolls
     /// into `{CHAOS}` rolls (Planechase: Chaotic Aether).
-    fn has_planar_die_blank_is_chaos(
+    pub(crate) fn has_planar_die_blank_is_chaos(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
     ) -> bool {
@@ -4535,7 +4662,7 @@ impl EffectWindow {
 
     /// Return true when an active static or temporary rule turns planeswalk rolls of the
     /// planar die into `{CHAOS}` instead (Planechase: Fixed Point in Time).
-    fn has_planar_die_planeswalk_is_chaos(
+    pub(crate) fn has_planar_die_planeswalk_is_chaos(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
     ) -> bool {

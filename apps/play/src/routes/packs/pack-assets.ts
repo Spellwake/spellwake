@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { localPrintFonts, packStill } from "@spellwake/booster-pack";
 import { useScryfallSetsQuery } from "../../data/scryfall-sets";
 import { scryfallImage, setSymbolImage } from "../../data/scryfall-images";
-import { packPrint } from "./pack-palette";
 
 /**
  * The official artwork a wrapper may carry, and the 3D stills of sealed
@@ -58,52 +56,6 @@ export function useSetSymbol(
     url: scryfallSetSymbolUrl(resolvedCode),
     code: resolvedCode,
   };
-}
-
-/** Pixels across a still: the library's widest wrapper at twice its size. */
-const STILL_WIDTH = 480;
-
-/**
- * A still of the sealed pack, rendered from the same 3D model as the
- * opening, as pixels for a canvas (never an image file). Null while it
- * renders or where 3D is unavailable, when the drawn wrapper stands in.
- * Stills are kept for the session.
- */
-export function usePackStill(
-  setName: string,
-  product: string,
-  symbol: SetSymbol,
-  artUrl?: string | null,
-  setCode?: string | null,
-): ImageBitmap | null {
-  const still = useQuery({
-    queryKey: [
-      "pack-still-v4-press",
-      localPrintFonts ? "study" : "release",
-      setName,
-      product,
-      symbol.code ?? setCode ?? null,
-      artUrl ?? null,
-      symbol.url,
-      STILL_WIDTH,
-    ],
-    queryFn: () =>
-      packStill(
-        packPrint(setName, product, symbol.url, artUrl, symbol.code ?? setCode),
-        STILL_WIDTH,
-      ).catch((error: unknown) => {
-        console.warn(
-          "Showing the drawn wrapper instead of the 3D still.",
-          error,
-        );
-        throw error;
-      }),
-    enabled: symbol.isSettled,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
-  return still.data ?? null;
 }
 
 /**

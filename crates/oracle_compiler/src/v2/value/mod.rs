@@ -3689,7 +3689,9 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                 && ts.eat_word("has")
                 && ts.eat_phrase(&["resolved", "this", "turn"])
             {
-                return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
+                return Ok(ValueExpr::PriorActionCount(
+                    PriorActionKind::AbilityResolutionsThisTurn,
+                ));
             }
             ts.restore(rcp);
         }

@@ -151,10 +151,13 @@ function useOpeningCards(
         ...new Set([...printings.values()].map((p) => p.definitionId)),
       ];
       const names = new Map<string, string>();
+      const typeLines = new Map<string, string>();
       for (let at = 0; at < definitionIds.length; at += 100)
         for (const card of (await look(definitionIds.slice(at, at + 100), []))
-          .cards)
+          .cards) {
           names.set(card.id, card.name);
+          if (card.typeLine) typeLines.set(card.id, card.typeLine);
+        }
 
       // Prefer exact pack-ordered revealTree (carrying per-slot finishKind & serialNumber) when present.
       if (revealTree && revealTree.packs.length > 0) {
@@ -164,6 +167,9 @@ function useOpeningCards(
             const printing = printings.get(slot.printingId);
             const name = printing
               ? names.get(printing.definitionId)
+              : undefined;
+            const typeLine = printing
+              ? typeLines.get(printing.definitionId)
               : undefined;
             const setCode = printing?.setCode ?? pack.setCode.toUpperCase();
             const squareCorners =
@@ -200,6 +206,7 @@ function useOpeningCards(
               reveal: slot.reveal ?? revealMode ?? "mystery",
               ...(promoTypes ? { promoTypes } : {}),
               ...(printing?.layout ? { layout: printing.layout } : {}),
+              ...(typeLine ? { typeLine } : {}),
               ...(slot.serialNumber ? { serialNumber: slot.serialNumber } : {}),
               ...(squareCorners ? { squareCorners: true } : {}),
               ...(borderColor ? { borderColor } : {}),
@@ -270,6 +277,9 @@ function useOpeningCards(
             reveal: revealMode ?? "mystery",
             ...(promoTypes ? { promoTypes } : {}),
             ...(printing?.layout ? { layout: printing.layout } : {}),
+            ...(printing && typeLines.get(printing.definitionId)
+              ? { typeLine: typeLines.get(printing.definitionId) ?? null }
+              : {}),
             ...(squareCorners ? { squareCorners: true } : {}),
             ...(borderColor ? { borderColor } : {}),
           } satisfies PackCard,

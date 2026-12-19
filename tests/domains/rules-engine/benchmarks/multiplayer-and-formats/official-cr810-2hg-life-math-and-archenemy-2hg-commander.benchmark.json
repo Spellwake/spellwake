@@ -1,0 +1,770 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/official-cr810-2hg-life-math-and-archenemy-2hg-commander",
+  "title": "Official CR 810 2HG Life Math (Flame Rift, Beacon, Repay in Kind, Lurking Evil, Test of Endurance) + 2HG Commander & Archenemy",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "805.10d",
+        "summary": "Any defending teammate's creature may block any attacker directed at a teammate."
+      },
+      {
+        "rule": "810.8a",
+        "summary": "Alternate win conditions like Test of Endurance check the team's shared life total and win for the team."
+      },
+      {
+        "rule": "810.9",
+        "summary": "Effects affecting each player or paying half life apply to each head using the team's shared life total."
+      },
+      {
+        "rule": "810.9a",
+        "summary": "Life gain, life loss, and doubling happen to an individual player and apply to the shared life total; 'whenever you gain life' triggers only for that head."
+      },
+      {
+        "rule": "810.9d",
+        "summary": "Effects setting each player's life total (Repay in Kind) affect only one chosen player per team."
+      },
+      {
+        "rule": "904.2b",
+        "summary": "In Archenemy, the opposing team consists of any number of players (typically three heroes)."
+      },
+      {
+        "rule": "904.5",
+        "summary": "In Archenemy, the Archenemy begins at 40 life and each opposing hero begins at 20 individual life."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 810 official examples plus 2HG Commander (legal white-green commanders) and Archenemy 1v3.",
+    "scope_notes": "Fixes 2HG Commander color identities (Karametra & Trostani, explicit 60 starting life) and pins exact CR 810.9/810.9d/904.5 citations."
+  },
+  "required_capabilities": [
+    "commander.two-headed-giant",
+    "multiplayer.2hg-alternate-win",
+    "multiplayer.2hg-half-life-cost",
+    "multiplayer.2hg-life-doubling",
+    "multiplayer.2hg-life-set",
+    "multiplayer.archenemy"
+  ],
+  "cards": {
+    "ajani_pridemate": {
+      "name": "Ajani's Pridemate",
+      "oracle_id": "95e94dea-5ac0-4d6f-adec-ca147aee861f",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Cat Soldier",
+      "oracle_text": "Whenever you gain life, put a +1/+1 counter on this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "beacon": {
+      "name": "Beacon of Immortality",
+      "oracle_id": "bfcdf563-c6e5-4a54-bb63-4aba219b94e2",
+      "mana_cost": "{5}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Double target player's life total. Shuffle Beacon of Immortality into its owner's library."
+    },
+    "flame_rift": {
+      "name": "Flame Rift",
+      "oracle_id": "28479aa8-d1cd-421a-8bbb-0594bb4dd410",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Flame Rift deals 4 damage to each player."
+    },
+    "healing_salve": {
+      "name": "Healing Salve",
+      "oracle_id": "8da8644c-75a1-4fe9-8e94-900d948d631c",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Target player gains 3 life.\n• Prevent the next 3 damage that would be dealt to any target this turn."
+    },
+    "karametra": {
+      "name": "Karametra, God of Harvests",
+      "oracle_id": "984e763c-5a83-4231-8ec4-1be76846479a",
+      "mana_cost": "{3}{G}{W}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to green and white is less than seven, Karametra isn't a creature.\nWhenever you cast a creature spell, you may search your library for a Forest or Plains card, put it onto the battlefield tapped, then shuffle.",
+      "power": "6",
+      "toughness": "7"
+    },
+    "lurking_evil": {
+      "name": "Lurking Evil",
+      "oracle_id": "81d6b42e-9c41-4d1e-bd28-4662e1fde572",
+      "mana_cost": "{B}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Pay half your life, rounded up: This enchantment becomes a 4/4 Phyrexian Horror creature with flying."
+    },
+    "repay_in_kind": {
+      "name": "Repay in Kind",
+      "oracle_id": "24b8177f-5697-4465-9305-cb84307972ae",
+      "mana_cost": "{5}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player's life total becomes the lowest life total among all players."
+    },
+    "syphon_soul": {
+      "name": "Syphon Soul",
+      "oracle_id": "d47e55a6-7a16-4ed9-a94b-f1575588ee9e",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Syphon Soul deals 2 damage to each other player. You gain life equal to the damage dealt this way."
+    },
+    "trostani": {
+      "name": "Trostani, Selesnya's Voice",
+      "oracle_id": "e94ef397-f5c5-4b8d-ae27-528352fa1d1e",
+      "mana_cost": "{G}{G}{W}{W}",
+      "type_line": "Legendary Creature — Dryad",
+      "oracle_text": "Whenever another creature you control enters, you gain life equal to that creature's toughness.\n{1}{G}{W}, {T}: Populate. (Create a token that's a copy of a creature token you control.)",
+      "power": "2",
+      "toughness": "5"
+    }
+  },
+  "cases": [
+    {
+      "id": "flame-rift-deals-8-to-each-2hg-team",
+      "name": "Flame Rift deals 4 to each of 4 heads, dropping both 2HG teams from 30 to 22 (CR 810.9)",
+      "summary": "A casts Flame Rift in 2HG (30-30); both teams lose 8 life and land at 22.",
+      "rules": [
+        "810.9"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rift_a",
+            "card": "flame_rift",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Flame Rift in 2HG",
+            "source": "rift_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Flame Rift"
+          },
+          "checkpoint": {
+            "id": "after-2hg-flame-rift",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 22
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flame-rift-8-per-team",
+          "rules": [
+            "810.9"
+          ],
+          "description": "Flame Rift deals 4 to each head (8 total per team)."
+        }
+      ]
+    },
+    {
+      "id": "beacon-of-immortality-doubles-2hg-team-life-17-to-34",
+      "name": "Beacon of Immortality targeting head A at 17 shared life raises Team 0 to 34 (CR 810.9a)",
+      "summary": "Team 0 is at 17 shared life; A casts Beacon of Immortality targeting A; A gains 17 life and Team 0 reaches 34.",
+      "rules": [
+        "810.9a"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 17,
+            "starting_life": 30,
+            "mana_pool": {
+              "W": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "b",
+            "life": 17,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "beacon_a",
+            "card": "beacon",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Beacon of Immortality targeting A",
+            "source": "beacon_a",
+            "target": "a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Beacon of Immortality"
+          },
+          "checkpoint": {
+            "id": "after-2hg-beacon",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 34
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 34
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "beacon-doubles-shared-pool",
+          "rules": [
+            "810.9a"
+          ],
+          "description": "Doubling one head's life total adds the full shared life total."
+        }
+      ]
+    },
+    {
+      "id": "repay-in-kind-sets-13-life-2hg-team-to-7-single-head",
+      "name": "Repay in Kind in 2HG (7 vs 13) applies to one chosen head per team so Team 1 lands at 7, not 1 (CR 810.9d)",
+      "summary": "Team 0 is at 7 and Team 1 is at 13; A casts Repay in Kind; Team 1 loses 6 once to land at 7.",
+      "rules": [
+        "810.9d"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 7,
+            "starting_life": 30,
+            "mana_pool": {
+              "B": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "b",
+            "life": 7,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 13,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 13,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "repay_a",
+            "card": "repay_in_kind",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Repay in Kind",
+            "source": "repay_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Repay in Kind"
+          },
+          "checkpoint": {
+            "id": "after-2hg-repay",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 7
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 7
+              },
+              {
+                "kind": "player-life",
+                "player": "d",
+                "life": 7
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "repay-in-kind-single-head-delta",
+          "rules": [
+            "810.9d"
+          ],
+          "description": "Each team chooses one head so life-setting delta is applied once."
+        }
+      ]
+    },
+    {
+      "id": "lurking-evil-pays-6-from-11-shared-life-leaving-5",
+      "name": "Lurking Evil at 11 shared 2HG life pays 6 life (half rounded up) leaving Team 0 at 5 (CR 810.9)",
+      "summary": "Team 0 has 11 shared life; A activates Lurking Evil paying 6 life, landing Team 0 at 5 and animating Lurking Evil into a 4/4 Horror.",
+      "rules": [
+        "810.9"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 11,
+            "starting_life": 30
+          },
+          {
+            "id": "b",
+            "life": 11,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "evil_a",
+            "card": "lurking_evil",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "a",
+            "description": "A activates Lurking Evil paying 6 life",
+            "source": "evil_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lurking Evil"
+          },
+          "checkpoint": {
+            "id": "after-lurking-evil",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 5
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "evil_a",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "2hg-half-life-rounds-up",
+          "rules": [
+            "810.9"
+          ],
+          "description": "Paying half of 11 shared life rounded up pays 6 and leaves 5."
+        }
+      ]
+    },
+    {
+      "id": "2hg-commander-teammate-lifegain-does-not-trigger-partners-pridemate",
+      "name": "In 2HG Commander (60 life, legal GW commanders), B gaining 3 life raises shared life to 63 without triggering A's Pridemate (CR 810.9)",
+      "summary": "A (Karametra) controls Ajani's Pridemate (2/2); teammate B (Trostani) casts Healing Salve (mode 0 gain 3 life) targeting B; shared life rises to 63 while A's Pridemate remains 2/2.",
+      "rules": [
+        "810.9"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 60,
+            "starting_life": 60
+          },
+          {
+            "id": "b",
+            "life": 60,
+            "starting_life": 60,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "c",
+            "life": 60,
+            "starting_life": 60
+          },
+          {
+            "id": "d",
+            "life": 60,
+            "starting_life": 60
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "pride_a",
+            "card": "ajani_pridemate",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "salve_b",
+            "card": "healing_salve",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "kara_a",
+            "card": "karametra",
+            "owner": "a",
+            "controller": "a",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "trost_b",
+            "card": "trostani",
+            "owner": "b",
+            "controller": "b",
+            "zone": "COMMAND",
+            "is_commander": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Healing Salve choosing mode 0 (gain 3 life) targeting B",
+            "source": "salve_b",
+            "target": "b",
+            "mode": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Healing Salve"
+          },
+          "checkpoint": {
+            "id": "after-2hg-cmd-gain",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 63
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 63
+              },
+              {
+                "kind": "object-stats",
+                "object": "pride_a",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "you-means-individual-head",
+          "rules": [
+            "810.9"
+          ],
+          "description": "Teammate life gain raises shared life but never triggers partner's 'whenever you gain life' ability."
+        }
+      ]
+    },
+    {
+      "id": "archenemy-syphon-soul-drains-each-hero-separately",
+      "name": "Archenemy casting Syphon Soul drains all 3 heroes individually (20 -> 18 each) and heals Archenemy to 46 (CR 904.5)",
+      "summary": "In 1v3 Archenemy (40 vs 20/20/20), Archenemy casts Syphon Soul; each hero drops individually to 18 and Archenemy gains 6 to 46.",
+      "rules": [
+        "904.2b",
+        "904.5"
+      ],
+      "initial_state": {
+        "table_variant": "archenemy",
+        "teams": {
+          "arch": 0,
+          "h1": 1,
+          "h2": 1,
+          "h3": 1
+        },
+        "players": [
+          {
+            "id": "arch",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "h1",
+            "life": 20,
+            "starting_life": 20
+          },
+          {
+            "id": "h2",
+            "life": 20,
+            "starting_life": 20
+          },
+          {
+            "id": "h3",
+            "life": 20,
+            "starting_life": 20
+          }
+        ],
+        "active_player": "arch",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "syphon",
+            "card": "syphon_soul",
+            "owner": "arch",
+            "controller": "arch",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "arch",
+            "description": "Archenemy casts Syphon Soul",
+            "source": "syphon"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Syphon Soul"
+          },
+          "checkpoint": {
+            "id": "after-arch-syphon",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "arch",
+                "life": 46
+              },
+              {
+                "kind": "player-life",
+                "player": "h1",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "h2",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "h3",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "archenemy-separate-hero-life",
+          "rules": [
+            "904.5"
+          ],
+          "description": "Archenemy heroes maintain separate 20-life totals."
+        }
+      ]
+    }
+  ]
+}

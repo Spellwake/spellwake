@@ -301,6 +301,8 @@ impl EffectWindow {
                     controller,
                     permanents,
                     &self.name_rules,
+                    Some(&self.characteristics),
+                    Some(self.window.participants()),
                 )
                 .is_positive()
                 {

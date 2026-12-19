@@ -123,7 +123,7 @@ fn check(
         }
         let count = match row.section.as_str() {
             "main" => &mut counts.main,
-            "sideboard" => &mut counts.sideboard,
+            "sideboard" | "companion" => &mut counts.sideboard,
             _ => return Err(DeckFailure::UnsupportedSection),
         };
         *count = count
@@ -155,7 +155,7 @@ pub(super) fn check_match_sections(
             .ok_or(super::DeckFailure::InvalidQuantity)?;
         let count = match entry.section.as_str() {
             "main" => &mut counts.main,
-            "sideboard" => &mut counts.sideboard,
+            "sideboard" | "companion" => &mut counts.sideboard,
             _ => return Err(super::DeckFailure::UnsupportedSection),
         };
         *count = count

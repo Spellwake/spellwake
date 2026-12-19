@@ -6,6 +6,18 @@ on:
     paths:
       - ".github/workflows/catalog-refresh.yml"
       - "scripts/catalog_refresh.py"
+      - "scripts/catalogue_audit.py"
+      - "scripts/card-support-audit.py"
+      - "scripts/card-rule-ledger.py"
+      - "scripts/run_card_support_audit.py"
+      - "crates/contracts/src/catalogue_policy.rs"
+      - "crates/oracle_compiler/src/bin/spellwake-oracle-audit.rs"
+      - "crates/card_programs/src/bin/spellwake-stage3-triage.rs"
+      - "crates/card_programs/src/audit.rs"
+      - "crates/card_programs/src/keyword_creatures.rs"
+      - "crates/card_programs/src/bin/spellwake-*-audit.rs"
+      - "services/application/src/native_game/tests/wire_audit.rs"
+      - "tests/catalogue/test_catalogue_audit.py"
       - "tests/catalogue/test_catalog_refresh_and_health.py"
   schedule:
     # Daily incremental check at 06:17 UTC (after Scryfall's nightly bulk export).
@@ -61,9 +73,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .catalog-refresh-state
-          key: spellwake-catalog-refresh-${{ runner.os }}-${{ hashFiles('crates/content/src/**', 'crates/oracle_compiler/src/**', 'crates/card_programs/src/**') }}-${{ github.run_id }}
+          key: spellwake-catalog-refresh-${{ runner.os }}-${{ hashFiles('crates/contracts/src/catalogue_policy.rs', 'crates/content/src/**', 'crates/oracle_compiler/src/**', 'crates/card_programs/src/**') }}-${{ github.run_id }}
           restore-keys: |
-            spellwake-catalog-refresh-${{ runner.os }}-${{ hashFiles('crates/content/src/**', 'crates/oracle_compiler/src/**', 'crates/card_programs/src/**') }}-
+            spellwake-catalog-refresh-${{ runner.os }}-${{ hashFiles('crates/contracts/src/catalogue_policy.rs', 'crates/content/src/**', 'crates/oracle_compiler/src/**', 'crates/card_programs/src/**') }}-
             spellwake-catalog-refresh-${{ runner.os }}-
       - name: Build content, parser audit, and card-programs CLIs
         run: |
@@ -76,6 +88,8 @@ jobs:
           cargo test --locked -p spellwake-content
           cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite
           cargo test --locked -p spellwake-card-programs -- catalog_support cli_support_report
+          cargo test --locked -p spellwake-card-programs --lib audit::tests
+          python3 -m unittest discover -s tests/catalogue -p test_catalogue_audit.py
           python3 -m unittest discover -s tests/catalogue -p test_catalog_refresh_and_health.py -k CatalogRefreshTests
       - name: Run incremental Scryfall refresh and honest support count report
         env:
@@ -142,16 +156,16 @@ jobs:
           print("")
           print("| Stage | Count | Notes |")
           print("| --- | ---: | --- |")
-          print(f"| Full catalog | {full['totalCards']:,} | {full['collectibleCards']:,} collectible and {full['inGameOnlyCards']:,} in-game only, deduplicated from {full['printingsScanned']:,} printings |")
+          print(f"| Policy eligible ({full['scope']}) | {full['totalCards']:,} | {full['collectibleCards']:,} collectible and {full['inGameOnlyCards']:,} in-game only, deduplicated from {full['printingsScanned']:,} source rows |")
           print(f"| README parser | {full['stage1AstParsed']:,} / {full['totalCards']:,} | Strict parse |")
           print(f"| README rules engine | {full['stage2EngineBound']:,} / {full['totalCards']:,} | Validated programs |")
           print(f"| Required ordinary base-format cards | {h['requiredBaseFormatCards']:,} | Commander, Standard, Pioneer, Modern, Legacy, Vintage |")
-          print(f"| Stage 1: Strict AST parsed | {h['stage1AstParsed']:,} | `spellwake-oracle-compiler` (`allow_tabletop_honor_system=false`) |")
+          print(f"| Six formats, strict AST parsed | {h['stage1AstParsed']:,} | `spellwake-oracle-compiler` (`allow_tabletop_honor_system=false`) |")
           pa = s.get("parserSemanticAudit")
           if pa:
               print(f"| Stage 1 corpus audit | {pa['strictlyCompiledCards']:,} / {pa['totalCards']:,} compiled | {pa['cardsWithStrictFailures']:,} unparsed |")
-          print(f"| Stage 2: Validated engine bound | {h['stage2EngineBound']:,} | `spellwake-card-programs` + `Program::validate` |")
-          print(f"| Stage 3: Game qualified | {s3['verifiedCompleteCards'] if s3['verifiedCompleteCards'] is not None else 'unverified in this run'} | Declared hash-matched complete: {s3['declaredCompleteMatchingSnapshot']:,}; stale/drifted: {len(s3['staleOrDriftedEntries']):,} |")
+          print(f"| Six formats, validated engine bound | {h['stage2EngineBound']:,} | `spellwake-card-programs` + `Program::validate` |")
+          print(f"| Six formats, game qualified | {s3['verifiedCompleteCards'] if s3['verifiedCompleteCards'] is not None else 'unverified in this run'} | Declared hash-matched complete: {s3['declaredCompleteMatchingSnapshot']:,}; stale/drifted: {len(s3['staleOrDriftedEntries']):,} |")
           print(f"| Isolated preview format (`future`) | {p['eligibleByFormat'].get('future', 0):,} | Preview-only: {p['previewOnlyRecords']:,}; isolated from ordinary legality: `{p['isolatedFromOrdinaryLegality']}` |")
           PY
       - name: Upload catalog support report and badges

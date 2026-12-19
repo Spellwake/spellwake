@@ -130,6 +130,13 @@ pub fn current() -> Result<CreatureTypeVocabulary, &'static str> {
     checked_rules(date, &download(&client, &url)?, &minimum)
 }
 
+/// Extend verified official rules with the same supplemental subtypes used by
+/// the catalogue compiler. Retained game inputs keep their original identity.
+pub(crate) fn catalogue() -> Result<CreatureTypeVocabulary, &'static str> {
+    let base = current()?;
+    Ok(spellwake_card_programs::catalog_support::vocabulary_with_extra_subtypes(&base))
+}
+
 /// Check a running table against the current rules before rebuilding its registry.
 ///
 /// # Errors
@@ -137,7 +144,7 @@ pub fn current() -> Result<CreatureTypeVocabulary, &'static str> {
 pub fn successor(
     previous: &CreatureTypeVocabulary,
 ) -> Result<Option<CreatureVocabularyId>, &'static str> {
-    let next = current()?;
+    let next = catalogue()?;
     check_successor(previous, &next)?;
     Ok((next.id() != previous.id()).then_some(next.id()))
 }
@@ -169,7 +176,7 @@ pub(crate) fn encode(v: &CreatureTypeVocabulary) -> Result<Vec<u8>, &'static str
 /// # Errors
 /// Fails closed on transport, source, grammar, or membership regressions.
 pub fn live_input() -> Result<Vec<u8>, &'static str> {
-    encode(&current()?)
+    encode(&catalogue()?)
 }
 
 #[cfg(test)]

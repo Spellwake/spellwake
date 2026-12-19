@@ -3503,6 +3503,47 @@ pub(super) fn try_parse_trailing_for_each_sentence(
         return None;
     }
     let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
+    // In `<prefix>, then <suffix> for each <scale>` (e.g. Recall: "Discard X cards, then return
+    // a card from your graveyard to your hand for each card discarded this way."), the trailing
+    // `for each` scales ONLY the post-`then` action; wrapping the prefix inside the loop would
+    // evaluate `this way` before the prefix has executed (0 iterations -> silent no-op).
+    let mut last_then_split: Option<(usize, usize)> = None;
+    for i in 0..body_slice.len() {
+        if matches!(body_slice[i].kind, TokenKind::Comma) {
+            if i + 1 < body_slice.len()
+                && matches!(body_slice[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("then"))
+            {
+                last_then_split = Some((i, i + 2));
+            } else if i + 2 < body_slice.len()
+                && matches!(body_slice[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("and"))
+                && matches!(body_slice[i + 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("then"))
+            {
+                last_then_split = Some((i, i + 3));
+            }
+        }
+    }
+    if let Some((prefix_end, suffix_start)) = last_then_split
+        && prefix_end > 0
+        && suffix_start < body_slice.len()
+    {
+        let mut prefix_ts = ts.sub_stream(&body_slice[..prefix_end], ParseStage::Effect);
+        if let Ok((mut prefix_effs, actor)) =
+            super::parse_clause_seq_with_actor(&mut prefix_ts, None)
+            && prefix_ts.is_eof()
+        {
+            let mut suffix_ts = ts.sub_stream(&body_slice[suffix_start..], ParseStage::Effect);
+            if let Ok(suffix_effs) = super::parse_clause_seq(&mut suffix_ts, actor)
+                && suffix_ts.is_eof()
+            {
+                ts.commit_substream_eof(ts.tokens.len(), &fe_ts);
+                prefix_effs.push(Effect::ForEach {
+                    over: ForEachDomain::Count(scale),
+                    body: suffix_effs,
+                });
+                return Some(prefix_effs);
+            }
+        }
+    }
     let body = super::parse_clause_seq(&mut body_ts, None).ok()?;
     if !body_ts.is_eof() {
         return None;
@@ -6090,6 +6131,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
         | SubjectRef::AnyTargetCounted { .. }
         | SubjectRef::TargetPlayer { .. }
         | SubjectRef::BothPairedCreatures
+        | SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | SubjectRef::LastChosenCard
         | SubjectRef::ExiledCardsUsedToCraft
         | SubjectRef::DroppedCards

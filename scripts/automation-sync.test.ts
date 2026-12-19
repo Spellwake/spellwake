@@ -47,7 +47,6 @@ import {
 } from "./sync_canlander_points.ts";
 import { evaluateClientBracketPreview } from "../apps/play/src/data/commander-brackets.ts";
 import { scryfallImage } from "../apps/play/src/data/scryfall-images.ts";
-import { isLimitedBasicLandName } from "../apps/play/src/data/cube-importer.ts";
 import { isFoilFinish, parseCardTreatment } from "../apps/play/src/cosmetics/card-foils.ts";
 import { matchesScryfallQuery, parseScryfallQuery } from "../apps/play/src/collection/scryfall-query.ts";
 import { resolveMtgjsonCardFinish } from "../packages/sealed-products/src/mtgjson-compiler.ts";
@@ -490,11 +489,6 @@ describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
     const uuid = "7a69a618-d588-4745-8ede-0ff0a9f356f1";
     expect(scryfallImage(uuid, "normal", "front")).toContain("/normal/front/");
     expect(scryfallImage(uuid, "normal", "back")).toContain("/normal/back/");
-
-    expect(isLimitedBasicLandName("Wastes")).toBe(true);
-    expect(isLimitedBasicLandName("Snow-Covered Island")).toBe(true);
-    expect(isLimitedBasicLandName("Snow-Covered Wastes")).toBe(true);
-    expect(isLimitedBasicLandName("Sol Ring")).toBe(false);
 
     // Nonfoil slots and multi-finish MTGJSON cards NEVER turn foil by mistake.
     expect(

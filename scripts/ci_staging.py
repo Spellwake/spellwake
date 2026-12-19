@@ -1,7 +1,8 @@
-"""Reuse only pure Rust checks from the current protected staging push."""
+"""Reuse isolated Rust and database checks from the current protected staging push."""
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -23,18 +24,26 @@ def fingerprint(tree, shard, env, run=output):
         raise ValueError("missing runner identity")
     tools = [run("rustc", "-vV"), run("cargo", "-V"), run("cargo", "clippy", "-V"),
              run("rustfmt", "-V"), sys.version]
+    if shard == "application":
+        database = run("docker", "image", "inspect", "postgres:17", "--format", "{{.Id}}")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", database):
+            raise ValueError("missing PostgreSQL image identity")
+        tools += [database, run("docker", "version", "--format", "{{.Server.Version}}")]
     flags = {k: v for k, v in env.items() if k.startswith("CARGO_PROFILE_") or k in
              ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUST_MIN_STACK", "RUSTDOCFLAGS")}
     payload = json.dumps([tree, shard, image, tools, flags], sort_keys=True)
     return "rust-" + shard + "-" + hashlib.sha256(payload.encode()).hexdigest()
 
 
-def evidence(repo, tree, key, get=api):
+def evidence(repo, tree, key, get=api, workflow="rust.yml"):
+    keys = [key] if isinstance(key, str) else list(key)
+    if not keys:
+        return None
     stage = get("branches/staging")
     if stage["protected"] is not True or stage["commit"]["commit"]["tree"]["sha"] != tree:
         return None
     sha = stage["commit"]["sha"]
-    runs = get("actions/workflows/rust.yml/runs?event=push&branch=staging&head_sha="
+    runs = get(f"actions/workflows/{workflow}/runs?event=push&branch=staging&head_sha="
                + sha + "&per_page=1")["workflow_runs"]
     if not runs:
         return None
@@ -42,17 +51,31 @@ def evidence(repo, tree, key, get=api):
     age = datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
     if not (run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo
             and run["head_branch"] == "staging" and run["head_sha"] == sha
-            and run["path"] == ".github/workflows/rust.yml" and run["event"] == "push"
+            and run["path"] == f".github/workflows/{workflow}" and run["event"] == "push"
             and run["status"] == "completed" and run["conclusion"] == "success"
             and run["run_attempt"] == 1 and timedelta(0) <= age <= timedelta(hours=24)):
         return None
-    artifacts = get(f"actions/runs/{run['id']}/artifacts")["artifacts"]
-    if any(a["name"] == key and a["expired"] is False for a in artifacts):
-        return run["id"]
+    needed = set(keys)
+    found = set()
+    page = 1
+    seen = 0
+    while True:
+        resp = get(f"actions/runs/{run['id']}/artifacts?per_page=100&page={page}")
+        artifacts = resp.get("artifacts", [])
+        for a in artifacts:
+            if a.get("expired") is False and a.get("name") in needed:
+                found.add(a["name"])
+        if found == needed:
+            return run["id"]
+        seen += len(artifacts)
+        total = resp.get("total_count")
+        if not artifacts or len(artifacts) < 100 or (isinstance(total, int) and seen >= total):
+            break
+        page += 1
     return None
 
 
-def decide(env, shard):
+def decide(env, shard, require_shards=()):
     event, ref = env["GITHUB_EVENT_NAME"], env["GITHUB_REF"]
     repo = env["GITHUB_REPOSITORY"]
     if repo.lower() != "spellwake/spellwake" or env.get("GITHUB_RUN_ATTEMPT") != "1":
@@ -69,12 +92,21 @@ def decide(env, shard):
     if producer:
         Path(env["RUNNER_TEMP"], "qualification.txt").write_text(key + "\n")
         return key, None
-    return "", evidence(repo, tree, key)
+    workflow = "application-api.yml" if shard == "application" else "rust.yml"
+    extra = [s for s in require_shards if s and s != shard]
+    if extra:
+        all_keys = [key] + [fingerprint(tree, s, env) for s in extra]
+        return "", evidence(repo, tree, all_keys, workflow=workflow)
+    return "", evidence(repo, tree, key, workflow=workflow)
 
 
 def main():
+    shard = sys.argv[1]
+    require_shards = []
+    if len(sys.argv) >= 4 and sys.argv[2] == "--require-shards":
+        require_shards = [s.strip() for s in sys.argv[3].split(",") if s.strip()]
     try:
-        key, source = decide(os.environ, sys.argv[1])
+        key, source = decide(os.environ, shard, require_shards=require_shards)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"No usable staging evidence ({type(error).__name__}). Running locally.")
         key, source = "", None
@@ -86,6 +118,7 @@ def main():
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(f"record={key}", file=out)
         print(f"reuse={'true' if source else 'false'}", file=out)
+        print(f"source={source if source is not None else ''}", file=out)
 
 
 if __name__ == "__main__":

@@ -98,12 +98,6 @@ export function registerWindowSceneHarness(
   };
 }
 
-/** Read the currently registered scene harness bridge, if any. */
-export function readWindowSceneHarness(): SceneHarnessBridge | null {
-  if (typeof window === "undefined") return null;
-  return (window as HarnessWindow)[HARNESS_WINDOW_KEY] ?? null;
-}
-
 /** Validate an untrusted screenshot request from a bot or test runner. */
 export function parseHarnessScreenshotRequest(
   raw: unknown,

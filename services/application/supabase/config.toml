@@ -77,8 +77,8 @@ provider = "turnstile"
 secret = "env(SUPABASE_AUTH_CAPTCHA_SECRET)"
 
 [auth.email.template.confirmation]
-subject = "Your Spellwake sign-in code"
-content_path = "./supabase/templates/sign-in-code.html"
+subject = "Your Spellwake sign-up code"
+content_path = "./supabase/templates/sign-up-code.html"
 
 [auth.email.template.magic_link]
 subject = "Your Spellwake sign-in code"

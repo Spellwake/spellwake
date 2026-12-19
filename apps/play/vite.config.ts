@@ -10,6 +10,8 @@ import { installSteps } from "./scripts/mobile-install.ts";
 import { webWorker } from "./scripts/web-worker.ts";
 import { defineConfig, type Plugin } from "vite";
 import { designPixels } from "./scripts/design-pixels.ts";
+import { checkRuntimeAsset } from "./scripts/check-runtime-asset.ts";
+import { parseCardIcons } from "@spellwake/card-renderer/card-icons";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
@@ -41,6 +43,47 @@ function emblemPaths(): string[] | null {
     throw new Error("Expected two Spellwake ribbons with highlights in logo.svg");
   }
   return paths.map((p) => p[2]!.trim());
+}
+
+// Keep the two private die engravings out of the application source. Only
+// pass path data to the canvas painter, never an SVG document or markup.
+function planarMarks() {
+  return ["PW", "CHAOS"].map(id => {
+    const path = `dice/planar/${id}.svg`;
+    const file = join(appRuntimeDir, path);
+    if (!existsSync(file)) return null;
+    if (release) checkRuntimeAsset(file, path);
+    const svg = readFileSync(file, "utf8");
+    const box = /viewBox=["']0 0 (\d+) (\d+)["']/.exec(svg);
+    const d = /<path\s[^>]*?\bd=["']([^"']+)["']/.exec(svg)?.[1];
+    if (!box || !d || !Number(box[1]) || !Number(box[2])) throw new Error(`Invalid planar mark: ${id}`);
+    return { width: Number(box[1]), height: Number(box[2]), d };
+  });
+}
+
+const planarLightPath = "dice/planar/eternities.bin";
+
+// Keep the optional volume out of the JS bundle. Only a Planechase
+// match requests it, and a source-only checkout uses procedural light.
+function planarLightPlugin(mode: string): Plugin {
+  const file = join(appRuntimeDir, planarLightPath);
+  const enabled = existsSync(file);
+  if (enabled && release) checkRuntimeAsset(file, planarLightPath);
+  const url = (mode === "subpath" ? "/play/" : "/") + planarLightPath;
+  return {
+    name: "spellwake-planar-light",
+    config: () => ({ define: { __SPELLWAKE_PLANAR_LIGHT__: JSON.stringify(enabled ? url : null) } }),
+    generateBundle() {
+      if (enabled) this.emitFile({ type: "asset", fileName: planarLightPath, source: readFileSync(file) });
+    },
+  };
+}
+
+function cardIcons() {
+  const file = join(appRuntimeDir, "card-icons.json");
+  if (!release && !existsSync(file)) return null;
+  checkRuntimeAsset(file, "card-icons.json");
+  return parseCardIcons(JSON.parse(readFileSync(file, "utf8")));
 }
 
 function resolveThreeDracoDir(): string {
@@ -154,7 +197,7 @@ function localSceneRoomsDevPlugin(): Plugin {
         if (!existsSync(appRuntimeDir)) return next();
         const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
         const stripped = rawUrl.replace(/^\/play\//, "/").replace(/^\/+/, "");
-        if (!Object.hasOwn(runtimeHashes, stripped) && !/^(?:card-frames|fonts\/cards|builder-preview)\//.test(stripped)) {
+        if (stripped !== planarLightPath && !Object.hasOwn(runtimeHashes, stripped) && !/^(?:card-frames|fonts\/cards|builder-preview)\//.test(stripped)) {
           return next();
         }
         const full = resolve(appRuntimeDir, stripped);
@@ -264,6 +307,8 @@ function webSeoStaticPlugin(): Plugin {
 export default defineConfig(({ mode, isPreview }) => ({
   define: isPreview ? {} : {
     __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()),
+    __SPELLWAKE_PLANAR_MARKS__: JSON.stringify(planarMarks()),
+    __SPELLWAKE_CARD_ICONS__: JSON.stringify(cardIcons()),
     // The card compositor typefaces are local study inputs only.
     __SPELLWAKE_LOCAL_PRINT_FONTS__: process.env.SPELLWAKE_RELEASE_ASSETS !== "true" &&
       ["beleren-sc", "beleren-bold", "mplantin-italic", "gotham-medium"].every((file) =>
@@ -273,6 +318,7 @@ export default defineConfig(({ mode, isPreview }) => ({
   plugins: [
     react(),
     vanillaExtractPlugin(),
+    planarLightPlugin(mode),
     localSceneRoomsDevPlugin(),
     webSeoStaticPlugin(),
     mode !== "tauri" && mode !== "subpath" && webWorker(),

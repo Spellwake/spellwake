@@ -46181,12 +46181,13 @@ fn qa_manual_b35_cultivator_colossus_does_not_draw_or_loop_without_land_in_hand(
     game = resolve_top(&game); // ETB resolves
     if let Some(pending) = game.pending_decision()
         && let RuleFrame::OptionalEffect(opt) = pending.frame()
-        && opt.options().contains(&OptionalEffectChoice::Take)
     {
-        game = reply(
-            &game,
-            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
-        );
+        let choice = if opt.options().contains(&OptionalEffectChoice::Take) {
+            OptionalEffectChoice::Take
+        } else {
+            OptionalEffectChoice::Decline
+        };
+        game = reply(&game, DecisionReply::OptionalEffect(choice));
     }
     assert!(
         game.pending_decision().is_none(),

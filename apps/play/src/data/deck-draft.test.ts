@@ -103,9 +103,9 @@ describe("deck draft", () => {
         lookup,
       ).map((group) => group.label),
     ).toEqual([
-      "Mana value 0",
       "Mana value 1",
       "Mana value 3",
+      "Lands",
       "Unknown mana value",
     ]);
   });

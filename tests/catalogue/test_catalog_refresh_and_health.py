@@ -119,12 +119,12 @@ class CatalogRefreshTests(unittest.TestCase):
                 self.assertEqual(len(downloads[url]), expected_size)
                 destination.write_bytes(downloads[url])
 
-            def refresh():
+            def refresh(*, badges=True):
                 return catalog_refresh.run_catalog_refresh(
                     metadata_path=None, snapshot_path=None, fetch_scryfall=True,
                     vocab_path=catalog_refresh.DEFAULT_VOCAB_PATH, state_dir=root / "state",
                     qualifications_path=root / "absent.json", game_log_path=None,
-                    output_path=root / "report.json", badges_dir=root / "badges",
+                    output_path=root / "report.json", badges_dir=root / "badges" if badges else None,
                     binary_override=binary, skip_parser_audit=True,
                 )
 
@@ -148,7 +148,10 @@ class CatalogRefreshTests(unittest.TestCase):
                     for badge in ("ast", "engine"):
                         svg = (root / "badges" / f"card-support-{badge}.svg").read_text(encoding="utf-8")
                         self.assertIn(f"{count} / {count} (100.0%)", svg)
-                self.assertFalse(refresh()["fullCatalogSupport"]["downloadedNewSnapshot"])
+                without_badges = refresh(badges=False)["fullCatalogSupport"]
+                self.assertFalse(without_badges["downloadedNewSnapshot"])
+                self.assertEqual(without_badges["totalCards"], report["fullCatalogSupport"]["totalCards"])
+                self.assertEqual(without_badges["stage2EngineBlocked"], 0)
                 self.assertEqual(fetch.call_count, 3)  # One Oracle file and two versions of default-cards.
 
                 # Lowering can fail even when the parser accepted every card.
@@ -369,16 +372,18 @@ class HealthChecksTests(unittest.TestCase):
     def test_parser_audit_badges_enforce_honest_purity_and_defect_gating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             badges_dir = Path(tmp)
+            typed, opaque = 911, 89  # Exercise a fractional percentage.
+            total = typed + opaque
             passing = {
-                "totalCards": 32155,
-                "strictlyCompiledCards": 32155,
-                "zeroCriticalDefectCards": 32155,
-                "zeroStructuralDefectCards": 32155,
-                "fullyTypedPureCards": 29309,
+                "totalCards": total,
+                "strictlyCompiledCards": total,
+                "zeroCriticalDefectCards": total,
+                "zeroStructuralDefectCards": total,
+                "fullyTypedPureCards": typed,
                 "cardsWithCriticalDefects": 0,
                 "cardsWithStructuralDefects": 0,
                 "cardsWithStrictFailures": 0,
-                "cardsWithOpaqueStrings": 2846,
+                "cardsWithOpaqueStrings": opaque,
             }
             eps = catalog_refresh.write_parser_audit_badges(badges_dir, passing)
             self.assertEqual(eps["parserAuditDefects"]["color"], "green")
@@ -390,10 +395,10 @@ class HealthChecksTests(unittest.TestCase):
 
             new_set_unparsed = dict(
                 passing,
-                totalCards=32682,
-                strictlyCompiledCards=32541,
-                zeroCriticalDefectCards=32541,
-                zeroStructuralDefectCards=32682,
+                totalCards=total + 141,
+                strictlyCompiledCards=total,
+                zeroCriticalDefectCards=total,
+                zeroStructuralDefectCards=total + 141,
                 cardsWithCriticalDefects=141,
                 cardsWithStructuralDefects=0,
                 cardsWithStrictFailures=141,
@@ -406,8 +411,8 @@ class HealthChecksTests(unittest.TestCase):
 
             failing = dict(
                 passing,
-                zeroCriticalDefectCards=32150,
-                zeroStructuralDefectCards=32150,
+                zeroCriticalDefectCards=total - 5,
+                zeroStructuralDefectCards=total - 5,
                 cardsWithCriticalDefects=5,
                 cardsWithStructuralDefects=5,
             )

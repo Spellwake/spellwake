@@ -12,6 +12,7 @@ import * as s from "./multiSelect.css";
 export interface MultiSelectProps {
   label: string;
   options: readonly string[];
+  optionIcon?: (option: string) => ReactElement | null;
   values: readonly string[];
   placeholder?: string;
   onValuesChange: (next: string[]) => void;
@@ -27,6 +28,7 @@ export interface MultiSelectProps {
 export function MultiSelect({
   label,
   options,
+  optionIcon,
   values,
   placeholder = "Any",
   onValuesChange,
@@ -155,7 +157,7 @@ export function MultiSelect({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => toggle(opt)}
                 >
-                  <span>{opt}</span>
+                  <span className={s.optionLabel}>{optionIcon?.(opt)}{opt}</span>
                   {selected && (
                     <Check className={s.checkIcon} aria-hidden="true" />
                   )}

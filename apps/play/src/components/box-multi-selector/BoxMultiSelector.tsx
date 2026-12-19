@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Check, Search } from "@spellwake/ui/icons";
 import {
-  CubeBoxStill,
   DeckBoxStill,
   DEFAULT_APPEARANCE,
   type BoxAppearance,
@@ -217,70 +216,6 @@ export function DeckMultiSelector({
       searchPlaceholder={searchPlaceholder}
       emptyMessage={emptyMessage}
       noMatchesMessage="No matching decks"
-    />
-  );
-}
-
-export interface CubeMultiOption {
-  id: string;
-  name: string;
-  cardCount: number;
-  isCommanderCube?: boolean;
-  faceArtUrl?: string | null;
-  disabled?: boolean;
-  issueLabel?: string;
-}
-
-/** Multi-cube selector rendering live 3D `CubeBoxStill` thumbnails per cube. */
-export function CubeMultiSelector({
-  label = "Select cubes",
-  cubes,
-  selectedIds,
-  onChange,
-  searchPlaceholder = "Search cubes…",
-  emptyMessage = "No eligible cubes",
-}: {
-  label?: string;
-  cubes: readonly CubeMultiOption[];
-  selectedIds: readonly string[] | ReadonlySet<string>;
-  onChange: (nextIds: string[]) => void;
-  searchPlaceholder?: string;
-  emptyMessage?: string;
-}): ReactElement {
-  const options = useMemo<BoxMultiOption[]>(
-    () =>
-      cubes.map((cube) => ({
-        id: cube.id,
-        title: cube.name,
-        subtitle: [
-          `${cube.cardCount} cards`,
-          cube.isCommanderCube ? "Commander Cube" : "Standard Cube",
-        ].join(" · "),
-        keywords: `${cube.cardCount} ${cube.isCommanderCube ? "commander" : "standard"}`,
-        disabled: Boolean(cube.disabled),
-        leading: (
-          <CubeBoxStill
-            faceArt={cube.faceArtUrl ?? null}
-            assetBaseUrl={import.meta.env.BASE_URL}
-            className={s.boxStill}
-          />
-        ),
-        ...(cube.issueLabel
-          ? { trailing: <span className={s.issueBadge}>{cube.issueLabel}</span> }
-          : {}),
-      })),
-    [cubes],
-  );
-
-  return (
-    <BoxMultiSelector
-      label={label}
-      options={options}
-      selectedIds={selectedIds}
-      onChange={onChange}
-      searchPlaceholder={searchPlaceholder}
-      emptyMessage={emptyMessage}
-      noMatchesMessage="No matching cubes"
     />
   );
 }

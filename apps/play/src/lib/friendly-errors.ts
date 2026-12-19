@@ -169,9 +169,11 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
     "This product can’t be unpacked right now.",
   ],
   [/^active_card_limit_reached$/i, "You’ve reached your active custom card limit."],
-  [/^supporter_required$/i, "Requires a Supporter membership."],
+  [/^supporter_required$/i, "Requires an Adept ($5+) Patreon membership."],
   [/^open_play_required$/i, "This option is only available in Open Play."],
   [/^not_playable$/i, "Fix rules issues on this card before testing it."],
+  [/custom card is not playable/i, "Only playable custom cards can be added to a deck."],
+  [/^unplayable_in_decks$/i, "This card is no longer playable and must be removed from your decks before saving."],
   [/invalid custom card payload/i, "Check your card fields and try again."],
   [/not current utc day/i, "Daily quests have reset. Refresh to see today’s quests."],
   [/^already_started$/i, "You already started this milestone today."],
@@ -193,6 +195,10 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   ],
   [/selected revision changed/i, "A player updated their deck. Ready up again."],
   [/not enough available coins/i, "Insufficient balance."],
+  [
+    /batch step \d+ was rejected/i,
+    "Couldn’t complete that action right now.",
+  ],
   [
     /application service is temporarily unavailable/i,
     "Spellwake is temporarily unavailable. Try again in a moment.",

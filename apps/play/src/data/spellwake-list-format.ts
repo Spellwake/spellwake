@@ -375,6 +375,7 @@ export function parseCubeCsv(text: string): ParsedCubeTextEntry[] {
 
   const nameIdx = findCol(["name", "cardname", "card"]);
   if (nameIdx < 0) return [];
+  const flavorIdx = findCol(["flavorname", "printedname"]);
   const qtyIdx = findCol(["count", "quantity", "qty", "amount"]);
   const setIdx = findCol(["set", "setcode", "edition"]);
   const numIdx = findCol(["collectornumber", "cardnumber", "number"]);
@@ -385,7 +386,12 @@ export function parseCubeCsv(text: string): ParsedCubeTextEntry[] {
   const entries: ParsedCubeTextEntry[] = [];
   for (let i = 1; i < rows.length; i += 1) {
     const cells = rows[i]!;
-    const rawName = (cells[nameIdx] ?? "").trim();
+    const rawPrimary = (cells[nameIdx] ?? "").trim();
+    const rawFlavor = flavorIdx >= 0 ? (cells[flavorIdx] ?? "").trim() : "";
+    const setRaw = setIdx >= 0 ? (cells[setIdx] ?? "").trim() : "";
+    const numRaw = numIdx >= 0 ? (cells[numIdx] ?? "").trim() : "";
+    const rawName =
+      (!setRaw || !numRaw) && rawFlavor ? rawFlavor : rawPrimary || rawFlavor;
     if (!rawName) continue;
     const name = rawName
       .replaceAll("\u2019", "'")
@@ -397,8 +403,6 @@ export function parseCubeCsv(text: string): ParsedCubeTextEntry[] {
       : 1;
     const quantity = Math.max(1, Math.min(99, parsedQty));
 
-    const setRaw = setIdx >= 0 ? (cells[setIdx] ?? "").trim() : "";
-    const numRaw = numIdx >= 0 ? (cells[numIdx] ?? "").trim() : "";
     const setCode = /^[A-Za-z0-9]{1,16}$/.test(setRaw)
       ? setRaw.toLowerCase()
       : null;

@@ -2,7 +2,6 @@
 //! No candidate is installed or persisted here; the acceptance owner retains all records.
 use super::*;
 use crate::player_wire::PlayerAction;
-use spellwake_engine::{priority::PriorityPhase, stack_window::WindowPhase};
 
 /// A rejected batch leaves the original source and its issued registry unchanged.
 #[derive(Debug)]
@@ -60,6 +59,12 @@ pub(super) struct CastStep<'a> {
     pub(super) last: bool,
 }
 impl CastStep<'_> {
+    pub(super) fn record(&self) -> &[u8] {
+        self.record
+    }
+    pub(super) fn candidate(&self) -> &NativeCandidate {
+        self.candidate
+    }
     /// Freshly issued views rotate opaque handles after each tap. Replay the
     /// private, prevalidated locations on the current source instead of looking
     /// up the previous view's tokens in the new registry.
@@ -140,6 +145,17 @@ impl NativeScope<'_> {
                         | PlayerAction::CastFaceDown { .. }
                         | PlayerAction::ActivateAbility { .. }
                         | PlayerAction::ActivateUntargetedAbility { .. }
+                        | PlayerAction::ActivateModalAbility { .. }
+                        | PlayerAction::PayToIgnoreStatic { .. }
+                        | PlayerAction::CompanionPutIntoHand { .. }
+                        | PlayerAction::Augment { .. }
+                        | PlayerAction::ActivateWithCostObjects { .. }
+                        | PlayerAction::ActivatePermanentTargets { .. }
+                        | PlayerAction::ActivateUntargetedX { .. }
+                        | PlayerAction::ActivateLoyaltyX { .. }
+                        | PlayerAction::Cycle { .. }
+                        | PlayerAction::Transmute { .. }
+                        | PlayerAction::Ninjutsu { .. }
                 )
             } else {
                 matches!(original.action, PlayerAction::ActivateMana { .. })
@@ -154,7 +170,7 @@ impl NativeScope<'_> {
         for (step, original) in originals.iter().enumerate() {
             if state.pending_decision().is_some()
                 || state.outcome().is_some()
-                || !matches!(state.execution().window().phase(),WindowPhase::Priority(PriorityPhase::Ready{holder}) if holder==self.binding.actor)
+                || !state.execution().window().has_priority(self.binding.actor)
             {
                 return Err(NativeCastBatchError::Boundary { step });
             }
@@ -265,41 +281,7 @@ impl NativeScope<'_> {
 
         let mut accepted = Vec::new();
         for (idx, candidate) in candidates.iter().enumerate() {
-            let mut handles = Vec::new();
-            match candidate {
-                PlayerAction::CastUntargeted { source, .. } => handles.push(source),
-                PlayerAction::CastTargeted { source, target, .. } => {
-                    handles.push(source);
-                    match target {
-                        crate::player_wire::PlayerTarget::Object { handle }
-                        | crate::player_wire::PlayerTarget::Stack { handle } => {
-                            handles.push(handle);
-                        }
-                        crate::player_wire::PlayerTarget::Seat { .. } => {}
-                    }
-                }
-                PlayerAction::ActivateUntargetedAbility {
-                    source, ability, ..
-                } => {
-                    handles.extend([source, ability]);
-                }
-                PlayerAction::ActivateAbility {
-                    source,
-                    ability,
-                    target,
-                    ..
-                } => {
-                    handles.extend([source, ability]);
-                    match target {
-                        crate::player_wire::PlayerTarget::Object { handle }
-                        | crate::player_wire::PlayerTarget::Stack { handle } => {
-                            handles.push(handle);
-                        }
-                        crate::player_wire::PlayerTarget::Seat { .. } => {}
-                    }
-                }
-                _ => continue,
-            }
+            let handles = super::input_codec::action_handles(candidate);
             let mut refs_ok = true;
             for handle in handles {
                 let Ok(reference) = self.reference(handle) else {

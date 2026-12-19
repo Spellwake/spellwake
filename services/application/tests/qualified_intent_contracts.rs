@@ -40,12 +40,6 @@ fn common_original_human_wire_cases() {
                 .is_ok_and(|a| c.original_between.valid_ack(&a)),
             "reroll_ack" => decode_intent::<QuestRerollAck>(bytes)
                 .is_ok_and(|a| c.original_reroll.valid_ack(&a)),
-            "ready_disposition" | "force_disposition" => decode_intent::<
-                CommandDisposition<RevisionAck>,
-            >(bytes)
-            .is_ok_and(|d| {
-                valid_room_disposition(&c.original_room, c.room, c.kind == "force_disposition", &d)
-            }),
             "between_disposition" => decode_intent::<CommandDisposition<BetweenGameAck>>(bytes)
                 .is_ok_and(|d| c.original_between.valid_disposition(&d)),
             "reroll_disposition" => decode_intent::<CommandDisposition<QuestRerollAck>>(bytes)

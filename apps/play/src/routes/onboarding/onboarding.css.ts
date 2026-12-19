@@ -421,10 +421,10 @@ export const halfTheme = style({
 
 export const summaryLine = style({
   margin: 0,
-  fontFamily: shellTokens.serif,
-  fontSize: "15.5px",
+  fontFamily: t.font.face,
+  fontSize: "15px",
   color: "rgba(238, 228, 206, 0.84)",
-  letterSpacing: "0.01em",
+  letterSpacing: "0.005em",
 });
 
 /* Step 4: Discovery (Floating Pills) --------------------------------------- */
@@ -502,8 +502,8 @@ export const goldPill = style({
   background:
     "linear-gradient(180deg, #f3dca4 0%, #dfb86b 54%, #c69847 100%)",
   color: "#15120d",
-  fontFamily: shellTokens.serif,
-  fontSize: "16.5px",
+  fontFamily: t.font.face,
+  fontSize: "16px",
   fontWeight: 600,
   cursor: "pointer",
   boxShadow:

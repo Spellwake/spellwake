@@ -1,4 +1,4 @@
-"""Build a queryable ledger of Oracle requirements, CR references and scoped evidence."""
+"""Index the historical six-format regression report and its scoped evidence."""
 import argparse
 import collections
 import csv
@@ -268,8 +268,11 @@ class Ledger:
 
 def write_cards(ledger,folder):
     db=ledger.db
-    cards={row["oracle_id"]:row for row in table(folder/"cards.csv")}
-    if len(cards)!=32155:raise ValueError("expected the complete 32,155-card audit")
+    rows = list(table(folder/"cards.csv"))
+    cards = {row["oracle_id"]: row for row in rows}
+    expected = json.loads((folder/"summary.json").read_bytes())["required"]
+    if not cards or not all(cards) or len(rows) != len(cards) or len(cards) != expected:
+        raise ValueError("historical ledger count differs from its source report")
     programs={p["oracle_id"]:p for p in jsonlines(folder/"programs.jsonl")}
     probes=collections.defaultdict(collections.deque)
     for row in table(folder/"clauses.tsv","\t"):
@@ -496,7 +499,7 @@ def build(args,temp):
     ensure(verify["sqlite_integrity"]=="ok" and all(not value for key,value in verify.items() if key!="sqlite_integrity"),verify)
     totals={t:one("SELECT count(*) FROM "+t) for t in ("card","face","paragraph","executable","requirement","occurrence","requirement_rule","cr","historical_evidence","source_rule_reference","game_receipt","blocker")}
     expected=json.loads((snapshot/"summary.json").read_text())
-    ensure(totals["card"]==expected["required"]==32155 and totals["executable"]==expected["current_executable"],"wrong audit universe")
+    ensure(totals["card"]==expected["required"]>0 and totals["executable"]==expected["current_executable"],"wrong audit universe")
     ensure(dict(db.execute("SELECT support,count(*) FROM card GROUP BY support"))==expected["status"],"receipt counts disagree with snapshot summary")
     shutil.rmtree(snapshot)
     summary=dict(totals=totals,requirement_evidence_status=summarized,card_support=dict(db.execute("SELECT support,count(*) FROM card GROUP BY support")),

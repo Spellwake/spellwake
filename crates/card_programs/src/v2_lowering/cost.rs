@@ -2009,7 +2009,10 @@ pub(crate) fn lower_extra_cost_atom(
                     }
                 }
                 Some(
-                    v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
+                    v2::SubjectRef::Group(f)
+                    | v2::SubjectRef::Each(f)
+                    | v2::SubjectRef::All(f)
+                    | v2::SubjectRef::Counted { filter: f, .. },
                 ) => {
                     let obj_filter = lower_object_filter(f, ctx)?;
                     ctx.last_counter_removed_cost = true;
@@ -2024,8 +2027,14 @@ pub(crate) fn lower_extra_cost_atom(
                     v2::SubjectRef::Compound(parts)
                     | v2::SubjectRef::CompoundChoice { items: parts, .. },
                 ) if parts.len() == 2 => {
-                    let (v2::SubjectRef::Group(f1), v2::SubjectRef::Group(f2)) =
-                        (&parts[0], &parts[1])
+                    fn extract_flt(p: &v2::SubjectRef) -> Option<&v2::ObjectFilter> {
+                        match p {
+                            v2::SubjectRef::Group(f)
+                            | v2::SubjectRef::Counted { filter: f, .. } => Some(f.as_ref()),
+                            _ => None,
+                        }
+                    }
+                    let (Some(f1), Some(f2)) = (extract_flt(&parts[0]), extract_flt(&parts[1]))
                     else {
                         return Err(LoweringError::Unsupported("v2:cost:remove-counter-subject"));
                     };

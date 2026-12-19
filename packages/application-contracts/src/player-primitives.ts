@@ -117,4 +117,12 @@ export const playerCardTypeSchema = z.enum([
   "battle",
   "instant",
   "sorcery",
+  "stickers",
+  "emblem",
+  "plane",
+  "phenomenon",
+  "scheme",
+  "conspiracy",
+  "dungeon",
+  "helper-card",
 ]);

@@ -47,7 +47,12 @@ export function ReplayPage({
     return (
       <section className={s.empty} aria-label="Loading replay">
         <LoadingState label="Reading the match…">
-          <LoadingShape width={260} height={36} />
+          <div className={s.loadingStack}>
+            <LoadingShape width={260} height={36} />
+            <p className={s.loadingLabel} aria-hidden="true">
+              Reading the match…
+            </p>
+          </div>
         </LoadingState>
         <ActionButton onClick={onBack}>Back</ActionButton>
       </section>

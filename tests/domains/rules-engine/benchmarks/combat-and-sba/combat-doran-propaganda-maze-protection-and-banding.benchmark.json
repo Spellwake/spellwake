@@ -1,0 +1,637 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/combat-doran-propaganda-maze-protection-and-banding",
+  "title": "Combat & Keywords: Doran Toughness Damage, Propaganda Exempting Juggernaut, End-of-Combat Maze of Ith, Protection DEBT vs Wrath, and Defending Banding",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "508.1d",
+        "summary": "A must-attack requirement never forces a player to pay a Propaganda cost."
+      },
+      {
+        "rule": "510.1a",
+        "summary": "Doran causes creatures to assign combat damage equal to toughness instead of power."
+      },
+      {
+        "rule": "511.1",
+        "summary": "Creatures remain attacking during End of Combat, allowing Maze of Ith to untap them after dealing damage."
+      },
+      {
+        "rule": "702.16b",
+        "summary": "Protection does not prevent non-targeting destruction (Wrath of God)."
+      },
+      {
+        "rule": "702.22j",
+        "summary": "When an attacker is blocked by a creature with Banding, the defending player chooses combat damage distribution."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room combat suite with corrected attacker 'target' keys and explicit 'declares 0 attackers' wording.",
+    "scope_notes": "Zero unused cards; explicit target and damage assignment fields."
+  },
+  "required_capabilities": [
+    "combat.banding-damage-assignment",
+    "combat.end-of-combat-maze",
+    "combat.must-attack-tax-exempt",
+    "combat.toughness-damage",
+    "protection.debt-vs-non-targeting"
+  ],
+  "cards": {
+    "aegis_turtle": {
+      "name": "Aegis Turtle",
+      "oracle_id": "f84c30e7-2ea8-43ff-9356-1f907558cfd9",
+      "mana_cost": "{U}",
+      "type_line": "Creature — Turtle",
+      "oracle_text": "",
+      "power": "0",
+      "toughness": "5"
+    },
+    "benalish_hero": {
+      "name": "Benalish Hero",
+      "oracle_id": "4c81cfb7-8765-4e28-ae33-4287fa9a86cc",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Banding (Any creatures with banding, and up to one without, can attack in a band. Bands are blocked as a group. If any creatures with banding you control are blocking or being blocked by a creature, you divide that creature's combat damage, not its controller, among any of the creatures it's being blocked by or is blocking.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "craw_wurm": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    },
+    "doran": {
+      "name": "Doran, the Siege Tower",
+      "oracle_id": "a46d96d9-8e59-4777-8208-7730b9e33240",
+      "mana_cost": "{W}{B}{G}",
+      "type_line": "Legendary Creature — Treefolk Shaman",
+      "oracle_text": "Each creature assigns combat damage equal to its toughness rather than its power.",
+      "power": "0",
+      "toughness": "5"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "juggernaut": {
+      "name": "Juggernaut",
+      "oracle_id": "4ac9116f-36bc-4d71-b696-d6ee064e1d58",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Juggernaut",
+      "oracle_text": "This creature attacks each combat if able.\nThis creature can't be blocked by Walls.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "maze_of_ith": {
+      "name": "Maze of Ith",
+      "oracle_id": "38a12bd7-4394-44a8-91a0-6a4ff7fa4f71",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn."
+    },
+    "progenitus": {
+      "name": "Progenitus",
+      "oracle_id": "2d7e00b6-12f0-4b03-82a6-50e3d1b5395e",
+      "mana_cost": "{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}",
+      "type_line": "Legendary Creature — Hydra Avatar",
+      "oracle_text": "Protection from everything\nIf Progenitus would be put into a graveyard from anywhere, reveal Progenitus and shuffle it into its owner's library instead.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "propaganda": {
+      "name": "Propaganda",
+      "oracle_id": "ea9709b6-4c37-4d5a-b04d-cd4c42e4f9dd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "wrath_of_god": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    }
+  },
+  "cases": [
+    {
+      "id": "doran-causes-aegis-turtle-to-deal-5-combat-damage",
+      "name": "Doran makes 0/5 Aegis Turtle deal 5 combat damage (CR 510.1a)",
+      "summary": "A attacks unblocked with 0/5 Aegis Turtle under Doran; B drops from 20 to 15.",
+      "rules": [
+        "510.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "doran_a",
+            "card": "doran",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "turtle_a",
+            "card": "aegis_turtle",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks B with Aegis Turtle",
+            "attackers": [
+              {
+                "attacker": "turtle_a",
+                "target": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "b",
+            "description": "B declares 0 blockers",
+            "blockers": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "game",
+            "description": "Resolve combat damage"
+          },
+          "checkpoint": {
+            "id": "after-doran",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "doran-assigns-toughness",
+          "rules": [
+            "510.1a"
+          ],
+          "description": "Aegis Turtle assigns 5 damage equal to toughness."
+        }
+      ]
+    },
+    {
+      "id": "juggernaut-declares-0-attackers-legally-into-propaganda",
+      "name": "Juggernaut legally declares 0 attackers when B controls Propaganda (CR 508.1d)",
+      "summary": "A controls Juggernaut and {2} mana while B controls Propaganda; A declares 0 attackers without paying Propaganda.",
+      "rules": [
+        "508.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "jug_a",
+            "card": "juggernaut",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "prop_b",
+            "card": "propaganda",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A declares 0 attackers into Propaganda",
+            "attackers": []
+          },
+          "checkpoint": {
+            "id": "juggernaut-no-attack",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "jug_a",
+                "tapped": false
+              },
+              {
+                "kind": "mana-pool",
+                "player": "a",
+                "mana_pool": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tax-exempts-must-attack",
+          "rules": [
+            "508.1d"
+          ],
+          "description": "Must-attack never forces paying Propaganda."
+        }
+      ]
+    },
+    {
+      "id": "maze-of-ith-untaps-attacker-in-end-of-combat-after-damage",
+      "name": "Maze of Ith untaps Grizzly Bears in End of Combat after dealing 2 damage (CR 511.1)",
+      "summary": "Grizzly Bears hits B for 2 (18 life), then Maze of Ith untaps Bears during End of Combat.",
+      "rules": [
+        "511.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "maze_a",
+            "card": "maze_of_ith",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks B with Grizzly Bears",
+            "attackers": [
+              {
+                "attacker": "bear_a",
+                "target": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "b",
+            "description": "B declares 0 blockers",
+            "blockers": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "game",
+            "description": "Resolve combat damage"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "description": "Move to End of Combat step",
+            "phase": "END_OF_COMBAT"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "a",
+            "description": "A activates Maze of Ith targeting attacking Bears",
+            "source": "maze_a",
+            "target": "bear_a"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Maze of Ith"
+          },
+          "checkpoint": {
+            "id": "after-eoc-maze",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 18
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bear_a",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "eoc-maze-untaps",
+          "rules": [
+            "511.1"
+          ],
+          "description": "Maze of Ith legally targets and untaps an attacking creature during End of Combat."
+        }
+      ]
+    },
+    {
+      "id": "wrath-of-god-destroys-progenitus-despite-protection-from-everything",
+      "name": "Wrath of God destroys Progenitus (shuffled into library by replacement) (CR 702.16b)",
+      "summary": "Non-targeting Wrath of God bypasses Protection from everything.",
+      "rules": [
+        "702.16b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wrath_a",
+            "card": "wrath_of_god",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "prog_b",
+            "card": "progenitus",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Wrath of God",
+            "source": "wrath_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Wrath of God"
+          },
+          "checkpoint": {
+            "id": "after-wrath-progenitus",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "prog_b",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "wrath-bypasses-protection",
+          "rules": [
+            "702.16b"
+          ],
+          "description": "Protection never stops non-targeting destruction."
+        }
+      ]
+    },
+    {
+      "id": "defending-banding-assigns-all-6-wurm-damage-to-benalish-hero",
+      "name": "Benalish Hero (Banding) lets defender B dump all 6 Craw Wurm damage onto Hero so Bears survives (CR 702.22j)",
+      "summary": "B double-blocks 6/4 Craw Wurm with 1/1 Benalish Hero (Banding) and 2/2 Grizzly Bears; B assigns all 6 damage to Hero so Bears takes 0.",
+      "rules": [
+        "702.22j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "wurm_a",
+            "card": "craw_wurm",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hero_b",
+            "card": "benalish_hero",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks B with Craw Wurm",
+            "attackers": [
+              {
+                "attacker": "wurm_a",
+                "target": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "b",
+            "description": "B double-blocks Craw Wurm with Benalish Hero and Grizzly Bears",
+            "blockers": [
+              {
+                "blocker": "hero_b",
+                "attacker": "wurm_a"
+              },
+              {
+                "blocker": "bear_b",
+                "attacker": "wurm_a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "b",
+            "description": "Defender B assigns all 6 damage from Craw Wurm to Benalish Hero",
+            "assignments": [
+              {
+                "source": "wurm_a",
+                "target": "hero_b",
+                "amount": 6
+              }
+            ]
+          },
+          "checkpoint": {
+            "id": "after-banding",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hero_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bear_b",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "defending-banding-controls-damage",
+          "rules": [
+            "702.22j"
+          ],
+          "description": "Blocking with Banding lets defender assign all 6 damage to the 1/1 Hero."
+        }
+      ]
+    }
+  ]
+}

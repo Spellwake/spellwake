@@ -266,6 +266,873 @@ pub enum PendingWorkKind {
     Combat,
 }
 
+#[derive(Debug, Clone)]
+pub(super) enum CompoundCostStep {
+    /// Removes `need` distinct live objects from their current zone (sacrifice, discard, exile).
+    ZoneRemove {
+        candidates: Vec<ObjectId>,
+        need: usize,
+        req_tapped: Option<bool>,
+    },
+    /// Requires `need` distinct live objects without removing or mutating them (e.g. reveal/exert).
+    ZoneRequireLive {
+        candidates: Vec<ObjectId>,
+        need: usize,
+        req_tapped: Option<bool>,
+    },
+    /// Sets tapped state of `need` distinct live objects to `set_to`, requiring current effective
+    /// tapped state `!set_to`.
+    TapSet {
+        candidates: Vec<ObjectId>,
+        need: usize,
+        set_to: bool,
+    },
+    /// Removes `per_obj_need` counters of `kind` (or any kind if `None`) from EACH of `obj_count`
+    /// distinct live objects (CR 118.3 / 122.1).
+    CounterRemoveSingular {
+        candidates: Vec<ObjectId>,
+        kind: Option<CounterKind>,
+        per_obj_need: usize,
+        obj_count: usize,
+        req_tapped: Option<bool>,
+    },
+    /// Removes `total_need` counters of `kind` (or any kind if `None`) distributed across live
+    /// objects in `candidates`.
+    CounterRemovePool {
+        candidates: Vec<ObjectId>,
+        kind: Option<CounterKind>,
+        total_need: usize,
+        req_tapped: Option<bool>,
+    },
+    /// Collect evidence `min_mv` (CR 701.59a): exiles one or more live cards from `actor`'s
+    /// graveyard with total mana value at least `min_mv`.
+    CollectEvidence {
+        graveyard_cards: Vec<(ObjectId, i64)>,
+        min_mv: i64,
+    },
+    /// Sentinel for an immediately unsatisfiable cost step.
+    Impossible,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum FutureStepMask {
+    Small(u128),
+    Large(Vec<usize>),
+}
+
+impl FutureStepMask {
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Small(bits) => *bits == 0,
+            Self::Large(v) => v.is_empty(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CompoundCostState {
+    removed: BTreeSet<ObjectId>,
+    tapped: BTreeMap<ObjectId, bool>,
+    tracked_kinds: Vec<CounterKind>,
+    specific_counters: BTreeMap<(ObjectId, CounterKind), usize>,
+    other_counters: BTreeMap<ObjectId, usize>,
+}
+
+impl CompoundCostState {
+    fn is_live(&self, id: ObjectId) -> bool {
+        !self.removed.contains(&id)
+    }
+
+    fn is_tapped(&self, id: ObjectId) -> Option<bool> {
+        self.tapped.get(&id).copied()
+    }
+
+    fn matches_tapped(&self, id: ObjectId, req: Option<bool>) -> bool {
+        req.is_none_or(|want| self.is_tapped(id) == Some(want))
+    }
+
+    fn available_counters(&self, id: ObjectId, kind: Option<CounterKind>) -> usize {
+        match kind {
+            Some(k) => self.specific_counters.get(&(id, k)).copied().unwrap_or(0),
+            None => {
+                let mut total = self.other_counters.get(&id).copied().unwrap_or(0);
+                for &k in &self.tracked_kinds {
+                    total = total
+                        .saturating_add(self.specific_counters.get(&(id, k)).copied().unwrap_or(0));
+                }
+                total
+            }
+        }
+    }
+
+    fn counter_signature(&self, id: ObjectId) -> Vec<usize> {
+        let mut sig = Vec::with_capacity(self.tracked_kinds.len() + 1);
+        sig.push(self.other_counters.get(&id).copied().unwrap_or(0));
+        for &k in &self.tracked_kinds {
+            sig.push(self.specific_counters.get(&(id, k)).copied().unwrap_or(0));
+        }
+        sig
+    }
+
+    /// Apply removing `amount` counters of `kind` from `id`, returning all non-dominated
+    /// successor states. When `kind` is `None`, untracked (`other`) counters and tracked kinds
+    /// unused by any future step are spent first before branching over future-needed kinds.
+    fn deduct_counters(
+        &self,
+        id: ObjectId,
+        kind: Option<CounterKind>,
+        amount: usize,
+        future_specific_kinds: &BTreeSet<CounterKind>,
+    ) -> Vec<Self> {
+        if amount == 0 {
+            return vec![self.clone()];
+        }
+        match kind {
+            Some(k) => {
+                let avail = self.specific_counters.get(&(id, k)).copied().unwrap_or(0);
+                if avail < amount {
+                    return Vec::new();
+                }
+                let mut next = self.clone();
+                let rem = avail - amount;
+                if rem == 0 {
+                    next.specific_counters.remove(&(id, k));
+                } else {
+                    next.specific_counters.insert((id, k), rem);
+                }
+                vec![next]
+            }
+            None => {
+                if self.available_counters(id, None) < amount {
+                    return Vec::new();
+                }
+                let mut base = self.clone();
+                let mut rem = amount;
+                // Spending `other_counters` strictly dominates spending any tracked kind.
+                let other_avail = base.other_counters.get(&id).copied().unwrap_or(0);
+                let take_other = rem.min(other_avail);
+                if take_other > 0 {
+                    let left = other_avail - take_other;
+                    if left == 0 {
+                        base.other_counters.remove(&id);
+                    } else {
+                        base.other_counters.insert(id, left);
+                    }
+                    rem -= take_other;
+                }
+                if rem == 0 {
+                    return vec![base];
+                }
+                // Spending tracked kinds not requested by any future step also strictly dominates.
+                for &k in &self.tracked_kinds {
+                    if future_specific_kinds.contains(&k) {
+                        continue;
+                    }
+                    let avail = base.specific_counters.get(&(id, k)).copied().unwrap_or(0);
+                    let take = rem.min(avail);
+                    if take > 0 {
+                        let left = avail - take;
+                        if left == 0 {
+                            base.specific_counters.remove(&(id, k));
+                        } else {
+                            base.specific_counters.insert((id, k), left);
+                        }
+                        rem -= take;
+                        if rem == 0 {
+                            return vec![base];
+                        }
+                    }
+                }
+                let active_kinds: Vec<(CounterKind, usize)> = self
+                    .tracked_kinds
+                    .iter()
+                    .copied()
+                    .filter(|k| future_specific_kinds.contains(k))
+                    .filter_map(|k| {
+                        let avail = base.specific_counters.get(&(id, k)).copied().unwrap_or(0);
+                        (avail > 0).then_some((k, avail))
+                    })
+                    .collect();
+                if active_kinds.len() == 1 {
+                    let (k, avail) = active_kinds[0];
+                    if avail < rem {
+                        return Vec::new();
+                    }
+                    let left = avail - rem;
+                    if left == 0 {
+                        base.specific_counters.remove(&(id, k));
+                    } else {
+                        base.specific_counters.insert((id, k), left);
+                    }
+                    return vec![base];
+                }
+                let mut out = Vec::new();
+                let mut suffix = vec![0usize; active_kinds.len() + 1];
+                for i in (0..active_kinds.len()).rev() {
+                    suffix[i] = suffix[i + 1].saturating_add(active_kinds[i].1);
+                }
+                fn branch_kinds(
+                    idx: usize,
+                    rem: usize,
+                    id: ObjectId,
+                    active: &[(CounterKind, usize)],
+                    suffix: &[usize],
+                    cur: &mut CompoundCostState,
+                    out: &mut Vec<CompoundCostState>,
+                ) {
+                    if rem == 0 {
+                        out.push(cur.clone());
+                        return;
+                    }
+                    if idx == active.len() || suffix[idx] < rem {
+                        return;
+                    }
+                    let (k, avail) = active[idx];
+                    let min_take = rem.saturating_sub(suffix[idx + 1]);
+                    let max_take = rem.min(avail);
+                    for take in min_take..=max_take {
+                        let left = avail - take;
+                        if left == 0 {
+                            cur.specific_counters.remove(&(id, k));
+                        } else {
+                            cur.specific_counters.insert((id, k), left);
+                        }
+                        branch_kinds(idx + 1, rem - take, id, active, suffix, cur, out);
+                    }
+                    cur.specific_counters.insert((id, k), avail);
+                }
+                branch_kinds(0, rem, id, &active_kinds, &suffix, &mut base, &mut out);
+                out
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct ObjectEquivKey {
+    future_mask: FutureStepMask,
+    tapped: Option<bool>,
+    gy_mv: i64,
+    counters: Vec<usize>,
+}
+
+fn step_mentions_object(step: &CompoundCostStep, id: ObjectId) -> bool {
+    match step {
+        CompoundCostStep::ZoneRemove { candidates, .. }
+        | CompoundCostStep::ZoneRequireLive { candidates, .. }
+        | CompoundCostStep::TapSet { candidates, .. }
+        | CompoundCostStep::CounterRemoveSingular { candidates, .. }
+        | CompoundCostStep::CounterRemovePool { candidates, .. } => candidates.contains(&id),
+        CompoundCostStep::CollectEvidence {
+            graveyard_cards, ..
+        } => graveyard_cards.iter().any(|&(gid, _)| gid == id),
+        CompoundCostStep::Impossible => false,
+    }
+}
+
+fn future_mask_for_object(
+    id: ObjectId,
+    steps: &[CompoundCostStep],
+    start: usize,
+) -> FutureStepMask {
+    let rem = steps.len().saturating_sub(start);
+    if rem <= 128 {
+        let mut bits = 0u128;
+        for (offset, step) in steps[start..].iter().enumerate() {
+            if step_mentions_object(step, id) {
+                bits |= 1u128 << offset;
+            }
+        }
+        FutureStepMask::Small(bits)
+    } else {
+        let mut indices = Vec::new();
+        for (offset, step) in steps[start..].iter().enumerate() {
+            if step_mentions_object(step, id) {
+                indices.push(offset);
+            }
+        }
+        FutureStepMask::Large(indices)
+    }
+}
+
+struct FutureNeeds {
+    needs_tap: bool,
+    needs_counters: bool,
+    gy_mv_by_id: BTreeMap<ObjectId, i64>,
+    specific_counter_kinds: BTreeSet<CounterKind>,
+}
+
+fn analyze_future_steps(steps: &[CompoundCostStep], start: usize) -> FutureNeeds {
+    let mut needs_tap = false;
+    let mut needs_counters = false;
+    let mut gy_mv_by_id = BTreeMap::new();
+    let mut specific_counter_kinds = BTreeSet::new();
+    for step in &steps[start..] {
+        match step {
+            CompoundCostStep::TapSet { .. } => needs_tap = true,
+            CompoundCostStep::ZoneRemove { req_tapped, .. }
+            | CompoundCostStep::ZoneRequireLive { req_tapped, .. } => {
+                if req_tapped.is_some() {
+                    needs_tap = true;
+                }
+            }
+            CompoundCostStep::CounterRemoveSingular {
+                kind, req_tapped, ..
+            } => {
+                needs_counters = true;
+                if req_tapped.is_some() {
+                    needs_tap = true;
+                }
+                if let Some(k) = kind {
+                    specific_counter_kinds.insert(*k);
+                }
+            }
+            CompoundCostStep::CounterRemovePool {
+                kind, req_tapped, ..
+            } => {
+                needs_counters = true;
+                if req_tapped.is_some() {
+                    needs_tap = true;
+                }
+                if let Some(k) = kind {
+                    specific_counter_kinds.insert(*k);
+                }
+            }
+            CompoundCostStep::CollectEvidence {
+                graveyard_cards, ..
+            } => {
+                for &(id, mv) in graveyard_cards {
+                    gy_mv_by_id.insert(id, mv);
+                }
+            }
+            CompoundCostStep::Impossible => {}
+        }
+    }
+    FutureNeeds {
+        needs_tap,
+        needs_counters,
+        gy_mv_by_id,
+        specific_counter_kinds,
+    }
+}
+
+fn solve_compound_steps(state: &CompoundCostState, steps: &[CompoundCostStep], idx: usize) -> bool {
+    if idx >= steps.len() {
+        return true;
+    }
+    let next_idx = idx + 1;
+    match &steps[idx] {
+        CompoundCostStep::Impossible => false,
+        CompoundCostStep::ZoneRequireLive {
+            candidates,
+            need,
+            req_tapped,
+        } => {
+            if *need == 0 {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let mut seen = BTreeSet::new();
+            let mut count = 0usize;
+            for &id in candidates {
+                if seen.insert(id) && state.is_live(id) && state.matches_tapped(id, *req_tapped) {
+                    count += 1;
+                    if count >= *need {
+                        return solve_compound_steps(state, steps, next_idx);
+                    }
+                }
+            }
+            false
+        }
+        CompoundCostStep::ZoneRemove {
+            candidates,
+            need,
+            req_tapped,
+        } => {
+            if *need == 0 {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let mut eligible = Vec::new();
+            let mut seen = BTreeSet::new();
+            for &id in candidates {
+                if seen.insert(id) && state.is_live(id) && state.matches_tapped(id, *req_tapped) {
+                    eligible.push(id);
+                }
+            }
+            if eligible.len() < *need {
+                return false;
+            }
+            branch_object_selection(state, steps, next_idx, &eligible, *need, |base, chosen| {
+                let mut next = base.clone();
+                next.removed.extend(chosen.iter().copied());
+                solve_compound_steps(&next, steps, next_idx)
+            })
+        }
+        CompoundCostStep::TapSet {
+            candidates,
+            need,
+            set_to,
+        } => {
+            if *need == 0 {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let mut eligible = Vec::new();
+            let mut seen = BTreeSet::new();
+            for &id in candidates {
+                if seen.insert(id) && state.is_live(id) && state.is_tapped(id) == Some(!*set_to) {
+                    eligible.push(id);
+                }
+            }
+            if eligible.len() < *need {
+                return false;
+            }
+            let target_tap = *set_to;
+            branch_object_selection(state, steps, next_idx, &eligible, *need, |base, chosen| {
+                let mut next = base.clone();
+                for &id in chosen {
+                    next.tapped.insert(id, target_tap);
+                }
+                solve_compound_steps(&next, steps, next_idx)
+            })
+        }
+        CompoundCostStep::CounterRemoveSingular {
+            candidates,
+            kind,
+            per_obj_need,
+            obj_count,
+            req_tapped,
+        } => {
+            if *obj_count == 0 || *per_obj_need == 0 {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let mut eligible = Vec::new();
+            let mut seen = BTreeSet::new();
+            for &id in candidates {
+                if seen.insert(id)
+                    && state.is_live(id)
+                    && state.matches_tapped(id, *req_tapped)
+                    && state.available_counters(id, *kind) >= *per_obj_need
+                {
+                    eligible.push(id);
+                }
+            }
+            if eligible.len() < *obj_count {
+                return false;
+            }
+            let future_needs = analyze_future_steps(steps, next_idx);
+            let k = *kind;
+            let amt = *per_obj_need;
+            branch_object_selection(
+                state,
+                steps,
+                next_idx,
+                &eligible,
+                *obj_count,
+                |base, chosen| {
+                    #[allow(clippy::too_many_arguments)]
+                    fn apply_each(
+                        pos: usize,
+                        chosen: &[ObjectId],
+                        kind: Option<CounterKind>,
+                        amt: usize,
+                        future_kinds: &BTreeSet<CounterKind>,
+                        cur: &CompoundCostState,
+                        steps: &[CompoundCostStep],
+                        next_idx: usize,
+                    ) -> bool {
+                        if pos == chosen.len() {
+                            return solve_compound_steps(cur, steps, next_idx);
+                        }
+                        for next in cur.deduct_counters(chosen[pos], kind, amt, future_kinds) {
+                            if apply_each(
+                                pos + 1,
+                                chosen,
+                                kind,
+                                amt,
+                                future_kinds,
+                                &next,
+                                steps,
+                                next_idx,
+                            ) {
+                                return true;
+                            }
+                        }
+                        false
+                    }
+                    apply_each(
+                        0,
+                        chosen,
+                        k,
+                        amt,
+                        &future_needs.specific_counter_kinds,
+                        base,
+                        steps,
+                        next_idx,
+                    )
+                },
+            )
+        }
+        CompoundCostStep::CounterRemovePool {
+            candidates,
+            kind,
+            total_need,
+            req_tapped,
+        } => {
+            if *total_need == 0 {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let mut seen = BTreeSet::new();
+            let mut free_cap = 0usize;
+            let mut shared: Vec<(ObjectEquivKey, ObjectId, usize)> = Vec::new();
+            let future = analyze_future_steps(steps, next_idx);
+            for &id in candidates {
+                if !seen.insert(id) || !state.is_live(id) || !state.matches_tapped(id, *req_tapped)
+                {
+                    continue;
+                }
+                let avail = state.available_counters(id, *kind);
+                if avail == 0 {
+                    continue;
+                }
+                let mask = future_mask_for_object(id, steps, next_idx);
+                if mask.is_empty() {
+                    free_cap = free_cap.saturating_add(avail);
+                } else {
+                    let key = ObjectEquivKey {
+                        future_mask: mask,
+                        tapped: if future.needs_tap {
+                            state.is_tapped(id)
+                        } else {
+                            None
+                        },
+                        gy_mv: future.gy_mv_by_id.get(&id).copied().unwrap_or(0),
+                        counters: if future.needs_counters {
+                            state.counter_signature(id)
+                        } else {
+                            Vec::new()
+                        },
+                    };
+                    shared.push((key, id, avail));
+                }
+            }
+            if free_cap >= *total_need {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let rem_need = *total_need - free_cap;
+            let shared_cap: usize = shared
+                .iter()
+                .fold(0usize, |acc, &(_, _, a)| acc.saturating_add(a));
+            if shared_cap < rem_need {
+                return false;
+            }
+            shared.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
+            let mut suffix = vec![0usize; shared.len() + 1];
+            for i in (0..shared.len()).rev() {
+                suffix[i] = suffix[i + 1].saturating_add(shared[i].2);
+            }
+            #[allow(clippy::too_many_arguments)]
+            fn dfs_pool(
+                pos: usize,
+                rem: usize,
+                prev_take: usize,
+                shared: &[(ObjectEquivKey, ObjectId, usize)],
+                suffix: &[usize],
+                kind: Option<CounterKind>,
+                future_kinds: &BTreeSet<CounterKind>,
+                cur: &CompoundCostState,
+                steps: &[CompoundCostStep],
+                next_idx: usize,
+            ) -> bool {
+                if rem == 0 {
+                    return solve_compound_steps(cur, steps, next_idx);
+                }
+                if pos == shared.len() || suffix[pos] < rem {
+                    return false;
+                }
+                let (_, id, avail) = shared[pos];
+                let same_as_prev = pos > 0
+                    && shared[pos].0 == shared[pos - 1].0
+                    && shared[pos].2 == shared[pos - 1].2;
+                let max_take = if same_as_prev {
+                    avail.min(rem).min(prev_take)
+                } else {
+                    avail.min(rem)
+                };
+                let min_take = rem.saturating_sub(suffix[pos + 1]);
+                for take in (min_take..=max_take).rev() {
+                    if take == 0 {
+                        if dfs_pool(
+                            pos + 1,
+                            rem,
+                            0,
+                            shared,
+                            suffix,
+                            kind,
+                            future_kinds,
+                            cur,
+                            steps,
+                            next_idx,
+                        ) {
+                            return true;
+                        }
+                    } else {
+                        for next in cur.deduct_counters(id, kind, take, future_kinds) {
+                            if dfs_pool(
+                                pos + 1,
+                                rem - take,
+                                take,
+                                shared,
+                                suffix,
+                                kind,
+                                future_kinds,
+                                &next,
+                                steps,
+                                next_idx,
+                            ) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                false
+            }
+            dfs_pool(
+                0,
+                rem_need,
+                usize::MAX,
+                &shared,
+                &suffix,
+                *kind,
+                &future.specific_counter_kinds,
+                state,
+                steps,
+                next_idx,
+            )
+        }
+        CompoundCostStep::CollectEvidence {
+            graveyard_cards,
+            min_mv,
+        } => {
+            if *min_mv <= 0 {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let target_mv = i128::from(*min_mv);
+            let mut seen = BTreeSet::new();
+            let mut free_mv = 0i128;
+            let mut class_map: BTreeMap<(FutureStepMask, i64), Vec<ObjectId>> = BTreeMap::new();
+            for &(id, mv) in graveyard_cards {
+                if mv <= 0 || !seen.insert(id) || !state.is_live(id) {
+                    continue;
+                }
+                let mask = future_mask_for_object(id, steps, next_idx);
+                if mask.is_empty() {
+                    free_mv += i128::from(mv);
+                } else {
+                    class_map.entry((mask, mv)).or_default().push(id);
+                }
+            }
+            if free_mv >= target_mv {
+                return solve_compound_steps(state, steps, next_idx);
+            }
+            let rem_mv = target_mv - free_mv;
+            let mut classes: Vec<(i128, Vec<ObjectId>)> = class_map
+                .into_iter()
+                .map(|((_, mv), ids)| (i128::from(mv), ids))
+                .collect();
+            // Higher-MV classes first to cross `rem_mv` with minimal branching.
+            classes.sort_by_key(|a| std::cmp::Reverse(a.0));
+            let mut suffix_mv = vec![0i128; classes.len() + 1];
+            for i in (0..classes.len()).rev() {
+                suffix_mv[i] = suffix_mv[i + 1] + classes[i].0 * (classes[i].1.len() as i128);
+            }
+            if suffix_mv[0] < rem_mv {
+                return false;
+            }
+            #[allow(clippy::too_many_arguments)]
+            fn dfs_evidence(
+                c_idx: usize,
+                cur_mv: i128,
+                min_chosen_mv: i128,
+                rem_mv: i128,
+                classes: &[(i128, Vec<ObjectId>)],
+                suffix_mv: &[i128],
+                chosen: &mut Vec<ObjectId>,
+                state: &CompoundCostState,
+                steps: &[CompoundCostStep],
+                next_idx: usize,
+            ) -> bool {
+                if cur_mv >= rem_mv {
+                    // Minimality pruning: dropping the smallest chosen card must leave `< rem_mv`,
+                    // since exiling extra graveyard cards only restricts later steps.
+                    if min_chosen_mv <= cur_mv - rem_mv {
+                        return false;
+                    }
+                    let mut next = state.clone();
+                    next.removed.extend(chosen.iter().copied());
+                    return solve_compound_steps(&next, steps, next_idx);
+                }
+                if c_idx == classes.len() || cur_mv + suffix_mv[c_idx] < rem_mv {
+                    return false;
+                }
+                let (mv, ids) = &classes[c_idx];
+                let need_left = rem_mv - cur_mv;
+                let max_useful = ids
+                    .len()
+                    .min(usize::try_from((need_left + *mv - 1) / *mv).unwrap_or(ids.len()));
+                let saved_len = chosen.len();
+                for k in 0..=max_useful {
+                    let next_mv = cur_mv + (*mv) * (k as i128);
+                    if next_mv + suffix_mv[c_idx + 1] < rem_mv {
+                        continue;
+                    }
+                    chosen.truncate(saved_len);
+                    chosen.extend_from_slice(&ids[..k]);
+                    let next_min = if k > 0 {
+                        min_chosen_mv.min(*mv)
+                    } else {
+                        min_chosen_mv
+                    };
+                    if dfs_evidence(
+                        c_idx + 1,
+                        next_mv,
+                        next_min,
+                        rem_mv,
+                        classes,
+                        suffix_mv,
+                        chosen,
+                        state,
+                        steps,
+                        next_idx,
+                    ) {
+                        return true;
+                    }
+                }
+                chosen.truncate(saved_len);
+                false
+            }
+            let mut chosen = Vec::new();
+            dfs_evidence(
+                0,
+                0,
+                i128::MAX,
+                rem_mv,
+                &classes,
+                &suffix_mv,
+                &mut chosen,
+                state,
+                steps,
+                next_idx,
+            )
+        }
+    }
+}
+
+/// Group `eligible` objects into future-isomorphic equivalence classes, consume objects with an
+/// empty future touch mask greedily, and branch over multiset counts summing to the remaining
+/// demand. Invokes `on_choice(state, &chosen_shared)` for each distinct multiset choice.
+fn branch_object_selection<F>(
+    state: &CompoundCostState,
+    steps: &[CompoundCostStep],
+    next_idx: usize,
+    eligible: &[ObjectId],
+    need: usize,
+    mut on_choice: F,
+) -> bool
+where
+    F: FnMut(&CompoundCostState, &[ObjectId]) -> bool,
+{
+    let future = analyze_future_steps(steps, next_idx);
+    let mut free_count = 0usize;
+    let mut class_map: BTreeMap<ObjectEquivKey, Vec<ObjectId>> = BTreeMap::new();
+    for &id in eligible {
+        let mask = future_mask_for_object(id, steps, next_idx);
+        if mask.is_empty() {
+            free_count += 1;
+        } else {
+            let key = ObjectEquivKey {
+                future_mask: mask,
+                tapped: if future.needs_tap {
+                    state.is_tapped(id)
+                } else {
+                    None
+                },
+                gy_mv: future.gy_mv_by_id.get(&id).copied().unwrap_or(0),
+                counters: if future.needs_counters {
+                    state.counter_signature(id)
+                } else {
+                    Vec::new()
+                },
+            };
+            class_map.entry(key).or_default().push(id);
+        }
+    }
+    if free_count >= need {
+        return solve_compound_steps(state, steps, next_idx);
+    }
+    let rem_need = need - free_count;
+    let classes: Vec<Vec<ObjectId>> = class_map.into_values().collect();
+    let mut suffix = vec![0usize; classes.len() + 1];
+    for i in (0..classes.len()).rev() {
+        suffix[i] = suffix[i + 1].saturating_add(classes[i].len());
+    }
+    if suffix[0] < rem_need {
+        return false;
+    }
+    fn dfs_classes<F>(
+        c_idx: usize,
+        rem: usize,
+        classes: &[Vec<ObjectId>],
+        suffix: &[usize],
+        chosen: &mut Vec<ObjectId>,
+        state: &CompoundCostState,
+        on_choice: &mut F,
+    ) -> bool
+    where
+        F: FnMut(&CompoundCostState, &[ObjectId]) -> bool,
+    {
+        if rem == 0 {
+            return on_choice(state, chosen);
+        }
+        if c_idx == classes.len() || suffix[c_idx] < rem {
+            return false;
+        }
+        let ids = &classes[c_idx];
+        let min_take = rem.saturating_sub(suffix[c_idx + 1]);
+        let max_take = rem.min(ids.len());
+        let saved_len = chosen.len();
+        for k in min_take..=max_take {
+            chosen.truncate(saved_len);
+            chosen.extend_from_slice(&ids[..k]);
+            if dfs_classes(
+                c_idx + 1,
+                rem - k,
+                classes,
+                suffix,
+                chosen,
+                state,
+                on_choice,
+            ) {
+                return true;
+            }
+        }
+        chosen.truncate(saved_len);
+        false
+    }
+    let mut chosen = Vec::with_capacity(rem_need);
+    dfs_classes(
+        0,
+        rem_need,
+        &classes,
+        &suffix,
+        &mut chosen,
+        state,
+        &mut on_choice,
+    )
+}
+
 impl EffectWindow {
     /// Observe which mutually exclusive process actually owns pending work.
     pub fn pending_work_kind(&self) -> Option<PendingWorkKind> {
@@ -590,8 +1457,15 @@ impl EffectWindow {
         let [member] = binding.causes.members() else {
             return Err(EffectError::InconsistentProgram);
         };
-        let crate::occurrence::TriggerRelated::Combatant(attacker) = member.related else {
-            return Err(EffectError::InconsistentProgram);
+        let attacker = match &member.related {
+            crate::occurrence::TriggerRelated::Combatant(id) => *id,
+            crate::occurrence::TriggerRelated::AttackGroup { creatures, .. } => {
+                let [id] = creatures.as_slice() else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                *id
+            }
+            _ => return Err(EffectError::InconsistentProgram),
         };
         self.current_characteristics(attacker)?
             .filter(|p| p.zone == ObjectZone::Battlefield)
@@ -765,7 +1639,7 @@ impl EffectWindow {
                     TargetRef::Player(player) => player,
                 }
             }
-            ResolvingPlayer::ActivePlayer => self.window.active_player(),
+            ResolvingPlayer::ActivePlayer => self.effective_active_player(selection_cursor),
             ResolvingPlayer::ChallengeDeck => self
                 .characteristics
                 .challenge_deck_seat
@@ -933,15 +1807,15 @@ impl EffectWindow {
                     .ok_or(EffectError::InvalidResolvingPlayer)?
             }
             ResolvingPlayer::DefendingPlayer => {
-                let src_opt = match entry.kind() {
-                    StackKind::ActivatedAbility { source, .. }
-                    | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
-                    _ => None,
-                };
-                if let Some(combat) = self.combat.as_ref()
-                    && let Some(defender) = src_opt
-                        .and_then(|src| combat.attacker(src).map(|a| a.defender()))
-                        .or_else(|| combat.attackers().next().map(|a| a.defender()))
+                if let Some(chosen) = selection_cursor
+                    .or_else(|| self.resolution_cursor())
+                    .and_then(|c| c.chosen_defending_player)
+                {
+                    chosen
+                } else if let Some(defender) = self
+                    .eligible_defending_players_for_entry(entry)
+                    .into_iter()
+                    .next()
                 {
                     defender
                 } else {
@@ -1185,11 +2059,683 @@ impl EffectWindow {
         Ok(true)
     }
 
+    /// Distinct eligible defending players for `entry` under CR 508.5 / 508.5a / 802.2a.
+    /// Returns a singleton when the source, trigger cause, attached permanent, or target
+    /// unambiguously identifies one defending player, or multiple seats in APNAP order when
+    /// multiple defending players are eligible and the ability's controller must choose one.
+    pub(super) fn eligible_defending_players_for_entry(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+    ) -> Vec<SeatId> {
+        let src_opt = match entry.kind() {
+            StackKind::ActivatedAbility { source, .. }
+            | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
+            _ => None,
+        };
+        let combat_ref = self.combat.as_ref();
+        let combat_defender_for_object = |id: ObjectId| -> Option<SeatId> {
+            let combat = combat_ref?;
+            combat.last_known_defender(id).or_else(|| {
+                combat
+                    .last_known_blocker_attacker(id)
+                    .and_then(|attacker| combat.last_known_defender(attacker))
+            })
+        };
+        let defender_for_attacked_ref = |attacked: TargetRef| -> Option<SeatId> {
+            match attacked {
+                TargetRef::Player(seat) => Some(seat),
+                TargetRef::Object(obj) => self
+                    .characteristics
+                    .battle_protectors
+                    .get(&obj)
+                    .copied()
+                    .or_else(|| {
+                        self.evaluated_characteristics()
+                            .ok()?
+                            .get(obj)
+                            .and_then(|p| p.controller)
+                    }),
+                TargetRef::Stack(_) => None,
+            }
+        };
+        let order_dedup = |raw: Vec<SeatId>| -> Vec<SeatId> {
+            if raw.is_empty() {
+                return raw;
+            }
+            let mut ordered: Vec<SeatId> = self
+                .window
+                .apnap_players()
+                .ok()
+                .map(|iter| iter.filter(|seat| raw.contains(seat)).collect())
+                .unwrap_or_default();
+            if ordered.is_empty() {
+                for seat in raw {
+                    if !ordered.contains(&seat) {
+                        ordered.push(seat);
+                    }
+                }
+            }
+            ordered
+        };
+
+        if let Some(def) = src_opt.and_then(combat_defender_for_object) {
+            return vec![def];
+        }
+        if let Some(trigger) = self
+            .execution_bindings(entry.id())
+            .and_then(|b| b.trigger.as_ref())
+        {
+            let mut from_combat = Vec::new();
+            for member in trigger.causes.members() {
+                match &member.related {
+                    crate::occurrence::TriggerRelated::Combatant(id)
+                    | crate::occurrence::TriggerRelated::AttackedAlone(id)
+                    | crate::occurrence::TriggerRelated::SubtypeCombatDamage {
+                        creature: id, ..
+                    }
+                    | crate::occurrence::TriggerRelated::AttachedCreatureDamaged {
+                        creature: id,
+                        ..
+                    } => {
+                        if let Some(def) = combat_defender_for_object(*id) {
+                            from_combat.push(def);
+                        }
+                    }
+                    crate::occurrence::TriggerRelated::AttackGroup { creatures, .. } => {
+                        for id in creatures {
+                            if let Some(def) = combat_defender_for_object(*id) {
+                                from_combat.push(def);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let ordered = order_dedup(from_combat);
+            if !ordered.is_empty() {
+                return ordered;
+            }
+            let mut from_post_combat = Vec::new();
+            for member in trigger.causes.members() {
+                if let crate::occurrence::TriggerRelated::AttackGroup { attacked, .. } =
+                    member.related
+                    && let Some(def) = defender_for_attacked_ref(attacked)
+                {
+                    from_post_combat.push(def);
+                }
+            }
+            let ordered = order_dedup(from_post_combat);
+            if !ordered.is_empty() {
+                return ordered;
+            }
+        }
+        if let Some(def) = src_opt.and_then(|src| {
+            let host = match self.evaluated_characteristics().ok()?.get(src)?.attached_to {
+                Some(TargetRef::Object(id)) => id,
+                _ => return None,
+            };
+            combat_defender_for_object(host)
+        }) {
+            return vec![def];
+        }
+        let from_targets: Vec<SeatId> = entry
+            .targets()
+            .targets()
+            .iter()
+            .filter_map(|bound| {
+                let TargetRef::Object(id) = bound.choice().target else {
+                    return None;
+                };
+                combat_defender_for_object(id)
+            })
+            .collect();
+        let ordered = order_dedup(from_targets);
+        if !ordered.is_empty() {
+            return ordered;
+        }
+        if let Some(combat) = combat_ref {
+            let all: Vec<SeatId> = combat.attackers().map(|a| a.defender()).collect();
+            return order_dedup(all);
+        }
+        Vec::new()
+    }
+
+    /// Effective active player for an effect that refers to "the active player" (CR 805.9):
+    /// uses the controller's chosen active teammate when resolved in a shared-team-turns game,
+    /// falling back to `self.window.active_player()`.
+    pub(super) fn effective_active_player(
+        &self,
+        selection_cursor: Option<&ResolutionCursor>,
+    ) -> SeatId {
+        selection_cursor
+            .or_else(|| self.resolution_cursor())
+            .and_then(|c| c.chosen_active_player)
+            .unwrap_or_else(|| self.window.active_player())
+    }
+
+    pub(super) fn instruction_references_defending_player(instruction: &Instruction) -> bool {
+        Self::instruction_references_resolving_player(instruction, ResolvingPlayer::DefendingPlayer)
+    }
+
+    pub(super) fn instruction_references_active_player(instruction: &Instruction) -> bool {
+        Self::instruction_references_resolving_player(instruction, ResolvingPlayer::ActivePlayer)
+    }
+
+    fn instruction_references_resolving_player(
+        instruction: &Instruction,
+        role: ResolvingPlayer,
+    ) -> bool {
+        let is_role = |r: ResolvingPlayer| r == role;
+        let damage_amount_uses = |amt: &crate::program::DamageAmountSpec| -> bool {
+            match amt {
+                crate::program::DamageAmountSpec::Expr(e)
+                | crate::program::DamageAmountSpec::HalfUnits(e)
+                | crate::program::DamageAmountSpec::PiUnits(e) => {
+                    e.references_resolving_player(role)
+                }
+                _ => false,
+            }
+        };
+        fn damage_target_uses(
+            dt: &crate::toolbox::DamageTargetQuery,
+            role: ResolvingPlayer,
+        ) -> bool {
+            use crate::toolbox::DamageTargetQuery;
+            match dt {
+                DamageTargetQuery::Objects(q) => q.references_resolving_player(role),
+                DamageTargetQuery::Players(p) => p.references_resolving_player(role),
+                DamageTargetQuery::Both { objects, players } => {
+                    objects.references_resolving_player(role)
+                        || players.references_resolving_player(role)
+                }
+                DamageTargetQuery::ExcessToController { inner, .. } => {
+                    damage_target_uses(inner, role)
+                }
+                DamageTargetQuery::Fight { first, second }
+                | DamageTargetQuery::FightPairwise { first, second } => {
+                    first.references_resolving_player(role)
+                        || second.references_resolving_player(role)
+                }
+                DamageTargetQuery::DividedEvenly { objects, total } => {
+                    objects.references_resolving_player(role)
+                        || total.references_resolving_player(role)
+                }
+                DamageTargetQuery::DividedAmong {
+                    objects,
+                    chooser,
+                    total,
+                } => {
+                    objects.references_resolving_player(role)
+                        || chooser.references_resolving_player(role)
+                        || total.references_resolving_player(role)
+                }
+                DamageTargetQuery::Divided { total, .. } => total.references_resolving_player(role),
+                DamageTargetQuery::Relative(rel) => match rel.as_ref() {
+                    crate::program::DamageRecipientsRef::Group(
+                        crate::program::DamageGroup::AffectedPlayers(
+                            crate::program::AffectedPlayers::One(r)
+                            | crate::program::AffectedPlayers::OpponentsOf(r)
+                            | crate::program::AffectedPlayers::EachPlayerExcept(r),
+                        ),
+                    ) => *r == role,
+                    crate::program::DamageRecipientsRef::Group(
+                        crate::program::DamageGroup::Filtered(f),
+                    ) => f.has_resolving_player_role(role),
+                    crate::program::DamageRecipientsRef::Group(
+                        crate::program::DamageGroup::FilteredAndPlayers { filter, players },
+                    ) => {
+                        filter.has_resolving_player_role(role)
+                            || matches!(
+                                players,
+                                crate::program::AffectedPlayers::One(r)
+                                    | crate::program::AffectedPlayers::OpponentsOf(r)
+                                    | crate::program::AffectedPlayers::EachPlayerExcept(r)
+                                    if *r == role
+                            )
+                    }
+                    _ => false,
+                },
+                _ => false,
+            }
+        }
+        let zone_selection_uses = |sel: &crate::toolbox::ZoneSelection| -> bool {
+            match sel {
+                crate::toolbox::ZoneSelection::All => false,
+                crate::toolbox::ZoneSelection::Random { count, chooser } => {
+                    count.references_resolving_player(role)
+                        || chooser.references_resolving_player(role)
+                }
+                crate::toolbox::ZoneSelection::Prompt {
+                    chooser, min, max, ..
+                } => {
+                    chooser.references_resolving_player(role)
+                        || min.references_resolving_player(role)
+                        || max.references_resolving_player(role)
+                }
+            }
+        };
+        match instruction {
+            Instruction::AdjustLife(spec) => {
+                spec.players.references_resolving_player(role)
+                    || match &spec.op {
+                        crate::toolbox::LifeOp::Gain(e)
+                        | crate::toolbox::LifeOp::Lose(e)
+                        | crate::toolbox::LifeOp::GainHalfUnits(e)
+                        | crate::toolbox::LifeOp::LoseHalfUnits(e)
+                        | crate::toolbox::LifeOp::Set(e)
+                        | crate::toolbox::LifeOp::Pay(e) => e.references_resolving_player(role),
+                        crate::toolbox::LifeOp::Drain {
+                            amount, gain_to, ..
+                        } => {
+                            amount.references_resolving_player(role)
+                                || gain_to.references_resolving_player(role)
+                        }
+                        crate::toolbox::LifeOp::ExchangeTotals { other } => {
+                            other.references_resolving_player(role)
+                        }
+                        crate::toolbox::LifeOp::ExchangeWithStat { object, .. } => {
+                            object.references_resolving_player(role)
+                        }
+                        crate::toolbox::LifeOp::LoseHalf { .. }
+                        | crate::toolbox::LifeOp::RedistributeTotals { .. } => false,
+                    }
+            }
+            Instruction::DrawCards(spec) => {
+                spec.players.references_resolving_player(role)
+                    || spec.amount.references_resolving_player(role)
+                    || spec
+                        .library_owner
+                        .as_ref()
+                        .is_some_and(|p| p.references_resolving_player(role))
+            }
+            Instruction::DealDamage(spec) => {
+                damage_target_uses(&spec.recipients, role)
+                    || damage_amount_uses(&spec.amount)
+                    || match &spec.source {
+                        crate::toolbox::DamageSourceQuery::Objects(q) => {
+                            q.references_resolving_player(role)
+                        }
+                        _ => false,
+                    }
+            }
+            Instruction::ZoneOp(spec) => {
+                spec.source.references_resolving_player(role)
+                    || zone_selection_uses(&spec.selection)
+                    || match &spec.destination {
+                        crate::toolbox::ZoneDest::Battlefield {
+                            controller,
+                            entering_counters,
+                            attach_to,
+                            ..
+                        } => {
+                            matches!(
+                                controller,
+                                crate::toolbox::ZoneController::Player(c)
+                                    if c.references_resolving_player(role)
+                            ) || entering_counters
+                                .iter()
+                                .any(|(_, expr)| expr.references_resolving_player(role))
+                                || attach_to
+                                    .as_deref()
+                                    .is_some_and(|q| q.references_resolving_player(role))
+                        }
+                        crate::toolbox::ZoneDest::Exile { viewer, .. } => viewer
+                            .as_ref()
+                            .is_some_and(|v| v.references_resolving_player(role)),
+                        crate::toolbox::ZoneDest::ExileOnResolve { on_exiled } => {
+                            on_exiled.as_ref().is_some_and(|b| {
+                                b.instructions.iter().any(|i| {
+                                    Self::instruction_references_resolving_player(i, role)
+                                })
+                            })
+                        }
+                        crate::toolbox::ZoneDest::Library { position } => match position {
+                            crate::toolbox::LibraryOrderPos::NthFromTop(expr) => {
+                                expr.references_resolving_player(role)
+                            }
+                            crate::toolbox::LibraryOrderPos::ChoiceTopOrBottom { chooser } => {
+                                chooser.references_resolving_player(role)
+                            }
+                            _ => false,
+                        },
+                        crate::toolbox::ZoneDest::LookOnly { viewer } => {
+                            viewer.references_resolving_player(role)
+                        }
+                        crate::toolbox::ZoneDest::SwapZones { other } => {
+                            other.references_resolving_player(role)
+                        }
+                        _ => false,
+                    }
+            }
+            Instruction::MutateObject(spec) => {
+                spec.source.references_resolving_player(role)
+                    || zone_selection_uses(&spec.selection)
+                    || match &spec.op {
+                        crate::toolbox::ObjectMutation::Counters(
+                            crate::toolbox::CounterOp::Add { amount, .. }
+                            | crate::toolbox::CounterOp::Remove { amount, .. },
+                        ) => amount.references_resolving_player(role),
+                        crate::toolbox::ObjectMutation::Goad { by, .. } => {
+                            by.references_resolving_player(role)
+                        }
+                        crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToPlayer { player },
+                        ) => player.references_resolving_player(role),
+                        crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToObject { host, .. },
+                        ) => host.references_resolving_player(role),
+                        _ => false,
+                    }
+            }
+            Instruction::MutatePlayer(spec) => {
+                spec.players.references_resolving_player(role)
+                    || match &spec.op {
+                        crate::toolbox::PlayerMutation::Counter { amount, .. }
+                        | crate::toolbox::PlayerMutation::LibraryTop(
+                            crate::toolbox::LibraryTopAction::Scry(amount)
+                            | crate::toolbox::LibraryTopAction::Surveil(amount)
+                            | crate::toolbox::LibraryTopAction::Mill(amount)
+                            | crate::toolbox::LibraryTopAction::ManifestTop(amount),
+                        )
+                        | crate::toolbox::PlayerMutation::KeywordAction(
+                            crate::toolbox::PlayerKeywordAction::Incubate { count: amount }
+                            | crate::toolbox::PlayerKeywordAction::Blight { amount }
+                            | crate::toolbox::PlayerKeywordAction::CollectEvidence {
+                                minimum: amount,
+                            }
+                            | crate::toolbox::PlayerKeywordAction::Amass { amount, .. },
+                        ) => amount.references_resolving_player(role),
+                        crate::toolbox::PlayerMutation::Behold { filter, .. } => {
+                            filter.has_resolving_player_role(role)
+                        }
+                        crate::toolbox::PlayerMutation::StealPhaseNextTurn {
+                            target_player,
+                            ..
+                        } => target_player.references_resolving_player(role),
+                        _ => false,
+                    }
+            }
+            Instruction::ApplyContinuous(spec) => {
+                spec.selector
+                    .as_ref()
+                    .is_some_and(|q| q.references_resolving_player(role))
+                    || match &spec.duration {
+                        crate::characteristics::ResolvedDuration::UntilPlayerSelectorNextTurn(
+                            p,
+                        )
+                        | crate::characteristics::ResolvedDuration::DuringPlayerSelectorNextTurn(
+                            p,
+                        ) => p.references_resolving_player(role),
+                        crate::characteristics::ResolvedDuration::WhileCondition(cond) => {
+                            cond.left.references_resolving_player(role)
+                                || cond.right.references_resolving_player(role)
+                        }
+                        _ => false,
+                    }
+                    || spec
+                        .condition
+                        .as_ref()
+                        .is_some_and(|c| c.references_resolving_player(role))
+                    || spec
+                        .as_emblem
+                        .as_ref()
+                        .is_some_and(|p| p.references_resolving_player(role))
+                    || match &spec.payload {
+                        crate::toolbox::ContinuousPayload::ResolvedParts(parts) => {
+                            parts.0.iter().any(|part| match part {
+                                crate::characteristics::ResolvedPartSpec::ModifyPTExpr {
+                                    power,
+                                    toughness,
+                                }
+                                | crate::characteristics::ResolvedPartSpec::SetPTExpr {
+                                    power,
+                                    toughness,
+                                } => {
+                                    power.references_resolving_player(role)
+                                        || toughness.references_resolving_player(role)
+                                }
+                                crate::characteristics::ResolvedPartSpec::SetPower(expr)
+                                | crate::characteristics::ResolvedPartSpec::SetToughness(expr) => {
+                                    expr.references_resolving_player(role)
+                                }
+                                crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
+                                    donor,
+                                    ..
+                                } => donor.references_resolving_player(role),
+                                crate::characteristics::ResolvedPartSpec::DynamicProtection(
+                                    crate::characteristics::DynamicProtectionKind::ColorsOf(query),
+                                ) => query.references_resolving_player(role),
+                                crate::characteristics::ResolvedPartSpec::CannotAttackResolvingPlayer(
+                                    rp,
+                                ) => is_role(*rp),
+                                _ => false,
+                            })
+                        }
+                        crate::toolbox::ContinuousPayload::DynamicBoost {
+                            power,
+                            toughness,
+                            ..
+                        } => {
+                            power.references_resolving_player(role)
+                                || toughness.references_resolving_player(role)
+                        }
+                        crate::toolbox::ContinuousPayload::PlayPermission { player, .. }
+                        | crate::toolbox::ContinuousPayload::SkipStep { player, .. } => {
+                            player.references_resolving_player(role)
+                        }
+                        crate::toolbox::ContinuousPayload::SkipTurns { player, count } => {
+                            player.references_resolving_player(role)
+                                || count.references_resolving_player(role)
+                        }
+                        crate::toolbox::ContinuousPayload::ChosenColorProtection {
+                            recipients: crate::program::ProtectionRecipients::Matching(f),
+                        } => f.has_resolving_player_role(role),
+                        crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
+                            rule.references_resolving_player(role)
+                        }
+                        _ => false,
+                    }
+            }
+            Instruction::PromptChoice(spec) => {
+                spec.chooser.references_resolving_player(role)
+                    || match &spec.domain {
+                        crate::toolbox::PromptDomain::Objects {
+                            query,
+                            min,
+                            max,
+                            max_total_power,
+                            min_total_power,
+                            ..
+                        } => {
+                            query.references_resolving_player(role)
+                                || min.references_resolving_player(role)
+                                || max.references_resolving_player(role)
+                                || max_total_power
+                                    .as_deref()
+                                    .is_some_and(|e| e.references_resolving_player(role))
+                                || min_total_power
+                                    .as_deref()
+                                    .is_some_and(|e| e.references_resolving_player(role))
+                        }
+                        crate::toolbox::PromptDomain::Partition { query, .. }
+                        | crate::toolbox::PromptDomain::CounterKindOn { query } => {
+                            query.references_resolving_player(role)
+                        }
+                        crate::toolbox::PromptDomain::Players { selector, .. } => {
+                            selector.references_resolving_player(role)
+                        }
+                        crate::toolbox::PromptDomain::Number { min, max } => {
+                            min.references_resolving_player(role)
+                                || max.references_resolving_player(role)
+                        }
+                        crate::toolbox::PromptDomain::ManaPayment {
+                            extra_generic,
+                            snow_required,
+                            from_object,
+                            scaled_mana,
+                            ..
+                        } => {
+                            extra_generic.references_resolving_player(role)
+                                || snow_required
+                                    .as_deref()
+                                    .is_some_and(|e| e.references_resolving_player(role))
+                                || from_object
+                                    .as_ref()
+                                    .is_some_and(|q| q.references_resolving_player(role))
+                                || scaled_mana
+                                    .as_ref()
+                                    .is_some_and(|(_, expr)| expr.references_resolving_player(role))
+                        }
+                        crate::toolbox::PromptDomain::SnowManaPayment { amount, .. } => {
+                            amount.references_resolving_player(role)
+                        }
+                        crate::toolbox::PromptDomain::AttackedDefenders {
+                            attacker_controller,
+                        } => attacker_controller.references_resolving_player(role),
+                        crate::toolbox::PromptDomain::YesNo { against, .. } => against
+                            .as_ref()
+                            .is_some_and(|p| p.references_resolving_player(role)),
+                        _ => false,
+                    }
+                    || spec.option_branches.iter().any(|b| {
+                        b.instructions
+                            .iter()
+                            .any(|i| Self::instruction_references_resolving_player(i, role))
+                    })
+            }
+            Instruction::BranchCondition { condition, .. } => {
+                condition.references_resolving_player(role)
+            }
+            Instruction::SearchLibrary { filter } => {
+                is_role(filter.searcher)
+                    || matches!(
+                        filter.source,
+                        crate::program::SearchSource::MultiZone { owner, .. } if is_role(owner)
+                    )
+                    || matches!(
+                        &filter.count,
+                        crate::program::SearchCount::UpToExpr(e)
+                            | crate::program::SearchCount::ExactExpr(e)
+                            if e.references_resolving_player(role)
+                    )
+                    || matches!(
+                        &filter.matcher,
+                        crate::program::SearchCardMatcher::Filtered(f)
+                            if f.has_resolving_player_role(role)
+                    )
+            }
+            Instruction::CreateTokens { creations } => creations.iter().any(|c| {
+                matches!(
+                    c.recipients,
+                    crate::token::TokenRecipients::Player(r) if is_role(r)
+                ) || matches!(
+                    c.attacking_defender,
+                    Some(
+                        crate::token::AttackingDefenderScope::Player(r)
+                            | crate::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(r)
+                    ) if is_role(r)
+                ) || c.amount.references_resolving_player(role)
+                    || match &c.base_size {
+                        Some(crate::token::TokenSize::AtCreation(e)) => {
+                            e.references_resolving_player(role)
+                        }
+                        Some(crate::token::TokenSize::AtCreationPair { power, toughness }) => {
+                            power.references_resolving_player(role)
+                                || toughness.references_resolving_player(role)
+                        }
+                        _ => false,
+                    }
+            }),
+            Instruction::OptionalSequence { chooser, .. } => is_role(*chooser),
+            Instruction::ForEach { query, body, .. } => {
+                query.references_resolving_player(role)
+                    || body
+                        .instructions
+                        .iter()
+                        .any(|i| Self::instruction_references_resolving_player(i, role))
+            }
+            Instruction::ForEachPlayerQuery { selector, body, .. } => {
+                selector.references_resolving_player(role)
+                    || body
+                        .instructions
+                        .iter()
+                        .any(|i| Self::instruction_references_resolving_player(i, role))
+            }
+            Instruction::RepeatLoop(spec) => {
+                spec.body
+                    .instructions
+                    .iter()
+                    .any(|i| Self::instruction_references_resolving_player(i, role))
+                    || spec
+                        .count
+                        .as_ref()
+                        .is_some_and(|e| e.references_resolving_player(role))
+                    || spec
+                        .continue_if
+                        .as_ref()
+                        .is_some_and(|c| c.references_resolving_player(role))
+                    || spec
+                        .optional_repeat_by
+                        .as_ref()
+                        .is_some_and(|p| p.references_resolving_player(role))
+            }
+            Instruction::SetObjectTag { query, .. } => query.references_resolving_player(role),
+            Instruction::UpdateStateTrack { key, .. } => match key.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
+                crate::toolbox::StateTrackScope::Player(p) => p.references_resolving_player(role),
+                crate::toolbox::StateTrackScope::Object(q) => q.references_resolving_player(role),
+            },
+            _ => false,
+        }
+    }
+
     /// Keep the original cursor and accepted prefix while rebinding a pending choice.
     pub(super) fn refresh_resolution_choices_after_departure(
         &mut self,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        let resolving_id = self.window.resolving().map(|entry| entry.id());
+        if let Some(PendingWork::Resolution(cursor)) = &mut self.pending_work
+            && let Some(frame) = &mut cursor.pending_active_player_choice
+        {
+            if resolving_id != Some(frame.entry)
+                || !self.window.participants().contains(&frame.chooser)
+            {
+                cursor.pending_active_player_choice = None;
+            } else {
+                frame.revision = self.revision;
+                if let crate::toolbox::ResolvedPromptDomain::Players { candidates, .. } =
+                    &mut frame.domain
+                {
+                    candidates.retain(|seat| self.window.participants().contains(seat));
+                    if candidates.len() <= 1 {
+                        cursor.chosen_active_player = candidates.first().copied();
+                        cursor.pending_active_player_choice = None;
+                    }
+                }
+            }
+        }
+        if let Some(PendingWork::Resolution(cursor)) = &mut self.pending_work
+            && let Some(frame) = &mut cursor.pending_defending_player_choice
+        {
+            if resolving_id != Some(frame.entry)
+                || !self.window.participants().contains(&frame.chooser)
+            {
+                cursor.pending_defending_player_choice = None;
+            } else {
+                frame.revision = self.revision;
+                if let crate::toolbox::ResolvedPromptDomain::Players { candidates, .. } =
+                    &mut frame.domain
+                {
+                    candidates.retain(|seat| self.window.participants().contains(seat));
+                    if candidates.len() <= 1 {
+                        cursor.chosen_defending_player = candidates.first().copied();
+                        cursor.pending_defending_player_choice = None;
+                    }
+                }
+            }
+        }
         if let Some(PendingWork::OptionalEffect(work)) = &self.pending_work {
             if self.window.resolving().map(|entry| entry.id()) != Some(work.cursor.entry) {
                 self.pending_work = None;
@@ -1205,14 +2751,11 @@ impl EffectWindow {
             if !general {
                 return Err(EffectError::WrongPhase);
             }
-            let is_sequence = matches!(
-                self.optional_instruction(&work.cursor)?,
-                Instruction::OptionalSequence { instructions, .. } if *instructions > 1
-            );
-            let available = self.optional_effect_available(
-                self.optional_following_instruction(&work.cursor)?,
-                is_sequence,
-            )?;
+            let seq_len = match self.optional_instruction(&work.cursor)? {
+                Instruction::OptionalSequence { instructions, .. } => *instructions,
+                _ => 1,
+            };
+            let available = self.optional_sequence_available(&work.cursor, seq_len)?;
             let Some(PendingWork::OptionalEffect(work)) = &mut self.pending_work else {
                 return Err(EffectError::WrongOptionalEffectFrame);
             };
@@ -1255,24 +2798,21 @@ impl EffectWindow {
         controller: SeatId,
         entry: &crate::stack_window::StackEntry,
         query: &crate::toolbox::ObjectQuery,
+        cursor: Option<&ResolutionCursor>,
     ) -> Result<bool, EffectError> {
         match query {
             crate::toolbox::ObjectQuery::Take { source, count } => {
-                let requested = self.resolve_value_expr(controller, count)?;
+                let requested = self.resolve_value_expr_at(controller, count, cursor)?;
                 if !requested.is_positive() {
                     return Ok(true);
                 }
-                let candidates = self.eval_object_query_at(
-                    controller,
-                    Some(entry),
-                    source,
-                    self.resolution_cursor(),
-                )?;
+                let candidates =
+                    self.eval_object_query_at(controller, Some(entry), source, cursor)?;
                 Ok(RulesInteger::from_usize(candidates.len()) >= requested)
             }
             crate::toolbox::ObjectQuery::Union(parts) => {
                 for part in parts {
-                    if !self.optional_query_has_required_count(controller, entry, part)? {
+                    if !self.optional_query_has_required_count(controller, entry, part, cursor)? {
                         return Ok(false);
                     }
                 }
@@ -1282,15 +2822,1289 @@ impl EffectWindow {
         }
     }
 
+    fn is_strict_cost_instruction(op: &Instruction) -> bool {
+        matches!(
+            op,
+            Instruction::PromptChoice(spec) if spec.as_mana_payment_with_selector().is_some()
+        ) || matches!(
+            op,
+            Instruction::AdjustLife(spec) if matches!(spec.op, crate::toolbox::LifeOp::Pay(_))
+        ) || matches!(
+            op,
+            Instruction::ZoneOp(spec) if spec.require_exact_min
+        ) || matches!(
+            op,
+            Instruction::MutateObject(spec)
+                if matches!(spec.selection, crate::toolbox::ZoneSelection::Prompt { .. })
+                    || matches!(
+                        spec.op,
+                        crate::toolbox::ObjectMutation::TapState(
+                            crate::toolbox::TapStateOp::Set(_) | crate::toolbox::TapStateOp::Exert
+                        ) | crate::toolbox::ObjectMutation::Counters(
+                            crate::toolbox::CounterOp::Remove { .. }
+                                | crate::toolbox::CounterOp::RemoveExact { .. }
+                        )
+                    )
+        ) || matches!(
+            op,
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::Counter { pay: true, .. }
+                        | crate::toolbox::PlayerMutation::KeywordAction(
+                            crate::toolbox::PlayerKeywordAction::CollectEvidence { .. }
+                        )
+                )
+        )
+    }
+
+    fn is_compound_cost_slice(
+        &self,
+        entry: StackEntryId,
+        start: usize,
+        end: usize,
+    ) -> Result<bool, EffectError> {
+        let body = self
+            .payloads
+            .get(&entry)
+            .and_then(StackPayload::instructions)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let slice = body
+            .get(start..end)
+            .ok_or(EffectError::InconsistentProgram)?;
+        Ok(slice.iter().all(|op| {
+            matches!(
+                op,
+                Instruction::BranchCondition { .. } | Instruction::Jump { .. }
+            ) || Self::is_strict_cost_instruction(op)
+        }))
+    }
+
+    fn zone_op_required_min_expr(
+        spec: &crate::toolbox::ZoneOpSpec,
+    ) -> Option<&crate::program::ValueExpr> {
+        match &spec.selection {
+            crate::toolbox::ZoneSelection::Prompt { min, .. } => Some(min),
+            crate::toolbox::ZoneSelection::Random { count, .. } if spec.require_exact_min => {
+                Some(count)
+            }
+            _ => None,
+        }
+    }
+
+    fn strip_tapped_from_object_filter(
+        filter: &crate::program::ObjectFilter,
+    ) -> crate::program::ObjectFilter {
+        match *filter {
+            crate::program::ObjectFilter::Clause(mut a) => {
+                a.tapped = None;
+                crate::program::ObjectFilter::Clause(a)
+            }
+            crate::program::ObjectFilter::Either(mut a, mut b) => {
+                a.tapped = None;
+                b.tapped = None;
+                crate::program::ObjectFilter::Either(a, b)
+            }
+            crate::program::ObjectFilter::AnyOf { mut clauses, len } => {
+                for c in &mut clauses[..usize::from(len)] {
+                    c.tapped = None;
+                }
+                crate::program::ObjectFilter::AnyOf { clauses, len }
+            }
+        }
+    }
+
+    fn strip_tapped_from_object_query(
+        query: &crate::toolbox::ObjectQuery,
+    ) -> crate::toolbox::ObjectQuery {
+        match query {
+            crate::toolbox::ObjectQuery::ZoneScan {
+                zone,
+                filter,
+                slice,
+            } => crate::toolbox::ObjectQuery::ZoneScan {
+                zone: zone.clone(),
+                filter: Box::new(Self::strip_tapped_from_object_filter(filter)),
+                slice: slice.clone(),
+            },
+            crate::toolbox::ObjectQuery::Filtered { source, filter } => {
+                crate::toolbox::ObjectQuery::Filtered {
+                    source: Box::new(Self::strip_tapped_from_object_query(source)),
+                    filter: Box::new(Self::strip_tapped_from_object_filter(filter)),
+                }
+            }
+            crate::toolbox::ObjectQuery::Union(parts) => crate::toolbox::ObjectQuery::Union(
+                parts
+                    .iter()
+                    .map(Self::strip_tapped_from_object_query)
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+
+    fn compile_zone_op_compound_steps(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        spec: &crate::toolbox::ZoneOpSpec,
+        cursor: Option<&ResolutionCursor>,
+        strip_tapped: bool,
+        out: &mut Vec<CompoundCostStep>,
+    ) -> Result<(), EffectError> {
+        if !spec.require_exact_min {
+            return Ok(());
+        }
+        let is_reveal = matches!(spec.destination, crate::toolbox::ZoneDest::RevealOnly);
+        let controller = entry.controller();
+        let req_tapped = Self::object_query_requires_tapped_state(&spec.source);
+        let query = if strip_tapped {
+            Self::strip_tapped_from_object_query(&spec.source)
+        } else {
+            spec.source.clone()
+        };
+        let is_sacrifice = matches!(
+            spec.destination,
+            crate::toolbox::ZoneDest::Graveyard {
+                semantics: crate::toolbox::GraveyardSemantics::Sacrifice
+            }
+        );
+        let push_step = |cands: Vec<ObjectId>, need: usize, out: &mut Vec<CompoundCostStep>| {
+            if is_reveal {
+                out.push(CompoundCostStep::ZoneRequireLive {
+                    candidates: cands,
+                    need,
+                    req_tapped,
+                });
+            } else {
+                out.push(CompoundCostStep::ZoneRemove {
+                    candidates: cands,
+                    need,
+                    req_tapped,
+                });
+            }
+        };
+        let Some(min_expr) = Self::zone_op_required_min_expr(spec) else {
+            if matches!(spec.selection, crate::toolbox::ZoneSelection::All) {
+                let mut cands =
+                    self.eval_object_query_at(controller, Some(entry), &query, cursor)?;
+                if is_sacrifice {
+                    let evaluated = self.evaluated_characteristics()?;
+                    cands.retain(|id| !evaluated.sacrifice_prohibited(*id));
+                }
+                if cands.is_empty() {
+                    out.push(CompoundCostStep::Impossible);
+                } else {
+                    let need = cands.len();
+                    push_step(cands, need, out);
+                }
+            }
+            return Ok(());
+        };
+        let requested = self.resolve_value_expr_at(controller, min_expr, cursor)?;
+        if !requested.is_positive() {
+            return Ok(());
+        }
+        let Some(need) = requested.to_usize() else {
+            out.push(CompoundCostStep::Impossible);
+            return Ok(());
+        };
+        match &query {
+            crate::toolbox::ObjectQuery::ZoneScan {
+                zone: crate::toolbox::QueryZone::Hand(player_sel),
+                filter,
+                slice: qslice,
+            } => {
+                let seats =
+                    self.eval_player_selector_at(controller, Some(entry), player_sel, cursor)?;
+                for seat in seats {
+                    let q = crate::toolbox::ObjectQuery::ZoneScan {
+                        zone: crate::toolbox::QueryZone::Hand(Box::new(
+                            crate::toolbox::PlayerSelector::Fixed(seat),
+                        )),
+                        filter: filter.clone(),
+                        slice: qslice.clone(),
+                    };
+                    let cands = self.eval_object_query_at(controller, Some(entry), &q, cursor)?;
+                    push_step(cands, need, out);
+                }
+            }
+            crate::toolbox::ObjectQuery::ZoneScan {
+                zone: crate::toolbox::QueryZone::BattlefieldControlledBy(player_sel),
+                filter,
+                slice: qslice,
+            } => {
+                let seats =
+                    self.eval_player_selector_at(controller, Some(entry), player_sel, cursor)?;
+                let evaluated = if is_sacrifice {
+                    Some(self.evaluated_characteristics()?)
+                } else {
+                    None
+                };
+                for seat in seats {
+                    let q = crate::toolbox::ObjectQuery::ZoneScan {
+                        zone: crate::toolbox::QueryZone::BattlefieldControlledBy(Box::new(
+                            crate::toolbox::PlayerSelector::Fixed(seat),
+                        )),
+                        filter: filter.clone(),
+                        slice: qslice.clone(),
+                    };
+                    let mut cands =
+                        self.eval_object_query_at(controller, Some(entry), &q, cursor)?;
+                    if let Some(ev) = evaluated.as_ref() {
+                        cands.retain(|id| !ev.sacrifice_prohibited(*id));
+                    }
+                    push_step(cands, need, out);
+                }
+            }
+            _ => {
+                let mut cands =
+                    self.eval_object_query_at(controller, Some(entry), &query, cursor)?;
+                if is_sacrifice {
+                    let evaluated = self.evaluated_characteristics()?;
+                    cands.retain(|id| !evaluated.sacrifice_prohibited(*id));
+                }
+                push_step(cands, need, out);
+            }
+        }
+        Ok(())
+    }
+
+    fn object_filter_requires_tapped_state(filter: &crate::program::ObjectFilter) -> Option<bool> {
+        let check_all = |slice: &[crate::program::ObjectClause]| -> Option<bool> {
+            let first = slice.first()?.tapped?;
+            slice
+                .iter()
+                .all(|c| c.tapped == Some(first))
+                .then_some(first)
+        };
+        match filter {
+            crate::program::ObjectFilter::Clause(a) => a.tapped,
+            crate::program::ObjectFilter::Either(a, b) => check_all(&[*a, *b]),
+            crate::program::ObjectFilter::AnyOf { clauses, len } => {
+                check_all(&clauses[..usize::from(*len)])
+            }
+        }
+    }
+
+    fn object_query_requires_tapped_state(query: &crate::toolbox::ObjectQuery) -> Option<bool> {
+        match query {
+            crate::toolbox::ObjectQuery::ZoneScan { filter, .. } => {
+                Self::object_filter_requires_tapped_state(filter)
+            }
+            crate::toolbox::ObjectQuery::Filtered { source, filter } => {
+                Self::object_filter_requires_tapped_state(filter)
+                    .or_else(|| Self::object_query_requires_tapped_state(source))
+            }
+            crate::toolbox::ObjectQuery::Union(parts) => {
+                let first = parts
+                    .first()
+                    .and_then(Self::object_query_requires_tapped_state)?;
+                parts
+                    .iter()
+                    .all(|p| Self::object_query_requires_tapped_state(p) == Some(first))
+                    .then_some(first)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn graveyard_cards_with_mv(
+        &self,
+        actor: SeatId,
+        excluded: &BTreeSet<ObjectId>,
+    ) -> Vec<(ObjectId, i64)> {
+        self.window
+            .cards()
+            .iter()
+            .filter(|c| {
+                c.zone() == ObjectZone::Graveyard(actor)
+                    && c.card_id().is_some()
+                    && !excluded.contains(&c.id())
+            })
+            .map(|c| {
+                let mv = self
+                    .object_mana_value(c.id())
+                    .to_usize()
+                    .and_then(|v| i64::try_from(v).ok())
+                    .unwrap_or(0);
+                (c.id(), mv)
+            })
+            .collect()
+    }
+
+    /// Number of counters of `kind` (or total across all kinds if `None`) on `object` that can
+    /// actually be removed, excluding kinds protected by `permanent_counter_removal_prevented`
+    /// (CR 118.3 / 122.1).
+    pub(super) fn removable_permanent_counters(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: Option<CounterKind>,
+    ) -> RulesInteger {
+        match kind {
+            Some(k) => {
+                if self.permanent_counter_removal_prevented(evaluated, object, k) {
+                    RulesInteger::from(0)
+                } else {
+                    self.counters_of_kind(object, k)
+                }
+            }
+            None => self
+                .characteristics
+                .present_permanent_counter_kinds(object)
+                .into_iter()
+                .filter(|&k| !self.permanent_counter_removal_prevented(evaluated, object, k))
+                .fold(RulesInteger::from(0), |acc, k| {
+                    acc.plus(&self.counters_of_kind(object, k))
+                }),
+        }
+    }
+
+    fn compile_compound_cost_steps(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        cursor: Option<&ResolutionCursor>,
+        start_idx: usize,
+        end_idx: usize,
+        prior_tap_changes: (bool, bool),
+    ) -> Result<Vec<CompoundCostStep>, EffectError> {
+        if start_idx >= end_idx {
+            return Ok(Vec::new());
+        }
+        let Some(body) = self
+            .payloads
+            .get(&entry.id())
+            .and_then(StackPayload::instructions)
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(slice) = body.get(start_idx..end_idx) else {
+            return Ok(Vec::new());
+        };
+        let controller = entry.controller();
+        let empty_excluded = BTreeSet::new();
+        let (mut saw_set_tapped, mut saw_set_untapped) = prior_tap_changes;
+        let mut steps = Vec::new();
+        for op in slice {
+            match op {
+                Instruction::ZoneOp(spec) => {
+                    let req_tapped = Self::object_query_requires_tapped_state(&spec.source);
+                    let strip_tapped = (req_tapped == Some(true) && saw_set_tapped)
+                        || (req_tapped == Some(false) && saw_set_untapped);
+                    self.compile_zone_op_compound_steps(
+                        entry,
+                        spec,
+                        cursor,
+                        strip_tapped,
+                        &mut steps,
+                    )?;
+                }
+                Instruction::MutateObject(spec) => {
+                    let req_tapped = Self::object_query_requires_tapped_state(&spec.source);
+                    let needed_tapped = match &spec.op {
+                        crate::toolbox::ObjectMutation::TapState(
+                            crate::toolbox::TapStateOp::Set(set_to),
+                        ) => Some(!*set_to),
+                        _ => req_tapped,
+                    };
+                    let strip_tapped = (needed_tapped == Some(true) && saw_set_tapped)
+                        || (needed_tapped == Some(false) && saw_set_untapped);
+                    let query = if strip_tapped {
+                        Self::strip_tapped_from_object_query(&spec.source)
+                    } else {
+                        spec.source.clone()
+                    };
+                    match &spec.selection {
+                        crate::toolbox::ZoneSelection::Prompt { min, .. } => {
+                            let requested = self.resolve_value_expr_at(controller, min, cursor)?;
+                            if !requested.is_positive() {
+                                continue;
+                            }
+                            let Some(need) = requested.to_usize() else {
+                                steps.push(CompoundCostStep::Impossible);
+                                continue;
+                            };
+                            let mut cands =
+                                self.eval_object_query_at(controller, Some(entry), &query, cursor)?;
+                            match &spec.op {
+                                crate::toolbox::ObjectMutation::TapState(
+                                    crate::toolbox::TapStateOp::Set(set_to),
+                                ) => {
+                                    if *set_to {
+                                        saw_set_tapped = true;
+                                    } else {
+                                        saw_set_untapped = true;
+                                    }
+                                    let tap_eval = if *set_to {
+                                        Some(self.evaluated_characteristics()?)
+                                    } else {
+                                        None
+                                    };
+                                    cands.retain(|id| {
+                                        self.window
+                                            .cards()
+                                            .get(*id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                            && !tap_eval.as_ref().is_some_and(|ev| {
+                                                ev.get(*id).is_some_and(|o| {
+                                                    o.cant_become_tapped_except_attacking
+                                                })
+                                            })
+                                    });
+                                    steps.push(CompoundCostStep::TapSet {
+                                        candidates: cands,
+                                        need,
+                                        set_to: *set_to,
+                                    });
+                                }
+                                crate::toolbox::ObjectMutation::Counters(
+                                    crate::toolbox::CounterOp::RemoveExact { kind, amount }
+                                    | crate::toolbox::CounterOp::Remove { kind, amount },
+                                ) => {
+                                    let per_obj = self
+                                        .resolve_value_expr_at(controller, amount, cursor)?
+                                        .max(0.into());
+                                    if !per_obj.is_positive() {
+                                        continue;
+                                    }
+                                    let Some(per_obj_need) = per_obj.to_usize() else {
+                                        steps.push(CompoundCostStep::Impossible);
+                                        continue;
+                                    };
+                                    cands.retain(|id| {
+                                        self.window
+                                            .cards()
+                                            .get(*id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                    });
+                                    steps.push(CompoundCostStep::CounterRemoveSingular {
+                                        candidates: cands,
+                                        kind: *kind,
+                                        per_obj_need,
+                                        obj_count: need,
+                                        req_tapped,
+                                    });
+                                }
+                                _ => {
+                                    cands.retain(|id| {
+                                        self.window
+                                            .cards()
+                                            .get(*id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                    });
+                                    steps.push(CompoundCostStep::ZoneRequireLive {
+                                        candidates: cands,
+                                        need,
+                                        req_tapped,
+                                    });
+                                }
+                            }
+                        }
+                        crate::toolbox::ZoneSelection::All => match &spec.op {
+                            crate::toolbox::ObjectMutation::TapState(
+                                crate::toolbox::TapStateOp::Set(set_to),
+                            ) if spec.require_exact_min => {
+                                if *set_to {
+                                    saw_set_tapped = true;
+                                } else {
+                                    saw_set_untapped = true;
+                                }
+                                let tap_eval = if *set_to {
+                                    Some(self.evaluated_characteristics()?)
+                                } else {
+                                    None
+                                };
+                                let mut cands = self.eval_object_query_at(
+                                    controller,
+                                    Some(entry),
+                                    &query,
+                                    cursor,
+                                )?;
+                                cands.retain(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                        && !tap_eval.as_ref().is_some_and(|ev| {
+                                            ev.get(*id).is_some_and(|o| {
+                                                o.cant_become_tapped_except_attacking
+                                            })
+                                        })
+                                });
+                                if !cands.is_empty() {
+                                    let need = cands.len();
+                                    steps.push(CompoundCostStep::TapSet {
+                                        candidates: cands,
+                                        need,
+                                        set_to: *set_to,
+                                    });
+                                }
+                            }
+                            crate::toolbox::ObjectMutation::Counters(
+                                crate::toolbox::CounterOp::RemoveExact { kind, amount }
+                                | crate::toolbox::CounterOp::Remove { kind, amount },
+                            ) => {
+                                let needed = self
+                                    .resolve_value_expr_at(controller, amount, cursor)?
+                                    .max(0.into());
+                                if needed.is_positive() {
+                                    let Some(total_need) = needed.to_usize() else {
+                                        steps.push(CompoundCostStep::Impossible);
+                                        continue;
+                                    };
+                                    let mut selected = self.eval_object_query_at(
+                                        controller,
+                                        Some(entry),
+                                        &query,
+                                        cursor,
+                                    )?;
+                                    selected.retain(|id| {
+                                        self.window
+                                            .cards()
+                                            .get(*id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                    });
+                                    steps.push(CompoundCostStep::CounterRemovePool {
+                                        candidates: selected,
+                                        kind: *kind,
+                                        total_need,
+                                        req_tapped,
+                                    });
+                                }
+                            }
+                            _ => {}
+                        },
+                        crate::toolbox::ZoneSelection::Random { .. } => {}
+                    }
+                }
+                Instruction::MutatePlayer(spec) => {
+                    if let crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::CollectEvidence { minimum },
+                    ) = &spec.op
+                        && let Some(player) = spec.resolving_player()
+                    {
+                        let needed = self
+                            .resolve_value_expr_at(controller, minimum, cursor)?
+                            .max(0.into());
+                        if needed.is_positive() {
+                            let actor = self.resolving_player_identity_at(player, cursor)?;
+                            let min_mv = needed
+                                .to_usize()
+                                .and_then(|v| i64::try_from(v).ok())
+                                .unwrap_or(i64::MAX);
+                            let graveyard_cards =
+                                self.graveyard_cards_with_mv(actor, &empty_excluded);
+                            steps.push(CompoundCostStep::CollectEvidence {
+                                graveyard_cards,
+                                min_mv,
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(steps)
+    }
+
+    pub(super) fn remaining_compound_cost_steps(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        cursor: Option<&ResolutionCursor>,
+        current_index: usize,
+        current_tap_change: Option<bool>,
+    ) -> Result<Vec<CompoundCostStep>, EffectError> {
+        let Some(cur) = cursor else {
+            return Ok(Vec::new());
+        };
+        let Some(end_idx) = cur.compound_cost_end else {
+            return Ok(Vec::new());
+        };
+        let next_idx = current_index.saturating_add(1);
+        let prior_taps = (
+            current_tap_change == Some(true),
+            current_tap_change == Some(false),
+        );
+        self.compile_compound_cost_steps(entry, Some(cur), next_idx, end_idx, prior_taps)
+    }
+
+    fn build_compound_cost_state(
+        &self,
+        steps: &[CompoundCostStep],
+        pre_removed: &BTreeSet<ObjectId>,
+        pre_tapped: &[(ObjectId, bool)],
+    ) -> Option<CompoundCostState> {
+        let mut all_ids = BTreeSet::new();
+        let mut kind_set = BTreeSet::new();
+        let mut any_counter = false;
+        for step in steps {
+            match step {
+                CompoundCostStep::ZoneRemove { candidates, .. }
+                | CompoundCostStep::ZoneRequireLive { candidates, .. }
+                | CompoundCostStep::TapSet { candidates, .. } => {
+                    all_ids.extend(candidates.iter().copied());
+                }
+                CompoundCostStep::CounterRemoveSingular {
+                    candidates, kind, ..
+                }
+                | CompoundCostStep::CounterRemovePool {
+                    candidates, kind, ..
+                } => {
+                    any_counter = true;
+                    all_ids.extend(candidates.iter().copied());
+                    if let Some(k) = kind {
+                        kind_set.insert(*k);
+                    }
+                }
+                CompoundCostStep::CollectEvidence {
+                    graveyard_cards, ..
+                } => {
+                    all_ids.extend(graveyard_cards.iter().map(|&(id, _)| id));
+                }
+                CompoundCostStep::Impossible => return None,
+            }
+        }
+        all_ids.extend(pre_removed.iter().copied());
+        all_ids.extend(pre_tapped.iter().map(|&(id, _)| id));
+        let tracked_kinds: Vec<CounterKind> = kind_set.into_iter().collect();
+        let evaluated = if any_counter {
+            self.evaluated_characteristics().ok()
+        } else {
+            None
+        };
+        let mut tapped = BTreeMap::new();
+        let mut specific_counters = BTreeMap::new();
+        let mut other_counters = BTreeMap::new();
+        for &id in &all_ids {
+            if let Some(t) = self.window.cards().get(id).and_then(GameObject::tapped) {
+                tapped.insert(id, t);
+            }
+            if any_counter {
+                let mut spec_sum = 0usize;
+                for &k in &tracked_kinds {
+                    let count = match evaluated.as_ref() {
+                        Some(ev) => self
+                            .removable_permanent_counters(ev, id, Some(k))
+                            .to_usize()
+                            .unwrap_or(0),
+                        None => self.counters_of_kind(id, k).to_usize().unwrap_or(0),
+                    };
+                    if count > 0 {
+                        specific_counters.insert((id, k), count);
+                        spec_sum = spec_sum.saturating_add(count);
+                    }
+                }
+                let total = match evaluated.as_ref() {
+                    Some(ev) => self
+                        .removable_permanent_counters(ev, id, None)
+                        .to_usize()
+                        .unwrap_or(0),
+                    None => self
+                        .characteristics
+                        .total_permanent_counters(id)
+                        .to_usize()
+                        .unwrap_or(0),
+                };
+                let other = total.saturating_sub(spec_sum);
+                if other > 0 {
+                    other_counters.insert(id, other);
+                }
+            }
+        }
+        for &(id, tap_state) in pre_tapped {
+            tapped.insert(id, tap_state);
+        }
+        Some(CompoundCostState {
+            removed: pre_removed.clone(),
+            tapped,
+            tracked_kinds,
+            specific_counters,
+            other_counters,
+        })
+    }
+
+    pub(super) fn can_complete_compound_steps(
+        &self,
+        steps: &[CompoundCostStep],
+        pre_removed: &BTreeSet<ObjectId>,
+        pre_tapped: &[(ObjectId, bool)],
+    ) -> bool {
+        if steps.is_empty() {
+            return true;
+        }
+        let Some(state) = self.build_compound_cost_state(steps, pre_removed, pre_tapped) else {
+            return false;
+        };
+        solve_compound_steps(&state, steps, 0)
+    }
+
+    /// Materialize the exact `(ObjectId, CounterKind, usize)` deductions between `before` and
+    /// `after` on `id` into concrete removable counter kinds present on `id`.
+    fn materialize_counter_kind_delta(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        id: ObjectId,
+        before: &CompoundCostState,
+        after: &CompoundCostState,
+        out: &mut Vec<(ObjectId, CounterKind, usize)>,
+    ) {
+        for &k in &before.tracked_kinds {
+            let b = before.specific_counters.get(&(id, k)).copied().unwrap_or(0);
+            let a = after.specific_counters.get(&(id, k)).copied().unwrap_or(0);
+            let delta = b.saturating_sub(a);
+            if delta > 0 {
+                out.push((id, k, delta));
+            }
+        }
+        let b_other = before.other_counters.get(&id).copied().unwrap_or(0);
+        let a_other = after.other_counters.get(&id).copied().unwrap_or(0);
+        let mut rem_other = b_other.saturating_sub(a_other);
+        if rem_other > 0 {
+            for k in self.characteristics.present_permanent_counter_kinds(id) {
+                if rem_other == 0 {
+                    break;
+                }
+                if before.tracked_kinds.contains(&k)
+                    || self.permanent_counter_removal_prevented(evaluated, id, k)
+                {
+                    continue;
+                }
+                let avail = self.counters_of_kind(id, k).to_usize().unwrap_or(0);
+                let take = rem_other.min(avail);
+                if take > 0 {
+                    out.push((id, k, take));
+                    rem_other -= take;
+                }
+            }
+        }
+    }
+
+    /// Find concrete `(ObjectId, CounterKind, usize)` deductions for a prompted per-object
+    /// `RemoveExact` step that preserve feasibility for all `remaining_steps` in a compound cost
+    /// (ensuring wildcard `kind: None` does not consume a specific kind required by a later step).
+    pub(super) fn find_feasible_counter_kind_plan(
+        &self,
+        objects_and_needs: &[(ObjectId, usize)],
+        kind: Option<CounterKind>,
+        remaining_steps: &[CompoundCostStep],
+    ) -> Option<Vec<(ObjectId, CounterKind, usize)>> {
+        let mut all_steps = Vec::with_capacity(remaining_steps.len() + objects_and_needs.len());
+        for &(id, need) in objects_and_needs {
+            if need > 0 {
+                all_steps.push(CompoundCostStep::CounterRemoveSingular {
+                    candidates: vec![id],
+                    kind,
+                    per_obj_need: need,
+                    obj_count: 1,
+                    req_tapped: None,
+                });
+            }
+        }
+        let rem_start = all_steps.len();
+        all_steps.extend(remaining_steps.iter().cloned());
+        let state = self.build_compound_cost_state(&all_steps, &BTreeSet::new(), &[])?;
+        let future = analyze_future_steps(&all_steps, rem_start);
+        let evaluated = self.evaluated_characteristics().ok()?;
+        #[allow(clippy::too_many_arguments)]
+        fn dfs_singular(
+            pos: usize,
+            objects_and_needs: &[(ObjectId, usize)],
+            kind: Option<CounterKind>,
+            future_kinds: &BTreeSet<CounterKind>,
+            cur: &CompoundCostState,
+            all_steps: &[CompoundCostStep],
+            rem_start: usize,
+            transitions: &mut Vec<(ObjectId, CompoundCostState, CompoundCostState)>,
+        ) -> bool {
+            if pos == objects_and_needs.len() {
+                return solve_compound_steps(cur, all_steps, rem_start);
+            }
+            let (id, need) = objects_and_needs[pos];
+            if need == 0 {
+                return dfs_singular(
+                    pos + 1,
+                    objects_and_needs,
+                    kind,
+                    future_kinds,
+                    cur,
+                    all_steps,
+                    rem_start,
+                    transitions,
+                );
+            }
+            for next in cur.deduct_counters(id, kind, need, future_kinds) {
+                transitions.push((id, cur.clone(), next.clone()));
+                if dfs_singular(
+                    pos + 1,
+                    objects_and_needs,
+                    kind,
+                    future_kinds,
+                    &next,
+                    all_steps,
+                    rem_start,
+                    transitions,
+                ) {
+                    return true;
+                }
+                transitions.pop();
+            }
+            false
+        }
+        let mut transitions = Vec::new();
+        if dfs_singular(
+            0,
+            objects_and_needs,
+            kind,
+            &future.specific_counter_kinds,
+            &state,
+            &all_steps,
+            rem_start,
+            &mut transitions,
+        ) {
+            let mut plan = Vec::new();
+            for (id, before, after) in transitions {
+                self.materialize_counter_kind_delta(&evaluated, id, &before, &after, &mut plan);
+            }
+            Some(plan)
+        } else {
+            None
+        }
+    }
+
+    /// Find a concrete per-object, per-counter-kind removal plan for a pooled `RemoveExact` step
+    /// that removes `total_need` removable counters while preserving feasibility for all
+    /// `remaining_steps` in a compound cost.
+    pub(super) fn find_feasible_pooled_counter_allocation(
+        &self,
+        candidates: &[ObjectId],
+        kind: Option<CounterKind>,
+        total_need: usize,
+        remaining_steps: &[CompoundCostStep],
+    ) -> Option<Vec<(ObjectId, CounterKind, usize)>> {
+        if total_need == 0 {
+            return Some(Vec::new());
+        }
+        let mut all_steps = Vec::with_capacity(remaining_steps.len() + 1);
+        all_steps.push(CompoundCostStep::CounterRemovePool {
+            candidates: candidates.to_vec(),
+            kind,
+            total_need,
+            req_tapped: None,
+        });
+        all_steps.extend(remaining_steps.iter().cloned());
+        let state = self.build_compound_cost_state(&all_steps, &BTreeSet::new(), &[])?;
+        let evaluated = self.evaluated_characteristics().ok()?;
+        let future = analyze_future_steps(&all_steps, 1);
+        let mut seen = BTreeSet::new();
+        let mut untouched: Vec<(ObjectId, usize)> = Vec::new();
+        let mut shared: Vec<(ObjectEquivKey, ObjectId, usize)> = Vec::new();
+        for &id in candidates {
+            if !seen.insert(id) || !state.is_live(id) {
+                continue;
+            }
+            let avail = state.available_counters(id, kind);
+            if avail == 0 {
+                continue;
+            }
+            let mask = future_mask_for_object(id, &all_steps, 1);
+            if mask.is_empty() {
+                untouched.push((id, avail));
+            } else {
+                let key = ObjectEquivKey {
+                    future_mask: mask,
+                    tapped: if future.needs_tap {
+                        state.is_tapped(id)
+                    } else {
+                        None
+                    },
+                    gy_mv: future.gy_mv_by_id.get(&id).copied().unwrap_or(0),
+                    counters: if future.needs_counters {
+                        state.counter_signature(id)
+                    } else {
+                        Vec::new()
+                    },
+                };
+                shared.push((key, id, avail));
+            }
+        }
+        let mut base_transitions: Vec<(ObjectId, CompoundCostState, CompoundCostState)> =
+            Vec::new();
+        let mut cur_state = state.clone();
+        let mut rem_need = total_need;
+        for (id, avail) in untouched {
+            if rem_need == 0 {
+                break;
+            }
+            let take = avail.min(rem_need);
+            if let Some(next) = cur_state
+                .deduct_counters(id, kind, take, &future.specific_counter_kinds)
+                .into_iter()
+                .next()
+            {
+                base_transitions.push((id, cur_state, next.clone()));
+                cur_state = next;
+                rem_need -= take;
+            }
+        }
+        if rem_need == 0 {
+            if solve_compound_steps(&cur_state, &all_steps, 1) {
+                let mut plan = Vec::new();
+                for (id, before, after) in base_transitions {
+                    self.materialize_counter_kind_delta(&evaluated, id, &before, &after, &mut plan);
+                }
+                return Some(plan);
+            }
+            return None;
+        }
+        shared.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        let mut suffix = vec![0usize; shared.len() + 1];
+        for i in (0..shared.len()).rev() {
+            suffix[i] = suffix[i + 1].saturating_add(shared[i].2);
+        }
+        if suffix[0] < rem_need {
+            return None;
+        }
+        #[allow(clippy::too_many_arguments)]
+        fn dfs_plan(
+            pos: usize,
+            rem: usize,
+            prev_take: usize,
+            shared: &[(ObjectEquivKey, ObjectId, usize)],
+            suffix: &[usize],
+            kind: Option<CounterKind>,
+            future_kinds: &BTreeSet<CounterKind>,
+            cur: &CompoundCostState,
+            all_steps: &[CompoundCostStep],
+            transitions: &mut Vec<(ObjectId, CompoundCostState, CompoundCostState)>,
+        ) -> bool {
+            if rem == 0 {
+                return solve_compound_steps(cur, all_steps, 1);
+            }
+            if pos == shared.len() || suffix[pos] < rem {
+                return false;
+            }
+            let (_, id, avail) = shared[pos];
+            let same_as_prev =
+                pos > 0 && shared[pos].0 == shared[pos - 1].0 && shared[pos].2 == shared[pos - 1].2;
+            let max_take = if same_as_prev {
+                avail.min(rem).min(prev_take)
+            } else {
+                avail.min(rem)
+            };
+            let min_take = rem.saturating_sub(suffix[pos + 1]);
+            for take in (min_take..=max_take).rev() {
+                if take == 0 {
+                    if dfs_plan(
+                        pos + 1,
+                        rem,
+                        0,
+                        shared,
+                        suffix,
+                        kind,
+                        future_kinds,
+                        cur,
+                        all_steps,
+                        transitions,
+                    ) {
+                        return true;
+                    }
+                } else {
+                    for next in cur.deduct_counters(id, kind, take, future_kinds) {
+                        transitions.push((id, cur.clone(), next.clone()));
+                        if dfs_plan(
+                            pos + 1,
+                            rem - take,
+                            take,
+                            shared,
+                            suffix,
+                            kind,
+                            future_kinds,
+                            &next,
+                            all_steps,
+                            transitions,
+                        ) {
+                            return true;
+                        }
+                        transitions.pop();
+                    }
+                }
+            }
+            false
+        }
+        if dfs_plan(
+            0,
+            rem_need,
+            usize::MAX,
+            &shared,
+            &suffix,
+            kind,
+            &future.specific_counter_kinds,
+            &cur_state,
+            &all_steps,
+            &mut base_transitions,
+        ) {
+            let mut plan = Vec::new();
+            for (id, before, after) in base_transitions {
+                self.materialize_counter_kind_delta(&evaluated, id, &before, &after, &mut plan);
+            }
+            Some(plan)
+        } else {
+            None
+        }
+    }
+
+    /// CR 118.3: Evaluate availability for an `OptionalSequence`. When every non-control
+    /// instruction inside a multi-instruction optional sequence is a strict cost-payment op
+    /// (compound optional cost such as Ward / Echo / Recover), verify ALL cost ops are payable
+    /// sequentially and jointly (including combined life, player-counter, collect-evidence,
+    /// tap/untap state transitions, singular/pooled counter removals, and overlapping zone
+    /// removals) before offering `Take`.
+    fn optional_sequence_available(
+        &self,
+        cursor: &ResolutionCursor,
+        instructions: usize,
+    ) -> Result<bool, EffectError> {
+        let is_sequence = instructions > 1;
+        let first_op = self.optional_following_instruction(cursor)?;
+        if !self.optional_effect_available(first_op, is_sequence, Some(cursor))? {
+            return Ok(false);
+        }
+        if instructions <= 1 {
+            return Ok(true);
+        }
+        let body = self
+            .payloads
+            .get(&cursor.entry)
+            .and_then(StackPayload::instructions)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let start = cursor
+            .instruction
+            .checked_add(1)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let end = start
+            .checked_add(instructions)
+            .ok_or(EffectError::InconsistentProgram)?;
+        if !self.is_compound_cost_slice(cursor.entry, start, end)? {
+            return Ok(true);
+        }
+        let slice = body
+            .get(start..end)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let mut combined_life_by_seat: BTreeMap<SeatId, RulesInteger> = BTreeMap::new();
+        let mut combined_player_counters: BTreeMap<(SeatId, CounterKind), RulesInteger> =
+            BTreeMap::new();
+        let entry = self
+            .window
+            .resolving()
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        let controller = entry.controller();
+        let mut saw_set_tapped = matches!(
+            first_op,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(true))
+                )
+        );
+        let mut saw_set_untapped = matches!(
+            first_op,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(false))
+                )
+        );
+        for op in slice.iter().skip(1) {
+            if matches!(
+                op,
+                Instruction::BranchCondition { .. } | Instruction::Jump { .. }
+            ) {
+                continue;
+            }
+            let skip_static_preflight = match op {
+                Instruction::ZoneOp(spec) => {
+                    let req = Self::object_query_requires_tapped_state(&spec.source);
+                    (req == Some(true) && saw_set_tapped)
+                        || (req == Some(false) && saw_set_untapped)
+                }
+                Instruction::MutateObject(spec) => {
+                    let needed = match &spec.op {
+                        crate::toolbox::ObjectMutation::TapState(
+                            crate::toolbox::TapStateOp::Set(set_to),
+                        ) => Some(!*set_to),
+                        _ => Self::object_query_requires_tapped_state(&spec.source),
+                    };
+                    (needed == Some(true) && saw_set_tapped)
+                        || (needed == Some(false) && saw_set_untapped)
+                }
+                _ => false,
+            };
+            if let Instruction::MutateObject(spec) = op {
+                match spec.op {
+                    crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(
+                        true,
+                    )) => saw_set_tapped = true,
+                    crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(
+                        false,
+                    )) => saw_set_untapped = true,
+                    _ => {}
+                }
+            }
+            if !skip_static_preflight && !self.optional_effect_available(op, true, Some(cursor))? {
+                return Ok(false);
+            }
+        }
+        for op in slice {
+            match op {
+                Instruction::AdjustLife(spec) => {
+                    if let crate::toolbox::LifeOp::Pay(amount) = &spec.op {
+                        let cost = self
+                            .resolve_value_expr_at(controller, amount, Some(cursor))?
+                            .max(0.into());
+                        if cost.is_positive() {
+                            let seats = self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                Some(cursor),
+                            )?;
+                            for seat in seats {
+                                let total = combined_life_by_seat
+                                    .entry(seat)
+                                    .or_insert_with(|| RulesInteger::from(0));
+                                *total = total.plus(&cost);
+                            }
+                        }
+                    }
+                }
+                Instruction::MutatePlayer(spec) => {
+                    if let crate::toolbox::PlayerMutation::Counter {
+                        kind,
+                        amount,
+                        pay: true,
+                    } = &spec.op
+                    {
+                        let cost = self
+                            .resolve_value_expr_at(controller, amount, Some(cursor))?
+                            .max(0.into());
+                        if cost.is_positive() {
+                            let seats = self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                Some(cursor),
+                            )?;
+                            for seat in seats {
+                                let total = combined_player_counters
+                                    .entry((seat, *kind))
+                                    .or_insert_with(|| RulesInteger::from(0));
+                                *total = total.plus(&cost);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !combined_life_by_seat.is_empty() {
+            let evaluated = self.evaluated_characteristics()?;
+            for (seat, total_cost) in combined_life_by_seat {
+                if !self.can_pay_life_at(&evaluated, seat, &total_cost) {
+                    return Ok(false);
+                }
+            }
+        }
+        for ((seat, kind), total_cost) in combined_player_counters {
+            if self.player_counters_of_kind(seat, kind) < total_cost {
+                return Ok(false);
+            }
+        }
+        let steps =
+            self.compile_compound_cost_steps(entry, Some(cursor), start, end, (false, false))?;
+        Ok(self.can_complete_compound_steps(&steps, &BTreeSet::new(), &[]))
+    }
+
+    fn mutate_object_cost_candidates(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        spec: &crate::toolbox::MutateObjectSpec,
+        cursor: Option<&ResolutionCursor>,
+    ) -> Result<Vec<ObjectId>, EffectError> {
+        let controller = entry.controller();
+        let mut candidates =
+            self.eval_object_query_at(controller, Some(entry), &spec.source, cursor)?;
+        match &spec.op {
+            crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(true)) => {
+                let evaluated = self.evaluated_characteristics()?;
+                candidates.retain(|id| {
+                    self.window.cards().get(*id).and_then(GameObject::tapped) == Some(false)
+                        && !evaluated
+                            .get(*id)
+                            .is_some_and(|o| o.cant_become_tapped_except_attacking)
+                });
+            }
+            crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(false)) => {
+                candidates.retain(|id| {
+                    self.window.cards().get(*id).and_then(GameObject::tapped) == Some(true)
+                });
+            }
+            crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Exert) => {
+                candidates.retain(|id| {
+                    self.window
+                        .cards()
+                        .get(*id)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                });
+            }
+            crate::toolbox::ObjectMutation::Counters(
+                crate::toolbox::CounterOp::Remove { kind, amount }
+                | crate::toolbox::CounterOp::RemoveExact { kind, amount },
+            ) => {
+                let needed = self
+                    .resolve_value_expr_at(controller, amount, cursor)?
+                    .max(0.into());
+                let evaluated = if needed.is_positive() {
+                    Some(self.evaluated_characteristics()?)
+                } else {
+                    None
+                };
+                candidates.retain(|id| {
+                    if !self
+                        .window
+                        .cards()
+                        .get(*id)
+                        .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                    {
+                        return false;
+                    }
+                    if !needed.is_positive() {
+                        return true;
+                    }
+                    match evaluated.as_ref() {
+                        Some(ev) => self.removable_permanent_counters(ev, *id, *kind) >= needed,
+                        None => true,
+                    }
+                });
+            }
+            _ => {}
+        }
+        Ok(candidates)
+    }
+
     /// Availability is distinct from the driver's targeted-operation dispatch.
     fn optional_effect_available(
         &self,
         instruction: &Instruction,
         is_sequence: bool,
+        cursor: Option<&ResolutionCursor>,
     ) -> Result<bool, EffectError> {
         let allowed_sequence_head = matches!(
             instruction,
-            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some()
+            Instruction::PromptChoice(spec) if spec.as_mana_payment_with_selector().is_some()
         ) || (is_sequence
             && matches!(
                 instruction,
@@ -1301,59 +4115,127 @@ impl EffectWindow {
         }
         match instruction {
             Instruction::AdjustLife(spec) => {
-                if let crate::toolbox::LifeOp::Pay(amount) = &spec.op {
-                    let entry = self
-                        .window
-                        .resolving()
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    let controller = entry.controller();
-                    let evaluated = self.evaluated_characteristics()?;
-                    let cost = self.resolve_value_expr(controller, amount)?.max(0.into());
-                    if !cost.is_positive() {
-                        return Ok(true);
+                let entry = self
+                    .window
+                    .resolving()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                let controller = entry.controller();
+                match &spec.op {
+                    crate::toolbox::LifeOp::Pay(amount) => {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let cost = self
+                            .resolve_value_expr_at(controller, amount, cursor)?
+                            .max(0.into());
+                        if !cost.is_positive() {
+                            return Ok(true);
+                        }
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            cursor,
+                        )?;
+                        Ok(!seats.is_empty()
+                            && seats
+                                .iter()
+                                .all(|s| self.can_pay_life_at(&evaluated, *s, &cost)))
                     }
-                    if evaluated.life_and_creature_costs_prohibited() {
-                        return Ok(false);
+                    crate::toolbox::LifeOp::Lose(amount)
+                    | crate::toolbox::LifeOp::LoseHalfUnits(amount) => {
+                        let amt = self.resolve_value_expr_at(controller, amount, cursor)?;
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            cursor,
+                        )?;
+                        let active_seats: Vec<_> = seats
+                            .into_iter()
+                            .filter(|s| self.window.participants().contains(s))
+                            .collect();
+                        if !amt.is_positive() {
+                            return Ok(!active_seats.is_empty()
+                                || (!spec.players.uses_target()
+                                    && !matches!(
+                                        spec.players,
+                                        crate::toolbox::PlayerSelector::Resolving(
+                                            crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                                        ) | crate::toolbox::PlayerSelector::Group(
+                                            crate::program::AffectedPlayers::One(
+                                                crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                                            )
+                                        )
+                                    )));
+                        }
+                        let evaluated = self.evaluated_characteristics()?;
+                        let cant_change = self.life_total_cant_change_players(&evaluated);
+                        let cant_lose = self.life_loss_prohibitions();
+                        Ok(!active_seats.is_empty()
+                            && active_seats
+                                .iter()
+                                .all(|s| !cant_change.contains(s) && !cant_lose.contains(s)))
                     }
-                    let seats = self.eval_player_selector_at(
-                        controller,
-                        Some(entry),
-                        &spec.players,
-                        self.resolution_cursor(),
-                    )?;
-                    Ok(!seats.is_empty()
-                        && seats
-                            .iter()
-                            .all(|s| self.can_pay_life_at(&evaluated, *s, &cost)))
-                } else if spec.players.uses_target() {
-                    let entry = self
-                        .window
-                        .resolving()
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    let controller = entry.controller();
-                    let seats = self.eval_player_selector_at(
-                        controller,
-                        Some(entry),
-                        &spec.players,
-                        self.resolution_cursor(),
-                    )?;
-                    Ok(seats.iter().any(|s| self.window.participants().contains(s)))
-                } else if matches!(
-                    spec.players,
-                    crate::toolbox::PlayerSelector::Resolving(
-                        crate::program::ResolvingPlayer::UniqueRelatedPlayer
-                    ) | crate::toolbox::PlayerSelector::Group(
-                        crate::program::AffectedPlayers::One(
+                    crate::toolbox::LifeOp::Gain(amount)
+                    | crate::toolbox::LifeOp::GainHalfUnits(amount) => {
+                        let amt = self.resolve_value_expr_at(controller, amount, cursor)?;
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            cursor,
+                        )?;
+                        let active_seats: Vec<_> = seats
+                            .into_iter()
+                            .filter(|s| self.window.participants().contains(s))
+                            .collect();
+                        if !amt.is_positive() {
+                            return Ok(!active_seats.is_empty()
+                                || (!spec.players.uses_target()
+                                    && !matches!(
+                                        spec.players,
+                                        crate::toolbox::PlayerSelector::Resolving(
+                                            crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                                        ) | crate::toolbox::PlayerSelector::Group(
+                                            crate::program::AffectedPlayers::One(
+                                                crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                                            )
+                                        )
+                                    )));
+                        }
+                        let evaluated = self.evaluated_characteristics()?;
+                        let cant_change = self.life_total_cant_change_players(&evaluated);
+                        let cant_gain = self.life_gain_prohibitions(&evaluated)?;
+                        Ok(!active_seats.is_empty()
+                            && active_seats
+                                .iter()
+                                .all(|s| !cant_change.contains(s) && !cant_gain.contains(s)))
+                    }
+                    _ if spec.players.uses_target() => {
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            cursor,
+                        )?;
+                        Ok(seats.iter().any(|s| self.window.participants().contains(s)))
+                    }
+                    _ if matches!(
+                        spec.players,
+                        crate::toolbox::PlayerSelector::Resolving(
                             crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                        ) | crate::toolbox::PlayerSelector::Group(
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                            )
                         )
-                    )
-                ) {
-                    Ok(self
-                        .window
-                        .participants()
-                        .contains(&self.captured_related_player()?))
-                } else {
-                    Ok(true)
+                    ) =>
+                    {
+                        Ok(self
+                            .window
+                            .participants()
+                            .contains(&self.captured_related_player()?))
+                    }
+                    _ => Ok(true),
                 }
             }
             Instruction::MutatePlayer(spec) => match &spec.op {
@@ -1367,7 +4249,9 @@ impl EffectWindow {
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
                     let controller = entry.controller();
-                    let cost = self.resolve_value_expr(controller, amount)?.max(0.into());
+                    let cost = self
+                        .resolve_value_expr_at(controller, amount, cursor)?
+                        .max(0.into());
                     if !cost.is_positive() {
                         return Ok(true);
                     }
@@ -1375,7 +4259,7 @@ impl EffectWindow {
                         controller,
                         Some(entry),
                         &spec.players,
-                        self.resolution_cursor(),
+                        cursor,
                     )?;
                     Ok(!seats.is_empty()
                         && seats
@@ -1393,8 +4277,10 @@ impl EffectWindow {
                     let player = spec
                         .resolving_player()
                         .ok_or(EffectError::InconsistentProgram)?;
-                    let actor = self.resolving_player_identity_at(player, None)?;
-                    let needed = self.resolve_value_expr(controller, minimum)?.max(0.into());
+                    let actor = self.resolving_player_identity_at(player, cursor)?;
+                    let needed = self
+                        .resolve_value_expr_at(controller, minimum, cursor)?
+                        .max(0.into());
                     let total_mv = self
                         .window
                         .cards()
@@ -1403,11 +4289,7 @@ impl EffectWindow {
                             c.zone() == ObjectZone::Graveyard(actor) && c.card_id().is_some()
                         })
                         .fold(RulesInteger::from(0), |acc, c| {
-                            acc.plus(
-                                &self
-                                    .permanent_mana_value(c.id())
-                                    .unwrap_or_else(|| 0.into()),
-                            )
+                            acc.plus(&self.object_mana_value(c.id()))
                         });
                     Ok(total_mv >= needed)
                 }
@@ -1429,8 +4311,7 @@ impl EffectWindow {
                         }
                         _ => return Err(EffectError::InconsistentProgram),
                     };
-                    let actors =
-                        self.selection_players(players, controller, self.resolution_cursor())?;
+                    let actors = self.selection_players(players, controller, cursor)?;
                     let evaluated = self.evaluated_characteristics()?;
                     Ok(actors.into_iter().any(|actor| {
                         evaluated.objects.values().any(|v| {
@@ -1449,11 +4330,11 @@ impl EffectWindow {
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?
                         .controller();
-                    let requested = self.resolve_value_expr(controller, amount)?;
+                    let requested = self.resolve_value_expr_at(controller, amount, cursor)?;
                     let player = spec
                         .resolving_player()
                         .ok_or(EffectError::InconsistentProgram)?;
-                    let player = self.resolving_player_identity_at(player, None)?;
+                    let player = self.resolving_player_identity_at(player, cursor)?;
                     Ok(self.window.participants().contains(&player)
                         && (!requested.is_positive()
                             || !self.window.cards().library(player).is_empty()))
@@ -1504,14 +4385,17 @@ impl EffectWindow {
                         let checkable = op.is_optional_primitive()
                             || matches!(
                                 op,
-                                Instruction::PromptChoice(inner) if inner.as_mana_payment().is_some()
+                                Instruction::PromptChoice(inner)
+                                    if inner.as_mana_payment_with_selector().is_some()
                             )
                             || (branch_is_seq
                                 && matches!(
                                     op,
                                     Instruction::BranchCondition { .. } | Instruction::Jump { .. }
                                 ));
-                        if !checkable || self.optional_effect_available(op, branch_is_seq)? {
+                        if !checkable
+                            || self.optional_effect_available(op, branch_is_seq, cursor)?
+                        {
                             return Ok(true);
                         }
                     }
@@ -1523,18 +4407,27 @@ impl EffectWindow {
                 let Some(entry) = self.window.resolving() else {
                     return Ok(true);
                 };
+                let count = self
+                    .resolve_value_expr_at(entry.controller(), &spec.amount, cursor)?
+                    .max(0.into());
+                if !count.is_positive() {
+                    return Ok(true);
+                }
                 let players = self.eval_player_selector_at(
                     entry.controller(),
                     Some(entry),
                     &spec.players,
-                    self.resolution_cursor(),
+                    cursor,
                 )?;
                 if players.is_empty() {
                     return Ok(true);
                 }
+                let current = self.evaluated_characteristics()?;
                 for player in players {
-                    let (_, _, prohibited) = self.draw_replacers(player, &1.into())?;
-                    if prohibited {
+                    let (_, prohibited) = self.draw_replacers(player)?;
+                    if prohibited
+                        || (count > 1.into() && self.player_draw_capped_at_one(&current, player)?)
+                    {
                         return Ok(false);
                     }
                 }
@@ -1644,8 +4537,8 @@ impl EffectWindow {
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?
                         .controller();
-                    let player = self.resolving_player_identity_at(role, None)?;
-                    let requested = self.resolve_value_expr(controller, amount)?;
+                    let player = self.resolving_player_identity_at(role, cursor)?;
+                    let requested = self.resolve_value_expr_at(controller, amount, cursor)?;
                     let hand_count = self
                         .window
                         .cards()
@@ -1666,8 +4559,8 @@ impl EffectWindow {
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?
                         .controller();
-                    let player = self.resolving_player_identity_at(role, None)?;
-                    let requested = self.resolve_value_expr(controller, amount)?;
+                    let player = self.resolving_player_identity_at(role, cursor)?;
+                    let requested = self.resolve_value_expr_at(controller, amount, cursor)?;
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     let matching_count = evaluated
@@ -1731,23 +4624,19 @@ impl EffectWindow {
                     filter,
                     ..
                 } = &spec.source
-                    && let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                    && let Some(min) = Self::zone_op_required_min_expr(spec)
                 {
                     let entry = self
                         .window
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
                     let controller = entry.controller();
-                    let requested = self.resolve_value_expr(controller, min)?;
+                    let requested = self.resolve_value_expr_at(controller, min, cursor)?;
                     if !requested.is_positive() {
                         return Ok(true);
                     }
-                    let seats = self.eval_player_selector_at(
-                        controller,
-                        Some(entry),
-                        player_sel,
-                        self.resolution_cursor(),
-                    )?;
+                    let seats =
+                        self.eval_player_selector_at(controller, Some(entry), player_sel, cursor)?;
                     let source = match entry.kind() {
                         StackKind::ActivatedAbility { source }
                         | StackKind::TriggeredAbility { source } => Some(source.id()),
@@ -1779,39 +4668,45 @@ impl EffectWindow {
                         }))
                 } else if let crate::toolbox::ObjectQuery::ZoneScan {
                     zone: crate::toolbox::QueryZone::Hand(player_sel),
-                    ..
+                    filter,
+                    slice,
                 } = &spec.source
-                    && let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                    && let Some(min) = Self::zone_op_required_min_expr(spec)
                 {
                     let entry = self
                         .window
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
                     let controller = entry.controller();
-                    let requested = self.resolve_value_expr(controller, min)?;
+                    let requested = self.resolve_value_expr_at(controller, min, cursor)?;
                     if !requested.is_positive() {
                         return Ok(true);
                     }
-                    let seats = self.eval_player_selector_at(
-                        controller,
-                        Some(entry),
-                        player_sel,
-                        self.resolution_cursor(),
-                    )?;
-                    Ok(!seats.is_empty()
-                        && seats.iter().all(|player| {
-                            let hand_count = self
-                                .window
-                                .cards()
-                                .iter()
-                                .filter(|card| {
-                                    card.zone() == ObjectZone::Hand(*player)
-                                        && card.card_id().is_some()
-                                })
-                                .count();
-                            RulesInteger::from_usize(hand_count) >= requested
-                        }))
-                } else if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                    let seats =
+                        self.eval_player_selector_at(controller, Some(entry), player_sel, cursor)?;
+                    if seats.is_empty() {
+                        return Ok(false);
+                    }
+                    for player in seats {
+                        let hand_query = crate::toolbox::ObjectQuery::ZoneScan {
+                            zone: crate::toolbox::QueryZone::Hand(Box::new(
+                                crate::toolbox::PlayerSelector::Fixed(player),
+                            )),
+                            filter: filter.clone(),
+                            slice: slice.clone(),
+                        };
+                        let matching = self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            &hand_query,
+                            cursor,
+                        )?;
+                        if RulesInteger::from_usize(matching.len()) < requested {
+                            return Ok(false);
+                        }
+                    }
+                    Ok(true)
+                } else if let Some(min) = Self::zone_op_required_min_expr(spec)
                     && !matches!(
                         &spec.source,
                         crate::toolbox::ObjectQuery::ZoneScan {
@@ -1825,16 +4720,12 @@ impl EffectWindow {
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
                     let controller = entry.controller();
-                    let requested = self.resolve_value_expr(controller, min)?;
+                    let requested = self.resolve_value_expr_at(controller, min, cursor)?;
                     if !requested.is_positive() {
                         return Ok(true);
                     }
-                    let mut candidates = self.eval_object_query_at(
-                        controller,
-                        Some(entry),
-                        &spec.source,
-                        self.resolution_cursor(),
-                    )?;
+                    let mut candidates =
+                        self.eval_object_query_at(controller, Some(entry), &spec.source, cursor)?;
                     if matches!(
                         spec.destination,
                         crate::toolbox::ZoneDest::Graveyard {
@@ -1850,7 +4741,12 @@ impl EffectWindow {
                         .window
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
-                    self.optional_query_has_required_count(entry.controller(), entry, &spec.source)
+                    self.optional_query_has_required_count(
+                        entry.controller(),
+                        entry,
+                        &spec.source,
+                        cursor,
+                    )
                 }
             }
             Instruction::DealDamage(spec) => match &spec.recipients {
@@ -1976,7 +4872,7 @@ impl EffectWindow {
                         entry.controller(),
                         Some(entry),
                         &spec.source,
-                        self.resolution_cursor(),
+                        cursor,
                     )?;
                     if targets.is_empty() {
                         return Ok(entry
@@ -1997,25 +4893,26 @@ impl EffectWindow {
                                 combat.attacker(card).is_some() || combat.blocker(card).is_some()
                             })
                         } else if let crate::toolbox::ObjectMutation::Counters(
-                            crate::toolbox::CounterOp::Remove {
-                                kind: Some(kind),
-                                amount,
-                            }
-                            | crate::toolbox::CounterOp::RemoveExact {
-                                kind: Some(kind),
-                                amount,
-                            },
+                            crate::toolbox::CounterOp::Remove { kind, amount }
+                            | crate::toolbox::CounterOp::RemoveExact { kind, amount },
                         ) = &spec.op
                         {
                             let needed = self
-                                .resolve_value_expr(entry.controller(), amount)?
+                                .resolve_value_expr_at(entry.controller(), amount, cursor)?
                                 .max(0.into());
+                            let evaluated = if needed.is_positive() {
+                                Some(self.evaluated_characteristics()?)
+                            } else {
+                                None
+                            };
                             self.window
                                 .cards()
                                 .get(card)
                                 .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
                                 && (!needed.is_positive()
-                                    || self.counters_of_kind(card, *kind) >= needed)
+                                    || evaluated.as_ref().is_some_and(|ev| {
+                                        self.removable_permanent_counters(ev, card, *kind) >= needed
+                                    }))
                         } else {
                             self.window
                                 .cards()
@@ -2028,6 +4925,40 @@ impl EffectWindow {
                         }
                     }
                     Ok(any_work)
+                } else if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let requested = self.resolve_value_expr_at(controller, min, cursor)?;
+                    if !requested.is_positive() {
+                        return Ok(true);
+                    }
+                    let candidates = self.mutate_object_cost_candidates(entry, spec, cursor)?;
+                    Ok(RulesInteger::from_usize(candidates.len()) >= requested)
+                } else if let crate::toolbox::ObjectMutation::Counters(
+                    crate::toolbox::CounterOp::RemoveExact { kind, amount },
+                ) = &spec.op
+                {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let needed = self
+                        .resolve_value_expr_at(controller, amount, cursor)?
+                        .max(0.into());
+                    if !needed.is_positive() {
+                        return Ok(true);
+                    }
+                    let selected =
+                        self.eval_object_query_at(controller, Some(entry), &spec.source, cursor)?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let available = selected.into_iter().fold(RulesInteger::from(0), |acc, id| {
+                        acc.plus(&self.removable_permanent_counters(&evaluated, id, *kind))
+                    });
+                    Ok(available >= needed)
                 } else if matches!(spec.source, crate::toolbox::ObjectQuery::Source) {
                     let entry = self
                         .window
@@ -2051,14 +4982,18 @@ impl EffectWindow {
             | Instruction::EmitReflexiveTrigger { .. }
             | Instruction::CreateTokens { .. } => Ok(true),
             Instruction::SearchLibrary { filter } => {
+                if self.resolving_player_at(filter.searcher, cursor).is_err() {
+                    return Ok(false);
+                }
+                if let crate::program::SearchSource::MultiZone { owner, .. } = filter.source
+                    && self.resolving_player_at(owner, cursor).is_err()
+                {
+                    return Ok(false);
+                }
                 if let Some(host) = filter.curse_host() {
                     Ok(self.searched_curse_host(host)?.is_some())
-                } else if let crate::program::SearchSource::MultiZone { owner, .. } = filter.source
-                {
-                    Ok(self.resolving_player(filter.searcher).is_ok()
-                        && self.resolving_player(owner).is_ok())
                 } else {
-                    Ok(self.resolving_player(filter.searcher).is_ok())
+                    Ok(true)
                 }
             }
             Instruction::OptionalSequence { .. } => Err(EffectError::InconsistentProgram),
@@ -2216,9 +5151,7 @@ impl EffectWindow {
                         }
 
                         let player = self.resolving_player_identity_at(*chooser, Some(&cursor))?;
-                        let is_sequence = *instructions > 1;
-                        let operation = self.optional_following_instruction(&cursor)?;
-                        let available = self.optional_effect_available(operation, is_sequence)?;
+                        let available = self.optional_sequence_available(&cursor, *instructions)?;
                         (player, available, None)
                     }
                     Instruction::MutatePlayer(spec)
@@ -2314,9 +5247,14 @@ impl EffectWindow {
                     })));
                 self.skip_unpayable_optional_after_departure()?;
             }
-            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some() => {
-                let Some((payer, fixed, extra_generic, paid_destination, declined_destination)) =
-                    spec.as_mana_payment()
+            Instruction::PromptChoice(spec) if spec.as_mana_payment_with_selector().is_some() => {
+                let Some((
+                    payer_selector,
+                    fixed,
+                    extra_generic,
+                    paid_destination,
+                    declined_destination,
+                )) = spec.as_mana_payment_with_selector()
                 else {
                     unreachable!();
                 };
@@ -2358,7 +5296,32 @@ impl EffectWindow {
                 } else {
                     RulesInteger::from(0)
                 };
-                let payer = self.resolving_player_identity_at(payer, Some(&cursor))?;
+                let payer = match payer_selector {
+                    crate::toolbox::PlayerSelector::Resolving(rp) => {
+                        self.resolving_player_identity_at(*rp, Some(&cursor))?
+                    }
+                    sel => {
+                        match self
+                            .eval_player_selector_at(
+                                controller,
+                                Some(resolving),
+                                sel,
+                                Some(&cursor),
+                            )?
+                            .into_iter()
+                            .next()
+                        {
+                            Some(seat) => seat,
+                            None => {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_action_succeeded = false;
+                                }
+                                self.set_instruction(declined_destination)?;
+                                return Ok(true);
+                            }
+                        }
+                    }
+                };
                 let restricted_colors = self
                     .payloads
                     .get(&cursor.entry)
@@ -2429,7 +5392,7 @@ impl EffectWindow {
                 || cursor.block_payment.is_some()
                 || matches!(cursor.frame, crate::combat::CombatDecision::Attackers(_)))
         {
-            if cursor.frame.chooser() != actor {
+            if !self.can_activate_mana_for_pending(actor, cursor.frame.chooser()) {
                 return Err(EffectError::WrongChooser);
             }
             return Ok(ManaParent::CombatPayment(Box::new(cursor.clone())));
@@ -2755,12 +5718,12 @@ impl EffectWindow {
                             // A suspended land (or MDFC land back face) is played as a land
                             // during resolution of the suspend trigger, consuming a land play
                             // for the turn and never gaining suspend's haste.
-                            if actor != next.window.active_player() {
+                            if !next.is_active_seat(actor) {
                                 return Err(EffectError::IllegalOptionalEffect);
                             }
                             let allowance = next.land_play_allowance(actor)?;
                             if let Some(t) = turn {
-                                t.record_land_play(&allowance)
+                                t.record_land_play_for(actor, &allowance)
                                     .map_err(|_| EffectError::IllegalOptionalEffect)?;
                             } else {
                                 let played = next
@@ -2913,17 +5876,27 @@ impl EffectWindow {
                     frame.instruction
                 }
                 Instruction::OptionalSequence { instructions, .. } => {
-                    let next = work
+                    let next_idx = work
                         .cursor
                         .instruction
                         .checked_add(1)
                         .ok_or(EffectError::InconsistentProgram)?;
                     if choice == OptionalEffectChoice::Take {
-                        next
+                        let end_idx = next_idx
+                            .checked_add(*instructions)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        if *instructions > 1
+                            && next.is_compound_cost_slice(frame.entry, next_idx, end_idx)?
+                        {
+                            work.cursor.compound_cost_end = Some(end_idx);
+                        }
+                        next_idx
                     } else {
+                        work.cursor.compound_cost_end = None;
                         work.cursor.results.last_action_succeeded = false;
                         work.cursor.results.last_action_count = Some(0.into());
-                        next.checked_add(*instructions)
+                        next_idx
+                            .checked_add(*instructions)
                             .ok_or(EffectError::InconsistentProgram)?
                     }
                 }

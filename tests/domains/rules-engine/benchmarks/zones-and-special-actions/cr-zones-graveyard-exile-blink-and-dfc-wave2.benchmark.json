@@ -1,0 +1,5187 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/cr-zones-graveyard-exile-blink-and-dfc-wave2",
+  "title": "Wave 2 CR Core & Release Notes: Blink Identity (CR 400.7), Flashback, Persist, Undying, Unearth, Delve, Retrace, Buyback, Evoke, Adventure, Split, Cascade, Rebound & DFCs",
+  "category": "zones-and-special-actions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "If an Aura is attached to an illegal object or player, or is not attached to an object or player, that Aura is put into its owner’s graveyard."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If the spell or ability specifies targets, it checks whether the targets are still legal. A target that’s no longer in the zone it was in when it was..."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Second, the following actions happen simultaneously: all damage marked on permanents (including phased-out permanents) is removed and all “until end of..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens. A modified event occurs instead, which may in turn trigger abilities. Note that the modified event may..."
+      },
+      {
+        "rule": "702.34a",
+        "summary": "Flashback appears on some instants and sorceries. It represents two static abilities: one that functions while the card is in a player’s graveyard and..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist is a triggered ability. “Persist” means “When this permanent is put into a graveyard from the battlefield, if it had no -1/-1 counters on it,..."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying is a triggered ability. “Undying” means “When this permanent is put into a graveyard from the battlefield, if it had no +1/+1 counters on it,..."
+      },
+      {
+        "rule": "702.84a",
+        "summary": "Unearth is an activated ability that functions while the card with unearth is in a graveyard. “Unearth [cost]” means “[Cost]: Return this card from..."
+      },
+      {
+        "rule": "702.29a",
+        "summary": "Cycling is an activated ability that functions only while the card with cycling is in a player’s hand. “Cycling [cost]” means “[Cost], Discard this..."
+      },
+      {
+        "rule": "702.66a",
+        "summary": "Delve is a static ability that functions while the spell with delve is on the stack. “Delve” means “For each generic mana in this spell’s total cost,..."
+      },
+      {
+        "rule": "118.7b",
+        "summary": "If a cost is reduced by an amount of colored or colorless mana, but the cost doesn’t require mana of that type, the cost is reduced by that amount of..."
+      },
+      {
+        "rule": "702.81a",
+        "summary": "Retrace is a static ability that functions while the card with retrace is in a player’s graveyard. “Retrace” means “You may cast this card from your..."
+      },
+      {
+        "rule": "702.133a",
+        "summary": "Jump-start appears on some instants and sorceries. It represents two static abilities: one that functions while the card is in a player’s graveyard and..."
+      },
+      {
+        "rule": "702.27a",
+        "summary": "Buyback appears on some instants and sorceries. It represents two static abilities that function while the spell is on the stack. “Buyback [cost]”..."
+      },
+      {
+        "rule": "702.74a",
+        "summary": "Evoke represents two abilities: a static ability that functions in any zone from which the card with evoke can be cast and a triggered ability that..."
+      },
+      {
+        "rule": "715.3d",
+        "summary": "Instead of putting a spell that was cast as an Adventure into its owner’s graveyard as it resolves, its controller exiles it. For as long as that card..."
+      },
+      {
+        "rule": "715.3",
+        "summary": "As a player plays an adventurer card, the player chooses whether they play the card normally or as an Adventure."
+      },
+      {
+        "rule": "709.3b",
+        "summary": "While on the stack, only the characteristics of the half being cast exist. The other half’s characteristics are treated as though they didn’t exist."
+      },
+      {
+        "rule": "702.102a",
+        "summary": "Fuse is a static ability found on some split cards (see rule 709, “Split Cards”) that applies while the card with fuse is in a player’s hand. If a..."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade is a triggered ability that functions only while the spell with cascade is on the stack. “Cascade” means “When you cast this spell, exile cards..."
+      },
+      {
+        "rule": "702.88a",
+        "summary": "Rebound appears on some instants and sorceries. It represents a static ability that functions while the spell is on the stack and may create a delayed..."
+      },
+      {
+        "rule": "712.8",
+        "summary": "Each face of a double-faced card that isn’t a meld card has its own set of characteristics. The front face of each meld card and the combined face..."
+      },
+      {
+        "rule": "701.27a",
+        "summary": "To transform a permanent, turn it over so that its other face is up. Only permanents represented by double-faced tokens and double-faced cards can..."
+      },
+      {
+        "rule": "712.14a",
+        "summary": "If a spell or ability puts a double-faced card onto the battlefield “transformed” or “converted,” it enters the battlefield with its back face up. If a..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "609.3",
+        "summary": "If an effect attempts to do something impossible, it does only as much as possible."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 strict expansion covering CR 400.7, 614.6, 702.27/29/34/66/74/79/81/84/85/88/93/102/133, 709, 712, and 715 with paired Grafdigger's Cage, Rest in Peace, Solemnity, and Drannith Magistrate controls.",
+    "scope_notes": "Wave 2 Batch B Pack 4 (46 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "casting.evoke-buyback-adventure-split-cascade-rebound",
+    "dfc.transform-and-blink-reset",
+    "graveyard.flashback-persist-undying-unearth-delve-retrace",
+    "zones.blink-new-object-identity"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "bonecrusher": {
+      "name": "Bonecrusher Giant // Stomp",
+      "oracle_id": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
+      "type_line": "Creature — Giant // Instant — Adventure",
+      "mana_cost": "{2}{R} // {1}{R}",
+      "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.\n//\nDamage can't be prevented this turn. Stomp deals 2 damage to any target.",
+      "power": "4",
+      "toughness": "3",
+      "faces": [
+        {
+          "name": "Bonecrusher Giant",
+          "mana_cost": "{2}{R}",
+          "type_line": "Creature — Giant",
+          "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+          "power": "4",
+          "toughness": "3"
+        },
+        {
+          "name": "Stomp",
+          "mana_cost": "{1}{R}",
+          "type_line": "Instant — Adventure",
+          "oracle_text": "Damage can't be prevented this turn. Stomp deals 2 damage to any target."
+        }
+      ]
+    },
+    "cage": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "capsize": {
+      "name": "Capsize",
+      "oracle_id": "77637eff-2963-4402-88f3-ca346f762fc8",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Buyback {3} (You may pay an additional {3} as you cast this spell. If you do, put this card into your hand as it resolves.)\nReturn target permanent to its owner's hand."
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "containment": {
+      "name": "Containment Priest",
+      "oracle_id": "8a76a9b9-3127-45fe-b20f-a8f643276281",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "cycle_land": {
+      "name": "Lonely Sandbar",
+      "oracle_id": "765863c8-1be0-4bb1-9e9c-db7701cffde3",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U}.\nCycling {U} ({U}, Discard this card: Draw a card.)"
+    },
+    "delver": {
+      "name": "Delver of Secrets // Insectile Aberration",
+      "oracle_id": "edd531b9-f615-4399-8c8c-1c5e18c4acbf",
+      "type_line": "Creature — Human Wizard // Creature — Human Insect",
+      "mana_cost": "{U}",
+      "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.\n//\nFlying",
+      "power": "1",
+      "toughness": "1",
+      "faces": [
+        {
+          "name": "Delver of Secrets",
+          "mana_cost": "{U}",
+          "type_line": "Creature — Human Wizard",
+          "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Insectile Aberration",
+          "mana_cost": "",
+          "type_line": "Creature — Human Insect",
+          "oracle_text": "Flying",
+          "power": "3",
+          "toughness": "2",
+          "color_indicator": [
+            "U"
+          ]
+        }
+      ]
+    },
+    "drannith": {
+      "name": "Drannith Magistrate",
+      "oracle_id": "aadd10d0-6dd0-4bdc-8d93-ff08e29a5863",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Your opponents can't cast spells from anywhere other than their hands.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "dregscape": {
+      "name": "Dregscape Zombie",
+      "oracle_id": "be9d1346-4416-4ade-ae84-7a4121e0bd12",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "Unearth {B} ({B}: Return this card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step or if it would leave the battlefield. Unearth only as a sorcery.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "elvish_vis": {
+      "name": "Elvish Visionary",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "finks": {
+      "name": "Kitchen Finks",
+      "oracle_id": "5470dcfa-4eff-43da-abf7-19922841f719",
+      "mana_cost": "{1}{G/W}{G/W}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "When this creature enters, you gain 2 life.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "fire_ice": {
+      "name": "Fire // Ice",
+      "oracle_id": "ae92942b-919c-4ea9-b693-85fcef765d5a",
+      "type_line": "Instant // Instant",
+      "mana_cost": "{1}{R} // {1}{U}",
+      "oracle_text": "Fire deals 2 damage divided as you choose among one or two targets.\n//\nTap target permanent.\nDraw a card.",
+      "faces": [
+        {
+          "name": "Fire",
+          "mana_cost": "{1}{R}",
+          "type_line": "Instant",
+          "oracle_text": "Fire deals 2 damage divided as you choose among one or two targets."
+        },
+        {
+          "name": "Ice",
+          "mana_cost": "{1}{U}",
+          "type_line": "Instant",
+          "oracle_text": "Tap target permanent.\nDraw a card."
+        }
+      ]
+    },
+    "firebolt": {
+      "name": "Firebolt",
+      "oracle_id": "7aa31280-12c3-479d-a6dd-f1c669043083",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Firebolt deals 2 damage to any target.\nFlashback {4}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "flame_jab": {
+      "name": "Flame Jab",
+      "oracle_id": "05eccdee-84f8-42d5-b79c-36d081656915",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Flame Jab deals 1 damage to any target.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "gurmag": {
+      "name": "Gurmag Angler",
+      "oracle_id": "315772f2-abd2-4681-b8c8-1db4b0ccbbcd",
+      "mana_cost": "{6}{B}",
+      "type_line": "Creature — Zombie Fish",
+      "oracle_text": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lingering": {
+      "name": "Lingering Souls",
+      "oracle_id": "0b8c3337-04dd-4798-8203-6d8b8cfb936b",
+      "mana_cost": "{2}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create two 1/1 white Spirit creature tokens with flying.\nFlashback {1}{B} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "mulldrifter": {
+      "name": "Mulldrifter",
+      "oracle_id": "24d0f5e7-0d9e-4b76-900e-a7274e80312d",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "pacifism": {
+      "name": "Pacifism",
+      "oracle_id": "5f5e0b10-c8cf-450c-bfd3-bcb0528ec330",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature can't attack or block."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "radical": {
+      "name": "Radical Idea",
+      "oracle_id": "fd51dce2-8e8a-4686-910e-1bbc2825d190",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nJump-start (You may cast this card from your graveyard by discarding a card in addition to paying its other costs. Then exile this card.)"
+    },
+    "rebound_art": {
+      "name": "Distortion Strike",
+      "oracle_id": "4c7f3fbf-6b68-492f-893d-853c73cfa463",
+      "mana_cost": "{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature gets +1/+0 until end of turn and can't be blocked this turn.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+    },
+    "rip": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "shardless": {
+      "name": "Shardless Agent",
+      "oracle_id": "2afbaa9a-c171-4a8b-90f3-5250d8498356",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Artifact Creature — Human Rogue",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "strangleroot": {
+      "name": "Strangleroot Geist",
+      "oracle_id": "af12758f-4a7b-4156-8942-de4716aa0623",
+      "mana_cost": "{G}{G}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Haste\nUndying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "street_wraith": {
+      "name": "Street Wraith",
+      "oracle_id": "bd7867f4-4f58-49c2-9c24-a124dfdb506d",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Creature — Wraith",
+      "oracle_text": "Swampwalk (This creature can't be blocked as long as defending player controls a Swamp.)\nCycling—Pay 2 life. (Pay 2 life, Discard this card: Draw a card.)",
+      "power": "3",
+      "toughness": "4"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "think_twice": {
+      "name": "Think Twice",
+      "oracle_id": "fa85c5a2-8e83-4624-a35a-a0bbf17ecbb4",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nFlashback {2}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "treason": {
+      "name": "Act of Treason",
+      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "treasure_cruise": {
+      "name": "Treasure Cruise",
+      "oracle_id": "5b6bdf5a-2742-4851-92cd-a857a3852836",
+      "mana_cost": "{7}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nDraw three cards."
+    },
+    "unearth": {
+      "name": "Unearth",
+      "oracle_id": "4e0b647a-6e1a-421b-bca9-8d5e346bda80",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target creature card with mana value 3 or less from your graveyard to the battlefield.\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "wear_tear": {
+      "name": "Wear // Tear",
+      "oracle_id": "9842734c-1eac-4509-a731-4c22017ae586",
+      "type_line": "Instant // Instant",
+      "mana_cost": "{1}{R} // {W}",
+      "oracle_text": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nDestroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)",
+      "faces": [
+        {
+          "name": "Wear",
+          "mana_cost": "{1}{R}",
+          "type_line": "Instant",
+          "oracle_text": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)"
+        },
+        {
+          "name": "Tear",
+          "mana_cost": "{W}",
+          "type_line": "Instant",
+          "oracle_text": "Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)"
+        }
+      ]
+    },
+    "young_wolf": {
+      "name": "Young Wolf",
+      "oracle_id": "8b492764-10b6-4506-be11-22daa9220a91",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Wolf",
+      "oracle_text": "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-cr400-7-cloudshift-clears-counters",
+      "name": "CR 400.7: Cloudshift blinking a Grizzly Bears with three +1/+1 counters returns it as a fresh 2/2 with 0 counters",
+      "summary": "Leaving and re-entering the battlefield creates a new object with no counters.",
+      "rules": [
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "b",
+            "description": "A casts Cloudshift targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "cloudshift-no-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr400-7-cloudshift-clears-counters-inv",
+          "description": "Leaving and re-entering the battlefield creates a new object with no counters.",
+          "rules": [
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr400-7-cloudshift-untaps-and-clears-damage",
+      "name": "CR 400.7: Cloudshift returns a tapped, Shock-damaged Centaur Courser untapped with 0 damage marked",
+      "summary": "Blinked creature enters untapped as a new object with 0 marked damage.",
+      "rules": [
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "cc",
+            "description": "A casts Shock on Courser (2 damage)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "cc",
+            "description": "A casts Cloudshift on Courser."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "cloudshift-fresh-courser",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cc",
+                "tapped": false
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "cc",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr400-7-cloudshift-untaps-and-clears-damage-inv",
+          "description": "Blinked creature enters untapped as a new object with 0 marked damage.",
+          "rules": [
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr400-7-cloudshift-detaches-pacifism",
+      "name": "CR 400.7 & 704.5m: Cloudshift blinking a Pacified Bears leaves Pacifism in the graveyard",
+      "summary": "Bears returns as a new object unenchanted; Pacifism goes to graveyard via SBA.",
+      "rules": [
+        "400.7",
+        "704.5m"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pac",
+            "card": "pacifism",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "b"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "b",
+            "description": "A casts Cloudshift on Pacified Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "pacifism-shed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pac",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr400-7-cloudshift-detaches-pacifism-inv",
+          "description": "Bears returns as a new object unenchanted; Pacifism goes to graveyard via SBA.",
+          "rules": [
+            "400.7",
+            "704.5m"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr400-7-cloudshift-fizzles-murder",
+      "name": "CR 400.7 & 608.2b: Blinking Bears with Cloudshift in response to Murder makes Bears a new object, fizzling Murder",
+      "summary": "B casts Murder on A's Bears; A responds with Cloudshift; Bears survives on the battlefield.",
+      "rules": [
+        "400.7",
+        "608.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "b",
+            "description": "B casts Murder targeting A's Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "b",
+            "description": "A responds with Cloudshift on Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudshift resolves, then Murder fizzles."
+          },
+          "checkpoint": {
+            "id": "bears-dodged-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr400-7-cloudshift-fizzles-murder-inv",
+          "description": "B casts Murder on A's Bears; A responds with Cloudshift; Bears survives on the battlefield.",
+          "rules": [
+            "400.7",
+            "608.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr400-7-cloudshift-retriggers-elvish-visionary",
+      "name": "CR 400.7 & 603.2: Cloudshift blinking Elvish Visionary triggers its ETB draw ability again",
+      "summary": "A blinks Elvish Visionary and draws 1 card.",
+      "rules": [
+        "400.7",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "ev",
+            "description": "A casts Cloudshift on Elvish Visionary."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift and ETB draw."
+          },
+          "checkpoint": {
+            "id": "blink-drew-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ev",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr400-7-cloudshift-retriggers-elvish-visionary-inv",
+          "description": "A blinks Elvish Visionary and draws 1 card.",
+          "rules": [
+            "400.7",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr400-7-cloudshift-keeps-act-of-treason-creature-permanently",
+      "name": "CR 400.7: Cloudshift says 'return under your control', so blinking B's stolen Courser keeps it under A's control past end of turn",
+      "summary": "A steals B's Courser with Act of Treason then casts Cloudshift; after advancing to next turn A still controls Courser.",
+      "rules": [
+        "400.7",
+        "514.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "aot",
+            "card": "treason",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "aot",
+            "target": "cc",
+            "description": "A casts Act of Treason on B's Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Act of Treason."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "cc",
+            "description": "A casts Cloudshift on stolen Courser."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Advance to B's untap step."
+          },
+          "checkpoint": {
+            "id": "cloudshift-permanent-theft",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "cc",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr400-7-cloudshift-keeps-act-of-treason-creature-permanently-inv",
+          "description": "A steals B's Courser with Act of Treason then casts Cloudshift; after advancing to next turn A still controls Courser.",
+          "rules": [
+            "400.7",
+            "514.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr614-1a-containment-priest-exiles-cloudshifted-creature",
+      "name": "CR 614.1a: Containment Priest replaces Cloudshift's return with exile because the creature wasn't cast",
+      "summary": "A casts Cloudshift on Grizzly Bears while B controls Containment Priest; Bears stays in exile.",
+      "rules": [
+        "614.1a",
+        "614.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cp",
+            "card": "containment",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "b",
+            "description": "A casts Cloudshift on Bears under Containment Priest."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "priest-exiles-blink",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr614-1a-containment-priest-exiles-cloudshifted-creature-inv",
+          "description": "A casts Cloudshift on Grizzly Bears while B controls Containment Priest; Bears stays in exile.",
+          "rules": [
+            "614.1a",
+            "614.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-34a-firebolt-flashback-deals-2-and-exiles",
+      "name": "CR 702.34a: Casting Firebolt for its {4}{R} flashback cost from graveyard deals 2 damage and exiles Firebolt",
+      "summary": "A casts Firebolt from graveyard via flashback targeting B; B drops to 18 and Firebolt goes to exile.",
+      "rules": [
+        "702.34a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fb",
+            "card": "firebolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fb",
+            "target": "B",
+            "from_zone": "GRAVEYARD",
+            "description": "A flashes back Firebolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve flashbacked Firebolt."
+          },
+          "checkpoint": {
+            "id": "firebolt-exiled",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "fb",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-34a-firebolt-flashback-deals-2-and-exiles-inv",
+          "description": "A casts Firebolt from graveyard via flashback targeting B; B drops to 18 and Firebolt goes to exile.",
+          "rules": [
+            "702.34a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-34a-think-twice-flashback-draws-and-exiles",
+      "name": "CR 702.34a: Think Twice cast via {2}{U} flashback from graveyard draws 1 card and goes to exile",
+      "summary": "A flashes back Think Twice from graveyard; A draws 1 card and Think Twice is exiled.",
+      "rules": [
+        "702.34a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tt",
+            "card": "think_twice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tt",
+            "from_zone": "GRAVEYARD",
+            "description": "A flashes back Think Twice."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Think Twice."
+          },
+          "checkpoint": {
+            "id": "think-twice-exiled",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "tt",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-34a-think-twice-flashback-draws-and-exiles-inv",
+          "description": "A flashes back Think Twice from graveyard; A draws 1 card and Think Twice is exiled.",
+          "rules": [
+            "702.34a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-34a-lingering-souls-flashback-creates-two-spirits",
+      "name": "CR 702.34a: Lingering Souls flashed back for {1}{B} creates 2 Spirit tokens and exiles itself",
+      "summary": "A flashes back Lingering Souls from graveyard; 2 Spirit tokens enter and Lingering Souls is exiled.",
+      "rules": [
+        "702.34a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ls",
+            "card": "lingering",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ls",
+            "from_zone": "GRAVEYARD",
+            "description": "A flashes back Lingering Souls."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lingering Souls."
+          },
+          "checkpoint": {
+            "id": "lingering-2-spirits",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "ls",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-34a-lingering-souls-flashback-creates-two-spirits-inv",
+          "description": "A flashes back Lingering Souls from graveyard; 2 Spirit tokens enter and Lingering Souls is exiled.",
+          "rules": [
+            "702.34a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr101-2-grafdiggers-cage-blocks-flashback",
+      "name": "CR 101.2 & 702.34a: Grafdigger's Cage prevents flashing back Think Twice from the graveyard",
+      "summary": "A attempting to cast Think Twice from graveyard under Grafdigger's Cage is rejected.",
+      "rules": [
+        "101.2",
+        "702.34a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cg",
+            "card": "cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tt",
+            "card": "think_twice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "tt",
+            "from_zone": "GRAVEYARD",
+            "description": "A attempts to flash back Think Twice under Grafdigger's Cage."
+          },
+          "checkpoint": {
+            "id": "cage-blocks-flashback",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "tt",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr101-2-grafdiggers-cage-blocks-flashback-inv",
+          "description": "A attempting to cast Think Twice from graveyard under Grafdigger's Cage is rejected.",
+          "rules": [
+            "101.2",
+            "702.34a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr101-2-drannith-magistrate-blocks-flashback",
+      "name": "CR 101.2 & 702.34a: B's Drannith Magistrate prevents A from flashing back Firebolt from graveyard",
+      "summary": "A cannot cast spells from anywhere other than hand while B controls Drannith Magistrate.",
+      "rules": [
+        "101.2",
+        "702.34a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dm",
+            "card": "drannith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fb",
+            "card": "firebolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fb",
+            "target": "B",
+            "from_zone": "GRAVEYARD",
+            "description": "A attempts Flashback under Drannith Magistrate."
+          },
+          "checkpoint": {
+            "id": "drannith-blocks-flashback",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr101-2-drannith-magistrate-blocks-flashback-inv",
+          "description": "A cannot cast spells from anywhere other than hand while B controls Drannith Magistrate.",
+          "rules": [
+            "101.2",
+            "702.34a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-79a-kitchen-finks-persists-with-minus-counter-and-gains-life",
+      "name": "CR 702.79a: Murdering Kitchen Finks returns it via persist as a 2/1 with a -1/-1 counter and gains A 2 life",
+      "summary": "Kitchen Finks dies with no -1/-1 counters, returns via persist with one -1/-1 counter, and triggers ETB life gain (+2).",
+      "rules": [
+        "702.79a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "kf",
+            "description": "A casts Murder targeting Kitchen Finks."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder, persist, and ETB life gain."
+          },
+          "checkpoint": {
+            "id": "finks-persisted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "kf",
+                "counter_type": "-1/-1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "kf",
+                "power": 2,
+                "toughness": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-79a-kitchen-finks-persists-with-minus-counter-and-gains-life-inv",
+          "description": "Kitchen Finks dies with no -1/-1 counters, returns via persist with one -1/-1 counter, and triggers ETB life gain (+2).",
+          "rules": [
+            "702.79a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-79a-kitchen-finks-with-minus-counter-does-not-persist",
+      "name": "CR 702.79a control: Kitchen Finks dying while it already has a -1/-1 counter stays in the graveyard",
+      "summary": "Persist only triggers if the creature had no -1/-1 counters on it.",
+      "rules": [
+        "702.79a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "-1/-1": 1
+            }
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "kf",
+            "description": "A casts Murder targeting already-persisted Finks."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder."
+          },
+          "checkpoint": {
+            "id": "finks-stays-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-79a-kitchen-finks-with-minus-counter-does-not-persist-inv",
+          "description": "Persist only triggers if the creature had no -1/-1 counters on it.",
+          "rules": [
+            "702.79a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-79a-solemnity-makes-kitchen-finks-persist-counterless",
+      "name": "CR 702.79a & 614.1a: Under Solemnity, Kitchen Finks persists back as a 3/2 with 0 -1/-1 counters",
+      "summary": "Solemnity prevents placing the -1/-1 counter without stopping persist from returning Finks.",
+      "rules": [
+        "702.79a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "kf",
+            "description": "A casts Murder on Finks under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder and persist under Solemnity."
+          },
+          "checkpoint": {
+            "id": "finks-solemnity-clean",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "kf",
+                "counter_type": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "kf",
+                "power": 3,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-79a-solemnity-makes-kitchen-finks-persist-counterless-inv",
+          "description": "Solemnity prevents placing the -1/-1 counter without stopping persist from returning Finks.",
+          "rules": [
+            "702.79a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr101-2-grafdiggers-cage-stops-persist",
+      "name": "CR 101.2 & 702.79a: Grafdigger's Cage prevents Kitchen Finks from returning to the battlefield via persist",
+      "summary": "Creature cards in graveyards can't enter the battlefield under Grafdigger's Cage, so Finks stays in graveyard.",
+      "rules": [
+        "101.2",
+        "702.79a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cg",
+            "card": "cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "kf",
+            "description": "A casts Murder on Finks under Grafdigger's Cage."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder."
+          },
+          "checkpoint": {
+            "id": "cage-blocks-persist",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr101-2-grafdiggers-cage-stops-persist-inv",
+          "description": "Creature cards in graveyards can't enter the battlefield under Grafdigger's Cage, so Finks stays in graveyard.",
+          "rules": [
+            "101.2",
+            "702.79a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-93a-young-wolf-undying-returns-as-2-2",
+      "name": "CR 702.93a: Young Wolf (1/1 undying) dying to Shock returns as a 2/2 with a +1/+1 counter",
+      "summary": "Young Wolf dies with no +1/+1 counters and returns via undying with one +1/+1 counter.",
+      "rules": [
+        "702.93a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yw",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "yw",
+            "description": "A casts Shock targeting Young Wolf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock and undying."
+          },
+          "checkpoint": {
+            "id": "wolf-undying-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "yw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "yw",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "yw",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-93a-young-wolf-undying-returns-as-2-2-inv",
+          "description": "Young Wolf dies with no +1/+1 counters and returns via undying with one +1/+1 counter.",
+          "rules": [
+            "702.93a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-93a-young-wolf-with-plus-counter-stays-dead",
+      "name": "CR 702.93a control: Young Wolf dying while it already has a +1/+1 counter does not trigger undying",
+      "summary": "Murder kills buffed Young Wolf; it remains in the graveyard.",
+      "rules": [
+        "702.93a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yw",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "yw",
+            "description": "A casts Murder targeting buffed Young Wolf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder."
+          },
+          "checkpoint": {
+            "id": "wolf-stays-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "yw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-93a-young-wolf-with-plus-counter-stays-dead-inv",
+          "description": "Murder kills buffed Young Wolf; it remains in the graveyard.",
+          "rules": [
+            "702.93a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-93a-strangleroot-geist-undying-returns-3-2",
+      "name": "CR 702.93a: Strangleroot Geist dying to Shock returns via undying as a 3/2 with a +1/+1 counter",
+      "summary": "Strangleroot Geist returns as a 3/2 haste creature.",
+      "rules": [
+        "702.93a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "strangleroot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "sg",
+            "description": "A casts Shock targeting Strangleroot Geist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock and undying."
+          },
+          "checkpoint": {
+            "id": "geist-undying-3-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sg",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-93a-strangleroot-geist-undying-returns-3-2-inv",
+          "description": "Strangleroot Geist returns as a 3/2 haste creature.",
+          "rules": [
+            "702.93a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr614-6-rest-in-peace-stops-undying",
+      "name": "CR 614.6 & 702.93a: Rest in Peace exiles Young Wolf instead of dying, so undying never triggers",
+      "summary": "Shocking Young Wolf under Rest in Peace puts it in exile.",
+      "rules": [
+        "614.6",
+        "702.93a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rip",
+            "card": "rip",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "yw",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "yw",
+            "description": "A casts Shock on Young Wolf under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "rip-exiles-wolf",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "yw",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr614-6-rest-in-peace-stops-undying-inv",
+          "description": "Shocking Young Wolf under Rest in Peace puts it in exile.",
+          "rules": [
+            "614.6",
+            "702.93a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-84a-unearth-returns-with-haste-and-exiles-if-destroyed",
+      "name": "CR 702.84a: Unearthed Dregscape Zombie enters with haste and is exiled instead of going to graveyard when Murdered",
+      "summary": "A activates Dregscape Zombie's {B} unearth ability; Murder then sends it to exile via unearth's replacement effect.",
+      "rules": [
+        "702.84a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 3,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dz",
+            "card": "dregscape",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "dz",
+            "description": "A activates Dregscape Zombie's unearth ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve unearth."
+          },
+          "checkpoint": {
+            "id": "dz-unearthed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dz",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "dz",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "dz",
+            "description": "A casts Murder on unearthed Dregscape Zombie."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Murder; unearth replacement exiles Zombie."
+          },
+          "checkpoint": {
+            "id": "dz-exiled-by-unearth",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dz",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-84a-unearth-returns-with-haste-and-exiles-if-destroyed-inv",
+          "description": "A activates Dregscape Zombie's {B} unearth ability; Murder then sends it to exile via unearth's replacement effect.",
+          "rules": [
+            "702.84a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-29a-street-wraith-cycles-for-2-life",
+      "name": "CR 702.29a: Cycling Street Wraith pays 2 life, discards Street Wraith, and draws 1 card",
+      "summary": "A cycles Street Wraith; A drops to 18 life, Street Wraith moves to graveyard, and A draws 1 card.",
+      "rules": [
+        "702.29a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sw",
+            "card": "street_wraith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sw",
+            "description": "A activates Street Wraith's cycling ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve cycling."
+          },
+          "checkpoint": {
+            "id": "wraith-cycled",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "sw",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-29a-street-wraith-cycles-for-2-life-inv",
+          "description": "A cycles Street Wraith; A drops to 18 life, Street Wraith moves to graveyard, and A draws 1 card.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-29a-lonely-sandbar-cycles-for-u",
+      "name": "CR 702.29a: Cycling Lonely Sandbar for {U} discards it and draws 1 card",
+      "summary": "A cycles Lonely Sandbar and draws 1 card.",
+      "rules": [
+        "702.29a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ls",
+            "card": "cycle_land",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ls",
+            "description": "A cycles Lonely Sandbar for {U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve cycling."
+          },
+          "checkpoint": {
+            "id": "sandbar-cycled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ls",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-29a-lonely-sandbar-cycles-for-u-inv",
+          "description": "A cycles Lonely Sandbar and draws 1 card.",
+          "rules": [
+            "702.29a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-66a-gurmag-angler-delves-six-cards-for-one-black",
+      "name": "CR 702.66a: Gurmag Angler ({6}{B}) casts for {B} by delving 6 cards from A's graveyard",
+      "summary": "A exiles 6 graveyard cards via delve and pays {B}; Gurmag Angler enters as a 5/5.",
+      "rules": [
+        "702.66a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ga",
+            "card": "gurmag",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ga",
+            "delve": [
+              "g1",
+              "g2",
+              "g3",
+              "g4",
+              "g5",
+              "g6"
+            ],
+            "description": "A casts Gurmag Angler delving 6 cards."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Gurmag Angler."
+          },
+          "checkpoint": {
+            "id": "angler-delved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "g1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "g6",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-66a-gurmag-angler-delves-six-cards-for-one-black-inv",
+          "description": "A exiles 6 graveyard cards via delve and pays {B}; Gurmag Angler enters as a 5/5.",
+          "rules": [
+            "702.66a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-66a-delve-cannot-pay-colored-black-pip",
+      "name": "CR 702.66a control: Gurmag Angler cannot delve away its colored {B} requirement",
+      "summary": "A with 0 mana and 7 graveyard cards cannot cast Gurmag Angler.",
+      "rules": [
+        "702.66a",
+        "118.7b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ga",
+            "card": "gurmag",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "ga",
+            "delve": [
+              "g1",
+              "g2",
+              "g3",
+              "g4",
+              "g5",
+              "g6"
+            ],
+            "description": "A attempts Gurmag Angler with no {B} mana."
+          },
+          "checkpoint": {
+            "id": "delve-colored-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-66a-delve-cannot-pay-colored-black-pip-inv",
+          "description": "A with 0 mana and 7 graveyard cards cannot cast Gurmag Angler.",
+          "rules": [
+            "702.66a",
+            "118.7b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-66a-treasure-cruise-delves-7-draws-3",
+      "name": "CR 702.66a: Treasure Cruise ({7}{U}) casts for {U} by delving 7 cards and draws 3 cards",
+      "summary": "A delves 7 graveyard cards, pays {U}, and draws 3 cards.",
+      "rules": [
+        "702.66a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tc",
+            "card": "treasure_cruise",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tc",
+            "delve": [
+              "g1",
+              "g2",
+              "g3",
+              "g4",
+              "g5",
+              "g6",
+              "g7"
+            ],
+            "description": "A casts Treasure Cruise delving 7 cards."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Treasure Cruise."
+          },
+          "checkpoint": {
+            "id": "cruise-drew-3",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "g7",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-66a-treasure-cruise-delves-7-draws-3-inv",
+          "description": "A delves 7 graveyard cards, pays {U}, and draws 3 cards.",
+          "rules": [
+            "702.66a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-81a-flame-jab-retrace-deals-1-stays-in-graveyard",
+      "name": "CR 702.81a: Retracing Flame Jab from graveyard discards a land, deals 1 damage to B, and returns Flame Jab to graveyard",
+      "summary": "Unlike flashback, Retrace does not exile the spell after resolving.",
+      "rules": [
+        "702.81a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fj",
+            "card": "flame_jab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "mtn",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fj",
+            "target": "B",
+            "from_zone": "GRAVEYARD",
+            "discard": "mtn",
+            "description": "A retraces Flame Jab discarding Mountain."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Flame Jab."
+          },
+          "checkpoint": {
+            "id": "flame-jab-retraced",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "mtn",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fj",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-81a-flame-jab-retrace-deals-1-stays-in-graveyard-inv",
+          "description": "Unlike flashback, Retrace does not exile the spell after resolving.",
+          "rules": [
+            "702.81a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-81a-retrace-rejects-nonland-discard",
+      "name": "CR 702.81a control: Retracing Flame Jab rejects discarding nonland Grizzly Bears",
+      "summary": "Retrace strictly requires discarding a land card.",
+      "rules": [
+        "702.81a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fj",
+            "card": "flame_jab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fj",
+            "target": "B",
+            "from_zone": "GRAVEYARD",
+            "discard": "b",
+            "description": "A attempts to retrace Flame Jab discarding nonland Bears."
+          },
+          "checkpoint": {
+            "id": "retrace-nonland-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-81a-retrace-rejects-nonland-discard-inv",
+          "description": "Retrace strictly requires discarding a land card.",
+          "rules": [
+            "702.81a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-133a-radical-idea-jump-start-draws-and-exiles",
+      "name": "CR 702.133a: Casting Radical Idea from graveyard via jump-start discards a card, draws 1, and exiles Radical Idea",
+      "summary": "A casts Radical Idea from graveyard discarding Bears; A draws 1 card and Radical Idea goes to exile.",
+      "rules": [
+        "702.133a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ri",
+            "card": "radical",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ri",
+            "from_zone": "GRAVEYARD",
+            "discard": "b",
+            "description": "A jump-starts Radical Idea discarding Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Radical Idea."
+          },
+          "checkpoint": {
+            "id": "radical-jumpstarted",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ri",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-133a-radical-idea-jump-start-draws-and-exiles-inv",
+          "description": "A casts Radical Idea from graveyard discarding Bears; A draws 1 card and Radical Idea goes to exile.",
+          "rules": [
+            "702.133a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-27a-capsize-with-buyback-returns-to-hand",
+      "name": "CR 702.27a: Casting Capsize with buyback ({4}{U}{U}) bounces B's Courser and returns Capsize to A's hand",
+      "summary": "With buyback paid, Capsize returns to A's hand instead of going to the graveyard.",
+      "rules": [
+        "702.27a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cap",
+            "card": "capsize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cap",
+            "target": "cc",
+            "ability": "buyback",
+            "description": "A casts Capsize with buyback targeting Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Capsize with buyback."
+          },
+          "checkpoint": {
+            "id": "capsize-in-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cap",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-27a-capsize-with-buyback-returns-to-hand-inv",
+          "description": "With buyback paid, Capsize returns to A's hand instead of going to the graveyard.",
+          "rules": [
+            "702.27a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-27a-capsize-without-buyback-goes-to-graveyard",
+      "name": "CR 702.27a control: Casting Capsize without buyback ({1}{U}{U}) bounces Courser and puts Capsize in graveyard",
+      "summary": "Without paying buyback, Capsize resolves normally to the graveyard.",
+      "rules": [
+        "702.27a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cap",
+            "card": "capsize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cap",
+            "target": "cc",
+            "description": "A casts Capsize without buyback targeting Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Capsize."
+          },
+          "checkpoint": {
+            "id": "capsize-in-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cap",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-27a-capsize-without-buyback-goes-to-graveyard-inv",
+          "description": "Without paying buyback, Capsize resolves normally to the graveyard.",
+          "rules": [
+            "702.27a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-74a-evoke-mulldrifter-draws-two-and-sacrifices",
+      "name": "CR 702.74a: Evoking Mulldrifter for {2}{U} draws 2 cards and sacrifices Mulldrifter via evoke trigger",
+      "summary": "A casts Mulldrifter for its {2}{U} evoke cost; A draws 2 cards and Mulldrifter ends in the graveyard.",
+      "rules": [
+        "702.74a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "md",
+            "card": "mulldrifter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "md",
+            "alternative_cost": "evoke",
+            "description": "A evokes Mulldrifter for {2}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Mulldrifter, draw 2, and evoke sacrifice."
+          },
+          "checkpoint": {
+            "id": "mulldrifter-evoked",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "md",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-74a-evoke-mulldrifter-draws-two-and-sacrifices-inv",
+          "description": "A casts Mulldrifter for its {2}{U} evoke cost; A draws 2 cards and Mulldrifter ends in the graveyard.",
+          "rules": [
+            "702.74a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-74a-evoke-mulldrifter-plus-cloudshift-keeps-creature-and-draws-4",
+      "name": "CR 702.74a & 400.7: Blinking an evoked Mulldrifter with Cloudshift keeps it on the battlefield and draws 4 cards total",
+      "summary": "A evokes Mulldrifter, responds to the evoke sacrifice trigger with Cloudshift, keeping the new Mulldrifter (0 sacrifice) and drawing 4 cards.",
+      "rules": [
+        "702.74a",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "md",
+            "card": "mulldrifter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "md",
+            "alternative_cost": "evoke",
+            "description": "A evokes Mulldrifter for {2}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Mulldrifter onto battlefield (ETB draw + evoke sacrifice on stack)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "md",
+            "description": "A casts Cloudshift targeting evoked Mulldrifter."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift and all triggers."
+          },
+          "checkpoint": {
+            "id": "mulldrifter-scammed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "md",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-74a-evoke-mulldrifter-plus-cloudshift-keeps-creature-and-draws-4-inv",
+          "description": "A evokes Mulldrifter, responds to the evoke sacrifice trigger with Cloudshift, keeping the new Mulldrifter (0 sacrifice) and drawing 4 cards.",
+          "rules": [
+            "702.74a",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr715-3d-stomp-exiles-on-adventure-then-casts-bonecrusher-from-exile",
+      "name": "CR 715.3d: Casting Stomp deals 2 damage and exiles Bonecrusher Giant on an adventure, allowing A to cast the 4/3 creature from exile",
+      "summary": "A casts Stomp targeting B (B drops to 18, card goes to exile), then casts Bonecrusher Giant from exile.",
+      "rules": [
+        "715.3d",
+        "715.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bcg",
+            "card": "bonecrusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bcg",
+            "target": "B",
+            "ability": "adventure",
+            "description": "A casts Stomp (adventure half) targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Stomp."
+          },
+          "checkpoint": {
+            "id": "stomp-on-adventure",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "bcg",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bcg",
+            "from_zone": "EXILE",
+            "description": "A casts Bonecrusher Giant from exile."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bonecrusher Giant."
+          },
+          "checkpoint": {
+            "id": "bonecrusher-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bcg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bcg",
+                "power": 4,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr715-3d-stomp-exiles-on-adventure-then-casts-bonecrusher-from-exile-inv",
+          "description": "A casts Stomp targeting B (B drops to 18, card goes to exile), then casts Bonecrusher Giant from exile.",
+          "rules": [
+            "715.3d",
+            "715.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr715-3d-fizzled-adventure-goes-to-graveyard-not-exile",
+      "name": "CR 715.3d & 608.2b: If Stomp's target is bounced before resolution, Stomp fizzles to graveyard instead of going on an adventure",
+      "summary": "B bounces Bears in response to Stomp; Bonecrusher Giant goes to graveyard rather than exile.",
+      "rules": [
+        "715.3d",
+        "608.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bcg",
+            "card": "bonecrusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "un",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bcg",
+            "target": "b",
+            "ability": "adventure",
+            "description": "A casts Stomp (adventure half) targeting B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "un",
+            "target": "b",
+            "description": "B casts Unsummon bouncing Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unsummon resolves, then Stomp fizzles to graveyard."
+          },
+          "checkpoint": {
+            "id": "stomp-fizzled-to-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bcg",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr715-3d-fizzled-adventure-goes-to-graveyard-not-exile-inv",
+          "description": "B bounces Bears in response to Stomp; Bonecrusher Giant goes to graveyard rather than exile.",
+          "rules": [
+            "715.3d",
+            "608.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr709-3b-fire-ice-cast-as-fire-has-mv-2-on-stack",
+      "name": "CR 709.3b: Casting Fire half of Fire // Ice has mana value 2 on the stack and deals 2 damage to B",
+      "summary": "On the stack, only the chosen half's characteristics exist (MV 2, red), dealing 2 damage to B.",
+      "rules": [
+        "709.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fi",
+            "card": "fire_ice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fi",
+            "targets": [
+              "B"
+            ],
+            "split_half": "left",
+            "description": "A casts Fire half targeting B."
+          },
+          "checkpoint": {
+            "id": "fire-mv-2",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "fi",
+                "mana_value": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Fire."
+          },
+          "checkpoint": {
+            "id": "fire-deals-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr709-3b-fire-ice-cast-as-fire-has-mv-2-on-stack-inv",
+          "description": "On the stack, only the chosen half's characteristics exist (MV 2, red), dealing 2 damage to B.",
+          "rules": [
+            "709.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-102a-wear-tear-fused-destroys-both-artifact-and-enchantment",
+      "name": "CR 702.102a: Casting Wear // Tear fused ({1}{R}{W}) destroys both Sol Ring and Rest in Peace",
+      "summary": "A casts Wear // Tear fused from hand; both B's Sol Ring and Rest in Peace are destroyed.",
+      "rules": [
+        "702.102a",
+        "709.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wt",
+            "card": "wear_tear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rip",
+            "card": "rip",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wt",
+            "targets": [
+              "sr",
+              "rip"
+            ],
+            "ability": "fuse",
+            "description": "A casts Wear // Tear fused targeting Sol Ring and Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve fused Wear // Tear (Wear destroys Sol Ring under active Rest in Peace -> Exile, then Tear destroys Rest in Peace -> Exile per CR 709.4 & 614.6)."
+          },
+          "checkpoint": {
+            "id": "wear-tear-both-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "rip",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-102a-wear-tear-fused-destroys-both-artifact-and-enchantment-inv",
+          "description": "A casts Wear // Tear fused from hand; both B's Sol Ring and Rest in Peace are destroyed.",
+          "rules": [
+            "702.102a",
+            "709.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-85a-shardless-agent-cascades-past-serra-into-bears",
+      "name": "CR 702.85a: Shardless Agent (MV 3) cascades past Serra Angel (MV 5) and Island, casting Grizzly Bears (MV 2) for free",
+      "summary": "A casts Shardless Agent; cascade skips Island and Serra Angel and casts Grizzly Bears without paying its mana cost.",
+      "rules": [
+        "702.85a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "shardless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sa",
+            "description": "A casts Shardless Agent."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve cascade trigger and Shardless Agent."
+          },
+          "checkpoint": {
+            "id": "shardless-cascaded-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l3",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-85a-shardless-agent-cascades-past-serra-into-bears-inv",
+          "description": "A casts Shardless Agent; cascade skips Island and Serra Angel and casts Grizzly Bears without paying its mana cost.",
+          "rules": [
+            "702.85a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-85a-drannith-magistrate-stops-cascade-free-cast",
+      "name": "CR 702.85a & 101.2: B's Drannith Magistrate prevents Shardless Agent's cascade from casting Grizzly Bears from exile",
+      "summary": "Bears cannot be cast from exile under Drannith Magistrate, so it is put on bottom of A's library.",
+      "rules": [
+        "702.85a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dm",
+            "card": "drannith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "shardless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sa",
+            "description": "A casts Shardless Agent under Drannith Magistrate."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve cascade under Drannith."
+          },
+          "checkpoint": {
+            "id": "drannith-blocks-cascade",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-85a-drannith-magistrate-stops-cascade-free-cast-inv",
+          "description": "Bears cannot be cast from exile under Drannith Magistrate, so it is put on bottom of A's library.",
+          "rules": [
+            "702.85a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-88a-distortion-strike-rebounds-on-next-upkeep",
+      "name": "CR 702.88a: Distortion Strike cast from hand exiles itself with rebound, then casts for free on A's next upkeep",
+      "summary": "A casts Distortion Strike from hand on Grizzly Bears (+1/+0 unblockable, exiled); on A's next upkeep rebound casts it again and puts it in graveyard.",
+      "rules": [
+        "702.88a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ds",
+            "card": "rebound_art",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ds",
+            "target": "b",
+            "description": "A casts Distortion Strike from hand on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Distortion Strike (exiled via rebound)."
+          },
+          "checkpoint": {
+            "id": "ds-exiled-rebound",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ds",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Advance to B's untap."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to B's end step."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Advance to A's next untap."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's next upkeep (rebound triggers)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "b",
+            "description": "Cast rebounded Distortion Strike on Bears."
+          },
+          "checkpoint": {
+            "id": "ds-rebounded",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ds",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-88a-distortion-strike-rebounds-on-next-upkeep-inv",
+          "description": "A casts Distortion Strike from hand on Grizzly Bears (+1/+0 unblockable, exiled); on A's next upkeep rebound casts it again and puts it in graveyard.",
+          "rules": [
+            "702.88a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr712-8-delver-of-secrets-transforms-revealing-instant",
+      "name": "CR 712.8 & 701.27a: Delver of Secrets reveals Lightning Bolt on upkeep and transforms into 3/2 flying Insectile Aberration",
+      "summary": "With Lightning Bolt on top of A's library, Delver's upkeep trigger transforms it into a 3/2 flyer.",
+      "rules": [
+        "712.8",
+        "701.27a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "del",
+            "card": "delver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "top",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Delver trigger revealing Bolt."
+          },
+          "checkpoint": {
+            "id": "delver-transformed",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "del",
+                "name": "Insectile Aberration"
+              },
+              {
+                "kind": "object-stats",
+                "object": "del",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "del",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr712-8-delver-of-secrets-transforms-revealing-instant-inv",
+          "description": "With Lightning Bolt on top of A's library, Delver's upkeep trigger transforms it into a 3/2 flyer.",
+          "rules": [
+            "712.8",
+            "701.27a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr712-8-delver-of-secrets-stays-untransformed-on-land",
+      "name": "CR 712.8 control: Delver of Secrets with Island on top of library does not transform",
+      "summary": "Island is not an instant or sorcery, so Delver remains a 1/1 Delver of Secrets.",
+      "rules": [
+        "712.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "del",
+            "card": "delver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "top",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Delver trigger with Island on top."
+          },
+          "checkpoint": {
+            "id": "delver-not-transformed",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "del",
+                "name": "Delver of Secrets"
+              },
+              {
+                "kind": "object-stats",
+                "object": "del",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr712-8-delver-of-secrets-stays-untransformed-on-land-inv",
+          "description": "Island is not an instant or sorcery, so Delver remains a 1/1 Delver of Secrets.",
+          "rules": [
+            "712.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr712-14a-cloudshift-returns-transformed-delver-front-face-up",
+      "name": "CR 712.14a & 400.7: Blinking transformed Insectile Aberration with Cloudshift returns it front-face up as 1/1 Delver of Secrets",
+      "summary": "A transforms Delver on upkeep, then blinks it with Cloudshift; it re-enters front-face up as Delver of Secrets.",
+      "rules": [
+        "712.14a",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "del",
+            "card": "delver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "top",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Transform Delver into Insectile Aberration."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "pl",
+            "description": "A taps Plains for {W}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "del",
+            "description": "A casts Cloudshift on Insectile Aberration."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "delver-reset-front",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "del",
+                "name": "Delver of Secrets"
+              },
+              {
+                "kind": "object-stats",
+                "object": "del",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "del",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr712-14a-cloudshift-returns-transformed-delver-front-face-up-inv",
+          "description": "A transforms Delver on upkeep, then blinks it with Cloudshift; it re-enters front-face up as Delver of Secrets.",
+          "rules": [
+            "712.14a",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr608-2c-unearth-sorcery-reanimates-bears",
+      "name": "CR 608.2c: Casting Unearth returns Grizzly Bears (MV 2 <= 3) from graveyard to battlefield",
+      "summary": "A casts Unearth targeting Grizzly Bears in graveyard; Bears enters the battlefield.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "un",
+            "card": "unearth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "un",
+            "target": "b",
+            "description": "A casts Unearth targeting Bears in graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Unearth."
+          },
+          "checkpoint": {
+            "id": "bears-reanimated",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr608-2c-unearth-sorcery-reanimates-bears-inv",
+          "description": "A casts Unearth targeting Grizzly Bears in graveyard; Bears enters the battlefield.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2c-unearth-sorcery-rejects-mv5-serra-angel",
+      "name": "CR 601.2c control: Unearth ('mana value 3 or less') cannot target Serra Angel (MV 5) in graveyard",
+      "summary": "Attempting to cast Unearth targeting Serra Angel is rejected.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "un",
+            "card": "unearth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "un",
+            "target": "sa",
+            "description": "A attempts Unearth targeting MV-5 Serra Angel."
+          },
+          "checkpoint": {
+            "id": "unearth-mv5-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2c-unearth-sorcery-rejects-mv5-serra-angel-inv",
+          "description": "Attempting to cast Unearth targeting Serra Angel is rejected.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr101-2-grafdiggers-cage-blocks-unearth-sorcery",
+      "name": "CR 101.2: Grafdigger's Cage prevents Unearth from returning Grizzly Bears from graveyard to battlefield",
+      "summary": "Unearth resolves under Grafdigger's Cage, but Bears remains in the graveyard.",
+      "rules": [
+        "101.2",
+        "609.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cg",
+            "card": "cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "un",
+            "card": "unearth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "un",
+            "target": "b",
+            "description": "A casts Unearth targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Unearth under Cage."
+          },
+          "checkpoint": {
+            "id": "cage-blocks-unearth",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr101-2-grafdiggers-cage-blocks-unearth-sorcery-inv",
+          "description": "Unearth resolves under Grafdigger's Cage, but Bears remains in the graveyard.",
+          "rules": [
+            "101.2",
+            "609.3"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

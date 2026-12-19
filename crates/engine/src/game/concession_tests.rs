@@ -2,6 +2,7 @@
 mod check_replacements;
 mod departure_continuation;
 mod departure_damage;
+mod kingdoms;
 use super::*;
 use crate::{
     effects::{
@@ -989,6 +990,9 @@ fn concession_opening_declare_bottom_entropy_shortage_and_host_append() {
         Ok(supplied.clone())
     );
     let state = supplied.into_state();
+    let state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Keep));
+    // Under standard London mulligan (CR 103.5), A decides Keep vs Mulligan on
+    // their redrawn 7-card hand before putting 1 card on bottom.
     let state = reply(&state, DecisionReply::Mulligan(MulliganChoice::Keep));
     assert!(matches!(
         state.pending_decision().unwrap().frame(),
