@@ -551,10 +551,15 @@ export function TournamentHubPage(): ReactElement {
   const showTables =
     board === "tables" || (isSingleElim && !finished && board === "standings");
   const join = () => {
-    if (table?.matchId)
-      void navigate(
-        matchPath(table.matchId, false, table.gameId, null, eventId ?? null),
-      );
+    if (!table?.matchId) return;
+    if (table.state === "canceled" || table.state === "completed") {
+      toast.error("This round has already advanced — refreshing pairings.");
+      void eventDetailQuery.refetch();
+      return;
+    }
+    void navigate(
+      matchPath(table.matchId, false, table.gameId, null, eventId ?? null),
+    );
   };
   return (
     <section className={s.page} aria-label="Tournament hub">

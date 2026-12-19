@@ -466,6 +466,8 @@ impl AiRuntimeService {
 
         tracing::info!(game = %game.id, ai_seats = game.ai_seats.len(), "AI game driver attached");
 
+        let mut consecutive_failures: u32 = 0;
+
         while !*shutdown.borrow() {
             // Late deliveries and controller rebinds may change grants in place.
             let Some(seats) = self.active_tasks.lock().ok().and_then(|tasks| {
@@ -481,18 +483,35 @@ impl AiRuntimeService {
             })
             .await;
 
-            match outcome {
+            let sleep_duration = match outcome {
                 Ok(DriverStep::Finished) => {
                     tracing::info!(game = %game.id, "AI game driver finished");
                     break;
                 }
                 Ok(DriverStep::Progressed) => {
+                    consecutive_failures = 0;
                     // Immediately check again in case the same or another AI seat now has priority.
                     continue;
                 }
-                Ok(DriverStep::WaitingForOther) => {}
+                Ok(DriverStep::WaitingForOther) => {
+                    consecutive_failures = 0;
+                    Duration::from_secs(2)
+                }
+                Ok(DriverStep::TransientFailure) => {
+                    consecutive_failures = consecutive_failures.saturating_add(1);
+                    if consecutive_failures >= 8 {
+                        tracing::warn!(
+                            game = %game.id,
+                            failures = consecutive_failures,
+                            "AI game driver detaching after repeated unrecoverable controller_view failures"
+                        );
+                        break;
+                    }
+                    let shift = consecutive_failures.saturating_sub(1).min(5);
+                    Duration::from_secs((2u64 << shift).min(60))
+                }
                 Err(_) => break,
-            }
+            };
 
             tokio::select! {
                 _ = shutdown.changed() => {
@@ -506,7 +525,7 @@ impl AiRuntimeService {
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
-                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = tokio::time::sleep(sleep_duration) => {}
             }
         }
     }
@@ -713,7 +732,7 @@ impl AiRuntimeService {
                 Ok(NativeControllerViewOutcome::Unavailable) => return DriverStep::WaitingForOther,
                 Err(err) => {
                     tracing::warn!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
-                    return DriverStep::WaitingForOther;
+                    return DriverStep::TransientFailure;
                 }
             };
             let snapshot = &view.snapshot;
@@ -860,6 +879,7 @@ impl AiRuntimeService {
             };
         }
 
+        let mut saw_view_error = false;
         let views = seats
             .iter()
             .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
@@ -881,7 +901,12 @@ impl AiRuntimeService {
                     Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),
                     Ok(NativeControllerViewOutcome::Unavailable) => return None,
                     Err(err) => {
-                        tracing::warn!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
+                        if !saw_view_error {
+                            tracing::warn!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
+                        } else {
+                            tracing::debug!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
+                        }
+                        saw_view_error = true;
                         return None;
                     }
                 };
@@ -889,6 +914,9 @@ impl AiRuntimeService {
             });
         let (seat, proof, view) = match first_acting_view(views, |(_, _, view)| &view.snapshot) {
             Ok(acting) => acting,
+            Err(DriverStep::WaitingForOther) if saw_view_error => {
+                return DriverStep::TransientFailure;
+            }
             Err(step) => return step,
         };
         let snapshot = &view.snapshot;
@@ -1640,6 +1668,7 @@ pub(super) fn first_acting_view<T>(
 pub(super) enum DriverStep {
     Progressed,
     WaitingForOther,
+    TransientFailure,
     Finished,
 }
 

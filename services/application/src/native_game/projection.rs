@@ -972,7 +972,13 @@ impl Projection<'_, '_> {
                 search_reveals,
                 seat_id: self.app_seat(native)?,
                 team_id: source.execution().seat_teams().get(&native).map(|t| t.0),
-                team_position: if source.table_variant().is_open_team_game(){
+                team_position: if source.table_variant().is_open_team_game()
+                    || matches!(
+                        source.table_variant(),
+                        spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                            | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                    )
+                {
                     source.execution().window().original_participants().iter().position(|&seat| seat==native).and_then(|index|u8::try_from(index).ok())
                 } else {None},
                 emperor_position: source.emperor().and_then(|state| {
@@ -1347,7 +1353,14 @@ impl Projection<'_, '_> {
                 && self.metadata.disclosure == NativeDisclosure::LiveParticipant
                 && match zone {
                     ObjectZone::Library(_) => true,
-                    ObjectZone::Hand(seat) if source.table_variant().is_open_team_game() => {
+                    ObjectZone::Hand(seat)
+                        if source.table_variant().is_open_team_game()
+                            || matches!(
+                                source.table_variant(),
+                                spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                                    | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                            ) =>
+                    {
                         let actor = self.scope.binding.actor;
                         let circle = source.execution().window().participants();
                         seat != actor
@@ -1358,11 +1371,14 @@ impl Projection<'_, '_> {
                                     actor,
                                     seat,
                                 )
-                                && (source.table_variant()
-                                    == spellwake_engine::variants::TableVariant::TeamVsTeam
-                                    || spellwake_engine::variants::circular_seat_distance(
-                                        circle, actor, seat,
-                                    ) == Some(1)))
+                                && (matches!(
+                                    source.table_variant(),
+                                    spellwake_engine::variants::TableVariant::TeamVsTeam
+                                        | spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                                        | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                                ) || spellwake_engine::variants::circular_seat_distance(
+                                    circle, actor, seat,
+                                ) == Some(1)))
                     }
                     ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
                         seat != self.scope.binding.actor

@@ -101,12 +101,11 @@ function invitationBlockedCopy(
   };
 }
 
+import { friendlyFailMessage } from "../../lib/friendly-errors";
+
 function extractFailMessage(res: { status: string; data?: unknown }, fallback: string): string {
-  if (res.status === "fail" && res.data && typeof res.data === "object") {
-    const first = Object.values(res.data as Record<string, unknown>).find(
-      (v): v is string => typeof v === "string" && v.trim().length > 0,
-    );
-    if (first && first !== "invalid" && first !== "not_found") return first;
+  if (res.status === "fail") {
+    return friendlyFailMessage(res.data, fallback);
   }
   return fallback;
 }
@@ -660,21 +659,31 @@ export function UnifiedEventLobbyRoute({
       });
       if (res.status === "success") {
         const created = res.data.eventId;
-        // Keep the pending form mounted until the first seat data is cached.
-        await Promise.all([lobbyModule, queryClient.prefetchQuery({
-          queryKey: ["event-detail", created, owner.accountId],
-          retry: false,
-          queryFn: async ({ signal }) => {
-            const detail = await services.api.readEventDetail(token, created, signal);
-            if (detail.status !== "success") throw new Error("Couldn’t load this table.");
-            return detail.data;
-          },
-        })]);
+        setHostDialogOpen(false);
+        setHostDeckId(null);
+        setHostInitialFormat(null);
+        setHostInitialCubeId(null);
+        // Keep the first seat data warm when fast, but never let a transient
+        // prefetch hiccup keep the Create Table modal stuck open.
+        await Promise.allSettled([
+          lobbyModule,
+          queryClient.prefetchQuery({
+            queryKey: ["event-detail", created, owner.accountId],
+            retry: false,
+            queryFn: async ({ signal }) => {
+              const detail = await services.api.readEventDetail(token, created, signal);
+              if (detail.status !== "success") throw new Error("Couldn’t load this table.");
+              return detail.data;
+            },
+          }),
+        ]);
         void invalidateTables();
         await navigate(`/events/${created}`, { state: { hostDeckId } });
       } else {
         toast.error(gameModeErrorMessage(extractFailMessage(res, "Could not create table.")));
       }
+    } catch {
+      toast.error("Couldn’t create the table. Try again.");
     } finally {
       setSubmittingHost(false);
     }

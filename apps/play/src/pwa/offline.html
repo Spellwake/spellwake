@@ -31,8 +31,27 @@
       <button type="button">Try again</button>
     </main>
     <script>
-      const retry = () => location.reload();
-      document.querySelector("button").addEventListener("click", retry);
+      const btn = document.querySelector("button");
+      let checking = false;
+      const retry = async () => {
+        if (checking) return;
+        checking = true;
+        btn.disabled = true;
+        btn.textContent = "Checking…";
+        try {
+          const res = await fetch(location.href, { cache: "no-store" });
+          if (res.ok || res.type === "opaqueredirect") {
+            location.replace(location.href);
+            return;
+          }
+        } catch {
+          // Still unreachable; restore button so the user can retry.
+        }
+        checking = false;
+        btn.disabled = false;
+        btn.textContent = "Try again";
+      };
+      btn.addEventListener("click", retry);
       window.addEventListener("online", retry, { once: true });
     </script>
   </body>

@@ -32,9 +32,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request).catch(
         () =>
-          new Response(offline, {
-            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-          }),
+          new Promise((resolve) => setTimeout(resolve, 600))
+            .then(() => fetch(request))
+            .catch(
+              () =>
+                new Response(offline, {
+                  headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+                }),
+            ),
       ),
     );
     return;

@@ -776,7 +776,15 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       // The confirmation says so itself, in place.
       dismissCommandError();
       setConceding("failed");
+      return;
     }
+    if (conceding === "sending") {
+      const timer = window.setTimeout(() => {
+        setConceding((current) => (current === "sending" ? "failed" : current));
+      }, 15_000);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [conceding, commandPending, commandError, watching, result, dismissCommandError]);
   const shownNames = useMemo(
     () =>
@@ -1492,11 +1500,20 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       currentStepKey: snapshot.turn?.step ?? null,
     });
 
+  // Clear any spent or failed auto-pass guard when the live stream reconnects
+  // so Yield EOT (F6) resumes smoothly without stranding the Pass button.
   useEffect(() => {
-    if (!autoPass || pendingPass || source.commandPending || passInFlightRef.current ||
+    if (source.connectionState === "live") {
+      lastAutoPassedSeqRef.current = null;
+      setFailedPassSeq(null);
+    }
+  }, [source.connectionState]);
+
+  useEffect(() => {
+    if (source.connectionState !== "live" || !autoPass || pendingPass || source.commandPending || passInFlightRef.current ||
         lastAutoPassedSeqRef.current === snapshot.throughEventSequence) return;
     handlePassPriority();
-  }, [autoPass, handlePassPriority, pendingPass, source.commandPending, snapshot.throughEventSequence]);
+  }, [autoPass, handlePassPriority, pendingPass, source.commandPending, source.connectionState, snapshot.throughEventSequence]);
 
   const shortcutLabel = (id: "toggle_full_control" | "cancel_yields" | "toggle_smart_yield_eot") => {
     const binding = matchControls.bindings[id];
@@ -1985,7 +2002,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                         }
                       : { label: "Reconnecting…", disabled: true, onActivate: () => {} }
                     : watching
-                    ? null
+                    ? { label: "Leave table", onActivate: handleLeaveTable }
                     : releaseHeld
                       ? { label: "Cancel", onActivate: releaseHeld }
                     : declaring
@@ -2205,6 +2222,10 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
           setSettingsOpen(true);
         }}
         onConfirm={() => {
+          if (interrupted) {
+            setConceding("failed");
+            return;
+          }
           setConceding("sending");
           void source.sendAction({ kind: "concede" });
         }}
@@ -2348,7 +2369,21 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
           title="Match unavailable"
           action={source.status === "unavailable" ? (
             <div className={s.decisionRow}>
-              <ActionButton onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>
+              <ActionButton
+                onClick={() => {
+                  const id = new URLSearchParams(window.location.search).get("match");
+                  if (id) {
+                    try {
+                      window.sessionStorage.setItem(`spellwake:unavailable-match:${id}`, "1");
+                    } catch {
+                      // Ignore private-mode storage errors.
+                    }
+                  }
+                  void navigate("/open-play/tables");
+                }}
+              >
+                Tables
+              </ActionButton>
               <ActionButton onClick={() => window.location.reload()}>Retry</ActionButton>
             </div>
           ) : null}

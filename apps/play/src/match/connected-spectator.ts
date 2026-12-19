@@ -93,7 +93,9 @@ export function useConnectedSpectator(
   // The server enforces the same rule again when projecting each frame.
   const showHands = match.data?.detail.match.competitive === false &&
     serverPolicy.revealHandsAfterDelay;
-  const liveView = useQuery({
+  const liveView = useQuery<
+    Awaited<ReturnType<typeof newestSpectatorFrame>> | "denied"
+  >({
     queryKey: [
       "spectator-live-view",
       owner?.accountId,
@@ -102,7 +104,7 @@ export function useConnectedSpectator(
       showHands,
     ],
     enabled: read && playableGames.length > 0,
-    refetchInterval: 1000,
+    refetchInterval: (query) => (query.state.status === "error" ? 4000 : 1000),
     gcTime: 0,
     // A fast turn can invalidate the observation mid-read. Retry once in the same scope.
     retry: retrySpectatorRead,

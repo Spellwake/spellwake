@@ -198,6 +198,132 @@ enum WorkerRelease {
     Qualified(AdmissionManifest),
 }
 
+/// Sweep all due opening / turn response-timeout clocks for one release using the
+/// shared live `NativeGameRuntime`, updating `CheckpointCache` and waking SSE
+/// streams immediately so expired mulligan/response windows never deadlock a table.
+pub(crate) fn sweep_due_response_clocks_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    release_id: Uuid,
+    clock_rpc: &str,
+    owner: &NativeHostOwner,
+) -> usize {
+    let repository = NativeSourceRepository::new(backend);
+    let mut after: Option<Uuid> = None;
+    let mut expired = 0usize;
+    loop {
+        let page: ClockPage = match repository.native_record(
+            clock_rpc,
+            &json!({
+                "p_release": release_id,
+                "p_owner": owner.as_str(),
+                "p_after": after,
+                "p_limit": 32
+            }),
+            None,
+        ) {
+            Ok(page) => page,
+            Err(err) => {
+                tracing::debug!(rpc = clock_rpc, error = ?err, "due response clock sweep skipped");
+                break;
+            }
+        };
+        if page.items.is_empty() {
+            break;
+        }
+        let count = page.items.len();
+        let last_id = page.items.last().map(|job| job.id);
+        for job in &page.items {
+            if job.id != job.basis.game_id {
+                continue;
+            }
+            match expire_response_clock_job(&repository, runtime, release_id, owner, job) {
+                Ok(true) => {
+                    expired += 1;
+                    tracing::info!(game_id = %job.id, "expired due native response deadline");
+                }
+                Ok(false) => {}
+                Err(err) => {
+                    tracing::warn!(game_id = %job.id, error = ?err, "native response clock expiry failed");
+                }
+            }
+        }
+        if count < 32 {
+            break;
+        }
+        after = last_id;
+    }
+    expired
+}
+
+fn expire_response_clock_job(
+    repository: &NativeSourceRepository,
+    runtime: &NativeGameRuntime,
+    release_id: Uuid,
+    owner: &NativeHostOwner,
+    job: &ClockJob,
+) -> Result<bool, Box<dyn Error>> {
+    let Some(source) = repository.recover_owned_history_cached(
+        job.id,
+        &runtime.store,
+        &runtime.programs,
+        runtime.recovery.clone(),
+        owner,
+        &runtime.checkpoints,
+    )?
+    else {
+        return Ok(false);
+    };
+    if source.source().context_ids().1 != release_id {
+        return Ok(false);
+    }
+    let checkpoint = source.checkpoint();
+    if checkpoint.basis() != &job.basis {
+        return Ok(false);
+    }
+    let Some(seat) = checkpoint.opening_response_seat()? else {
+        return Ok(false);
+    };
+    let Some(wait) = repository.opening_response_wait(job.id)? else {
+        return Ok(false);
+    };
+    if !wait.due_at(checkpoint) {
+        return Ok(false);
+    }
+    let proposal = wait.prepare(checkpoint)?;
+    let store = &runtime.store;
+    let input = store.retain(
+        job.id,
+        job.basis.context_id,
+        NativeArtifactRole::Input,
+        proposal.record(),
+    )?;
+    let next = checkpoint.append(store, input, NativeCheckpointInput::ResponseTimeout, seat)?;
+    if next.candidate() != proposal.candidate() {
+        return Err(invalid().into());
+    }
+    next.retain(store)?;
+    next.prepare_event()?.retain(store)?;
+    next.prepare_results()?.retain(store)?;
+    let original = NativeSystemOriginal::prepare_response_timeout(job.request_id, &source, &next)?;
+    repository.commit_opening_response_timeout(store, &source, job.request_id, &next, &original)?;
+    let next_seq = source
+        .source()
+        .last_event_sequence()
+        .checked_add(&crate::amount::Amount::from(1))
+        .ok()
+        .map(|seq| (source.history_evidence(), seq));
+    runtime.checkpoints.record(
+        job.id,
+        checkpoint.initial_reference().as_str(),
+        runtime.programs.identity().hex(),
+        next.clone(),
+        next_seq,
+    );
+    runtime.notify_game(job.id, next.basis().revision.get());
+    Ok(true)
+}
+
 impl WorkerRelease {
     fn id(&self) -> Uuid {
         match self {

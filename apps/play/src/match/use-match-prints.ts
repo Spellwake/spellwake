@@ -91,6 +91,7 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
         ],
         enabled: !!owner && !!services,
         staleTime: Infinity,
+        retry: 4,
         queryFn: async ({ signal }: { signal: AbortSignal }) => {
           if (!owner || !services) return [];
           // The catalogue includes promoTypes (e.g. galaxyfoil), border color,
@@ -141,6 +142,7 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
         ],
         enabled: !!owner && !!services,
         staleTime: Infinity,
+        retry: 4,
         queryFn: async ({ signal }: { signal: AbortSignal }) => {
           if (!owner || !services) return [];
           const res = await services.api.printings(
@@ -149,7 +151,10 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
             undefined,
             signal,
           );
-          if (res.status !== "success" || res.data.items.length === 0) return [];
+          if (res.status !== "success") {
+            throw new Error("Could not load card printing.");
+          }
+          if (res.data.items.length === 0) return [];
           const preferred =
             res.data.items.find((item) => item.finish === "nonfoil") ??
             res.data.items[0]!;

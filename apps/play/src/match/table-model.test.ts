@@ -5,7 +5,7 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import { previewSnapshot } from "./preview-table";
-import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective } from "./table-model";
+import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective, tableSeatOrder } from "./table-model";
 
 const snapshot = previewSnapshot();
 const seat = snapshot.viewerSeatId;
@@ -98,6 +98,54 @@ describe("canonical match seats", () => {
       expect(first.x + second.x).toBeCloseTo(stage.width);
       expect(first.y + second.y).toBeCloseTo(stage.height);
     }
+  });
+
+  test("6-player Emperor places each Emperor on the center throne flanked by teammates", () => {
+    const emperorPlayers = [
+      { seatId: "t0-ltL", emperorPosition: 0, teamId: 0 },
+      { seatId: "t0-emp", emperorPosition: 1, teamId: 0 },
+      { seatId: "t0-ltR", emperorPosition: 2, teamId: 0 },
+      { seatId: "t1-ltL", emperorPosition: 3, teamId: 1 },
+      { seatId: "t1-emp", emperorPosition: 4, teamId: 1 },
+      { seatId: "t1-ltR", emperorPosition: 5, teamId: 1 },
+    ];
+    const ordered = tableSeatOrder(emperorPlayers);
+    const fromTeam0 = tablePerspective(ordered, "t0-emp").slots;
+    expect(fromTeam0.find((s) => s.seatId === "t0-emp")).toEqual({ seatId: "t0-emp", colOffset: 0, top: false });
+    expect(fromTeam0.find((s) => s.seatId === "t0-ltL")).toEqual({ seatId: "t0-ltL", colOffset: -1, top: false });
+    expect(fromTeam0.find((s) => s.seatId === "t0-ltR")).toEqual({ seatId: "t0-ltR", colOffset: 1, top: false });
+    expect(fromTeam0.find((s) => s.seatId === "t1-emp")).toEqual({ seatId: "t1-emp", colOffset: 0, top: true });
+    const fromTeam1 = tablePerspective(ordered, "t1-emp").slots;
+    expect(fromTeam1.find((s) => s.seatId === "t1-emp")).toEqual({ seatId: "t1-emp", colOffset: 0, top: false });
+    expect(fromTeam1.find((s) => s.seatId === "t1-ltL")).toEqual({ seatId: "t1-ltL", colOffset: -1, top: false });
+    expect(fromTeam1.find((s) => s.seatId === "t1-ltR")).toEqual({ seatId: "t1-ltR", colOffset: 1, top: false });
+    expect(fromTeam1.find((s) => s.seatId === "t0-emp")).toEqual({ seatId: "t0-emp", colOffset: 0, top: true });
+  });
+
+  test("4-player 2HG seats teammates side-by-side while Alternating Teams keeps diagonal seating", () => {
+    const twoHg = [
+      { seatId: "a0", teamId: 0 },
+      { seatId: "a1", teamId: 0 },
+      { seatId: "b0", teamId: 1 },
+      { seatId: "b1", teamId: 1 },
+    ];
+    const hgOrder = tableSeatOrder(twoHg);
+    const fromA = tablePerspective(hgOrder, "a0").slots;
+    expect(fromA.find((s) => s.seatId === "a0")?.top).toBe(false);
+    expect(fromA.find((s) => s.seatId === "a1")?.top).toBe(false);
+    expect(fromA.find((s) => s.seatId === "b0")?.top).toBe(true);
+    expect(fromA.find((s) => s.seatId === "b1")?.top).toBe(true);
+
+    const alternating = [
+      { seatId: "a0", teamId: 0, teamPosition: 0 },
+      { seatId: "b0", teamId: 1, teamPosition: 1 },
+      { seatId: "a1", teamId: 0, teamPosition: 2 },
+      { seatId: "b1", teamId: 1, teamPosition: 3 },
+    ];
+    const altOrder = tableSeatOrder(alternating);
+    const fromAlt = tablePerspective(altOrder, "a0").slots;
+    expect(fromAlt.find((s) => s.seatId === "a0")?.top).toBe(false);
+    expect(fromAlt.find((s) => s.seatId === "a1")?.top).toBe(true);
   });
 });
 

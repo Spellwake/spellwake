@@ -514,13 +514,28 @@ export function useConnectedMatch(
               AbortSignal.any([abort.signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]),
             );
             if (stopped || abort.signal.aborted) return;
+            let synced = false;
             if (rec.status === "success") {
               confirmActivity();
               if ("snapshot" in rec.data && rec.data.snapshot) {
                 receiveSnapshot(rec.data.snapshot);
+                synced = true;
               }
               if ("cursor" in rec.data && rec.data.cursor) {
                 cursorRef.current = rec.data.cursor;
+              }
+            }
+            if (!synced) {
+              const view = await services.api.gameView(
+                bearer,
+                target.gameId,
+                target.contextId,
+                AbortSignal.any([abort.signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]),
+              );
+              if (stopped || abort.signal.aborted) return;
+              if (view.status === "success") {
+                receiveSnapshot(view.data);
+                confirmActivity();
               }
             }
           }
@@ -1362,9 +1377,20 @@ export function useConnectedMatch(
           action: finalAction,
         });
         if (res.status === "fail") {
+          const isStaleDecision =
+            res.data &&
+            typeof res.data === "object" &&
+            (res.data as Record<string, unknown>)["decision"] === "stale";
           setCommandError(
-            friendlyFailMessage(res.data, "Couldn’t take that action."),
+            isStaleDecision
+              ? "That prompt expired — refreshing table…"
+              : friendlyFailMessage(res.data, "Couldn’t take that action."),
           );
+          if (isStaleDecision) {
+            setAcceptedView(null);
+            await refreshTable(undefined, undefined);
+            return;
+          }
         } else if (res.status === "error") {
           setCommandError("Spellwake couldn’t confirm that action.");
         } else {

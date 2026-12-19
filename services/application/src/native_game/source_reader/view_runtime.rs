@@ -7,7 +7,9 @@ use crate::{
 };
 mod commander_opening;
 mod commands;
-pub(crate) use commander_opening::open_commander_game_with_runtime;
+pub(crate) use commander_opening::{
+    open_commander_game_with_runtime, sweep_due_response_clocks_with_runtime,
+};
 pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commander_game_from_env};
 mod config;
 mod controller;

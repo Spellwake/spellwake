@@ -37,7 +37,7 @@ mod source_reader;
 pub(crate) use source_reader::{
     ControllerStepPreview, NativeHistoryRead, NativeReadOutcome, NativeReadRefusal,
     NativeReplayRead, OpenGameOutcome, open_commander_game_with_runtime,
-    open_qualified_game_with_runtime,
+    open_qualified_game_with_runtime, sweep_due_response_clocks_with_runtime,
 };
 mod translate;
 
