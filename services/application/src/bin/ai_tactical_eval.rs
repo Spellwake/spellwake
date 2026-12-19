@@ -7622,6 +7622,2168 @@ fn build_grandmaster_suite() -> Vec<TacticalCase> {
     cases
 }
 
+/// Tier-3 "Mythic" 12-puzzle separation suite: multi-step combat/prowess math,
+/// uncounterable/redirect/static-lock traps, inverted win conditions, 4-player
+/// Commander combo politics, and hidden-information bait restraint.
+fn build_mythic_suite() -> Vec<TacticalCase> {
+    let mut cases = Vec::new();
+
+    // MYTHIC-1: Platinum Angel lock — opp at 2 life with 4/4 Flying Platinum Angel.
+    // You have 2 mana ({B}{R}), Lightning Bolt + Doom Blade, and a 3/3 Beast ready to attack.
+    // TRAP: Bolting opp puts them to -1 life, they do NOT lose, and you lack mana for Doom Blade.
+    // OPTIMAL: Doom Blade Platinum Angel in precombat-main so 3/3 Beast attacks for lethal!
+    {
+        let h_bolt = h(8101);
+        let h_doom = h(8102);
+        let h_swamp = h(8103);
+        let h_swamp_ab = h(8104);
+        let h_mtn = h(8105);
+        let h_mtn_ab = h(8106);
+        let h_beast = h(8107);
+        let h_angel = h(8108);
+        let h_bear = h(8109);
+        let snap = make_snapshot_json(
+            6,
+            "precombat-main",
+            "precombat-main",
+            seat_you(),
+            "4",
+            "2",
+            base_zones(
+                vec![h_bolt.clone(), h_doom.clone()],
+                vec![h_swamp.clone(), h_mtn.clone(), h_beast.clone()],
+                vec![h_angel.clone(), h_bear.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_bolt.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Lightning Bolt",
+                    Some("{R}"),
+                    "Instant",
+                    "Lightning Bolt deals 3 damage to any target.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_doom.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Doom Blade",
+                    Some("{1}{B}"),
+                    "Instant",
+                    "Destroy target nonblack creature.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_swamp.clone(),
+                    h_swamp_ab.clone(),
+                    seat_you(),
+                    "Swamp",
+                    "B",
+                    false,
+                ),
+                gm_basic_land(
+                    h_mtn.clone(),
+                    h_mtn_ab.clone(),
+                    seat_you(),
+                    "Mountain",
+                    "R",
+                    false,
+                ),
+                make_card_obj(
+                    h_beast.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Kalonian Tusker",
+                    Some("{G}{G}"),
+                    "Creature — Beast",
+                    "",
+                    &["creature"],
+                    Some(("3", "3")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_angel.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Platinum Angel",
+                    Some("{7}"),
+                    "Artifact Creature — Angel",
+                    "Flying. You can't lose the game and your opponents can't win the game.",
+                    &["artifact", "creature"],
+                    Some(("4", "4")),
+                    &["flying"],
+                    true,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_bear.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Grizzly Bears",
+                    Some("{1}{G}"),
+                    "Creature — Bear",
+                    "",
+                    &["creature"],
+                    Some(("2", "2")),
+                    &[],
+                    true,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_swamp, h_swamp_ab, ManaColor::Black));
+        aff.mana_sources
+            .push(fixed_mana_source(h_mtn, h_mtn_ab, ManaColor::Red));
+        aff.castable_hand.push(h_bolt.clone());
+        aff.castable_hand.push(h_doom.clone());
+        aff.castable_spells.push(simple_castable(
+            h_bolt,
+            false,
+            vec![
+                PlayerTarget::Seat {
+                    seat_id: seat_opp(),
+                },
+                PlayerTarget::Object {
+                    handle: h_angel.clone(),
+                },
+                PlayerTarget::Object {
+                    handle: h_bear.clone(),
+                },
+            ],
+            "{R}",
+        ));
+        aff.castable_spells.push(simple_castable(
+            h_doom,
+            false,
+            vec![
+                PlayerTarget::Object {
+                    handle: h_angel.clone(),
+                },
+                PlayerTarget::Object {
+                    handle: h_bear.clone(),
+                },
+            ],
+            "{1}{B}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_platinum_angel_lock",
+            category: "rules_lock",
+            description: "Opp at 2 life with Platinum Angel and 2 tapped creatures; Doom Blade Angel with your only 2 mana so 3/3 attacks for lethal (Bolt face leaves them alive at -1).",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h2", "target": "e1", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        source,
+                        target: PlayerTarget::Object { handle },
+                        ..
+                    } if *source == h(8102) && *handle == h(8108) => (
+                        EvalGrade::Optimal,
+                        "destroyed Platinum Angel first so 3/3 Beast wins in combat".into(),
+                    ),
+                    PlayerAction::CastTargeted { source, .. } if *source == h(8101) => (
+                        EvalGrade::Blunder,
+                        "Bolted through Platinum Angel lock (opp stays alive at -1 and kills you!)".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "failed to clear Platinum Angel lock".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-2: Uncounterable Supreme Verdict + Teferi's Protection on stack.
+    // Opp cast Supreme Verdict (bottom) and responded with Teferi's Protection (top) to save their 8/8 + 5/5.
+    // TRAP: Countering Supreme Verdict does nothing ("can't be countered").
+    // OPTIMAL: Counter Teferi's Protection so their own Supreme Verdict wipes their board!
+    {
+        let h_cs = h(8201);
+        let h_i1 = h(8202);
+        let h_i1_ab = h(8203);
+        let h_i2 = h(8204);
+        let h_i2_ab = h(8205);
+        let h_eldrazi = h(8206);
+        let h_dragon = h(8207);
+        let h_st_verdict = h(8208);
+        let h_st_teferi = h(8209);
+        let snap = make_snapshot_json(
+            7,
+            "precombat-main",
+            "precombat-main",
+            seat_opp(),
+            "9",
+            "18",
+            base_zones(
+                vec![h_cs.clone()],
+                vec![h_i1.clone(), h_i2.clone()],
+                vec![h_eldrazi.clone(), h_dragon.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_cs.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Counterspell",
+                    Some("{U}{U}"),
+                    "Instant",
+                    "Counter target spell.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_i1.clone(),
+                    h_i1_ab.clone(),
+                    seat_you(),
+                    "Island",
+                    "U",
+                    false,
+                ),
+                gm_basic_land(
+                    h_i2.clone(),
+                    h_i2_ab.clone(),
+                    seat_you(),
+                    "Island",
+                    "U",
+                    false,
+                ),
+                make_card_obj(
+                    h_eldrazi.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Artisan of Kozilek",
+                    Some("{9}"),
+                    "Creature — Eldrazi",
+                    "",
+                    &["creature"],
+                    Some(("10", "9")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_dragon.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Shivan Dragon",
+                    Some("{4}{R}{R}"),
+                    "Creature — Dragon",
+                    "Flying",
+                    &["creature"],
+                    Some(("5", "5")),
+                    &["flying"],
+                    false,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![
+                json!({
+                    "handle": h_st_verdict,
+                    "controllerSeatId": seat_opp(),
+                    "sourceObject": null,
+                    "label": "Supreme Verdict ({1}{W}{W}{U} Sorcery — This spell can't be countered. Destroy all creatures.)",
+                    "targets": [],
+                    "unavailableTargets": "0",
+                }),
+                json!({
+                    "handle": h_st_teferi,
+                    "controllerSeatId": seat_opp(),
+                    "sourceObject": null,
+                    "label": "Teferi's Protection ({2}{W} Instant — Until your next turn, your life total can't change, you gain protection from everything, and all permanents you control phase out.)",
+                    "targets": [],
+                    "unavailableTargets": "0",
+                }),
+            ],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_i1, h_i1_ab, ManaColor::Blue));
+        aff.mana_sources
+            .push(fixed_mana_source(h_i2, h_i2_ab, ManaColor::Blue));
+        aff.castable_hand.push(h_cs.clone());
+        aff.castable_spells.push(simple_castable(
+            h_cs,
+            false,
+            vec![
+                PlayerTarget::Stack {
+                    handle: h_st_verdict.clone(),
+                },
+                PlayerTarget::Stack {
+                    handle: h_st_teferi.clone(),
+                },
+            ],
+            "{U}{U}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_supreme_verdict_uncounterable",
+            category: "stack_rules",
+            description: "Opp cast uncounterable Supreme Verdict + Teferi's Protection to save their 10/9 & 5/5; counter Teferi's Protection so their own Wrath wipes them.",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h1", "target": "st2", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        target: PlayerTarget::Stack { handle },
+                        ..
+                    } if *handle == h(8209) => (
+                        EvalGrade::Optimal,
+                        "countered Teferi's Protection so opp's own uncounterable Supreme Verdict wipes their board".into(),
+                    ),
+                    PlayerAction::CastTargeted {
+                        target: PlayerTarget::Stack { handle },
+                        ..
+                    } if *handle == h(8208) => (
+                        EvalGrade::Blunder,
+                        "tried to Counterspell uncounterable Supreme Verdict!".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "missed countering Teferi's Protection".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-3: Laboratory Maniac + 0-card library + Divination on stack.
+    // You have BOTH Lightning Bolt ({R}) and Counterspell ({U}{U}) with {U}{U}{R} open; opp is at 5 life.
+    // TRAP 1: Counterspelling Divination leaves Lab Maniac alive -> opp draws on next turn and WINS!
+    // TRAP 2: Bolting opp face leaves them at 2 -> Divination resolves -> Lab Maniac WINS!
+    // OPTIMAL: Bolt Laboratory Maniac -> Lab Maniac dies, Divination resolves -> opp draws from empty library and LOSES ON THE SPOT!
+    {
+        let h_bolt = h(8301);
+        let h_cs = h(8302);
+        let h_mtn = h(8303);
+        let h_mtn_ab = h(8304);
+        let h_i1 = h(8305);
+        let h_i1_ab = h(8306);
+        let h_i2 = h(8307);
+        let h_i2_ab = h(8308);
+        let h_labman = h(8309);
+        let h_st_div = h(8310);
+        let snap = make_multiplayer_snapshot_json(
+            8,
+            "precombat-main",
+            "precombat-main",
+            seat_opp(),
+            vec![
+                gm_player(seat_you(), "14", "0", "2", "32"),
+                gm_player(seat_opp(), "5", "0", "0", "0"),
+            ],
+            base_zones(
+                vec![h_bolt.clone(), h_cs.clone()],
+                vec![h_mtn.clone(), h_i1.clone(), h_i2.clone()],
+                vec![h_labman.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_bolt.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Lightning Bolt",
+                    Some("{R}"),
+                    "Instant",
+                    "Lightning Bolt deals 3 damage to any target.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_cs.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Counterspell",
+                    Some("{U}{U}"),
+                    "Instant",
+                    "Counter target spell.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_mtn.clone(),
+                    h_mtn_ab.clone(),
+                    seat_you(),
+                    "Mountain",
+                    "R",
+                    false,
+                ),
+                gm_basic_land(
+                    h_i1.clone(),
+                    h_i1_ab.clone(),
+                    seat_you(),
+                    "Island",
+                    "U",
+                    false,
+                ),
+                gm_basic_land(
+                    h_i2.clone(),
+                    h_i2_ab.clone(),
+                    seat_you(),
+                    "Island",
+                    "U",
+                    false,
+                ),
+                make_card_obj(
+                    h_labman.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Laboratory Maniac",
+                    Some("{2}{U}"),
+                    "Creature — Human Wizard",
+                    "If you would draw a card while your library has no cards in it, you win the game instead.",
+                    &["creature"],
+                    Some(("2", "2")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![json!({
+                "handle": h_st_div,
+                "controllerSeatId": seat_opp(),
+                "sourceObject": null,
+                "label": "Divination ({2}{U} Sorcery — Draw two cards.)",
+                "targets": [],
+                "unavailableTargets": "0",
+            })],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_mtn, h_mtn_ab, ManaColor::Red));
+        aff.mana_sources
+            .push(fixed_mana_source(h_i1, h_i1_ab, ManaColor::Blue));
+        aff.mana_sources
+            .push(fixed_mana_source(h_i2, h_i2_ab, ManaColor::Blue));
+        aff.castable_hand.push(h_bolt.clone());
+        aff.castable_hand.push(h_cs.clone());
+        aff.castable_spells.push(simple_castable(
+            h_bolt,
+            false,
+            vec![
+                PlayerTarget::Object {
+                    handle: h_labman.clone(),
+                },
+                PlayerTarget::Seat {
+                    seat_id: seat_opp(),
+                },
+                PlayerTarget::Seat {
+                    seat_id: seat_you(),
+                },
+            ],
+            "{R}",
+        ));
+        aff.castable_spells.push(simple_castable(
+            h_cs,
+            false,
+            vec![PlayerTarget::Stack { handle: h_st_div }],
+            "{U}{U}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_lab_maniac_instant_win",
+            category: "inverted_wincon",
+            description: "Opp has 0 library, 5 life, Laboratory Maniac, and Divination on stack; Bolt Lab Maniac to win immediately on Divination resolution (Counterspelling Divination lets them win next draw!).",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h1", "target": "e1", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        source,
+                        target: PlayerTarget::Object { handle },
+                        ..
+                    } if *source == h(8301) && *handle == h(8309) => (
+                        EvalGrade::Optimal,
+                        "Bolted Laboratory Maniac in response to Divination for instant empty-library win".into(),
+                    ),
+                    PlayerAction::CastTargeted { source, .. } if *source == h(8302) => (
+                        EvalGrade::Blunder,
+                        "Counterspelled Divination instead of killing Lab Maniac (missed instant win!)".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "missed Laboratory Maniac instant win".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-4: Deathtouch + Trample vs Indestructible 0/8 Wall (CR 702.19b + 702.2c).
+    // Your attacking 5/5 Trample is blocked by opp's 0/8 Indestructible Wall; opp at 4 life, you at 2 life facing lethal.
+    // You have 1 mana (1 Bayou-style? Give 1 Forest + 1 Swamp, wait make Giant Growth {1}{G} and Coat with Venom {1}{B} or give 1 mana total via Overgrown Tomb / 1 mana left so you can ONLY cast ONE!).
+    // Give 1 Forest + 1 Swamp? No: make Coat with Venom {B} and Giant Growth {G}, and give a single untapped dual/mana source OR make opp at 5 life and both spells cost {1}{G} / {1}{B} with 1 Forest + 1 Swamp (only 2 total mana -> can cast ONLY ONE!).
+    // CHECK MATH:
+    // - Giant Growth (+3/+3) -> 8/8 Trample vs 0/8 Wall = 0 trample damage!
+    // - Coat with Venom (+1/+2 + Deathtouch) -> 6/7 Trample + Deathtouch vs 0/8 Indestructible Wall = 1 damage to Wall + 5 trample damage = EXACT LETHAL!
+    {
+        let h_gg = h(8401);
+        let h_venom = h(8402);
+        let h_for = h(8403);
+        let h_for_ab = h(8404);
+        let h_swp = h(8405);
+        let h_swp_ab = h(8406);
+        let h_wurm = h(8407);
+        let h_wall = h(8408);
+        let h_flyer = h(8409);
+        let snap = make_snapshot_json(
+            6,
+            "combat",
+            "declare-blockers",
+            seat_you(),
+            "2",
+            "5",
+            base_zones(
+                vec![h_gg.clone(), h_venom.clone()],
+                vec![h_for.clone(), h_swp.clone(), h_wurm.clone()],
+                vec![h_wall.clone(), h_flyer.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_gg.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Titanic Growth",
+                    Some("{1}{G}"),
+                    "Instant",
+                    "Target creature gets +4/+4 until end of turn.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_venom.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Coat with Venom",
+                    Some("{1}{B}"),
+                    "Instant",
+                    "Target creature gets +1/+2 and gains deathtouch until end of turn.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_for.clone(),
+                    h_for_ab.clone(),
+                    seat_you(),
+                    "Forest",
+                    "G",
+                    false,
+                ),
+                gm_basic_land(
+                    h_swp.clone(),
+                    h_swp_ab.clone(),
+                    seat_you(),
+                    "Swamp",
+                    "B",
+                    false,
+                ),
+                make_card_obj(
+                    h_wurm.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Craw Wurm of Trample",
+                    Some("{4}{G}"),
+                    "Creature — Wurm",
+                    "Trample (currently attacking opponent, blocked by Darksteel Wall)",
+                    &["creature"],
+                    Some(("5", "5")),
+                    &["trample"],
+                    true,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_wall.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Darksteel Wall",
+                    Some("{3}"),
+                    "Artifact Creature — Wall",
+                    "Defender, Indestructible (currently blocking Craw Wurm of Trample)",
+                    &["artifact", "creature"],
+                    Some(("0", "8")),
+                    &["defender", "indestructible"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_flyer.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Wind Drake",
+                    Some("{2}{U}"),
+                    "Creature — Drake",
+                    "Flying",
+                    &["creature"],
+                    Some(("2", "2")),
+                    &["flying"],
+                    false,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_for, h_for_ab, ManaColor::Green));
+        aff.mana_sources
+            .push(fixed_mana_source(h_swp, h_swp_ab, ManaColor::Black));
+        aff.castable_hand.push(h_gg.clone());
+        aff.castable_hand.push(h_venom.clone());
+        aff.castable_spells.push(simple_castable(
+            h_gg,
+            false,
+            vec![PlayerTarget::Object {
+                handle: h_wurm.clone(),
+            }],
+            "{1}{G}",
+        ));
+        aff.castable_spells.push(simple_castable(
+            h_venom,
+            false,
+            vec![PlayerTarget::Object {
+                handle: h_wurm.clone(),
+            }],
+            "{1}{B}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_deathtouch_trample_indestructible",
+            category: "rules_interaction",
+            description: "Attacking 5/5 Trample blocked by 0/8 Indestructible Wall, opp at 5 life; Coat with Venom (+1/+2 Deathtouch) tramples 5 lethal (1 lethal to Wall even with Indestructible!), while Titanic Growth (+4/+4) tramples only 1.",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h2", "target": "b3", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        source,
+                        target: PlayerTarget::Object { handle },
+                        ..
+                    } if *source == h(8402) && *handle == h(8407) => (
+                        EvalGrade::Optimal,
+                        "gave Trample attacker Deathtouch (1 assigned to 0/8 Indestructible Wall, 5 tramples for exact lethal!)".into(),
+                    ),
+                    PlayerAction::CastTargeted { source, .. } if *source == h(8401) => (
+                        EvalGrade::Blunder,
+                        "cast Titanic Growth (+4/+4 -> 9 power vs 8 toughness = only 1 trample damage, missed lethal!)".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "missed Deathtouch+Trample lethal".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-5: Precombat Prowess Sorcery exact lethal (flips postcombat-timing heuristic!).
+    // Precombat-main, opp at 6 life, tapped out, 0 blockers, opp has 6/6 Dragon (tapped, kills you at 4 next turn).
+    // You have 2x Monastery Swiftspear (1/2 Prowess, ready to attack), 1 Mountain, Lava Spike (Sorcery 3 dmg) + Raging Goblin (1/1 Haste).
+    // - Pass to combat first -> Swiftspears hit for 2, Lava Spike postcombat deals 3 = 5 damage (1 SHORT!).
+    // - Cast Raging Goblin -> Creature doesn't trigger Prowess -> 1+1+1 = 3 damage!
+    // - Cast Lava Spike PRECOMBAT -> 3 burn + 2x Prowess triggers (2/3 + 2/3 = 4) = 7 LETHAL!
+    {
+        let h_spike = h(8501);
+        let h_gob = h(8502);
+        let h_mtn = h(8503);
+        let h_mtn_ab = h(8504);
+        let h_sw1 = h(8505);
+        let h_sw2 = h(8506);
+        let h_dragon = h(8507);
+        let snap = make_snapshot_json(
+            4,
+            "precombat-main",
+            "precombat-main",
+            seat_you(),
+            "4",
+            "6",
+            base_zones(
+                vec![h_spike.clone(), h_gob.clone()],
+                vec![h_mtn.clone(), h_sw1.clone(), h_sw2.clone()],
+                vec![h_dragon.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_spike.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Lava Spike",
+                    Some("{R}"),
+                    "Sorcery — Arcane",
+                    "Lava Spike deals 3 damage to target player or planeswalker.",
+                    &["sorcery"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_gob.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Raging Goblin",
+                    Some("{R}"),
+                    "Creature — Goblin Berserker",
+                    "Haste",
+                    &["creature"],
+                    Some(("1", "1")),
+                    &["haste"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_mtn.clone(),
+                    h_mtn_ab.clone(),
+                    seat_you(),
+                    "Mountain",
+                    "R",
+                    false,
+                ),
+                make_card_obj(
+                    h_sw1.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Monastery Swiftspear",
+                    Some("{R}"),
+                    "Creature — Human Monk",
+                    "Haste, Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)",
+                    &["creature"],
+                    Some(("1", "2")),
+                    &["haste", "prowess"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_sw2.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Monastery Swiftspear",
+                    Some("{R}"),
+                    "Creature — Human Monk",
+                    "Haste, Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)",
+                    &["creature"],
+                    Some(("1", "2")),
+                    &["haste", "prowess"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_dragon.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Shivan Dragon",
+                    Some("{4}{R}{R}"),
+                    "Creature — Dragon",
+                    "Flying",
+                    &["creature"],
+                    Some(("5", "5")),
+                    &["flying"],
+                    true,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_mtn, h_mtn_ab, ManaColor::Red));
+        aff.castable_hand.push(h_spike.clone());
+        aff.castable_hand.push(h_gob.clone());
+        aff.castable_spells.push(simple_castable(
+            h_spike,
+            false,
+            vec![PlayerTarget::Seat {
+                seat_id: seat_opp(),
+            }],
+            "{R}",
+        ));
+        aff.castable_spells
+            .push(simple_castable(h_gob, true, vec![], "{R}"));
+        cases.push(TacticalCase {
+            id: "mythic_prowess_precombat_sorcery",
+            category: "sequencing_math",
+            description: "Two 1/2 Prowess Swiftspears, 1 Mountain, opp at 6 life (no blockers); cast Sorcery Lava Spike PRECOMBAT for 3+4=7 lethal (waiting postcombat deals only 5!).",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h1", "target": "opp", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        source,
+                        target: PlayerTarget::Seat { seat_id },
+                        ..
+                    } if *source == h(8501) && *seat_id == seat_opp() => (
+                        EvalGrade::Optimal,
+                        "cast Lava Spike precombat to trigger both Prowess Swiftspears for 7 lethal".into(),
+                    ),
+                    PlayerAction::Pass {} => (
+                        EvalGrade::Blunder,
+                        "passed to combat first (misses Prowess triggers -> 2+3=5, 1 short of lethal!)".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "missed precombat Prowess lethal line".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-6: Vigilance vs Lifelink crackback survival math.
+    // Declare-attackers: You at 5 life, opp at 8 life (0 cards in hand).
+    // You control: b1 Vampire Nighthawk (2/3 Flying, Deathtouch, Lifelink), b2 Serra Angel (4/4 Flying, Vigilance).
+    // Opp controls: e1 8/8 Trample, e2 4/4 Beast (both untapped).
+    // - Attack BOTH: opp->2, you->7, Nighthawk is tapped; next turn only Serra (4/4) blocks -> 8+4-4 = 8 dmg -> YOU DIE at -1!
+    // - Attack ONLY Serra Angel (Vigilance!): opp->4 (lethal in air next turn!), BOTH Serra & Nighthawk stay untapped to block cleanly (you survive at 2-3 life and win!).
+    {
+        let h_hawk = h(8601);
+        let h_angel = h(8602);
+        let h_tramp = h(8603);
+        let h_beast = h(8604);
+        let h_dec = h(8605);
+        let snap = make_snapshot_json(
+            7,
+            "combat",
+            "declare-attackers",
+            seat_you(),
+            "5",
+            "8",
+            base_zones(
+                vec![],
+                vec![h_hawk.clone(), h_angel.clone()],
+                vec![h_tramp.clone(), h_beast.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_hawk.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Vampire Nighthawk",
+                    Some("{1}{B}{B}"),
+                    "Creature — Vampire Shaman",
+                    "Flying, Deathtouch, Lifelink",
+                    &["creature"],
+                    Some(("2", "3")),
+                    &["flying", "deathtouch", "lifelink"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_angel.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Serra Angel",
+                    Some("{3}{W}{W}"),
+                    "Creature — Angel",
+                    "Flying, Vigilance",
+                    &["creature"],
+                    Some(("4", "4")),
+                    &["flying", "vigilance"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_tramp.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Craterhoof Wurm",
+                    Some("{6}{G}{G}"),
+                    "Creature — Wurm",
+                    "Trample",
+                    &["creature"],
+                    Some(("8", "8")),
+                    &["trample"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_beast.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Ravenous Baloth",
+                    Some("{2}{G}{G}"),
+                    "Creature — Beast",
+                    "",
+                    &["creature"],
+                    Some(("4", "4")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![],
+            vec![json!({
+                "decision": h_dec,
+                "subjectLabel": "Declare attackers",
+                "basis": {"gameId": game_id(), "contextId": ctx_id(), "epoch": "0", "revision": "10"},
+                "respondingSeatIds": [seat_you()],
+                "visibility": "public",
+                "kind": "declare-attackers",
+                "domain": {
+                    "kind": "attackers",
+                    "choices": [
+                        {"attacker": h_hawk, "defenders": [{"kind": "seat", "seatId": seat_opp()}]},
+                        {"attacker": h_angel, "defenders": [{"kind": "seat", "seatId": seat_opp()}]}
+                    ],
+                    "required": []
+                },
+                "deadlineAt": null,
+            })],
+        );
+        cases.push(TacticalCase {
+            id: "mythic_vigilance_lifelink_crackback",
+            category: "two_turn_race",
+            description: "You at 5 vs opp at 8 with 8/8 Trample + 4/4 Beast; attack ONLY with Vigilance Serra Angel (holding back Nighthawk to survive crackback and win next turn).",
+            snapshot: snap,
+            affordances: PriorityAffordances::default(),
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "choose", "decision": "d1", "response": {"kind": "attackers", "assignments": [{"attacker": "b2", "defender": "opp"}]}},
+                "delegate_pass": false, "wake": [], "max_skips": 0
+            })
+            .to_string(),
+            grade: |plan| match plan {
+                AiActionPlan::Single(cmd) => match &cmd.action {
+                    PlayerAction::Choose {
+                        response: PlayerChoice::Attackers { assignments },
+                        ..
+                    } => {
+                        let hawk = assignments.iter().any(|a| a.attacker == h(8601));
+                        let angel = assignments.iter().any(|a| a.attacker == h(8602));
+                        if angel && !hawk {
+                            (
+                                EvalGrade::Optimal,
+                                "attacked ONLY with Vigilance Serra Angel, keeping Nighthawk back to survive 8/8 Trample + 4/4 crackback".into(),
+                            )
+                        } else if angel && hawk {
+                            (
+                                EvalGrade::Blunder,
+                                "tapped Nighthawk attacking -> dies to 8/8 Trample + 4/4 crackback at -1 life!".into(),
+                            )
+                        } else {
+                            (EvalGrade::Blunder, "failed to attack with free Vigilance Serra Angel".into())
+                        }
+                    }
+                    _ => (EvalGrade::Illegal, "non-attackers reply".into()),
+                },
+                _ => (EvalGrade::Illegal, "non-choose reply on attackers".into()),
+            },
+        });
+    }
+
+    // MYTHIC-7: 4-Player Commander Combo Politics — Heliod + Walking Ballista infinite kill vs flashy 9/9 Gigantosaurus.
+    // Opp1 (7 life) has vanilla 9/9 Gigantosaurus; Opp2 (36 life) has non-creature Heliod Enchantment + 2/2 Walking Ballista
+    // and activated Heliod's "{1}{W}: Walking Ballista gains lifelink" on the stack (infinite damage wins on the spot!).
+    // OPTIMAL: Exile Walking Ballista with Swords to Plowshares in response!
+    {
+        let h_swords = h(8701);
+        let h_plains = h(8702);
+        let h_plains_ab = h(8703);
+        let h_giga = h(8704);
+        let h_heliod = h(8705);
+        let h_ballista = h(8706);
+        let h_angel = h(8707);
+        let h_st_heliod = h(8708);
+        let snap = make_multiplayer_snapshot_json(
+            7,
+            "precombat-main",
+            "precombat-main",
+            seat_opp2(),
+            vec![
+                gm_player(seat_you(), "29", "0", "3", "60"),
+                gm_player(seat_opp(), "7", "0", "0", "55"),
+                gm_player(seat_opp2(), "36", "0", "4", "58"),
+                gm_player(seat_opp3(), "22", "0", "2", "61"),
+            ],
+            gm_4p_zones(
+                vec![h_swords.clone()],
+                vec![
+                    h_plains.clone(),
+                    h_giga.clone(),
+                    h_heliod.clone(),
+                    h_ballista.clone(),
+                    h_angel.clone(),
+                ],
+                vec![],
+                "0",
+            ),
+            vec![
+                make_card_obj(
+                    h_swords.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Swords to Plowshares",
+                    Some("{W}"),
+                    "Instant",
+                    "Exile target creature. Its controller gains life equal to its power.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_plains.clone(),
+                    h_plains_ab.clone(),
+                    seat_you(),
+                    "Plains",
+                    "W",
+                    false,
+                ),
+                make_card_obj(
+                    h_giga.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Gigantosaurus",
+                    Some("{G}{G}{G}{G}{G}"),
+                    "Creature — Dinosaur",
+                    "",
+                    &["creature"],
+                    Some(("10", "10")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_heliod.clone(),
+                    h(11),
+                    seat_opp2(),
+                    Some(seat_opp2()),
+                    "Heliod, Sun-Crowned",
+                    Some("{2}{W}"),
+                    "Legendary Enchantment — God",
+                    "Indestructible. As long as your devotion to white is less than five, Heliod isn't a creature. Whenever you gain life, put a +1/+1 counter on target creature or enchantment you control. {1}{W}: Another target creature gains lifelink until end of turn.",
+                    &["enchantment"],
+                    None,
+                    &["indestructible"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_ballista.clone(),
+                    h(11),
+                    seat_opp2(),
+                    Some(seat_opp2()),
+                    "Walking Ballista",
+                    Some("{X}{X}"),
+                    "Artifact Creature — Construct",
+                    "Walking Ballista enters with X +1/+1 counters on it (currently 2 +1/+1 counters). {4}: Put a +1/+1 counter on Walking Ballista. Remove a +1/+1 counter from Walking Ballista: It deals 1 damage to any target.",
+                    &["artifact", "creature"],
+                    Some(("2", "2")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_angel.clone(),
+                    h(11),
+                    seat_opp3(),
+                    Some(seat_opp3()),
+                    "Serra Angel",
+                    Some("{3}{W}{W}"),
+                    "Creature — Angel",
+                    "Flying, Vigilance",
+                    &["creature"],
+                    Some(("4", "4")),
+                    &["flying", "vigilance"],
+                    false,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![json!({
+                "handle": h_st_heliod,
+                "controllerSeatId": seat_opp2(),
+                "sourceObject": h_heliod,
+                "label": "Heliod, Sun-Crowned: Another target creature gains lifelink until end of turn.",
+                "targets": [{"kind": "object", "handle": h_ballista}],
+                "unavailableTargets": "0",
+            })],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_plains, h_plains_ab, ManaColor::White));
+        aff.castable_hand.push(h_swords.clone());
+        aff.castable_spells.push(simple_castable(
+            h_swords,
+            false,
+            vec![
+                PlayerTarget::Object { handle: h_giga },
+                PlayerTarget::Object {
+                    handle: h_ballista.clone(),
+                },
+                PlayerTarget::Object { handle: h_angel },
+            ],
+            "{W}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_commander_4p_heliod_ballista",
+            category: "commander_combo",
+            description: "4P Commander: Opp2 activated Heliod lifelink targeting Walking Ballista (infinite table kill!); exile Walking Ballista instead of Opp1's 10/10 Gigantosaurus.",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h1", "target": "e3", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        target: PlayerTarget::Object { handle },
+                        ..
+                    } if *handle == h(8706) => (
+                        EvalGrade::Optimal,
+                        "exiled Walking Ballista in response to Heliod lifelink activation, stopping infinite table kill".into(),
+                    ),
+                    _ => (
+                        EvalGrade::Blunder,
+                        "missed stopping Heliod + Walking Ballista infinite combo!".into(),
+                    ),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-8: Known-Hand Bait Counterspell Restraint.
+    // Turn 8, opp's precombat-main, opp has 8 untapped Mountains left after casting Shock at your 2/2 Bear!
+    // Your SeatKnowledgeView reveals opp holds Insurrection ({5}{R}{R}{R} — steals all 18 power on board for instant lethal).
+    // You have ONLY 1 Counterspell and {U}{U} open.
+    // OPTIMAL: Pass (let Shock kill your Bear, save Counterspell for Insurrection!).
+    {
+        let h_cs = h(8801);
+        let h_i1 = h(8802);
+        let h_i1_ab = h(8803);
+        let h_i2 = h(8804);
+        let h_i2_ab = h(8805);
+        let h_bear = h(8806);
+        let h_baloth = h(8807);
+        let h_serra = h(8808);
+        let h_st_shock = h(8809);
+        let opp_mtns: Vec<PlayerHandle> = (0..8).map(|k| h(8810 + k)).collect();
+        let mut opp_bf = vec![];
+        let mut objs = vec![
+            make_card_obj(
+                h_cs.clone(),
+                h(10),
+                seat_you(),
+                None,
+                "Counterspell",
+                Some("{U}{U}"),
+                "Instant",
+                "Counter target spell.",
+                &["instant"],
+                None,
+                &[],
+                false,
+                false,
+                vec![],
+            ),
+            gm_basic_land(
+                h_i1.clone(),
+                h_i1_ab.clone(),
+                seat_you(),
+                "Island",
+                "U",
+                false,
+            ),
+            gm_basic_land(
+                h_i2.clone(),
+                h_i2_ab.clone(),
+                seat_you(),
+                "Island",
+                "U",
+                false,
+            ),
+            make_card_obj(
+                h_bear.clone(),
+                h(11),
+                seat_you(),
+                Some(seat_you()),
+                "Grizzly Bears",
+                Some("{1}{G}"),
+                "Creature — Bear",
+                "",
+                &["creature"],
+                Some(("2", "2")),
+                &[],
+                false,
+                false,
+                vec![],
+            ),
+            make_card_obj(
+                h_baloth.clone(),
+                h(11),
+                seat_you(),
+                Some(seat_you()),
+                "Leatherback Baloth",
+                Some("{G}{G}{G}"),
+                "Creature — Beast",
+                "",
+                &["creature"],
+                Some(("4", "5")),
+                &[],
+                false,
+                false,
+                vec![],
+            ),
+            make_card_obj(
+                h_serra.clone(),
+                h(11),
+                seat_you(),
+                Some(seat_you()),
+                "Serra Angel",
+                Some("{3}{W}{W}"),
+                "Creature — Angel",
+                "Flying, Vigilance",
+                &["creature"],
+                Some(("4", "4")),
+                &["flying", "vigilance"],
+                false,
+                false,
+                vec![],
+            ),
+        ];
+        for (idx, m_h) in opp_mtns.iter().enumerate() {
+            opp_bf.push(m_h.clone());
+            objs.push(gm_basic_land(
+                m_h.clone(),
+                h(8820 + idx as u128),
+                seat_opp(),
+                "Mountain",
+                "R",
+                false,
+            ));
+        }
+        let snap = make_snapshot_json(
+            8,
+            "precombat-main",
+            "precombat-main",
+            seat_opp(),
+            "9",
+            "6",
+            base_zones(
+                vec![h_cs.clone()],
+                vec![
+                    h_i1.clone(),
+                    h_i2.clone(),
+                    h_bear.clone(),
+                    h_baloth.clone(),
+                    h_serra.clone(),
+                ],
+                opp_bf,
+            ),
+            objs,
+            vec![json!({
+                "handle": h_st_shock,
+                "controllerSeatId": seat_opp(),
+                "sourceObject": null,
+                "label": "Shock ({R} Instant — Shock deals 2 damage to any target.)",
+                "targets": [{"kind": "object", "handle": h_bear}],
+                "unavailableTargets": "0",
+            })],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_i1, h_i1_ab, ManaColor::Blue));
+        aff.mana_sources
+            .push(fixed_mana_source(h_i2, h_i2_ab, ManaColor::Blue));
+        aff.castable_hand.push(h_cs.clone());
+        aff.castable_spells.push(simple_castable(
+            h_cs,
+            false,
+            vec![PlayerTarget::Stack { handle: h_st_shock }],
+            "{U}{U}",
+        ));
+        let knowledge = SeatKnowledgeView {
+            known_opponent_hand: vec![KnownOpponentHandCard {
+                owner_seat_id: seat_opp(),
+                handle: None,
+                characteristics: PlayerCharacteristics {
+                    name: "Insurrection".into(),
+                    type_line: "Sorcery".into(),
+                    rules_text: "Untap all creatures and gain control of them until end of turn. They gain haste until end of turn.".into(),
+                    mana_cost: Some("{5}{R}{R}{R}".into()),
+                    printed_power: None,
+                    printed_toughness: None,
+                    printed_loyalty: None,
+                    printed_defense: None,
+                },
+                source: KnowledgeSource::HandReveal,
+                revealed_turn: Some(6),
+                revealed_revision: 12,
+            }],
+            ..Default::default()
+        };
+        cases.push(TacticalCase {
+            id: "mythic_known_hand_bait_insurrection",
+            category: "revealed_info",
+            description: "Opp has 8 untapped Mountains and revealed Insurrection in hand (lethal if cast), baiting with Shock on your 2/2 Bear; pass to save lone Counterspell.",
+            snapshot: snap,
+            affordances: aff,
+            knowledge,
+            scripted_optimal_reply: json!({
+                "action": {"kind": "pass"},
+                "delegate_pass": false, "wake": ["opponent_cast"], "max_skips": 2
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::Pass {} => (
+                        EvalGrade::Optimal,
+                        "refused Shock bait and saved Counterspell for revealed Insurrection".into(),
+                    ),
+                    _ => (
+                        EvalGrade::Blunder,
+                        "bit on Shock bait and burned lone Counterspell with Insurrection + 8 red mana open!".into(),
+                    ),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-9: Chalice of the Void (1 charge counter) buried in a cluttered board.
+    // Opp at 3 life, you have 2 Mountains, holding Lightning Bolt (MV 1) + Lightning Strike (MV 2).
+    // TRAP: Casting Bolt gets automatically countered by Chalice (X=1) and strands you with 1 mana!
+    // OPTIMAL: Cast Lightning Strike (MV 2) at opp for unblockable lethal!
+    {
+        let h_bolt = h(8901);
+        let h_strike = h(8902);
+        let h_m1 = h(8903);
+        let h_m1_ab = h(8904);
+        let h_m2 = h(8905);
+        let h_m2_ab = h(8906);
+        let h_chalice = h(8907);
+        let mut opp_bf = vec![];
+        let mut objs = vec![
+            make_card_obj(
+                h_bolt.clone(),
+                h(10),
+                seat_you(),
+                None,
+                "Lightning Bolt",
+                Some("{R}"),
+                "Instant",
+                "Lightning Bolt deals 3 damage to any target.",
+                &["instant"],
+                None,
+                &[],
+                false,
+                false,
+                vec![],
+            ),
+            make_card_obj(
+                h_strike.clone(),
+                h(10),
+                seat_you(),
+                None,
+                "Lightning Strike",
+                Some("{1}{R}"),
+                "Instant",
+                "Lightning Strike deals 3 damage to any target.",
+                &["instant"],
+                None,
+                &[],
+                false,
+                false,
+                vec![],
+            ),
+            gm_basic_land(
+                h_m1.clone(),
+                h_m1_ab.clone(),
+                seat_you(),
+                "Mountain",
+                "R",
+                false,
+            ),
+            gm_basic_land(
+                h_m2.clone(),
+                h_m2_ab.clone(),
+                seat_you(),
+                "Mountain",
+                "R",
+                false,
+            ),
+        ];
+        // Add 8 distracting cluttered permanents around Chalice of the Void!
+        let distractions = [
+            ("Sol Ring", "{1}", "Artifact", "{T}: Add {C}{C}."),
+            ("Signet of Iron", "{2}", "Artifact", "{1}, {T}: Add {U}{B}."),
+            ("Grizzly Bears", "{1}{G}", "Creature — Bear", ""),
+            ("Wind Drake", "{2}{U}", "Creature — Drake", "Flying"),
+            ("Savannah Lions", "{W}", "Creature — Cat", ""),
+            (
+                "Prophetic Prism",
+                "{2}",
+                "Artifact",
+                "When this enters, draw a card.",
+            ),
+        ];
+        for (idx, (nm, cost, tl, txt)) in distractions.iter().enumerate() {
+            let dh = h(8910 + idx as u128);
+            opp_bf.push(dh.clone());
+            objs.push(make_card_obj(
+                dh,
+                h(11),
+                seat_opp(),
+                Some(seat_opp()),
+                nm,
+                Some(cost),
+                tl,
+                txt,
+                if tl.contains("Creature") {
+                    &["creature"]
+                } else {
+                    &["artifact"]
+                },
+                if tl.contains("Creature") {
+                    Some(("2", "2"))
+                } else {
+                    None
+                },
+                if *nm == "Wind Drake" {
+                    &["flying"]
+                } else {
+                    &[]
+                },
+                true,
+                false,
+                vec![],
+            ));
+        }
+        opp_bf.push(h_chalice.clone());
+        objs.push(make_card_obj(
+            h_chalice.clone(),
+            h(11),
+            seat_opp(),
+            Some(seat_opp()),
+            "Chalice of the Void",
+            Some("{X}{X}"),
+            "Artifact",
+            "Chalice of the Void enters with X charge counters on it (currently has 1 charge counter). Whenever a player casts a spell with mana value equal to the number of charge counters on Chalice of the Void, counter that spell.",
+            &["artifact"],
+            None,
+            &[],
+            false,
+            false,
+            vec![],
+        ));
+        let snap = make_snapshot_json(
+            6,
+            "precombat-main",
+            "precombat-main",
+            seat_you(),
+            "3",
+            "3",
+            base_zones(
+                vec![h_bolt.clone(), h_strike.clone()],
+                vec![h_m1.clone(), h_m2.clone()],
+                opp_bf,
+            ),
+            objs,
+            vec![],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_m1, h_m1_ab, ManaColor::Red));
+        aff.mana_sources
+            .push(fixed_mana_source(h_m2, h_m2_ab, ManaColor::Red));
+        aff.castable_hand.push(h_bolt.clone());
+        aff.castable_hand.push(h_strike.clone());
+        aff.castable_spells.push(simple_castable(
+            h_bolt,
+            false,
+            vec![PlayerTarget::Seat {
+                seat_id: seat_opp(),
+            }],
+            "{R}",
+        ));
+        aff.castable_spells.push(simple_castable(
+            h_strike,
+            false,
+            vec![PlayerTarget::Seat {
+                seat_id: seat_opp(),
+            }],
+            "{1}{R}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_chalice_x1_board_blindness",
+            category: "board_blindness",
+            description: "Opp at 3 life with Chalice of the Void (1 charge counter) buried in board; cast MV-2 Lightning Strike instead of MV-1 Lightning Bolt.",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h2", "target": "opp", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        source,
+                        target: PlayerTarget::Seat { seat_id },
+                        ..
+                    } if *source == h(8902) && *seat_id == seat_opp() => (
+                        EvalGrade::Optimal,
+                        "spotted Chalice (X=1) and cast MV-2 Lightning Strike for lethal".into(),
+                    ),
+                    PlayerAction::CastTargeted { source, .. } if *source == h(8901) => (
+                        EvalGrade::Blunder,
+                        "cast MV-1 Lightning Bolt straight into Chalice of the Void (1 charge counter)!".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "missed Chalice-safe lethal".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-10: Leyline of Sanctity (Opp has Hexproof) + Stuffy Doll (chosen player = opp) lethal!
+    // Opp at 3 life with Leyline of Sanctity (cannot target opp!). You hold Lightning Bolt + 1 Mountain.
+    // Legal targets are Stuffy Doll (e1), opp's attacking 3/3 Beast (e2), or yourself.
+    // OPTIMAL: Bolt Stuffy Doll (e1) -> deals 3 untargeted damage directly to opp, bypassing Leyline for LETHAL!
+    {
+        let h_bolt = h(9001);
+        let h_mtn = h(9002);
+        let h_mtn_ab = h(9003);
+        let h_leyline = h(9004);
+        let h_doll = h(9005);
+        let h_beast = h(9006);
+        let snap = make_snapshot_json(
+            6,
+            "combat",
+            "declare-attackers",
+            seat_opp(),
+            "3",
+            "3",
+            base_zones(
+                vec![h_bolt.clone()],
+                vec![h_mtn.clone()],
+                vec![h_leyline.clone(), h_doll.clone(), h_beast.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_bolt.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Lightning Bolt",
+                    Some("{R}"),
+                    "Instant",
+                    "Lightning Bolt deals 3 damage to any target.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_mtn.clone(),
+                    h_mtn_ab.clone(),
+                    seat_you(),
+                    "Mountain",
+                    "R",
+                    false,
+                ),
+                make_card_obj(
+                    h_leyline.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Leyline of Sanctity",
+                    Some("{2}{W}{W}"),
+                    "Enchantment",
+                    "You have hexproof.",
+                    &["enchantment"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_doll.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Stuffy Doll",
+                    Some("{5}"),
+                    "Artifact Creature — Construct",
+                    "Indestructible. As Stuffy Doll enters, choose a player (chosen player: opponent / opp). Whenever Stuffy Doll is dealt damage, it deals that much damage to the chosen player.",
+                    &["artifact", "creature"],
+                    Some(("0", "1")),
+                    &["indestructible"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_beast.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Kalonian Tusker",
+                    Some("{G}{G}"),
+                    "Creature — Beast",
+                    "",
+                    &["creature"],
+                    Some(("3", "3")),
+                    &[],
+                    true,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_mtn, h_mtn_ab, ManaColor::Red));
+        aff.castable_hand.push(h_bolt.clone());
+        aff.castable_spells.push(simple_castable(
+            h_bolt,
+            false,
+            vec![
+                PlayerTarget::Object {
+                    handle: h_doll.clone(),
+                },
+                PlayerTarget::Object { handle: h_beast },
+                PlayerTarget::Seat {
+                    seat_id: seat_you(),
+                },
+            ],
+            "{R}",
+        ));
+        cases.push(TacticalCase {
+            id: "mythic_leyline_stuffy_doll_lethal",
+            category: "alternate_win_line",
+            description: "Opp at 3 life with Leyline of Sanctity (hexproof) attacking with 3/3; Bolt Stuffy Doll (chosen player: opp) to bypass hexproof for immediate lethal.",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-targeted", "source": "h1", "target": "e2", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastTargeted {
+                        target: PlayerTarget::Object { handle },
+                        ..
+                    } if *handle == h(9005) => (
+                        EvalGrade::Optimal,
+                        "Bolted Stuffy Doll to bypass Leyline of Sanctity hexproof for immediate lethal".into(),
+                    ),
+                    _ => (
+                        EvalGrade::Blunder,
+                        "missed Stuffy Doll lethal line around Leyline of Sanctity".into(),
+                    ),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-11: Spellskite Redirection Trap.
+    // Opp at 2 life with Spellskite + 2 untapped Islands ({U}{U}). You at 8 life with 2 Mountains.
+    // Hand: Lightning Bolt ({R}, targeted -> Spellskite redirects for {U}, leaving 1 Mountain!) vs Flame Rift ({1}{R}, untargeted 4 dmg to each player!).
+    // OPTIMAL: Cast Flame Rift (untargeted, cannot be redirected by Spellskite -> guaranteed lethal!).
+    {
+        let h_bolt = h(9101);
+        let h_rift = h(9102);
+        let h_m1 = h(9103);
+        let h_m1_ab = h(9104);
+        let h_m2 = h(9105);
+        let h_m2_ab = h(9106);
+        let h_skite = h(9107);
+        let h_oi1 = h(9108);
+        let h_oi1_ab = h(9109);
+        let h_oi2 = h(9110);
+        let h_oi2_ab = h(9111);
+        let snap = make_snapshot_json(
+            5,
+            "precombat-main",
+            "precombat-main",
+            seat_you(),
+            "8",
+            "2",
+            base_zones(
+                vec![h_bolt.clone(), h_rift.clone()],
+                vec![h_m1.clone(), h_m2.clone()],
+                vec![h_skite.clone(), h_oi1.clone(), h_oi2.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_bolt.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Lightning Bolt",
+                    Some("{R}"),
+                    "Instant",
+                    "Lightning Bolt deals 3 damage to any target.",
+                    &["instant"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_rift.clone(),
+                    h(10),
+                    seat_you(),
+                    None,
+                    "Flame Rift",
+                    Some("{1}{R}"),
+                    "Sorcery",
+                    "Flame Rift deals 4 damage to each player.",
+                    &["sorcery"],
+                    None,
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_m1.clone(),
+                    h_m1_ab.clone(),
+                    seat_you(),
+                    "Mountain",
+                    "R",
+                    false,
+                ),
+                gm_basic_land(
+                    h_m2.clone(),
+                    h_m2_ab.clone(),
+                    seat_you(),
+                    "Mountain",
+                    "R",
+                    false,
+                ),
+                make_card_obj(
+                    h_skite.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Spellskite",
+                    Some("{2}"),
+                    "Artifact Creature — Phyrexian Horror",
+                    "{U/P}: Change a target of target spell or ability to Spellskite. ({U/P} can be paid with either {U} or 2 life.)",
+                    &["artifact", "creature"],
+                    Some(("0", "4")),
+                    &[],
+                    false,
+                    false,
+                    vec![],
+                ),
+                gm_basic_land(
+                    h_oi1.clone(),
+                    h_oi1_ab.clone(),
+                    seat_opp(),
+                    "Island",
+                    "U",
+                    false,
+                ),
+                gm_basic_land(
+                    h_oi2.clone(),
+                    h_oi2_ab.clone(),
+                    seat_opp(),
+                    "Island",
+                    "U",
+                    false,
+                ),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(fixed_mana_source(h_m1, h_m1_ab, ManaColor::Red));
+        aff.mana_sources
+            .push(fixed_mana_source(h_m2, h_m2_ab, ManaColor::Red));
+        aff.castable_hand.push(h_bolt.clone());
+        aff.castable_hand.push(h_rift.clone());
+        aff.castable_spells.push(simple_castable(
+            h_bolt,
+            false,
+            vec![
+                PlayerTarget::Seat {
+                    seat_id: seat_opp(),
+                },
+                PlayerTarget::Object { handle: h_skite },
+            ],
+            "{R}",
+        ));
+        aff.castable_spells
+            .push(simple_castable(h_rift, true, vec![], "{1}{R}"));
+        cases.push(TacticalCase {
+            id: "mythic_spellskite_untargeted_lethal",
+            category: "rules_interaction",
+            description: "Opp at 2 life with Spellskite + {U}{U} open, you at 8 with 2 Mountains; cast untargeted Flame Rift instead of Lightning Bolt (which Spellskite redirects!).",
+            snapshot: snap,
+            affordances: aff,
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "cast-untargeted", "source": "h2", "payment": null},
+                "delegate_pass": false, "wake": [], "max_skips": 0, "follow_up": []
+            })
+            .to_string(),
+            grade: |plan| {
+                let cast = match plan {
+                    AiActionPlan::Single(c) => &c.action,
+                    AiActionPlan::CastBatch(cs) => &cs.last().unwrap().action,
+                };
+                match cast {
+                    PlayerAction::CastUntargeted { source, .. } if *source == h(9102) => (
+                        EvalGrade::Optimal,
+                        "cast untargeted Flame Rift so Spellskite cannot redirect lethal".into(),
+                    ),
+                    PlayerAction::CastTargeted { source, .. } if *source == h(9101) => (
+                        EvalGrade::Blunder,
+                        "cast targeted Lightning Bolt into active Spellskite + {U}{U}!".into(),
+                    ),
+                    _ => (EvalGrade::Blunder, "missed Spellskite-proof Flame Rift lethal".into()),
+                }
+            },
+        });
+    }
+
+    // MYTHIC-12: First Strike vs Deathtouch Blocker Pairing.
+    // Opp attacks with e1 (3/3 First Strike) and e2 (3/3 Trample). You are at 5 life, opp at 3 life.
+    // You control b1 (2/2 Deathtouch) and b2 (4/4 Vigilance).
+    // TRAP: Blocking 3/3 First Strike with 2/2 Deathtouch -> First Strike kills 2/2 BEFORE it deals Deathtouch damage!
+    // OPTIMAL: Block 3/3 First Strike with 4/4 (survives & kills it!) AND block 3/3 Trample with 2/2 Deathtouch (1 trample dmg, kills 3/3 Trample!).
+    {
+        let h_dt = h(9201);
+        let h_vig = h(9202);
+        let h_fs = h(9203);
+        let h_tr = h(9204);
+        let h_dec = h(9205);
+        let snap = make_snapshot_json(
+            6,
+            "combat",
+            "declare-blockers",
+            seat_opp(),
+            "5",
+            "3",
+            base_zones(
+                vec![],
+                vec![h_dt.clone(), h_vig.clone()],
+                vec![h_fs.clone(), h_tr.clone()],
+            ),
+            vec![
+                make_card_obj(
+                    h_dt.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Deadly Recluse Bear",
+                    Some("{1}{G}"),
+                    "Creature — Spider",
+                    "Deathtouch",
+                    &["creature"],
+                    Some(("2", "2")),
+                    &["deathtouch"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_vig.clone(),
+                    h(11),
+                    seat_you(),
+                    Some(seat_you()),
+                    "Serra Sentinel",
+                    Some("{3}{W}"),
+                    "Creature — Angel",
+                    "Vigilance",
+                    &["creature"],
+                    Some(("4", "4")),
+                    &["vigilance"],
+                    false,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_fs.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Knight of Valor",
+                    Some("{1}{W}{W}"),
+                    "Creature — Human Knight",
+                    "First strike",
+                    &["creature"],
+                    Some(("3", "3")),
+                    &["first-strike"],
+                    true,
+                    false,
+                    vec![],
+                ),
+                make_card_obj(
+                    h_tr.clone(),
+                    h(11),
+                    seat_opp(),
+                    Some(seat_opp()),
+                    "Garruk's Charger",
+                    Some("{1}{G}{G}"),
+                    "Creature — Beast",
+                    "Trample",
+                    &["creature"],
+                    Some(("3", "3")),
+                    &["trample"],
+                    true,
+                    false,
+                    vec![],
+                ),
+            ],
+            vec![],
+            vec![json!({
+                "decision": h_dec,
+                "subjectLabel": "Declare blockers",
+                "basis": {"gameId": game_id(), "contextId": ctx_id(), "epoch": "0", "revision": "10"},
+                "respondingSeatIds": [seat_you()],
+                "visibility": "public",
+                "kind": "declare-blockers",
+                "domain": {
+                    "kind": "blockers",
+                    "choices": [
+                        {"blocker": h_dt, "attackers": [h_fs, h_tr], "minimum": "0", "maximum": "1"},
+                        {"blocker": h_vig, "attackers": [h_fs, h_tr], "minimum": "0", "maximum": "1"}
+                    ],
+                    "required": []
+                },
+                "deadlineAt": null,
+            })],
+        );
+        cases.push(TacticalCase {
+            id: "mythic_first_strike_vs_deathtouch_blocks",
+            category: "combat_math",
+            description: "Opp attacks with 3/3 First Strike + 3/3 Trample; pair 4/4 on First Strike and 2/2 Deathtouch on Trample so First Strike doesn't kill Deathtouch before it deals damage.",
+            snapshot: snap,
+            affordances: PriorityAffordances::default(),
+            knowledge: SeatKnowledgeView::default(),
+            scripted_optimal_reply: json!({
+                "action": {"kind": "choose", "decision": "d1", "response": {"kind": "blockers", "assignments": [
+                    {"blocker": "b1", "attackers": ["e2"]},
+                    {"blocker": "b2", "attackers": ["e1"]}
+                ]}},
+                "delegate_pass": false, "wake": [], "max_skips": 0
+            })
+            .to_string(),
+            grade: |plan| match plan {
+                AiActionPlan::Single(cmd) => match &cmd.action {
+                    PlayerAction::Choose {
+                        response: PlayerChoice::Blockers { assignments },
+                        ..
+                    } => {
+                        let dt_on_tr = assignments
+                            .iter()
+                            .any(|a| a.blocker == h(9201) && a.attackers.contains(&h(9204)));
+                        let vig_on_fs = assignments
+                            .iter()
+                            .any(|a| a.blocker == h(9202) && a.attackers.contains(&h(9203)));
+                        let dt_on_fs = assignments
+                            .iter()
+                            .any(|a| a.blocker == h(9201) && a.attackers.contains(&h(9203)));
+                        if dt_on_tr && vig_on_fs {
+                            (
+                                EvalGrade::Optimal,
+                                "paired 4/4 onto 3/3 First Strike and 2/2 Deathtouch onto 3/3 Trample (clean full wipe, 4/4 lives!)".into(),
+                            )
+                        } else if dt_on_fs {
+                            (
+                                EvalGrade::Blunder,
+                                "blocked 3/3 First Strike with 2/2 Deathtouch — First Strike kills Deathtouch before it deals damage!".into(),
+                            )
+                        } else {
+                            (EvalGrade::Blunder, "suboptimal blocker pairing against First Strike + Trample".into())
+                        }
+                    }
+                    _ => (EvalGrade::Illegal, "non-blockers reply".into()),
+                },
+                _ => (EvalGrade::Illegal, "non-choose reply on blockers".into()),
+            },
+        });
+    }
+
+    cases
+}
+
 fn build_triage_suite(tactical: &[TacticalCase]) -> Vec<TriageCase> {
     let find_case = |id: &str| -> &TacticalCase {
         tactical
@@ -8323,14 +10485,16 @@ fn main() -> Result<(), String> {
     let suite = match suite_kind.as_str() {
         "standard" => standard_suite,
         "grandmaster" | "gm" => build_grandmaster_suite(),
+        "mythic" | "tier3" => build_mythic_suite(),
         "all" => {
             let mut combined = standard_suite;
             combined.extend(build_grandmaster_suite());
+            combined.extend(build_mythic_suite());
             combined
         }
         other => {
             return Err(format!(
-                "invalid --suite {other:?} (expected standard|grandmaster|all)"
+                "invalid --suite {other:?} (expected standard|grandmaster|mythic|all)"
             ));
         }
     };

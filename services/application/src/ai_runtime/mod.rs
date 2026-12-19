@@ -4,6 +4,7 @@
 //! LLM providers (persistent ChatGPT-login Codex app-server, direct OpenAI
 //! Responses API, and one-shot Codex CLI).
 pub mod affordances;
+pub mod chat_guard;
 pub mod codex_app_server;
 pub mod codex_vision;
 pub mod compact;
@@ -24,6 +25,12 @@ pub use affordances::{
     CastableSpell, ManaSourceInfo, ParsedManaCost, PriorityAffordances, auto_tap_plan,
     diagnose_rejection, fallback_command, order_mana_sources_preserving_instants,
     probe_priority_affordances,
+};
+pub use chat_guard::{
+    ChatGuard, ChatThreatCategory, DEFAULT_CHAT_MIN_CLEAN_CONFIDENCE, DEFAULT_CHAT_SANITIZER_MODEL,
+    JevChatVerdict, Layer0Hygiene, LegitimateProposalKind, MAX_RAW_CHAT_CHARS,
+    MAX_SANITIZED_GIST_CHARS, RawTableChatMessage, SanitizedChatEntry,
+    build_chat_sanitizer_request, build_jev_chat_request, layer0_hygiene,
 };
 pub use codex_app_server::{CodexAppServerConfig, CodexAppServerProvider, HOSTED_CODEX_EXECUTABLE};
 pub use codex_vision::{
