@@ -481,6 +481,19 @@ impl ZoneReplacementBatch {
         )?;
         for &subject in self.devour.rules.keys() {
             if let EntryCopySubject::Card(id) = subject {
+                let devoured = self
+                    .devour
+                    .selected
+                    .iter()
+                    .filter_map(|(object, (entrant, _))| {
+                        (*entrant == subject)
+                            .then(|| self.evaluated.get(*object).cloned())
+                            .flatten()
+                    })
+                    .collect::<Vec<_>>();
+                if !devoured.is_empty() {
+                    window.devoured_objects.insert(id, devoured);
+                }
                 window
                     .prospective_devour_counters
                     .insert(id, self.devour_counters(subject));

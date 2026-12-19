@@ -6,7 +6,9 @@ export function installerLinks(version: string) {
   return {
     windowsX64: base + "x64-setup.exe",
     macArm64: base + "aarch64.dmg",
+    macArm64Dark: base + "aarch64-dark.dmg",
     macX64: base + "x64.dmg",
+    macX64Dark: base + "x64-dark.dmg",
     appImage: base + "amd64.AppImage",
     deb: base + "amd64.deb",
   };

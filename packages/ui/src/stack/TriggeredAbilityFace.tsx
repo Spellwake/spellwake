@@ -45,7 +45,7 @@ export function TriggeredAbilityFace({
 }: TriggeredAbilityContent) {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const resolvedArtUrl = artUrl ?? extractImageSrc(art);
-  const illustrated = Boolean(resolvedArtUrl) && effect.trim().length <= 100;
+  const illustrated = Boolean(resolvedArtUrl) && effect.trim().length <= 180;
   const [symbolVersion, setSymbolVersion] = useState(0);
 
   useEffect(() => {

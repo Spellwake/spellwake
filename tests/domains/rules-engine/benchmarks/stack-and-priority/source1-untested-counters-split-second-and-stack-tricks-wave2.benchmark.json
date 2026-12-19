@@ -1,0 +1,2788 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/source1-untested-counters-split-second-and-stack-tricks-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Counterspells, Split Second, Spell Copy, Redirects, Flusterstorm & Teferi's Protection",
+  "category": "stack-and-priority",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "111.10a",
+        "summary": "A Treasure token is a colorless Treasure artifact token with “{T}, Sacrifice this token: Add one mana of any color.”"
+      },
+      {
+        "rule": "118.12",
+        "summary": "Some spells, activated abilities, and triggered abilities read, “[Do something]. If [a player] [does, doesn’t, or can’t], [effect].” Or “[A player] may..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "Split second is a static ability that functions only while the spell with split second is on the stack. “Split second” means “As long as this spell is..."
+      },
+      {
+        "rule": "702.61b",
+        "summary": "Players may activate mana abilities and take special actions while a spell with split second is on the stack. Triggered abilities trigger and are put..."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it meets all of the following criteria: it doesn’t require a target (see rule 115.6), it could add mana to a..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "707.10",
+        "summary": "To copy a spell, activated ability, or triggered ability means to put a copy of it onto the stack; a copy of a spell isn’t cast and a copy of an..."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "To exile an object, move it to the exile zone from wherever it is. See rule 406, “Exile.”"
+      },
+      {
+        "rule": "702.26b",
+        "summary": "If a permanent phases out, its status changes to “phased out.” Except for rules and effects that specifically mention phased-out permanents, a..."
+      },
+      {
+        "rule": "119.8",
+        "summary": "If an effect says that a player can’t lose life, that player can’t make an exchange such that the player’s life total would become lower; in that case,..."
+      },
+      {
+        "rule": "702.40a",
+        "summary": "Storm is a triggered ability that functions on the stack. “Storm” means “When you cast this spell, copy it for each other spell that was cast before it..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 13 covering 22+ brand-new untested stack/counter/split-second staples (Swan Song, An Offer You Can't Refuse, Negate, Essence Scatter, Mana Leak, Remand, Memory Lapse, Disallow, Krosan Grip, Sudden Spoiling, Angel's Grace, Silence, Twincast, Reverberate, Narset's Reversal, Summary Dismissal, Teferi's Protection, Flusterstorm).",
+    "scope_notes": "Wave 2 Batch C Pack 13 (22 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "stack.counters-split-second-and-spell-copies",
+    "stack.phasing-silence-and-storm-counter"
+  ],
+  "cards": {
+    "abrupt_decay": {
+      "name": "Abrupt Decay",
+      "oracle_id": "1c747fe2-289e-492a-a846-aa77707e2dc3",
+      "mana_cost": "{B}{G}",
+      "type_line": "Instant",
+      "oracle_text": "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less."
+    },
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "angels_grace": {
+      "name": "Angel's Grace",
+      "oracle_id": "66ca8a60-e028-4a5f-8177-860b888cb9d1",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nYou can't lose the game this turn and your opponents can't win the game this turn. Until end of turn, damage that would reduce your life total to less than 1 reduces it to 1 instead."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "disallow": {
+      "name": "Disallow",
+      "oracle_id": "88b51e15-6630-4e14-a6b8-db0aa12e34ef",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell, activated ability, or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "elvish_vis": {
+      "name": "Elvish Visionary",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "essence_scatter": {
+      "name": "Essence Scatter",
+      "oracle_id": "46665089-aa3d-44c3-964d-6638dfbb5782",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target creature spell."
+    },
+    "flusterstorm": {
+      "name": "Flusterstorm",
+      "oracle_id": "86bf58f2-7f25-4e10-b797-25e0e8e67769",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target instant or sorcery spell unless its controller pays {1}.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "krosan_grip": {
+      "name": "Krosan Grip",
+      "oracle_id": "3e39224c-72ce-4ecc-aa17-12c071ea1f3e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nDestroy target artifact or enchantment."
+    },
+    "mana_leak": {
+      "name": "Mana Leak",
+      "oracle_id": "c61fe162-2202-4e56-9ba0-393547f9875f",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell unless its controller pays {3}."
+    },
+    "memory_lapse": {
+      "name": "Memory Lapse",
+      "oracle_id": "bbfb3e4a-b389-4391-8141-13b68c0ef2e0",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. If that spell is countered this way, put it on top of its owner's library instead of into that player's graveyard."
+    },
+    "narsets_rev": {
+      "name": "Narset's Reversal",
+      "oracle_id": "d55f6c70-321f-4fb4-bd33-0850ae1a7c36",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets for the copy."
+    },
+    "negate": {
+      "name": "Negate",
+      "oracle_id": "3407fe41-fdd3-4119-8f70-4bc4590a379f",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target noncreature spell."
+    },
+    "offer_refuse": {
+      "name": "An Offer You Can't Refuse",
+      "oracle_id": "234a734b-ba28-4f1b-9d01-3c3e7d516590",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target noncreature spell. Its controller creates two Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "remand": {
+      "name": "Remand",
+      "oracle_id": "d71cd08e-3e84-41ff-b9db-9e343c0af6b4",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. If that spell is countered this way, put it into its owner's hand instead of into that player's graveyard.\nDraw a card."
+    },
+    "reverberate": {
+      "name": "Reverberate",
+      "oracle_id": "a1f55890-31c5-4ed4-a2cd-7a4a9f05f8ca",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "silence": {
+      "name": "Silence",
+      "oracle_id": "8aed54cb-d1bb-45ad-adbe-38e55d84ff31",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Your opponents can't cast spells this turn."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "sudden_spoiling": {
+      "name": "Sudden Spoiling",
+      "oracle_id": "dce202c7-fe8e-462a-858e-7a5a69bd5b6b",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nUntil end of turn, creatures target player controls lose all abilities and have base power and toughness 0/2."
+    },
+    "summary_dis": {
+      "name": "Summary Dismissal",
+      "oracle_id": "f69d65e0-4d8a-4e27-b4dd-dd8c50acb8eb",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile all other spells and counter all abilities."
+    },
+    "swan_song": {
+      "name": "Swan Song",
+      "oracle_id": "8ddfc283-c9b4-41a5-af88-cf0068e986cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target enchantment, instant, or sorcery spell. Its controller creates a 2/2 blue Bird creature token with flying."
+    },
+    "teferis_prot": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    },
+    "twincast": {
+      "name": "Twincast",
+      "oracle_id": "8f878efc-850f-43d2-a6fe-5ea8d1dd5afb",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-swan-song-counters-bolt-gives-2-2-bird",
+      "name": "Source 1: Swan Song counters A's Lightning Bolt and creates a 2/2 flying Bird token for A",
+      "summary": "Controller of countered spell gets a 2/2 Bird.",
+      "rules": [
+        "701.6a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ss",
+            "card": "swan_song",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ss",
+            "target": "lb",
+            "description": "B casts Swan Song targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt countered; A gets 2/2 flying Bird."
+          },
+          "bind_new_token": "bird",
+          "checkpoint": {
+            "id": "swan-song-bird",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-stats",
+                "object": "bird",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-controller",
+                "object": "bird",
+                "controller": "A"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bird",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-swan-song-counters-bolt-gives-2-2-bird-inv",
+          "description": "Controller of countered spell gets a 2/2 Bird.",
+          "rules": [
+            "701.6a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-swan-song-rejects-creature-spell",
+      "name": "Source 1 control: Swan Song rejects targeting creature spell Grizzly Bears",
+      "summary": "Only counters enchantment, instant, or sorcery.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ss",
+            "card": "swan_song",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "ss",
+            "target": "b",
+            "description": "B attempts Swan Song on creature Bears."
+          },
+          "checkpoint": {
+            "id": "swan-rejects-creature",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-swan-song-rejects-creature-spell-inv",
+          "description": "Only counters enchantment, instant, or sorcery.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-an-offer-you-cant-refuse-counters-sol-ring-gives-2-treasures",
+      "name": "Source 1: An Offer You Can't Refuse counters A's Sol Ring and creates 2 Treasure tokens for A",
+      "summary": "Counters noncreature spell and creates two Treasures for its controller.",
+      "rules": [
+        "701.6a",
+        "111.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "of",
+            "card": "offer_refuse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "of",
+            "target": "sr",
+            "description": "B casts An Offer You Can't Refuse on Sol Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring countered; A gets 2 Treasures."
+          },
+          "checkpoint": {
+            "id": "offer-2-treasures",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-an-offer-you-cant-refuse-counters-sol-ring-gives-2-treasures-inv",
+          "description": "Counters noncreature spell and creates two Treasures for its controller.",
+          "rules": [
+            "701.6a",
+            "111.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-an-offer-you-cant-refuse-rejects-creature",
+      "name": "Source 1 control: An Offer You Can't Refuse rejects targeting creature Grizzly Bears",
+      "summary": "Noncreature spells only.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "of",
+            "card": "offer_refuse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "of",
+            "target": "b",
+            "description": "B attempts Offer on Bears."
+          },
+          "checkpoint": {
+            "id": "offer-rejects-creature",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-an-offer-you-cant-refuse-rejects-creature-inv",
+          "description": "Noncreature spells only.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-negate-counters-sol-ring-rejects-bears",
+      "name": "Source 1: Negate rejects creature Bears and counters noncreature Sol Ring",
+      "summary": "Noncreature filter.",
+      "rules": [
+        "601.2c",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "neg",
+            "card": "negate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "neg",
+            "target": "b",
+            "description": "B attempts Negate on creature Bears."
+          },
+          "checkpoint": {
+            "id": "negate-rejects-creature",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "neg",
+            "target": "sr",
+            "description": "B casts Negate on Sol Ring."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring countered."
+          },
+          "checkpoint": {
+            "id": "negate-countered-sr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-negate-counters-sol-ring-rejects-bears-inv",
+          "description": "Noncreature filter.",
+          "rules": [
+            "601.2c",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-essence-scatter-counters-bears-rejects-bolt",
+      "name": "Source 1: Essence Scatter rejects noncreature Bolt and counters creature Bears",
+      "summary": "Creature spell filter.",
+      "rules": [
+        "601.2c",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "es",
+            "card": "essence_scatter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "es",
+            "target": "lb",
+            "description": "B attempts Essence Scatter on Bolt."
+          },
+          "checkpoint": {
+            "id": "es-rejects-bolt",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt deals 3."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "es",
+            "target": "b",
+            "description": "B casts Essence Scatter on Bears."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears countered."
+          },
+          "checkpoint": {
+            "id": "es-countered-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-essence-scatter-counters-bears-rejects-bolt-inv",
+          "description": "Creature spell filter.",
+          "rules": [
+            "601.2c",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mana-leak-counters-when-unpaid-resolves-when-paid",
+      "name": "Source 1: Mana Leak counters Bolt when A has 0 mana left",
+      "summary": "A cannot pay {3}; Bolt countered.",
+      "rules": [
+        "118.12",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ml",
+            "card": "mana_leak",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ml",
+            "target": "lb",
+            "description": "B casts Mana Leak on Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt countered."
+          },
+          "checkpoint": {
+            "id": "mana-leak-countered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mana-leak-counters-when-unpaid-resolves-when-paid-inv",
+          "description": "A cannot pay {3}; Bolt countered.",
+          "rules": [
+            "118.12",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mana-leak-paid-lets-bolt-resolve",
+      "name": "Source 1 control: Paying {3} for Mana Leak allows Lightning Bolt to resolve",
+      "summary": "A pays {3} and deals 3 to B.",
+      "rules": [
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ml",
+            "card": "mana_leak",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt with {3} floating."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ml",
+            "target": "lb",
+            "description": "B casts Mana Leak."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A pays {3}; Bolt hits B for 3."
+          },
+          "checkpoint": {
+            "id": "mana-leak-paid",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mana-leak-paid-lets-bolt-resolve-inv",
+          "description": "A pays {3} and deals 3 to B.",
+          "rules": [
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-remand-returns-countered-spell-to-hand-and-draws",
+      "name": "Source 1: Remand counters A's Bolt into A's HAND (not graveyard!) and draws B 1 card",
+      "summary": "Remand's replacement moves countered spell to hand.",
+      "rules": [
+        "701.6a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rm",
+            "card": "remand",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "rm",
+            "target": "lb",
+            "description": "B casts Remand on Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt returns to A's hand; B draws 1."
+          },
+          "checkpoint": {
+            "id": "remand-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-remand-returns-countered-spell-to-hand-and-draws-inv",
+          "description": "Remand's replacement moves countered spell to hand.",
+          "rules": [
+            "701.6a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-memory-lapse-puts-countered-spell-on-top-of-library",
+      "name": "Source 1: Memory Lapse counters A's Lightning Bolt onto top of A's library",
+      "summary": "Bolt goes to LIBRARY instead of graveyard.",
+      "rules": [
+        "701.6a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ml",
+            "card": "memory_lapse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ml",
+            "target": "lb",
+            "description": "B casts Memory Lapse on Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt goes to top of A's library."
+          },
+          "checkpoint": {
+            "id": "memory-lapse-library",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "lb"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-memory-lapse-puts-countered-spell-on-top-of-library-inv",
+          "description": "Bolt goes to LIBRARY instead of graveyard.",
+          "rules": [
+            "701.6a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-krosan-grip-split-second-blocks-counterspell-allows-mana-ability",
+      "name": "Source 1 & CR 702.61a: Krosan Grip (Split Second) rejects B's Counterspell while still allowing B's Sol Ring mana ability!",
+      "summary": "Split second prevents casting spells and activating non-mana abilities, NOT mana abilities!",
+      "rules": [
+        "702.61a",
+        "702.61b",
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kg",
+            "card": "krosan_grip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kg",
+            "target": "sr",
+            "description": "A casts Krosan Grip targeting B's Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "cs",
+            "target": "kg",
+            "description": "B attempts Counterspell under Split Second."
+          },
+          "checkpoint": {
+            "id": "split-second-blocked-counter",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "sr",
+            "description": "B CAN still tap Sol Ring (mana ability exempt under CR 702.61b!)."
+          },
+          "checkpoint": {
+            "id": "split-second-allowed-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Krosan Grip destroys Sol Ring."
+          },
+          "checkpoint": {
+            "id": "krosan-destroyed-sr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-krosan-grip-split-second-blocks-counterspell-allows-mana-ability-inv",
+          "description": "Split second prevents casting spells and activating non-mana abilities, NOT mana abilities!",
+          "rules": [
+            "702.61a",
+            "702.61b",
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sudden-spoiling-sets-serra-angel-to-0-2-vanilla-and-blocks-response",
+      "name": "Source 1 & CR 702.61a: Sudden Spoiling prevents Counterspell response and makes Serra Angel a 0/2 without flying",
+      "summary": "Split second + Layer 6 ability removal + Layer 7b 0/2.",
+      "rules": [
+        "702.61a",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "sudden_spoiling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ss",
+            "target": "B",
+            "description": "A casts Sudden Spoiling targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "cs",
+            "target": "ss",
+            "description": "B attempts Counterspell under Split Second."
+          },
+          "checkpoint": {
+            "id": "spoiling-blocked-counter",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel becomes 0/2 vanilla."
+          },
+          "checkpoint": {
+            "id": "spoiling-0-2-vanilla",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 0,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sudden-spoiling-sets-serra-angel-to-0-2-vanilla-and-blocks-response-inv",
+          "description": "Split second + Layer 6 ability removal + Layer 7b 0/2.",
+          "rules": [
+            "702.61a",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-angels-grace-prevents-lethal-bolt-below-1-and-blocks-loss",
+      "name": "Source 1 & CR 702.61a: Angel's Grace keeps A at 1 life against lethal Lightning Bolt (at 2 life)",
+      "summary": "Damage that would reduce life below 1 reduces it to 1 instead, and A can't lose this turn.",
+      "rules": [
+        "702.61a",
+        "101.2",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 2,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ag",
+            "card": "angels_grace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ag",
+            "description": "A casts Angel's Grace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Angel's Grace."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B bolts 2-life A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A stops at 1 life and survives!"
+          },
+          "checkpoint": {
+            "id": "angels-grace-at-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-angels-grace-prevents-lethal-bolt-below-1-and-blocks-loss-inv",
+          "description": "Damage that would reduce life below 1 reduces it to 1 instead, and A can't lose this turn.",
+          "rules": [
+            "702.61a",
+            "101.2",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-silence-prevents-opponent-casting-spells-this-turn",
+      "name": "Source 1: Resolving Silence prevents opponent B from casting Lightning Bolt for the rest of the turn",
+      "summary": "Silence locks opponents out of casting spells.",
+      "rules": [
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sil",
+            "card": "silence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sil",
+            "description": "A casts Silence."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Silence resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B attempts Bolt after Silence resolved."
+          },
+          "checkpoint": {
+            "id": "silence-blocked-bolt",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-silence-prevents-opponent-casting-spells-this-turn-inv",
+          "description": "Silence locks opponents out of casting spells.",
+          "rules": [
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-disallow-counters-elvish-visionary-etb-trigger",
+      "name": "Source 1: Disallow counters Elvish Visionary's ETB draw trigger on the stack (A draws 0)",
+      "summary": "Disallow counters spells, activated abilities, OR triggered abilities.",
+      "rules": [
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dis",
+            "card": "disallow",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ev",
+            "description": "A casts Elvish Visionary."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Visionary enters; ETB draw trigger on stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dis",
+            "target": "ev",
+            "description": "B casts Disallow targeting Visionary's ETB trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Trigger countered; A draws 0."
+          },
+          "checkpoint": {
+            "id": "disallow-countered-etb",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-disallow-counters-elvish-visionary-etb-trigger-inv",
+          "description": "Disallow counters spells, activated abilities, OR triggered abilities.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-twincast-copies-lightning-bolt-dealing-6-total",
+      "name": "Source 1: Twincast copies A's Lightning Bolt targeting B, dealing 6 total damage (B at 14)",
+      "summary": "CR 707.10: Copy resolves for 3, then original resolves for 3.",
+      "rules": [
+        "707.10"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tc",
+            "card": "twincast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tc",
+            "target": "lb",
+            "description": "A holds priority and casts Twincast copying Bolt."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Copy + original Bolt deal 6 to B."
+          },
+          "checkpoint": {
+            "id": "twincast-6-dmg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-twincast-copies-lightning-bolt-dealing-6-total-inv",
+          "description": "CR 707.10: Copy resolves for 3, then original resolves for 3.",
+          "rules": [
+            "707.10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-reverberate-copies-bolt-dealing-6-total",
+      "name": "Source 1: Reverberate copies A's Lightning Bolt dealing 6 total damage (B at 14)",
+      "summary": "Red copy spell copies instant/sorcery.",
+      "rules": [
+        "707.10"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rv",
+            "card": "reverberate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rv",
+            "target": "lb",
+            "description": "A holds priority and casts Reverberate copying Bolt."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Bolts deal 6 total."
+          },
+          "checkpoint": {
+            "id": "reverberate-6-dmg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-reverberate-copies-bolt-dealing-6-total-inv",
+          "description": "Red copy spell copies instant/sorcery.",
+          "rules": [
+            "707.10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-narsets-reversal-bounces-original-bolt-and-copies-for-b",
+      "name": "Source 1: B casts Narset's Reversal on A's Bolt -> returns A's Bolt to A's hand and B's copy hits A for 3!",
+      "summary": "Narset's Reversal copies the spell AND bounces the original (works even on uncounterable spells!).",
+      "rules": [
+        "707.10",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nr",
+            "card": "narsets_rev",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "nr",
+            "target": "lb",
+            "description": "B casts Narset's Reversal targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_targets": {
+                "B": "A"
+              }
+            },
+            "description": "Original Bolt bounces to A's hand; B retargets copy to A (A at 17, B at 20!)."
+          },
+          "checkpoint": {
+            "id": "reversal-bounced-and-copied",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-narsets-reversal-bounces-original-bolt-and-copies-for-b-inv",
+          "description": "Narset's Reversal copies the spell AND bounces the original (works even on uncounterable spells!).",
+          "rules": [
+            "707.10",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-summary-dismissal-exiles-uncounterable-abrupt-decay",
+      "name": "Source 1: Summary Dismissal exiles all other spells on the stack including uncounterable Abrupt Decay",
+      "summary": "Exiling is not countering; Bears survives.",
+      "rules": [
+        "701.6a",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ad",
+            "card": "abrupt_decay",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sd",
+            "card": "summary_dis",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ad",
+            "target": "b",
+            "description": "A casts Abrupt Decay on B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sd",
+            "description": "B casts Summary Dismissal."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Summary Dismissal exiles Abrupt Decay; Bears lives."
+          },
+          "checkpoint": {
+            "id": "summary-exiled-decay",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ad",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-summary-dismissal-exiles-uncounterable-abrupt-decay-inv",
+          "description": "Exiling is not countering; Bears survives.",
+          "rules": [
+            "701.6a",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-teferis-protection-phases-out-bears-and-freezes-life",
+      "name": "Source 1: Teferi's Protection phases out A's Bears (CR 702.26b) and prevents A's life total from changing",
+      "summary": "A casts Teferi's Protection; Bears phases out and B's Shock cannot target A (protection from everything!).",
+      "rules": [
+        "702.26b",
+        "119.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tp",
+            "card": "teferis_prot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tp",
+            "description": "A casts Teferi's Protection."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears phases out; Teferi's Protection exiles itself."
+          },
+          "checkpoint": {
+            "id": "teferis-prot-phased",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "b",
+                "phased_out": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "tp",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B attempts Shock targeting protected A."
+          },
+          "checkpoint": {
+            "id": "teferis-prot-blocked-shock",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-teferis-protection-phases-out-bears-and-freezes-life-inv",
+          "description": "A casts Teferi's Protection; Bears phases out and B's Shock cannot target A (protection from everything!).",
+          "rules": [
+            "702.26b",
+            "119.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-flusterstorm-storm-creates-two-copies-countering-bolt",
+      "name": "Source 1: After Opt + Bolt (storm 2), B's Flusterstorm creates 2 copies (3 total {1} taxes); A with only {1} left gets Bolt countered",
+      "summary": "Storm copies all target Bolt, forcing {3} total.",
+      "rules": [
+        "702.40a",
+        "118.12",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "op",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fl",
+            "card": "flusterstorm",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "op",
+            "description": "A casts Opt (storm 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Opt."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B leaving {1} floating (storm 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "fl",
+            "target": "lb",
+            "description": "B casts Flusterstorm targeting Bolt (3 total instances!)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A can pay at most 1 of 3 taxes; Bolt is countered!"
+          },
+          "checkpoint": {
+            "id": "flusterstorm-countered-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-flusterstorm-storm-creates-two-copies-countering-bolt-inv",
+          "description": "Storm copies all target Bolt, forcing {3} total.",
+          "rules": [
+            "702.40a",
+            "118.12",
+            "701.6a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

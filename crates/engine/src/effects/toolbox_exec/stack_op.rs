@@ -1076,30 +1076,57 @@ impl EffectWindow {
                             && forced_target.is_none()
                             && forced_target_player.is_none()
                             && !target_entry.targets().targets().is_empty()
-                            && copy_controllers.len() == 1
+                            && !copy_controllers.is_empty()
                             && let Some(mut copy_src) = if live_target_entry.is_some() {
                                 self.capture_copy_source(target_id, 0.into()).ok()
                             } else {
                                 lki_copy_source.clone()
                             }
                         {
-                            let copy_seat = copy_controllers[0];
-                            let effective_copies = if is_spell {
-                                self.copy_spell_count(copy_seat, copies)?
+                            let total_copies = if copy_controllers.len() == 1 {
+                                let copy_seat = copy_controllers[0];
+                                let effective_copies = if is_spell {
+                                    self.copy_spell_count(copy_seat, copies)?
+                                } else {
+                                    copies
+                                };
+                                if effective_copies == 0 {
+                                    self.advance_instruction()?;
+                                    return Ok(StepOutcome::Continue);
+                                }
+                                copy_src.copy_exceptions = exceptions.clone();
+                                self.start_copy_run_for_controller(
+                                    entry.id(),
+                                    copy_src,
+                                    effective_copies,
+                                    (copy_seat != entry.controller()).then_some(copy_seat),
+                                )?;
+                                effective_copies
                             } else {
-                                copies
+                                let mut player_queue = std::collections::VecDeque::new();
+                                for copy_seat in copy_controllers {
+                                    let effective_copies = if is_spell {
+                                        self.copy_spell_count(copy_seat, copies)?
+                                    } else {
+                                        copies
+                                    };
+                                    for _ in 0..effective_copies {
+                                        player_queue.push_back(copy_seat);
+                                    }
+                                }
+                                let queued = player_queue.len();
+                                if queued == 0 {
+                                    self.advance_instruction()?;
+                                    return Ok(StepOutcome::Continue);
+                                }
+                                copy_src.copy_exceptions = exceptions.clone();
+                                self.start_mandatory_multi_player_copy_run(
+                                    entry.id(),
+                                    copy_src,
+                                    player_queue,
+                                )?;
+                                queued
                             };
-                            if effective_copies == 0 {
-                                self.advance_instruction()?;
-                                return Ok(StepOutcome::Continue);
-                            }
-                            copy_src.copy_exceptions = exceptions.clone();
-                            self.start_copy_run_for_controller(
-                                entry.id(),
-                                copy_src,
-                                effective_copies,
-                                (copy_seat != entry.controller()).then_some(copy_seat),
-                            )?;
                             if self.progress_copy_run(entry, index, ctx.append)? {
                                 return Ok(StepOutcome::Pending(
                                     crate::effects::EffectDecision::CopyTargets(
@@ -1110,7 +1137,7 @@ impl EffectWindow {
                             if let Some(cursor) = self.resolution_cursor_mut() {
                                 cursor.results.last_action_succeeded = true;
                                 cursor.results.last_action_count =
-                                    Some(RulesInteger::from_usize(effective_copies));
+                                    Some(RulesInteger::from_usize(total_copies));
                             }
                             return Ok(StepOutcome::Continue);
                         }
@@ -2106,7 +2133,7 @@ impl EffectWindow {
                 continue;
             }
             if program.has_type(CardType::Land) {
-                if !spec.allow_lands || caster != self.window.active_player() {
+                if !spec.allow_lands || !self.is_active_seat(caster) {
                     continue;
                 }
                 let cant_play = self.temporary_rules.iter().any(|active| {
@@ -2206,6 +2233,81 @@ impl EffectWindow {
                         .is_none())
             {
                 continue;
+            }
+            // CR 601.3 / 101.2: Exclude faces prohibited by static, temporary, zone,
+            // or global spell-casting restrictions (e.g. Drannith Magistrate, Rule of Law,
+            // Teferi, Lavinia, Grafdigger's Cage) before offering them in an immediate-cast prompt.
+            let Some(base_view) = evaluated.get(card_id) else {
+                continue;
+            };
+            let face_view_owned;
+            let spell_view = if spec.face_down_creature {
+                let mut fv = base_view.clone();
+                fv.current_types = [CardType::Creature].into_iter().collect();
+                fv.current_colors.clear();
+                fv.defined.mana_value = 0.into();
+                fv.current_names = spellwake_contracts::names::ObjectNames::nameless();
+                fv.current_supertypes.clear();
+                fv.current_spell_subtypes.clear();
+                fv.current_creature_subtypes.clear();
+                fv.current_artifact_subtypes.clear();
+                fv.current_enchantment_subtypes.clear();
+                fv.current_land_subtypes.clear();
+                fv.keywords.clear();
+                face_view_owned = fv;
+                &face_view_owned
+            } else if split_half.is_some() || is_adventure || magar_face_down_copy {
+                let mut fv = base_view.clone();
+                fv.current_types = program.card_types.clone();
+                fv.current_colors = program.defined_colors();
+                fv.defined.mana_value = program.mana_value();
+                fv.current_names = program.names.clone();
+                fv.current_supertypes = program.supertypes.clone();
+                fv.current_spell_subtypes = program.spell_subtypes.clone();
+                fv.current_creature_subtypes = program.creature_subtypes.clone();
+                fv.current_artifact_subtypes = program.artifact_subtypes.clone();
+                fv.current_enchantment_subtypes = program.enchantment_subtypes.clone();
+                fv.current_land_subtypes = program.land_subtypes.clone();
+                fv.keywords = program.printed_keywords.clone();
+                face_view_owned = fv;
+                &face_view_owned
+            } else {
+                base_view
+            };
+            let aura_or_equipment = !spec.face_down_creature
+                && ((matches!(
+                    program.permanent().and_then(|p| p.attachment),
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                ) && spell_view.has_type(CardType::Enchantment))
+                    || (spell_view.has_type(CardType::Artifact)
+                        && program.permanent().and_then(|p| p.attachment)
+                            == Some(crate::attachment::AttachmentKind::Equipment)));
+            let cast_program = if spec.face_down_creature {
+                None
+            } else {
+                Some(program)
+            };
+            match self.check_spell_cast_prohibitions(
+                card_id,
+                card,
+                caster,
+                program,
+                cast_program,
+                spell_view,
+                aura_or_equipment,
+                evaluated,
+                None,
+            ) {
+                Ok(()) => {}
+                Err(
+                    EffectError::CastingFromZoneProhibited
+                    | EffectError::SplitSecond
+                    | EffectError::OpponentActionProhibited
+                    | EffectError::SpellCastLimitReached
+                    | EffectError::LegendarySpellPrerequisite
+                    | EffectError::ChosenNameProhibitsCasting,
+                ) => continue,
+                Err(error) => return Err(error),
             }
             // Check target availability for targeted spells.
             if let crate::program::ProgramKind::Spell(spell) = &program.kind {
@@ -2998,6 +3100,7 @@ impl EffectWindow {
                         StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
                     if let StackPayload::Instructions(p) = &mut payload {
                         p.copied_mana_value = Some(program.mana_value());
+                        p.copied_source = before.view().appearance(card_id).map(Box::new);
                     }
                     payload
                 }

@@ -109,6 +109,7 @@ export function GameEndBand({
       ref={dialog}
       className={s.scrim}
       data-builder={builder || undefined}
+      data-outcome={builder ? undefined : outcome}
       aria-label={builder ? "Sideboard" : title}
       onCancel={(event) => {
         event.preventDefault();
@@ -130,6 +131,7 @@ export function GameEndBand({
       )}
       {!builder && (
         <section className={s.band} data-outcome={outcome}>
+          <div className={s.aura} aria-hidden="true" />
           <div className={s.crest} aria-hidden>
             <SpellwakeLogo
               className={s.mark}
@@ -141,7 +143,9 @@ export function GameEndBand({
             {title}
           </h2>
           {line && <p className={s.series}>{line}</p>}
-          {result.reason && <p className={s.reason}>{result.reason}</p>}
+          {outcome === "no-result" && result.reason && (
+            <p className={s.reason}>{result.reason}</p>
+          )}
           {next?.kind === "waiting" && (
             <p className={s.reason} role="status">
               Waiting for the next game…

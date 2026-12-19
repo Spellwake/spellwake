@@ -1,0 +1,3617 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/cr-701-keyword-actions-fight-surveil-populate-bolster-explore-adapt-and-incubate",
+  "title": "CR 701 Keyword Actions & Core Sections: Fight, Surveil, Tap/Untap, Detain, Populate, Bolster, Support, Explore, Adapt, Incubate & CR 204/209/300/403/501/512",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "204.1",
+        "summary": "The color indicator denotes an object's colors independently of its mana cost."
+      },
+      {
+        "rule": "204.2",
+        "summary": "An object with a color indicator is each color denoted by that color indicator."
+      },
+      {
+        "rule": "209.1",
+        "summary": "A planeswalker enters with loyalty counters equal to its printed loyalty number."
+      },
+      {
+        "rule": "209.2",
+        "summary": "Loyalty abilities add or remove loyalty counters as a cost."
+      },
+      {
+        "rule": "300.2",
+        "summary": "Multi-type permanents combine the rules aspects of all their card types."
+      },
+      {
+        "rule": "403.1",
+        "summary": "Permanents exist on the battlefield and are governed by battlefield rules."
+      },
+      {
+        "rule": "501.1",
+        "summary": "The beginning phase consists of untap, upkeep, and draw steps in that order."
+      },
+      {
+        "rule": "512.1",
+        "summary": "The ending phase consists of end and cleanup steps."
+      },
+      {
+        "rule": "514.1",
+        "summary": "During cleanup, the active player discards down to maximum hand size."
+      },
+      {
+        "rule": "514.2",
+        "summary": "During cleanup, marked damage on permanents is removed simultaneously."
+      },
+      {
+        "rule": "701.2a",
+        "summary": "Activating an ability puts it onto the stack and pays its costs."
+      },
+      {
+        "rule": "701.14a",
+        "summary": "Two creatures fighting each deal damage equal to their power to the other."
+      },
+      {
+        "rule": "701.14b",
+        "summary": "If one or both fighting creatures leave the battlefield before resolution, neither deals damage."
+      },
+      {
+        "rule": "701.25a",
+        "summary": "Surveil N looks at the top N cards of your library and puts any number into your graveyard and the rest back on top."
+      },
+      {
+        "rule": "701.26a",
+        "summary": "Only untapped permanents can be tapped."
+      },
+      {
+        "rule": "701.26b",
+        "summary": "Only tapped permanents can be untapped."
+      },
+      {
+        "rule": "701.35a",
+        "summary": "Detained permanents can't attack or block and their activated abilities can't be activated until the detainer's next turn."
+      },
+      {
+        "rule": "701.36a",
+        "summary": "Populate creates a token copy of a creature token you control."
+      },
+      {
+        "rule": "701.39a",
+        "summary": "Bolster N puts N +1/+1 counters on a creature you control with the least toughness."
+      },
+      {
+        "rule": "701.41a",
+        "summary": "Support N on a permanent puts a +1/+1 counter on each of up to N other target creatures."
+      },
+      {
+        "rule": "701.44a",
+        "summary": "Explore reveals the top card: land goes to hand; nonland grants a +1/+1 counter and optional mill."
+      },
+      {
+        "rule": "701.46a",
+        "summary": "Adapt N puts N +1/+1 counters on the permanent only if it has no +1/+1 counters on it."
+      },
+      {
+        "rule": "701.53a",
+        "summary": "Incubate N creates an Incubator artifact token with N +1/+1 counters."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      },
+      {
+        "rule": "305.1",
+        "summary": "A player who has priority may play a land card from their hand during a main phase of their turn when the stack is empty. Playing a land is a special..."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "306.5b",
+        "summary": "A planeswalker has the intrinsic ability “This permanent enters with a number of loyalty counters on it equal to its printed loyalty number.” This ability..."
+      },
+      {
+        "rule": "704.5i",
+        "summary": "If a planeswalker has loyalty 0, it’s put into its owner’s graveyard."
+      },
+      {
+        "rule": "502.3",
+        "summary": "Third, the active player determines which permanents they control will untap. Then they untap them all simultaneously. This turn-based action doesn’t use..."
+      },
+      {
+        "rule": "504.1",
+        "summary": "First, the active player draws a card. This turn-based action doesn’t use the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 (Source #12 zero-citation closure) — CR 701.x keyword actions and core CR 204/209/300/403/501/512 sections with paired controls.",
+    "scope_notes": "Closes 10 previously uncited CR 701.x keyword actions plus 6 uncited core 3-digit CR sections under strict_mode."
+  },
+  "required_capabilities": [
+    "actions.adapt",
+    "actions.bolster",
+    "actions.detain",
+    "actions.explore",
+    "actions.fight",
+    "actions.incubate",
+    "actions.populate",
+    "actions.support",
+    "actions.surveil",
+    "planeswalkers.loyalty"
+  ],
+  "cards": {
+    "aeromunculus": {
+      "name": "Aeromunculus",
+      "oracle_id": "a0cd19c1-9125-4627-83ba-d42c489b4e7d",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Creature — Homunculus Mutant",
+      "oracle_text": "Flying\n{2}{G}{U}: Adapt 1. (If this creature has no +1/+1 counters on it, put a +1/+1 counter on it.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "azorius_arrester": {
+      "name": "Azorius Arrester",
+      "oracle_id": "3f2a27a1-f9cf-4dac-a248-5c6af4de3722",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "When this creature enters, detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "cerulean_wisps": {
+      "name": "Cerulean Wisps",
+      "oracle_id": "a6605c50-558e-417c-8c75-6c45b06d6e13",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature becomes blue until end of turn. Untap that creature.\nDraw a card."
+    },
+    "consider": {
+      "name": "Consider",
+      "oracle_id": "4c9bcba6-87b5-4fb3-97ee-6fe5b739337d",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card."
+    },
+    "doom_blade": {
+      "name": "Doom Blade",
+      "oracle_id": "59e7f2ae-4535-4191-98be-3e65b6b2befa",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature."
+    },
+    "dryad_arbor": {
+      "name": "Dryad Arbor",
+      "oracle_id": "e996cd67-739c-40f4-b276-0042acf26c71",
+      "mana_cost": "",
+      "type_line": "Land Creature — Forest Dryad",
+      "oracle_text": "(This land isn't a spell, it's affected by summoning sickness, and it has \"{T}: Add {G}.\")",
+      "power": "1",
+      "toughness": "1",
+      "color_indicator": [
+        "G"
+      ]
+    },
+    "eyes_of_gitaxias": {
+      "name": "Eyes of Gitaxias",
+      "oracle_id": "7ef6ca6e-a8b8-4ea6-b13d-a08eb847c12d",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Incubate 3. (Create an Incubator token with three +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)\nDraw a card."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "giant_spider": {
+      "name": "Giant Spider",
+      "oracle_id": "e740ce2f-2134-473c-afa1-1b6d2d1e38ef",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach (This creature can block creatures with flying.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "glorious_anthem": {
+      "name": "Glorious Anthem",
+      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "jace_beleren": {
+      "name": "Jace Beleren",
+      "oracle_id": "cc2b6e58-2d6f-495e-95f3-9496105c4cba",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+      "loyalty": "3"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "merfolk_branchwalker": {
+      "name": "Merfolk Branchwalker",
+      "oracle_id": "24b5dbe3-578a-4897-8215-e723f00a8f1a",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Merfolk Scout",
+      "oracle_text": "When this creature enters, it explores. (Reveal the top card of your library. Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into your graveyard.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "myr_enforcer": {
+      "name": "Myr Enforcer",
+      "oracle_id": "2d8e1054-654f-42e8-8c29-12c3cf13a3eb",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "pact_of_negation": {
+      "name": "Pact of Negation",
+      "oracle_id": "f3e213a4-ba5a-468a-93b3-c0a34e1bd725",
+      "mana_cost": "{0}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell.\nAt the beginning of your next upkeep, pay {3}{U}{U}. If you don't, you lose the game.",
+      "color_indicator": [
+        "U"
+      ]
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "prey_upon": {
+      "name": "Prey Upon",
+      "oracle_id": "b3c12848-528d-4005-878f-4f950a07240a",
+      "mana_cost": "{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature you control fights target creature you don't control. (Each deals damage equal to its power to the other.)"
+    },
+    "raise_the_alarm": {
+      "name": "Raise the Alarm",
+      "oracle_id": "5b2364d7-a811-4595-a1b4-224c70555ffa",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Create two 1/1 white Soldier creature tokens."
+    },
+    "saddleback_lagac": {
+      "name": "Saddleback Lagac",
+      "oracle_id": "3d720d55-3df8-40fd-bc93-ad99c1105249",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Lizard",
+      "oracle_text": "When this creature enters, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "power": "3",
+      "toughness": "1"
+    },
+    "scale_blessing": {
+      "name": "Scale Blessing",
+      "oracle_id": "a7157ec5-9e6a-4771-b3db-6760640d6c6c",
+      "mana_cost": "{3}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Bolster 1, then put a +1/+1 counter on each creature you control with a +1/+1 counter on it. (To bolster 1, choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "sundering_growth": {
+      "name": "Sundering Growth",
+      "oracle_id": "a2a380d8-4df7-4357-862c-ed3fb795db6c",
+      "mana_cost": "{G/W}{G/W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment, then populate. (Create a token that's a copy of a creature token you control.)"
+    },
+    "twiddle": {
+      "name": "Twiddle",
+      "oracle_id": "773ad2ef-5acc-49ea-8d85-056330e87039",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may tap or untap target artifact, creature, or land."
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    }
+  },
+  "cases": [
+    {
+      "id": "cr701-14a-fight-mutual-damage",
+      "name": "CR 701.14a: Fight causes both creatures to deal damage equal to their power to each other",
+      "summary": "Giant Spider (2/4) fights B's Grizzly Bears (2/2) via Prey Upon: Bears dies and Spider has 2 marked damage.",
+      "rules": [
+        "701.14a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "prey",
+            "card": "prey_upon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "prey",
+            "targets": [
+              "spider",
+              "bears"
+            ],
+            "description": "A casts Prey Upon targeting Giant Spider and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Prey Upon."
+          },
+          "checkpoint": {
+            "id": "fight-mutual-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spider",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "spider",
+                "damage": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fight-mutual-damage-701-14a",
+          "rules": [
+            "701.14a"
+          ],
+          "description": "Two fighting creatures deal damage equal to their power to each other."
+        }
+      ]
+    },
+    {
+      "id": "cr701-14b-fight-illegal-target-no-damage",
+      "name": "CR 701.14b control: If one fighting creature leaves before resolution, neither deals damage",
+      "summary": "B responds to Prey Upon by Unsummoning Grizzly Bears -> Giant Spider takes 0 damage.",
+      "rules": [
+        "701.14b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "prey",
+            "card": "prey_upon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "prey",
+            "targets": [
+              "spider",
+              "bears"
+            ],
+            "description": "A casts Prey Upon targeting Giant Spider and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "unsummon",
+            "target": "bears",
+            "description": "B responds with Unsummon on Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Unsummon then Prey Upon."
+          },
+          "checkpoint": {
+            "id": "fight-cancelled-zero-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spider",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "spider",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fight-illegal-target-701-14b",
+          "rules": [
+            "701.14b"
+          ],
+          "description": "If one fighting creature leaves the battlefield before resolution, neither deals damage."
+        }
+      ]
+    },
+    {
+      "id": "cr701-25a-surveil-bins-top-card",
+      "name": "CR 701.25a: Surveil 1 puts top card into graveyard so Consider draws the next card",
+      "summary": "Library top-to-bottom is [bolt, forest]; Consider surveils bolt to graveyard and draws forest.",
+      "rules": [
+        "701.25a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "consider",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "consider",
+            "description": "A casts Consider."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "objects": [
+                "bolt"
+              ]
+            },
+            "description": "Resolve Consider, surveilling bolt into graveyard."
+          },
+          "checkpoint": {
+            "id": "surveil-binned-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "surveil-graveyard-701-25a",
+          "rules": [
+            "701.25a"
+          ],
+          "description": "Surveil puts chosen cards from top of library into graveyard before drawing."
+        }
+      ]
+    },
+    {
+      "id": "cr701-25a-surveil-keeps-top-card",
+      "name": "CR 701.25a control: Surveil 1 keeping top card causes Consider to draw that card",
+      "summary": "Library top-to-bottom is [bolt, forest]; Consider keeps bolt on top and draws bolt.",
+      "rules": [
+        "701.25a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "consider",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "consider",
+            "description": "A casts Consider."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Consider, keeping bolt on top."
+          },
+          "checkpoint": {
+            "id": "surveil-kept-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "surveil-keep-top-701-25a",
+          "rules": [
+            "701.25a"
+          ],
+          "description": "Surveil may leave looked-at cards on top of the library."
+        }
+      ]
+    },
+    {
+      "id": "cr701-26-cerulean-wisps-untaps-tapped-elves",
+      "name": "CR 701.26a/b: Cerulean Wisps untaps a tapped permanent so its tap ability can be activated again",
+      "summary": "A activates Llanowar Elves (+{G}), untaps it with Cerulean Wisps (drawing a card), and activates it again for {G}{G}.",
+      "rules": [
+        "701.26a",
+        "701.26b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wisps",
+            "card": "cerulean_wisps",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "elves",
+            "description": "A taps Llanowar Elves for {G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wisps",
+            "target": "elves",
+            "description": "A casts Cerulean Wisps targeting Llanowar Elves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cerulean Wisps untapping Llanowar Elves and drawing Forest."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "elves",
+            "description": "A taps Llanowar Elves a second time for {G}."
+          },
+          "checkpoint": {
+            "id": "cerulean-wisps-double-elves",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "elves",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 2
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tap-and-untap-701-26",
+          "rules": [
+            "701.26a",
+            "701.26b"
+          ],
+          "description": "Untapping a tapped permanent makes it eligible to pay a tap cost again."
+        }
+      ]
+    },
+    {
+      "id": "cr701-26a-tapped-permanent-cannot-pay-tap-cost",
+      "name": "CR 701.26a control: Already-tapped permanent cannot pay {T} activation cost",
+      "summary": "Attempting to activate Sol Ring while already tapped is rejected.",
+      "rules": [
+        "701.26a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ring",
+            "description": "A attempts to activate already-tapped Sol Ring."
+          },
+          "checkpoint": {
+            "id": "already-tapped-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tapped-cannot-tap-again-701-26a",
+          "rules": [
+            "701.26a"
+          ],
+          "description": "Only untapped permanents can be tapped to pay a tap cost."
+        }
+      ]
+    },
+    {
+      "id": "cr701-35a-detain-blocks-activation-and-attack",
+      "name": "CR 701.35a: Detained creature cannot activate abilities or attack until detainer's next turn",
+      "summary": "Azorius Arrester detains B's Llanowar Elves; on B's turn Elves cannot activate its mana ability or attack.",
+      "rules": [
+        "701.35a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arrester",
+            "card": "azorius_arrester",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "arrester",
+            "description": "A casts Azorius Arrester."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "target": "elves"
+            },
+            "description": "Resolve Azorius Arrester detaining B's Llanowar Elves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to B's precombat main."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "elves",
+            "description": "B attempts to activate detained Llanowar Elves."
+          },
+          "checkpoint": {
+            "id": "detained-activation-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to B's declare attackers."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "B",
+            "attackers": [
+              {
+                "attacker": "elves",
+                "target": "A"
+              }
+            ],
+            "description": "B attempts to attack with detained Llanowar Elves."
+          },
+          "checkpoint": {
+            "id": "detained-attack-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elves",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "detain-blocks-activation-and-attack-701-35a",
+          "rules": [
+            "701.35a"
+          ],
+          "description": "A detained permanent cannot attack, block, or have its activated abilities activated until the detainer's next turn."
+        }
+      ]
+    },
+    {
+      "id": "cr701-35a-detain-expires-on-detainers-next-turn",
+      "name": "CR 701.35a control: Detain expires when the detaining player's next turn begins",
+      "summary": "After B's turn passes back to A's turn, B's previously detained Grizzly Bears legally blocks Azorius Arrester.",
+      "rules": [
+        "701.35a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arrester",
+            "card": "azorius_arrester",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "arrester",
+            "description": "A casts Azorius Arrester."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "target": "bears"
+            },
+            "description": "Resolve Azorius Arrester detaining B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's next turn (detain expires)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to A's declare attackers."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "arrester",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Azorius Arrester."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "bears",
+                "attacker": "arrester"
+              }
+            ],
+            "description": "B legally blocks with Grizzly Bears."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "detain-expired-block-succeeded",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arrester",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "detain-expires-next-turn-701-35a",
+          "rules": [
+            "701.35a"
+          ],
+          "description": "Detain wears off at the beginning of the detaining player's next turn."
+        }
+      ]
+    },
+    {
+      "id": "cr701-36a-populate-copies-creature-token",
+      "name": "CR 701.36a: Populate creates a token copy of a creature token you control",
+      "summary": "A creates two Soldier tokens via Raise the Alarm, then destroys B's Sol Ring with Sundering Growth and populates a 3rd Soldier token.",
+      "rules": [
+        "701.36a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "alarm",
+            "card": "raise_the_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sunder",
+            "card": "sundering_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "alarm",
+            "description": "A casts Raise the Alarm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Raise the Alarm (2 Soldier tokens)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sunder",
+            "target": "ring",
+            "description": "A casts Sundering Growth targeting B's Sol Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sundering Growth (destroys Sol Ring and populates 3rd Soldier token)."
+          },
+          "checkpoint": {
+            "id": "populate-created-third-soldier",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Soldier",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "populate-copies-token-701-36a",
+          "rules": [
+            "701.36a"
+          ],
+          "description": "Populate creates a token copy of a creature token controlled by the resolving player."
+        }
+      ]
+    },
+    {
+      "id": "cr701-36a-populate-with-no-tokens-creates-none",
+      "name": "CR 701.36a control: Populate creates zero tokens when you control no creature tokens",
+      "summary": "A controls only nontoken Grizzly Bears; Sundering Growth destroys Sol Ring and creates 0 tokens.",
+      "rules": [
+        "701.36a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sunder",
+            "card": "sundering_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sunder",
+            "target": "ring",
+            "description": "A casts Sundering Growth targeting B's Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sundering Growth with no creature tokens controlled."
+          },
+          "checkpoint": {
+            "id": "populate-zero-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "populate-no-tokens-negative-701-36a",
+          "rules": [
+            "701.36a"
+          ],
+          "description": "Populate does not copy nontoken creatures."
+        }
+      ]
+    },
+    {
+      "id": "cr701-39a-bolster-picks-least-toughness",
+      "name": "CR 701.39a: Bolster puts counters on the creature you control with least toughness",
+      "summary": "A controls Llanowar Elves (1/1) and Giant Spider (2/4); Scale Blessing bolsters 1 onto Elves (then doubles creatures with counters -> 2 on Elves, 0 on Spider).",
+      "rules": [
+        "701.39a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blessing",
+            "card": "scale_blessing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blessing",
+            "description": "A casts Scale Blessing."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Scale Blessing."
+          },
+          "checkpoint": {
+            "id": "bolster-picked-elves",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "elves",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "spider",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bolster-least-toughness-701-39a",
+          "rules": [
+            "701.39a"
+          ],
+          "description": "Bolster chooses among controlled creatures with the least toughness."
+        }
+      ]
+    },
+    {
+      "id": "cr701-39a-bolster-no-creatures-negative",
+      "name": "CR 701.39a control: Bolster does not affect opponent's creatures when you control none",
+      "summary": "Only B controls Grizzly Bears; A casts Scale Blessing -> B's Bears gets 0 counters.",
+      "rules": [
+        "701.39a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "blessing",
+            "card": "scale_blessing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blessing",
+            "description": "A casts Scale Blessing with no controlled creatures."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Scale Blessing."
+          },
+          "checkpoint": {
+            "id": "bolster-no-own-creatures",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bolster-no-creatures-negative-701-39a",
+          "rules": [
+            "701.39a"
+          ],
+          "description": "Bolster only considers creatures controlled by the resolving player."
+        }
+      ]
+    },
+    {
+      "id": "cr701-41a-support-buffs-other-creatures",
+      "name": "CR 701.41a: Support 2 puts +1/+1 counters on up to two other target creatures",
+      "summary": "Saddleback Lagac enters with Bears and Spider on board -> puts +1/+1 counter on Bears and Spider, 0 on Lagac.",
+      "rules": [
+        "701.41a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lagac",
+            "card": "saddleback_lagac",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lagac",
+            "description": "A casts Saddleback Lagac."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "bears",
+              "spider"
+            ],
+            "description": "Resolve Saddleback Lagac and Support 2 ETB."
+          },
+          "checkpoint": {
+            "id": "support-buffed-others",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "lagac",
+                "counter": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "spider",
+                "counter": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "support-other-creatures-701-41a",
+          "rules": [
+            "701.41a"
+          ],
+          "description": "Support N on a permanent puts +1/+1 counters on up to N other target creatures."
+        }
+      ]
+    },
+    {
+      "id": "cr701-41a-support-cannot-target-self",
+      "name": "CR 701.41a control: Support on a permanent cannot put a +1/+1 counter on itself",
+      "summary": "Saddleback Lagac entering an empty board has no other legal targets and remains at 0 counters.",
+      "rules": [
+        "701.41a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lagac",
+            "card": "saddleback_lagac",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lagac",
+            "description": "A casts Saddleback Lagac onto an empty board."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Saddleback Lagac."
+          },
+          "checkpoint": {
+            "id": "support-self-excluded",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "lagac",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "support-excludes-self-701-41a",
+          "rules": [
+            "701.41a"
+          ],
+          "description": "Support on a permanent only targets other creatures, never itself."
+        }
+      ]
+    },
+    {
+      "id": "cr701-44a-explore-reveals-land-to-hand",
+      "name": "CR 701.44a: Exploring a land puts it into hand without adding a +1/+1 counter",
+      "summary": "Top of library is Forest -> Merfolk Branchwalker explores -> Forest moves to hand and Branchwalker stays 2/1 with 0 counters.",
+      "rules": [
+        "701.44a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "branchwalker",
+            "card": "merfolk_branchwalker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "branchwalker",
+            "description": "A casts Merfolk Branchwalker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Merfolk Branchwalker and explore ETB."
+          },
+          "checkpoint": {
+            "id": "explore-land-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-counters",
+                "object": "branchwalker",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "explore-land-701-44a",
+          "rules": [
+            "701.44a"
+          ],
+          "description": "Exploring a land card puts it into its owner's hand with no +1/+1 counter."
+        }
+      ]
+    },
+    {
+      "id": "cr701-44a-explore-reveals-nonland-grants-counter",
+      "name": "CR 701.44a: Exploring a nonland grants a +1/+1 counter and allows putting the card into graveyard",
+      "summary": "Top of library is Lightning Bolt -> Merfolk Branchwalker gains a +1/+1 counter (3/2) and puts Bolt into graveyard.",
+      "rules": [
+        "701.44a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "branchwalker",
+            "card": "merfolk_branchwalker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "branchwalker",
+            "description": "A casts Merfolk Branchwalker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Merfolk Branchwalker explore ETB (nonland -> +1/+1 counter)."
+          },
+          "checkpoint": {
+            "id": "explore-nonland-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "branchwalker",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "branchwalker",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "explore-nonland-701-44a",
+          "rules": [
+            "701.44a"
+          ],
+          "description": "Exploring a nonland card puts a +1/+1 counter on the exploring creature."
+        }
+      ]
+    },
+    {
+      "id": "cr701-46a-adapt-adds-counter-when-none",
+      "name": "CR 701.46a: Adapt 1 adds a +1/+1 counter when creature has no +1/+1 counters",
+      "summary": "Aeromunculus activates Adapt 1 with 0 counters -> gains 1 +1/+1 counter (becomes 3/4).",
+      "rules": [
+        "701.46a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aero",
+            "card": "aeromunculus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "aero",
+            "description": "A activates Aeromunculus Adapt 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Adapt 1."
+          },
+          "checkpoint": {
+            "id": "adapt-added-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "aero",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "aero",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "adapt-adds-counter-701-46a",
+          "rules": [
+            "701.46a"
+          ],
+          "description": "Adapt N puts N +1/+1 counters on the creature when it has no +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "cr701-46a-adapt-noop-when-counter-present",
+      "name": "CR 701.46a control: Adapt 1 does nothing when creature already has a +1/+1 counter",
+      "summary": "Activating Adapt 1 a second time on Aeromunculus while it already has a +1/+1 counter leaves it at 1 counter.",
+      "rules": [
+        "701.46a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aero",
+            "card": "aeromunculus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "aero",
+            "description": "A activates Adapt 1 while +1/+1 counter is already present."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Adapt 1 (no-op)."
+          },
+          "checkpoint": {
+            "id": "adapt-existing-counter-unchanged",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "aero",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "aero",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "adapt-existing-counter-noop-701-46a",
+          "rules": [
+            "701.46a"
+          ],
+          "description": "Adapt N adds zero counters if the permanent already has any +1/+1 counter."
+        }
+      ]
+    },
+    {
+      "id": "cr701-53a-incubate-creates-token-with-counters",
+      "name": "CR 701.53a: Incubate 3 creates an Incubator artifact token with three +1/+1 counters",
+      "summary": "Eyes of Gitaxias incubates 3 and draws a card; the Incubator token enters as a noncreature artifact with 3 +1/+1 counters.",
+      "rules": [
+        "701.53a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "eyes",
+            "card": "eyes_of_gitaxias",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "eyes",
+            "description": "A casts Eyes of Gitaxias."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Eyes of Gitaxias."
+          },
+          "bind_new_token": "incubator_token",
+          "checkpoint": {
+            "id": "incubate-token-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Incubator",
+                "count": 1
+              },
+              {
+                "kind": "object-types",
+                "object": "incubator_token",
+                "includes": [
+                  "Artifact"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "incubator_token",
+                "subtypes": [
+                  "Incubator"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "incubator_token",
+                "counter": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "incubator_token",
+            "description": "A pays {2} to transform the Incubator token into a Phyrexian."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Incubator transform ability."
+          },
+          "checkpoint": {
+            "id": "incubate-token-transformed",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "incubator_token",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "incubator_token",
+                "subtypes": [
+                  "Phyrexian"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "incubator_token",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "incubate-creates-token-701-53a",
+          "rules": [
+            "701.53a"
+          ],
+          "description": "Incubate N creates an Incubator artifact token with N +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "cr701-2a-artifact-tap-same-turn",
+      "name": "CR 701.2a / 302.6: Noncreature artifact activates {T} ability on the turn it enters",
+      "summary": "A casts Sol Ring and activates its {T}: Add {C}{C} ability immediately on the same turn.",
+      "rules": [
+        "701.2a",
+        "302.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring",
+            "description": "A casts Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ring",
+            "description": "A immediately activates Sol Ring on its entry turn."
+          },
+          "checkpoint": {
+            "id": "sol-ring-tapped-same-turn",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "artifact-tap-same-turn-701-2a",
+          "rules": [
+            "701.2a",
+            "302.6"
+          ],
+          "description": "Noncreature permanents are not affected by summoning sickness."
+        }
+      ]
+    },
+    {
+      "id": "cr701-2a-creature-tap-summoning-sickness-rejected",
+      "name": "CR 701.2a / 302.6 control: Newly entered creature cannot activate {T} ability on entry turn",
+      "summary": "A casts Llanowar Elves; attempting to activate its {T} mana ability on the same turn is rejected.",
+      "rules": [
+        "701.2a",
+        "302.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "elves",
+            "description": "A casts Llanowar Elves."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Llanowar Elves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "elves",
+            "description": "A attempts to activate newly entered Llanowar Elves."
+          },
+          "checkpoint": {
+            "id": "summoning-sickness-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elves",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "creature-summoning-sickness-701-2a",
+          "rules": [
+            "701.2a",
+            "302.6"
+          ],
+          "description": "A creature without haste cannot activate a {T} ability on the turn it entered."
+        }
+      ]
+    },
+    {
+      "id": "cr204-2-dryad-arbor-green-color-indicator",
+      "name": "CR 204.1/204.2: Dryad Arbor is green from its color indicator despite having no mana cost",
+      "summary": "Dryad Arbor played as a land is green, affected by summoning sickness, and legally destroyed by Doom Blade (nonblack creature).",
+      "rules": [
+        "204.1",
+        "204.2",
+        "305.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arbor",
+            "card": "dryad_arbor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "doom",
+            "card": "doom_blade",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "arbor",
+            "description": "A plays Dryad Arbor as a land."
+          },
+          "checkpoint": {
+            "id": "arbor-is-green-creature",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arbor",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-colors",
+                "object": "arbor",
+                "colors": [
+                  "G"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "arbor",
+            "description": "A cannot tap Dryad Arbor on entry turn due to summoning sickness."
+          },
+          "checkpoint": {
+            "id": "arbor-summoning-sick",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "doom",
+            "target": "arbor",
+            "description": "B destroys green Dryad Arbor with Doom Blade."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Doom Blade."
+          },
+          "checkpoint": {
+            "id": "arbor-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arbor",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "color-indicator-dryad-arbor-204-2",
+          "rules": [
+            "204.1",
+            "204.2",
+            "305.1"
+          ],
+          "description": "Color indicator sets an object's color independently of its mana cost."
+        }
+      ]
+    },
+    {
+      "id": "cr204-2-pact-of-negation-counters-and-upkeep-loss",
+      "name": "CR 204.2 / 603.7: Pact of Negation ({0}, blue color indicator) counters spell and triggers upkeep loss if unpaid",
+      "summary": "B counters Grizzly Bears with Pact of Negation; on B's upkeep failing to pay {3}{U}{U} loses B the game.",
+      "rules": [
+        "204.2",
+        "603.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pact",
+            "card": "pact_of_negation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "description": "A casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pact",
+            "target": "bears",
+            "description": "B casts Pact of Negation targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "pact-is-blue-on-stack",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "pact",
+                "colors": [
+                  "U"
+                ]
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "pact"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Pact of Negation countering Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "bears-countered-by-pact",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's upkeep where Pact trigger fires."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Pact upkeep trigger (B cannot pay {3}{U}{U} and loses)."
+          },
+          "checkpoint": {
+            "id": "pact-upkeep-loss",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "status": "ended",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "color-indicator-pact-204-2",
+          "rules": [
+            "204.2",
+            "603.7"
+          ],
+          "description": "Pact of Negation casts for {0} with a delayed upkeep payment trigger."
+        }
+      ]
+    },
+    {
+      "id": "cr209-1-planeswalker-loyalty-and-plus-ability",
+      "name": "CR 209.1/209.2: Jace Beleren enters with 3 loyalty counters and +2 adds loyalty while drawing cards",
+      "summary": "A casts Jace Beleren (enters with 3 loyalty) and activates +2 -> Jace has 5 loyalty and each player draws 1 card.",
+      "rules": [
+        "209.1",
+        "209.2",
+        "306.5b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jace",
+            "card": "jace_beleren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "jace",
+            "description": "A casts Jace Beleren."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace Beleren."
+          },
+          "checkpoint": {
+            "id": "jace-entered-with-3-loyalty",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counter": "loyalty",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jace",
+            "loyalty": "+2",
+            "description": "A activates Jace's +2 loyalty ability."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace +2 ability."
+          },
+          "checkpoint": {
+            "id": "jace-at-5-loyalty",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counter": "loyalty",
+                "count": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib1",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "planeswalker-loyalty-209-1",
+          "rules": [
+            "209.1",
+            "209.2",
+            "306.5b"
+          ],
+          "description": "Planeswalkers enter with printed loyalty counters and loyalty abilities modify them as a cost."
+        }
+      ]
+    },
+    {
+      "id": "cr209-1-planeswalker-zero-loyalty-sba",
+      "name": "CR 209.1 / 704.5i: Planeswalker reduced to 0 loyalty counters dies as a state-based action",
+      "summary": "B casts Lightning Bolt targeting newly entered 3-loyalty Jace Beleren -> 0 loyalty -> Jace dies via CR 704.5i.",
+      "rules": [
+        "209.1",
+        "704.5i"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jace",
+            "card": "jace_beleren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "jace",
+            "description": "A casts Jace Beleren."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Jace Beleren."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "jace",
+            "description": "B casts Lightning Bolt targeting Jace Beleren."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lightning Bolt (0 loyalty SBA)."
+          },
+          "checkpoint": {
+            "id": "jace-died-zero-loyalty",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "jace",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "planeswalker-zero-loyalty-sba-209-1",
+          "rules": [
+            "209.1",
+            "704.5i"
+          ],
+          "description": "A planeswalker with 0 loyalty is put into its owner's graveyard as a state-based action."
+        }
+      ]
+    },
+    {
+      "id": "cr300-2-artifact-creature-affected-by-both-types",
+      "name": "CR 300.2 / 403.1: Artifact Creature receives creature buffs and is destroyed by artifact removal",
+      "summary": "Myr Enforcer (4/4 Artifact Creature) is 5/5 under Glorious Anthem AND legally destroyed by Naturalize.",
+      "rules": [
+        "300.2",
+        "403.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "myr",
+            "card": "myr_enforcer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "anthem",
+            "card": "glorious_anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B with Myr Enforcer buffed to 5/5."
+          },
+          "checkpoint": {
+            "id": "myr-buffed-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "myr",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "nat",
+            "target": "myr",
+            "description": "B casts Naturalize targeting artifact creature Myr Enforcer."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Naturalize."
+          },
+          "checkpoint": {
+            "id": "myr-destroyed-by-naturalize",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multi-type-artifact-creature-300-2",
+          "rules": [
+            "300.2",
+            "403.1"
+          ],
+          "description": "A multi-type permanent combines all rules properties of each of its card types."
+        }
+      ]
+    },
+    {
+      "id": "cr300-2-naturalize-cannot-target-plain-creature",
+      "name": "CR 300.2 control: Naturalize cannot target a plain creature lacking Artifact or Enchantment",
+      "summary": "Attempting to cast Naturalize targeting Grizzly Bears is rejected.",
+      "rules": [
+        "300.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "nat",
+            "target": "bears",
+            "description": "B attempts to cast Naturalize targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "naturalize-plain-creature-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "naturalize-plain-creature-negative-300-2",
+          "rules": [
+            "300.2"
+          ],
+          "description": "Artifact/enchantment removal cannot target a permanent that has neither type."
+        }
+      ]
+    },
+    {
+      "id": "cr501-1-beginning-phase-untaps-and-draws",
+      "name": "CR 501.1: Beginning phase untaps tapped permanents and draws a card during draw step",
+      "summary": "A taps Sol Ring; advancing through B's turn to A's next precombat main untaps Sol Ring and draws A's top library card.",
+      "rules": [
+        "501.1",
+        "502.3",
+        "504.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ring",
+            "description": "A taps Sol Ring for mana."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's next turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Complete A's beginning phase (untap, upkeep, draw)."
+          },
+          "checkpoint": {
+            "id": "beginning-phase-untapped-and-drew",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "beginning-phase-untap-draw-501-1",
+          "rules": [
+            "501.1",
+            "502.3",
+            "504.1"
+          ],
+          "description": "The beginning phase untaps permanents and draws a card in turn order."
+        }
+      ]
+    },
+    {
+      "id": "cr512-1-cleanup-clears-marked-damage-and-discards-excess",
+      "name": "CR 512.1/514.1/514.2: Cleanup step discards down to 7 cards and removes marked damage simultaneously",
+      "summary": "Giant Spider takes 2 damage from Shock and A holds 8 cards; advancing to B's turn discards 1 card and clears Spider's 2 marked damage.",
+      "rules": [
+        "512.1",
+        "514.1",
+        "514.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "h1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h4",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h5",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h6",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h7",
+            "card": "twiddle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h8",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_shock",
+            "target": "spider",
+            "description": "B casts Shock targeting Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock (marks 2 damage on Giant Spider)."
+          },
+          "checkpoint": {
+            "id": "spider-has-2-damage",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "spider",
+                "damage": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "choices": {
+              "discard": [
+                "h7"
+              ]
+            },
+            "description": "Advance through A's cleanup into B's turn."
+          },
+          "checkpoint": {
+            "id": "cleanup-discarded-and-cleared-damage",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "spider",
+                "damage": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "h7",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cleanup-discard-and-damage-512-1",
+          "rules": [
+            "512.1",
+            "514.1",
+            "514.2"
+          ],
+          "description": "Cleanup discards excess cards down to max hand size and clears marked damage on permanents."
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:12:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

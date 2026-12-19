@@ -134,14 +134,33 @@ pub(super) fn compile(
                     vec![
                         Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
-                            instructions: 2,
+                            instructions: 3,
                         },
-                        crate::keyword_creatures::toolbox_emit::pay_life(
-                            spellwake_engine::toolbox::PlayerSelector::Resolving(
-                                ResolvingPlayer::Controller,
+                        Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec {
+                                players: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    ResolvingPlayer::Controller,
+                                ),
+                                op: spellwake_engine::toolbox::LifeOp::Pay(
+                                    spellwake_engine::program::ValueExpr::literal(2),
+                                ),
+                                bind_amount: Some(spellwake_engine::toolbox::BindingId(1)),
+                            },
+                        )),
+                        Instruction::BranchCondition {
+                            condition: Box::new(
+                                spellwake_engine::toolbox::ConditionExpr::Compare {
+                                    left: Box::new(spellwake_engine::program::ValueExpr::BoundInt(
+                                        spellwake_engine::toolbox::BindingId(1),
+                                    )),
+                                    op: spellwake_engine::program::Comparison::GreaterOrEqual,
+                                    right: Box::new(spellwake_engine::program::ValueExpr::literal(
+                                        2,
+                                    )),
+                                },
                             ),
-                            spellwake_engine::program::ValueExpr::literal(2),
-                        ),
+                            destination: 4,
+                        },
                         crate::keyword_creatures::toolbox_emit::draw_controller(
                             spellwake_engine::program::ValueExpr::Literal(1.into()),
                         ),

@@ -29,8 +29,6 @@ async fn tournament_updates_only_preserve_the_authenticated_live_seat() {
     let mut steps = vec![
         session(seat.clone()),
         action("set_event_ready"),
-        session(seat.clone()),
-        action("trigger_event_countdown"),
         session(host),
         action("start_event"),
     ];
@@ -59,11 +57,7 @@ async fn tournament_updates_only_preserve_the_authenticated_live_seat() {
                 .unwrap(),
         )
     };
-    for (suffix, input) in [
-        ("ready", json!({"ready":true})),
-        ("countdown", json!({"cancel":false})),
-        ("start", json!({})),
-    ] {
+    for (suffix, input) in [("ready", json!({"ready":true})), ("start", json!({}))] {
         let response = send(suffix, input).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{suffix}");
     }

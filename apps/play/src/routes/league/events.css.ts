@@ -529,7 +529,7 @@ export const dayEmpty = style({
 export const eventCell = style({
   appearance: "none",
   width: "100%",
-  height: "108px",
+  minHeight: "116px",
   textAlign: "left",
   display: "flex",
   flexDirection: "column",
@@ -625,6 +625,7 @@ export const eventTitle = style({
   fontWeight: 600,
   lineHeight: 1.26,
   color: ink,
+  flexShrink: 0,
   display: "-webkit-box",
   WebkitLineClamp: 2,
   WebkitBoxOrient: "vertical",

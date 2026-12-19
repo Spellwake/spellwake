@@ -35,7 +35,9 @@ export interface SeatSessionOptions {
 }
 
 const SESSION_META_KEY = "seat_session_meta_v1";
+const SESSION_NOTES_KEY = "seat_session_notes_v1";
 const OAUTH_TOKENS_KEY = "chatgpt_oauth_tokens_v1";
+const MAX_SESSION_NOTES_JSON_CHARS = 8_192;
 
 interface PersistedSessionMeta {
   turnCount: number;
@@ -61,6 +63,9 @@ export class SeatSessionDO {
   private hydratePromise: Promise<void> | null = null;
   private turnCount = 0;
   private lastPromptCacheKey: string | null = null;
+  private sessionNotes: Record<string, unknown> = {};
+  private cachedOAuthTokens: ChatGptOAuthTokens | null | undefined = undefined;
+  private persistMetaChain: Promise<void> = Promise.resolve();
 
   constructor(
     state: DurableObjectState,
@@ -105,6 +110,15 @@ export class SeatSessionDO {
         ) {
           this.lastPromptCacheKey = saved.lastPromptCacheKey.trim();
         }
+        const savedNotes =
+          await this.state.storage.get<Record<string, unknown>>(SESSION_NOTES_KEY);
+        if (
+          savedNotes &&
+          typeof savedNotes === "object" &&
+          !Array.isArray(savedNotes)
+        ) {
+          this.sessionNotes = savedNotes;
+        }
       } catch {
         // Non-fatal: continue with fresh in-memory session counters.
       }
@@ -112,16 +126,38 @@ export class SeatSessionDO {
     return this.hydratePromise;
   }
 
-  private async persistMeta(): Promise<void> {
-    try {
-      const meta: PersistedSessionMeta = {
-        turnCount: this.turnCount,
-        lastPromptCacheKey: this.lastPromptCacheKey,
-      };
-      await this.state.storage.put(SESSION_META_KEY, meta);
-    } catch {
-      // Non-fatal: isolate remains functional even if storage write fails.
+  private schedulePersistMeta(): Promise<void> {
+    this.persistMetaChain = this.persistMetaChain
+      .then(async () => {
+        const meta: PersistedSessionMeta = {
+          turnCount: this.turnCount,
+          lastPromptCacheKey: this.lastPromptCacheKey,
+        };
+        await this.state.storage.put(SESSION_META_KEY, meta);
+      })
+      .catch(() => {
+        // Non-fatal: isolate remains functional even if storage write fails.
+      });
+    return this.persistMetaChain;
+  }
+
+  private async saveSessionNotes(
+    nextNotes: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const serialized = JSON.stringify(nextNotes);
+    if (serialized.length > MAX_SESSION_NOTES_JSON_CHARS) {
+      throw new Error(
+        `Session notes exceed ${MAX_SESSION_NOTES_JSON_CHARS} byte limit`,
+      );
     }
+    const parsed = JSON.parse(serialized) as Record<string, unknown>;
+    this.sessionNotes = parsed;
+    try {
+      await this.state.storage.put(SESSION_NOTES_KEY, parsed);
+    } catch {
+      // Keep in-memory copy even if DO storage write fails transiently.
+    }
+    return parsed;
   }
 
   private async tryStrategyIsolate(
@@ -260,7 +296,12 @@ export class SeatSessionDO {
 
     this.turnCount += 1;
     this.lastPromptCacheKey = stickyCacheKey;
-    await this.persistMeta();
+    const persistPromise = this.schedulePersistMeta();
+    if (typeof this.state.waitUntil === "function") {
+      this.state.waitUntil(persistPromise);
+    } else {
+      await persistPromise;
+    }
 
     const effectiveRequest: AiWorkerDecisionRequest = {
       ...decisionRequest,
@@ -279,11 +320,18 @@ export class SeatSessionDO {
         workerIsolateId: this.isolateId,
         oauthTokenStore: {
           load: async () => {
+            if (this.cachedOAuthTokens !== undefined) {
+              return this.cachedOAuthTokens;
+            }
             const saved =
               await this.state.storage.get<ChatGptOAuthTokens>(OAUTH_TOKENS_KEY);
-            return saved ?? null;
+            this.cachedOAuthTokens = saved ?? null;
+            return this.cachedOAuthTokens;
           },
           save: async (tokens: ChatGptOAuthTokens) => {
+            this.cachedOAuthTokens = tokens;
+            // Always await OAuth refresh writes so rotated single-use refresh tokens
+            // are never lost on DO eviction.
             await this.state.storage.put(OAUTH_TOKENS_KEY, tokens);
           },
         },
@@ -305,6 +353,10 @@ export class SeatSessionDO {
             this.env,
             this.env.LOADER!,
             llmOptions,
+            {
+              getNotes: () => ({ ...this.sessionNotes }),
+              setNotes: (notes) => this.saveSessionNotes(notes),
+            },
           )
         : await decideWithLlm(effectiveRequest, this.env, llmOptions);
 

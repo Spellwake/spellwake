@@ -1,0 +1,2139 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/source1-top250-layers-copy-auras-and-sagas-wave2",
+  "title": "Wave 2 Source 1 Layers, Copy Variants, Transformation Auras & Sagas",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "707.9b",
+        "summary": "Some copy effects modify a characteristic as part of the copying process. The final set of values for that characteristic becomes part of the copiable..."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "If two or more legendary permanents with the same name are controlled by the same player, that player chooses one of them, and the rest are put into..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "707.9d",
+        "summary": "When applying a copy effect that doesn’t copy a certain characteristic, retains one or more original values for a certain characteristic, or provides a..."
+      },
+      {
+        "rule": "707.9a",
+        "summary": "Some copy effects cause the copy to gain an ability as part of the copying process. This ability becomes part of the copiable values for the copy,..."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "613.1e",
+        "summary": "Layer 5: Color-changing effects are applied."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability “This Saga enters with a lore counter on it.” This ability creates a replacement effect (see..."
+      },
+      {
+        "rule": "714.2b",
+        "summary": "“{rN}—[Effect]” means “When one or more lore counters are put onto this Saga, if the number of lore counters on it was less than N and became at least..."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch D Pack 25 covering high-signal copy variants, transformation auras, global layer effects, and Sagas: Sakashima, Spark Double, Glasspool Mimic, Phyrexian Metamorph, Clever Impersonator, Darksteel Mutation, Kenrith's Transformation, Lignify, Song of the Dryads, Imprisoned in the Moon, Oko Thief of Crowns, Enchanted Evening, Mycosynth Lattice, Godhead of Awe, Biomass Mutation, Fable of the Mirror-Breaker, and The Eldest Reborn.",
+    "scope_notes": "Wave 2 Batch D Pack 25 (17 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "layers.copy-variants-transformation-auras-and-sagas"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "biomass": {
+      "name": "Biomass Mutation",
+      "oracle_id": "2dbe8aaa-2e34-4552-8da7-cf8ecbbaa7b6",
+      "mana_cost": "{X}{G/U}{G/U}",
+      "type_line": "Instant",
+      "oracle_text": "Creatures you control have base power and toughness X/X until end of turn."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "clever_imp": {
+      "name": "Clever Impersonator",
+      "oracle_id": "d4ec0df9-a4a3-48cf-a0aa-b1aea5c49142",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any nonland permanent on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "darksteel_mut": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "eldest_reborn": {
+      "name": "The Eldest Reborn",
+      "oracle_id": "44ed4c0c-a012-4895-a547-b04150553bba",
+      "mana_cost": "{4}{B}",
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Each opponent sacrifices a creature or planeswalker of their choice.\nII — Each opponent discards a card.\nIII — Put target creature or planeswalker card from a graveyard onto the battlefield under your control."
+    },
+    "enchanted_eve": {
+      "name": "Enchanted Evening",
+      "oracle_id": "c56ea5ce-c8de-46c2-a8dd-bdd41467a28c",
+      "mana_cost": "{3}{W/U}{W/U}",
+      "type_line": "Enchantment",
+      "oracle_text": "All permanents are enchantments in addition to their other types."
+    },
+    "fable": {
+      "name": "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki",
+      "oracle_id": "c0957e5e-c71b-439c-931c-9f55d2f76ace",
+      "type_line": "Enchantment — Saga // Enchantment Creature — Goblin Shaman",
+      "mana_cost": "{2}{R}",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Create a 2/2 red Goblin Shaman creature token with \"Whenever this token attacks, create a Treasure token.\"\nII — You may discard up to two cards. If you do, draw that many cards.\nIII — Exile this Saga, then return it to the battlefield transformed under your control.\n//\n{1}, {T}: Create a token that's a copy of another target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+      "faces": [
+        {
+          "name": "Fable of the Mirror-Breaker",
+          "mana_cost": "{2}{R}",
+          "type_line": "Enchantment — Saga",
+          "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Create a 2/2 red Goblin Shaman creature token with \"Whenever this token attacks, create a Treasure token.\"\nII — You may discard up to two cards. If you do, draw that many cards.\nIII — Exile this Saga, then return it to the battlefield transformed under your control."
+        },
+        {
+          "name": "Reflection of Kiki-Jiki",
+          "mana_cost": "",
+          "type_line": "Enchantment Creature — Goblin Shaman",
+          "oracle_text": "{1}, {T}: Create a token that's a copy of another target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+          "power": "2",
+          "toughness": "2",
+          "color_indicator": [
+            "R"
+          ]
+        }
+      ],
+      "layout": "transform"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "glasspool": {
+      "name": "Glasspool Mimic // Glasspool Shore",
+      "oracle_id": "c178953c-3888-4edd-9d0c-265bd82b1d24",
+      "type_line": "Creature — Shapeshifter Rogue // Land",
+      "mana_cost": "{2}{U}",
+      "oracle_text": "You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.\n//\nThis land enters tapped.\n{T}: Add {U}.",
+      "power": "0",
+      "toughness": "0",
+      "faces": [
+        {
+          "name": "Glasspool Mimic",
+          "mana_cost": "{2}{U}",
+          "type_line": "Creature — Shapeshifter Rogue",
+          "oracle_text": "You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.",
+          "power": "0",
+          "toughness": "0"
+        },
+        {
+          "name": "Glasspool Shore",
+          "mana_cost": "",
+          "type_line": "Land",
+          "oracle_text": "This land enters tapped.\n{T}: Add {U}."
+        }
+      ],
+      "layout": "modal_dfc"
+    },
+    "godhead": {
+      "name": "Godhead of Awe",
+      "oracle_id": "1ed5751a-4b45-4cd2-b19c-ac84508de4f8",
+      "mana_cost": "{W/U}{W/U}{W/U}{W/U}{W/U}",
+      "type_line": "Creature — Spirit Avatar",
+      "oracle_text": "Flying\nOther creatures have base power and toughness 1/1.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "imprisoned_moon": {
+      "name": "Imprisoned in the Moon",
+      "oracle_id": "339a7418-9a29-4eae-a3c2-ea590d175936",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities."
+    },
+    "kenriths_tr": {
+      "name": "Kenrith's Transformation",
+      "oracle_id": "a492a323-df8a-40fd-bff0-50091baa7700",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)"
+    },
+    "lignify": {
+      "name": "Lignify",
+      "oracle_id": "63625b26-3a19-4c3c-b18a-91247bb2a40c",
+      "mana_cost": "{1}{G}",
+      "type_line": "Kindred Enchantment — Treefolk Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is a Treefolk with base power and toughness 0/4 and loses all abilities."
+    },
+    "metamorph": {
+      "name": "Phyrexian Metamorph",
+      "oracle_id": "340bbe8b-e987-4c3e-ab4e-9dee63e57d4f",
+      "mana_cost": "{3}{U/P}",
+      "type_line": "Artifact Creature — Phyrexian Shapeshifter",
+      "oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nYou may have this creature enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "mycosynth": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "oko": {
+      "name": "Oko, Thief of Crowns",
+      "oracle_id": "60c60923-ff1b-43f7-8768-731499fcffc9",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Legendary Planeswalker — Oko",
+      "oracle_text": "+2: Create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\n+1: Target artifact or creature loses all abilities and becomes a green Elk creature with base power and toughness 3/3.\n−5: Exchange control of target artifact or creature you control and target creature an opponent controls with power 3 or less.",
+      "loyalty": "4"
+    },
+    "sakashima": {
+      "name": "Sakashima of a Thousand Faces",
+      "oracle_id": "8ecdaf4b-4442-42da-9714-4257a83faf50",
+      "mana_cost": "{3}{U}",
+      "type_line": "Legendary Creature — Human Rogue",
+      "oracle_text": "You may have Sakashima enter as a copy of another creature you control, except it has Sakashima's other abilities.\nThe \"legend rule\" doesn't apply to permanents you control.\nPartner (You can have two commanders if both have partner.)",
+      "power": "3",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "song_dryads": {
+      "name": "Song of the Dryads",
+      "oracle_id": "7c3944fa-7c86-4979-85a9-86196aa94594",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant permanent\nEnchanted permanent is a colorless Forest land."
+    },
+    "spark_double": {
+      "name": "Spark Double",
+      "oracle_id": "8dcb35e5-ae44-455f-86e3-4a77d496ff34",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "You may have this creature enter as a copy of a creature or planeswalker you control, except it enters with an additional +1/+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "thalia": {
+      "name": "Thalia, Guardian of Thraben",
+      "oracle_id": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "First strike\nNoncreature spells cost {1} more to cast.",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-sakashima-copies-legendary-thalia-and-disables-legend-rule",
+      "name": "Source 1: Sakashima of a Thousand Faces copies legendary Thalia AND disables the legend rule so both survive and stack +{2} tax!",
+      "summary": "Sakashima retains 'The legend rule doesn't apply to permanents you control' as copy exception.",
+      "rules": [
+        "707.9b",
+        "704.5j",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "th",
+            "card": "thalia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sk",
+            "card": "sakashima",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sk",
+            "description": "A casts Sakashima copying Thalia."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "th",
+            "description": "Both Thalias survive under Sakashima's static ability!"
+          },
+          "checkpoint": {
+            "id": "sakashima-both-thalias",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "th",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sk",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B cannot cast Bolt with {1}{R} because two Thalias tax it to {2}{R}!"
+          },
+          "checkpoint": {
+            "id": "double-thalia-taxed",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sakashima-copies-legendary-thalia-and-disables-legend-rule-inv",
+          "description": "Sakashima retains 'The legend rule doesn't apply to permanents you control' as copy exception.",
+          "rules": [
+            "707.9b",
+            "704.5j",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-spark-double-copies-legendary-thalia-nonlegendary-with-counter",
+      "name": "Source 1: Spark Double copies legendary Thalia as a NONLEGENDARY 3/2 (with +1/+1 counter) so both survive Legend Rule!",
+      "summary": "Copy exception removes Legendary supertype + enters with +1/+1 counter.",
+      "rules": [
+        "707.9d",
+        "704.5j"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "th",
+            "card": "thalia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sd",
+            "card": "spark_double",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sd",
+            "description": "A casts Spark Double copying Thalia."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "th",
+            "description": "Both survive; Spark Double is 3/2 nonlegendary."
+          },
+          "checkpoint": {
+            "id": "spark-double-3-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "th",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sd",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "sd",
+                "counter_type": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-spark-double-copies-legendary-thalia-nonlegendary-with-counter-inv",
+          "description": "Copy exception removes Legendary supertype + enters with +1/+1 counter.",
+          "rules": [
+            "707.9d",
+            "704.5j"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-glasspool-mimic-copies-own-serra-angel-adding-shapeshifter-rogue",
+      "name": "Source 1: Glasspool Mimic enters as a 4/4 Serra Angel that is ALSO a Shapeshifter Rogue",
+      "summary": "Copy exception adds Shapeshifter Rogue subtypes.",
+      "rules": [
+        "707.9a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gm",
+            "card": "glasspool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gm",
+            "description": "A casts Glasspool Mimic copying Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "sa",
+            "description": "Enters as 4/4 Flying Vigilance Shapeshifter Rogue."
+          },
+          "checkpoint": {
+            "id": "glasspool-angel-rogue",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "gm",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "gm",
+                "subtypes": [
+                  "Angel",
+                  "Shapeshifter",
+                  "Rogue"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-glasspool-mimic-copies-own-serra-angel-adding-shapeshifter-rogue-inv",
+          "description": "Copy exception adds Shapeshifter Rogue subtypes.",
+          "rules": [
+            "707.9a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-phyrexian-metamorph-copies-serra-angel-as-artifact-creature",
+      "name": "Source 1: Phyrexian Metamorph copying Serra Angel enters as a 4/4 Artifact Creature (so Naturalize can destroy it!)",
+      "summary": "Copy exception adds Artifact type.",
+      "rules": [
+        "707.9a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 4,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pm",
+            "card": "metamorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pm",
+            "description": "A casts Phyrexian Metamorph copying B's Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "sa",
+            "description": "Enters as 4/4 Artifact Creature."
+          },
+          "checkpoint": {
+            "id": "metamorph-artifact-angel",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "pm",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "pm",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "pm",
+            "description": "Naturalize legally targets Artifact Creature Metamorph."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Metamorph destroyed."
+          },
+          "checkpoint": {
+            "id": "metamorph-naturalized",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pm",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-phyrexian-metamorph-copies-serra-angel-as-artifact-creature-inv",
+          "description": "Copy exception adds Artifact type.",
+          "rules": [
+            "707.9a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-clever-impersonator-copies-sol-ring-and-taps-for-cc",
+      "name": "Source 1: Clever Impersonator copies noncreature artifact Sol Ring and immediately taps for {C}{C}",
+      "summary": "Copies any nonland permanent.",
+      "rules": [
+        "707.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ci",
+            "card": "clever_imp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ci",
+            "description": "A casts Clever Impersonator copying B's Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "sr",
+            "description": "Enters as Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ci",
+            "description": "A taps copied Sol Ring for {C}{C}."
+          },
+          "checkpoint": {
+            "id": "impersonator-sol-ring",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-clever-impersonator-copies-sol-ring-and-taps-for-cc-inv",
+          "description": "Copies any nonland permanent.",
+          "rules": [
+            "707.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-darksteel-mutation-turns-serra-angel-into-0-1-indestructible-insect",
+      "name": "Source 1: Darksteel Mutation turns Serra Angel into a 0/1 Insect artifact creature with indestructible (loses flying/vigilance, survives Murder!)",
+      "summary": "Layers 4, 6, 7b transformation aura.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2,
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dm",
+            "card": "darksteel_mut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dm",
+            "target": "sa",
+            "description": "A enchants Serra Angel with Darksteel Mutation."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel is 0/1 Indestructible Insect artifact creature."
+          },
+          "checkpoint": {
+            "id": "darksteel-0-1-insect",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 0,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sa",
+                "abilities": [
+                  "indestructible"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "sa",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "sa",
+            "description": "Murder fails to destroy indestructible 0/1 Insect."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel survives Murder."
+          },
+          "checkpoint": {
+            "id": "darksteel-survived-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-darksteel-mutation-turns-serra-angel-into-0-1-indestructible-insect-inv",
+          "description": "Layers 4, 6, 7b transformation aura.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-kenriths-transformation-turns-angel-into-3-3-green-elk-and-draws",
+      "name": "Source 1: Kenrith's Transformation draws 1 card and turns Serra Angel into a 3/3 green Elk with no abilities",
+      "summary": "Layers 4, 5, 6, 7b + ETB draw.",
+      "rules": [
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kt",
+            "card": "kenriths_tr",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kt",
+            "target": "sa",
+            "description": "A enchants Serra Angel with Kenrith's Transformation."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 1; Serra Angel is 3/3 green Elk without flying."
+          },
+          "checkpoint": {
+            "id": "kenrith-3-3-elk",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-kenriths-transformation-turns-angel-into-3-3-green-elk-and-draws-inv",
+          "description": "Layers 4, 5, 6, 7b + ETB draw.",
+          "rules": [
+            "613.1d",
+            "613.1e",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-lignify-turns-serra-angel-into-0-4-treefolk-vanilla",
+      "name": "Source 1: Lignify turns Serra Angel into a 0/4 Treefolk with no abilities",
+      "summary": "Layers 4, 6, 7b transformation.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lg",
+            "card": "lignify",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lg",
+            "target": "sa",
+            "description": "A casts Lignify on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel is 0/4 Treefolk."
+          },
+          "checkpoint": {
+            "id": "lignify-0-4",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 0,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-lignify-turns-serra-angel-into-0-4-treefolk-vanilla-inv",
+          "description": "Layers 4, 6, 7b transformation.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-song-of-the-dryads-turns-serra-angel-into-colorless-forest-land",
+      "name": "Source 1: Song of the Dryads turns A's Serra Angel into a colorless Forest land (no longer a creature) that taps for {G}!",
+      "summary": "Layer 4 Land - Forest + Layer 5 colorless + loses abilities (gains {T}: Add {G} via CR 305.7).",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.1e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sd",
+            "card": "song_dryads",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sd",
+            "target": "sa",
+            "description": "A enchants own Serra Angel with Song of the Dryads."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel is now a colorless Forest land."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sa",
+            "description": "A taps Forest-ified Serra Angel for {G}!"
+          },
+          "checkpoint": {
+            "id": "song-tapped-green",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sa",
+                "includes": [
+                  "Land"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": []
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-song-of-the-dryads-turns-serra-angel-into-colorless-forest-land-inv",
+          "description": "Layer 4 Land - Forest + Layer 5 colorless + loses abilities (gains {T}: Add {G} via CR 305.7).",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "613.1e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-imprisoned-in-the-moon-turns-serra-angel-into-colorless-c-land",
+      "name": "Source 1: Imprisoned in the Moon turns A's Serra Angel into a colorless land that taps for {C} and loses all other types/abilities!",
+      "summary": "Layer 4 Land + Layer 5 colorless + Layer 6 {T}: Add {C}.",
+      "rules": [
+        "613.1d",
+        "613.1e",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "im",
+            "card": "imprisoned_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "im",
+            "target": "sa",
+            "description": "A enchants own Serra Angel with Imprisoned in the Moon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel is now a colorless land."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sa",
+            "description": "A taps Moon-imprisoned Serra Angel for {C}!"
+          },
+          "checkpoint": {
+            "id": "moon-tapped-c",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sa",
+                "includes": [
+                  "Land"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-imprisoned-in-the-moon-turns-serra-angel-into-colorless-c-land-inv",
+          "description": "Layer 4 Land + Layer 5 colorless + Layer 6 {T}: Add {C}.",
+          "rules": [
+            "613.1d",
+            "613.1e",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-oko-plus-1-turns-serra-angel-into-3-3-green-elk-permanently",
+      "name": "Source 1: Oko, Thief of Crowns (+1) turns B's Serra Angel into a 3/3 green Elk with no abilities (permanently!)",
+      "summary": "Indefinite continuous effect in Layers 4/5/6/7b.",
+      "rules": [
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ok",
+            "card": "oko",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ok",
+            "loyalty": "+1",
+            "target": "sa",
+            "description": "A activates Oko's +1 targeting Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel is a 3/3 green Elk with no abilities!"
+          },
+          "checkpoint": {
+            "id": "oko-elked-angel",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "ok",
+                "counter_type": "loyalty",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-oko-plus-1-turns-serra-angel-into-3-3-green-elk-permanently-inv",
+          "description": "Indefinite continuous effect in Layers 4/5/6/7b.",
+          "rules": [
+            "613.1d",
+            "613.1e",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-enchanted-evening-makes-bears-and-island-enchantments-so-naturalize-kills-bears",
+      "name": "Source 1: Enchanted Evening makes all permanents Enchantments in addition to other types, so Naturalize destroys Grizzly Bears!",
+      "summary": "Layer 4 adds Enchantment type to all permanents.",
+      "rules": [
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ee",
+            "card": "enchanted_eve",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "b",
+            "description": "A destroys Enchantment Creature Bears with Naturalize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is destroyed."
+          },
+          "checkpoint": {
+            "id": "evening-naturalized-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-enchanted-evening-makes-bears-and-island-enchantments-so-naturalize-kills-bears-inv",
+          "description": "Layer 4 adds Enchantment type to all permanents.",
+          "rules": [
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mycosynth-lattice-makes-everything-colorless-artifacts",
+      "name": "Source 1: Mycosynth Lattice makes Serra Angel a colorless Artifact Creature (Naturalize destroys it!)",
+      "summary": "Layer 4 adds Artifact + Layer 5 makes colorless.",
+      "rules": [
+        "613.1d",
+        "613.1e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ml",
+            "card": "mycosynth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "sa",
+            "description": "A naturalizes colorless Artifact Serra Angel."
+          },
+          "checkpoint": {
+            "id": "lattice-colorless-artifact",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sa",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": []
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel destroyed."
+          },
+          "checkpoint": {
+            "id": "lattice-naturalized-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mycosynth-lattice-makes-everything-colorless-artifacts-inv",
+          "description": "Layer 4 adds Artifact + Layer 5 makes colorless.",
+          "rules": [
+            "613.1d",
+            "613.1e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-godhead-of-awe-sets-other-creatures-to-1-1-preserving-counters",
+      "name": "Source 1: Godhead of Awe sets other creatures to base 1/1 in Layer 7b, so Serra Angel with 2 +1/+1 counters is 3/3 (Layer 7c applies after 7b!)",
+      "summary": "Layer 7b base P/T 1/1 + Layer 7c +2/+2 counters = 3/3.",
+      "rules": [
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ga",
+            "card": "godhead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2
+            }
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Check stats under Godhead of Awe."
+          },
+          "checkpoint": {
+            "id": "godhead-7b-7c",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "ga",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-godhead-of-awe-sets-other-creatures-to-1-1-preserving-counters-inv",
+          "description": "Layer 7b base P/T 1/1 + Layer 7c +2/+2 counters = 3/3.",
+          "rules": [
+            "613.4b",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-biomass-mutation-x5-sets-bears-to-5-5",
+      "name": "Source 1: Biomass Mutation (X=5) sets A's Grizzly Bears to base 5/5 in Layer 7b (and leaves B's Bears 2/2)",
+      "summary": "Layer 7b sets creatures you control to X/X.",
+      "rules": [
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bm",
+            "card": "biomass",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bm",
+            "x_value": 5,
+            "description": "A casts Biomass Mutation X=5."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's Bears is 5/5; B's Bears remains 2/2."
+          },
+          "checkpoint": {
+            "id": "biomass-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ba",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "bb",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-biomass-mutation-x5-sets-bears-to-5-5-inv",
+          "description": "Layer 7b sets creatures you control to X/X.",
+          "rules": [
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-fable-of-the-mirror-breaker-chapter1-creates-2-2-goblin-shaman",
+      "name": "Source 1 CR 714.3a: Casting Fable of the Mirror-Breaker enters with 1 lore counter and triggers Chapter I creating a 2/2 red Goblin Shaman token",
+      "summary": "Saga enters with 1 lore counter and fires Chapter I immediately.",
+      "rules": [
+        "714.3a",
+        "714.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fb",
+            "card": "fable",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fb",
+            "description": "A casts Fable of the Mirror-Breaker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enters with 1 lore counter; Chapter I creates 2/2 Goblin Shaman."
+          },
+          "bind_new_token": "gob",
+          "checkpoint": {
+            "id": "fable-ch1-goblin",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "fb",
+                "counter_type": "lore",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "gob",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-fable-of-the-mirror-breaker-chapter1-creates-2-2-goblin-shaman-inv",
+          "description": "Saga enters with 1 lore counter and fires Chapter I immediately.",
+          "rules": [
+            "714.3a",
+            "714.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-the-eldest-reborn-chapter1-forces-opponent-sacrifice",
+      "name": "Source 1 CR 714.3a: Casting The Eldest Reborn enters with 1 lore counter and forces opponent B to sacrifice Grizzly Bears",
+      "summary": "Saga Chapter I sacrifices opponent's creature.",
+      "rules": [
+        "714.3a",
+        "701.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "er",
+            "card": "eldest_reborn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "er",
+            "description": "A casts The Eldest Reborn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chapter I forces B to sacrifice Bears."
+          },
+          "checkpoint": {
+            "id": "eldest-ch1-sac",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "er",
+                "counter_type": "lore",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-the-eldest-reborn-chapter1-forces-opponent-sacrifice-inv",
+          "description": "Saga Chapter I sacrifices opponent's creature.",
+          "rules": [
+            "714.3a",
+            "701.21a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

@@ -133,6 +133,9 @@ fn command_response(
             Some(("session", "unauthorized")) => {
                 fail(StatusCode::UNAUTHORIZED, "session", "unauthorized")
             }
+            Some(("supporter", "supporter_required")) => {
+                fail(StatusCode::FORBIDDEN, "supporter", "supporter_required")
+            }
             Some((field, reason))
                 if canonical_failure(&data)
                     || matches!((field, reason), ("request", "invalid" | "conflict")) =>
@@ -167,7 +170,9 @@ fn canonical_failure(data: &BTreeMap<String, String>) -> bool {
                             | "invalid custom deck entries"
                             | "custom cards require open play"
                             | "custom card unavailable"
+                            | "custom card is not playable"
                     )
+                    | ("supporter", "supporter_required")
                     | ("faceCard", "card not in deck")
                     | ("mode", "custom cards require open play")
                     | (

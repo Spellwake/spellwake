@@ -1,0 +1,673 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/corpus-state-triggers-and-mandatory-loops-wave3",
+  "title": "Wave 3 External Corpus (State Triggers & Loops): Dark Depths, Hexmage, Solemnity & Synod Centurion",
+  "category": "state-triggers-and-loops",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.8",
+        "summary": "Some triggered abilities trigger when a game state (such as a player controlling no permanents of a particular card type) is true, rather than..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room state-trigger pack (XMage SynodCenturionTest, StateBaseTriggeredAbilityTest)",
+    "scope_notes": "Tests CR 603.8 state-triggered abilities with positive and negative controls."
+  },
+  "required_capabilities": [
+    "wave3.state-triggers-and-loops-cr-603-8"
+  ],
+  "cards": {
+    "dark_depths": {
+      "name": "Dark Depths",
+      "oracle_id": "c9b82110-7dfd-4617-9399-9510be449043",
+      "mana_cost": "",
+      "type_line": "Legendary Snow Land",
+      "oracle_text": "Dark Depths enters with ten ice counters on it.\n{3}: Remove an ice counter from Dark Depths.\nWhen Dark Depths has no ice counters on it, sacrifice it. If you do, create Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "shatter": {
+      "name": "Shatter",
+      "oracle_id": "84d32e68-72b9-432d-a023-7bc6a26b8ad0",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "synod": {
+      "name": "Synod Centurion",
+      "oracle_id": "fe6337dc-df02-4baa-9fe0-b14e8d34186a",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "When you control no other artifacts, sacrifice this creature.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "vampire_hexmage": {
+      "name": "Vampire Hexmage",
+      "oracle_id": "fcb2a95b-cef0-4b29-8b2b-538f380aff2b",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Vampire Shaman",
+      "oracle_text": "First strike\nSacrifice this creature: Remove all counters from target permanent.",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-state-dark-depths-solemnity-creates-marit-lage",
+      "name": "Wave 3 CR 603.8: Dark Depths entering under Solemnity has 0 ice counters and immediately state-triggers Marit Lage",
+      "summary": "Solemnity prevents Dark Depths' 10 ice counters; CR 603.8 state trigger sacrifices it and creates 20/20 Marit Lage.",
+      "rules": [
+        "603.8",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "dd",
+            "description": "A plays Dark Depths under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dark Depths state trigger sacrifices it and creates 20/20 Marit Lage."
+          },
+          "bind_new_token": "ml",
+          "checkpoint": {
+            "id": "marit-lage-born",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ml",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ml",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-state-dark-depths-solemnity-creates-marit-lage-inv",
+          "description": "Dark Depths under Solemnity state-triggers Marit Lage immediately.",
+          "rules": [
+            "603.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-state-dark-depths-normal-enters-with-10-ice-counters",
+      "name": "Wave 3 CR 603.8 control: Dark Depths without Solemnity enters with 10 ice counters and stays on battlefield",
+      "summary": "With 10 ice counters, Dark Depths' state trigger condition is false.",
+      "rules": [
+        "603.8",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "dd",
+            "description": "A plays Dark Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dark Depths stays with 10 ice counters."
+          },
+          "checkpoint": {
+            "id": "dark-depths-10-ice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "dd",
+                "counter_type": "ICE",
+                "count": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-state-dark-depths-normal-enters-with-10-ice-counters-inv",
+          "description": "Dark Depths enters with 10 ice counters and does not trigger.",
+          "rules": [
+            "603.8",
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-state-vampire-hexmage-triggers-dark-depths-marit-lage",
+      "name": "Wave 3 CR 603.8: Sacrificing Vampire Hexmage removes all 10 ice counters from Dark Depths creating Marit Lage",
+      "summary": "Removing all ice counters makes Dark Depths' state trigger fire once and create Marit Lage.",
+      "rules": [
+        "603.8",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "ICE": 10
+            }
+          },
+          {
+            "alias": "vh",
+            "card": "vampire_hexmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vh",
+            "target": "dd",
+            "description": "A sacrifices Vampire Hexmage targeting Dark Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ice counters removed; Marit Lage 20/20 created."
+          },
+          "bind_new_token": "ml",
+          "checkpoint": {
+            "id": "hexmage-marit-lage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ml",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ml",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-state-vampire-hexmage-triggers-dark-depths-marit-lage-inv",
+          "description": "Vampire Hexmage removes ice counters triggering Dark Depths.",
+          "rules": [
+            "603.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-state-synod-centurion-sacrifices-when-last-artifact-destroyed",
+      "name": "Wave 3 CR 603.8: Synod Centurion state-triggers and sacrifices itself when A's Sol Ring is shattered",
+      "summary": "Destroying A's only other artifact triggers Synod Centurion's CR 603.8 state trigger.",
+      "rules": [
+        "603.8",
+        "701.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sc",
+            "card": "synod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shatter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "sr",
+            "description": "B casts Shatter on A's Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring destroyed; Synod Centurion state-triggers and is sacrificed."
+          },
+          "checkpoint": {
+            "id": "synod-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sc",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-state-synod-centurion-sacrifices-when-last-artifact-destroyed-inv",
+          "description": "Synod Centurion state-triggers when no other artifacts are controlled.",
+          "rules": [
+            "603.8",
+            "701.21a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-state-synod-centurion-stays-alive-with-other-artifact",
+      "name": "Wave 3 CR 603.8 control: Synod Centurion does not trigger while A controls Sol Ring",
+      "summary": "Controlling another artifact keeps Synod Centurion's state trigger condition false.",
+      "rules": [
+        "603.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sc",
+            "card": "synod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Check SBA with Sol Ring present."
+          },
+          "checkpoint": {
+            "id": "synod-alive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-state-synod-centurion-stays-alive-with-other-artifact-inv",
+          "description": "Synod Centurion survives while another artifact is controlled.",
+          "rules": [
+            "603.8"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

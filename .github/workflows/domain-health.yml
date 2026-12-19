@@ -26,6 +26,7 @@ jobs:
       RUST_MIN_STACK: "67108864"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
       # Vite serves the room catalogue from its development asset directory.
       # Use the same pinned files that prepare-assets stages for the browser.
       SPELLWAKE_DEV_RUNTIME_ASSETS_DIR: ${{ github.workspace }}/apps/play/public
@@ -107,6 +108,8 @@ jobs:
           done
           exit 1
       - name: Run domain partition
+        env:
+          SPELLWAKE_DOMAIN_HEALTH_SHARDED_BENCHMARKS: "1"
         run: python3 scripts/ci_domains.py "${{ matrix.part }}"
       - name: Run full-system black-box journeys and generate journey badges
         if: ${{ !cancelled() && matrix.part == 'app-b' }}
@@ -156,9 +159,84 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  rules-benchmarks:
+    name: Rules benchmarks (domain health shard ${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUST_MIN_STACK: "134217728"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: domain-health-v2-rules-bench
+          cache-on-failure: true
+      - name: Prepare the pinned CI creature vocabulary
+        run: |
+          vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
+          python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
+          echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
+      - name: Execute Pack-LPT benchmark shard ${{ matrix.shard }}/4
+        env:
+          SPELLWAKE_BENCHMARK_SHARD: "${{ matrix.shard }}/4"
+          SPELLWAKE_BENCHMARK_SHARD_RECEIPT: ${{ runner.temp }}/domain-bench-receipts/shard-${{ matrix.shard }}.json
+        run: >-
+          cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner
+          passing_declarative_benchmarks_pass_live_engine -- --exact --nocapture
+      - name: Upload shard verification receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: domain-health-bench-receipt-${{ matrix.shard }}
+          path: ${{ runner.temp }}/domain-bench-receipts/shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  tier-b-probes:
+    name: Tier B catalog behavioral probes (shard ${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUST_MIN_STACK: "134217728"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: domain-health-v2-rules-bench
+          cache-on-failure: true
+      - name: Prepare the pinned CI creature vocabulary
+        run: |
+          vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
+          python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
+          echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
+      - name: Run Tier B catalog behavioral probe shard ${{ matrix.shard }}/4
+        env:
+          SPELLWAKE_PROBE_SHARD: "${{ matrix.shard }}/4"
+        run: >-
+          cargo test --locked -p spellwake-card-programs --test catalog_behavioral_probes -- --nocapture
+
   health-checks:
     name: Real domain health checks and honest badges
-    needs: partitions
+    needs: [partitions, rules-benchmarks, tier-b-probes]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -171,13 +249,22 @@ jobs:
           pattern: domain-part-*
           path: domain-health-out
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: domain-health-bench-receipt-*
+          path: ${{ runner.temp }}/domain-bench-receipts
+          merge-multiple: true
+      - name: Verify sharded rules benchmark completeness
+        run: python3 scripts/verify_benchmark_shards.py --dir "$RUNNER_TEMP/domain-bench-receipts" --expected-shards 4 --forbid-staging-reuse
       - name: Check coverage and generate combined badges
         run: python3 scripts/ci_domains.py combine
-      - name: Require every partition and the journey report
+      - name: Require every partition, sharded benchmarks, Tier B probes, and the journey report
         if: always()
         env:
           RESULT: ${{ needs.partitions.result }}
-        run: test "$RESULT" = success && test -s domain-health-out/journeys-status.json
+          BENCH_RESULT: ${{ needs.rules-benchmarks.result }}
+          PROBES_RESULT: ${{ needs.tier-b-probes.result }}
+        run: test "$RESULT" = success && test "$BENCH_RESULT" = success && test "$PROBES_RESULT" = success && test -s domain-health-out/journeys-status.json
       - name: Publish domain health summary
         if: always()
         run: |

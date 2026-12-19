@@ -1,0 +1,1759 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/cross-format-2hg-commander-roi-and-poison-matrix-wave4",
+  "title": "Wave 4 Cross-Format Multiplayer Matrix: 2HG, 2HG x Commander, Range of Influence & 15-Poison Threshold",
+  "category": "multiplayer-and-formats",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "810.9",
+        "summary": "Damage, loss of life, and gaining life happen to each player individually. The result is applied to the team’s shared life total."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "810.7",
+        "summary": "The Two-Headed Giant variant uses the combat rules for the shared team turns option (see rule 805.10). This is a change from previous rules."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "810.1",
+        "summary": "Two-Headed Giant games are played with two teams of two players each."
+      },
+      {
+        "rule": "903.8",
+        "summary": "A player may cast a commander they own from the command zone. A commander cast from the command zone costs an additional {2} for each previous time the..."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "If a commander is in a graveyard or in exile and that object was put into that zone since the last time state-based actions were checked, its owner may..."
+      },
+      {
+        "rule": "810.8d",
+        "summary": "If a team has fifteen or more poison counters, that team loses the game. (This is a state-based action. See rule 704.)"
+      },
+      {
+        "rule": "704.5c",
+        "summary": "If a player has ten or more poison counters, that player loses the game. Ignore this rule in Two-Headed Giant games; see rule 704.6b instead."
+      },
+      {
+        "rule": "801.10",
+        "summary": "Spells and abilities can’t affect objects or players outside their controller’s range of influence. The parts of the effect that attempt to affect an..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "801.4",
+        "summary": "Objects and players outside a player’s range of influence can’t be the targets of spells or abilities that player controls."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 4 Cross-Format Multiplayer Matrix clean-room strict pack (CR 801, 810, 903)",
+    "scope_notes": "Tests 2HG shared life/combat/locks/15-poison, 2HG x Commander tax, and Range of Influence 1 scoping & targeting controls."
+  },
+  "required_capabilities": [
+    "wave4.multiplayer-and-formats-cross-format-matrix"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "blightsteel": {
+      "name": "Blightsteel Colossus",
+      "oracle_id": "e80772e2-8623-4094-81a2-70828b2b151c",
+      "mana_cost": "{12}",
+      "type_line": "Artifact Creature — Phyrexian Golem",
+      "oracle_text": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "flame_rift": {
+      "name": "Flame Rift",
+      "oracle_id": "28479aa8-d1cd-421a-8bbb-0594bb4dd410",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Flame Rift deals 4 damage to each player."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "healing_salve": {
+      "name": "Healing Salve",
+      "oracle_id": "8da8644c-75a1-4fe9-8e94-900d948d631c",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Target player gains 3 life.\n• Prevent the next 3 damage that would be dealt to any target this turn."
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sulfuric_vortex": {
+      "name": "Sulfuric Vortex",
+      "oracle_id": "7652f328-e142-494b-a869-772ced10c26a",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each player's upkeep, this enchantment deals 2 damage to that player.\nIf a player would gain life, that player gains no life instead."
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    }
+  },
+  "cases": [
+    {
+      "id": "w4-mp-2hg-flame-rift-deals-8-per-team",
+      "name": "Wave 4 CR 810.9: In 2HG, Flame Rift deals 4 to each player, totaling 8 damage to each team (30 -> 22)",
+      "summary": "Both heads on Team 0 and both heads on Team 1 take 4 damage each, dropping both teams from 30 to 22.",
+      "rules": [
+        "810.9",
+        "120.3a"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "turn_number": 3,
+        "active_player": "a",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 30
+          },
+          {
+            "id": "c",
+            "life": 30
+          },
+          {
+            "id": "d",
+            "life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fr",
+            "card": "flame_rift",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "source": "fr",
+            "description": "a casts Flame Rift."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both teams drop from 30 to 22."
+          },
+          "checkpoint": {
+            "id": "2hg-flame-rift-22",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 22
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-2hg-flame-rift-deals-8-per-team-inv",
+          "description": "Flame Rift deals 8 total damage to each 2HG team.",
+          "rules": [
+            "810.9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-2hg-sulfuric-vortex-stops-teammate-lifegain",
+      "name": "Wave 4 CR 810.9/101.2: Sulfuric Vortex prevents Healing Salve life gain for Team 0 in 2HG",
+      "summary": "Teammate b casting Healing Salve mode 0 under Sulfuric Vortex leaves Team 0 at 30 life.",
+      "rules": [
+        "810.9",
+        "101.2"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "turn_number": 3,
+        "active_player": "a",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "a",
+            "life": 30
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "c",
+            "life": 30
+          },
+          {
+            "id": "d",
+            "life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hs",
+            "card": "healing_salve",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sv",
+            "card": "sulfuric_vortex",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "source": "hs",
+            "target": "b",
+            "mode": 0,
+            "description": "b casts Healing Salve targeting b (gain 3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sulfuric Vortex prevents life gain; Team 0 stays at 30."
+          },
+          "checkpoint": {
+            "id": "2hg-vortex-stops-gain",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 30
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-2hg-sulfuric-vortex-stops-teammate-lifegain-inv",
+          "description": "Sulfuric Vortex blocks life gain in 2HG.",
+          "rules": [
+            "810.9",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-2hg-healing-salve-raises-shared-team-life",
+      "name": "Wave 4 CR 810.9 control: Healing Salve by teammate b raises shared Team 0 life from 30 to 33",
+      "summary": "Both a and b reflect shared team life total 33 after b gains 3 life.",
+      "rules": [
+        "810.9",
+        "119.3"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "turn_number": 3,
+        "active_player": "a",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "a",
+            "life": 30
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "c",
+            "life": 30
+          },
+          {
+            "id": "d",
+            "life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hs",
+            "card": "healing_salve",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "source": "hs",
+            "target": "b",
+            "mode": 0,
+            "description": "b casts Healing Salve targeting b (gain 3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shared Team 0 life rises to 33."
+          },
+          "checkpoint": {
+            "id": "2hg-shared-33",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 33
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 33
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-2hg-healing-salve-raises-shared-team-life-inv",
+          "description": "Life gain by one head increases shared 2HG team life total.",
+          "rules": [
+            "810.9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-2hg-shared-combat-teammate-buffs-attacking-bears",
+      "name": "Wave 4 CR 810.7: In 2HG shared combat, teammate b pumps teammate a's attacking Bears for 5 damage to Team 1",
+      "summary": "Team 0 shares a combat phase; b casts Giant Growth on a's unblocked Bears dealing 5 to Team 1 (30 -> 25).",
+      "rules": [
+        "810.7",
+        "613.4c"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "turn_number": 3,
+        "active_player": "a",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "a",
+            "life": 30
+          },
+          {
+            "id": "b",
+            "life": 30
+          },
+          {
+            "id": "c",
+            "life": 30
+          },
+          {
+            "id": "d",
+            "life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "br",
+            "card": "bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gg",
+            "card": "giant_growth",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "attackers": [
+              {
+                "attacker": "br",
+                "target": "c"
+              }
+            ],
+            "description": "a attacks Team 1 with Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "c",
+            "blockers": [],
+            "description": "Team 1 declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "b",
+            "source": "f1",
+            "description": "b taps Forest for {G}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "source": "gg",
+            "target": "br",
+            "description": "b casts Giant Growth on a's Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 5/5."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Team 1 takes 5 damage (30 -> 25)."
+          },
+          "checkpoint": {
+            "id": "2hg-combat-25",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 25
+              },
+              {
+                "kind": "player-life",
+                "player": "d",
+                "life": 25
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-2hg-shared-combat-teammate-buffs-attacking-bears-inv",
+          "description": "Teammate Giant Growth boosts shared-combat damage in 2HG.",
+          "rules": [
+            "810.7",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-2hg-commander-independent-tax-and-command-zone",
+      "name": "Wave 4 CR 810.1/903.8: In 2HG Commander, head a's Commander Isamaru incurs independent {2} tax after dying",
+      "summary": "Head a casts Isamaru ({W}), opponent c Murders it (returns to command zone), a recasts for {2}{W}.",
+      "rules": [
+        "810.1",
+        "903.8",
+        "903.9a"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "turn_number": 3,
+        "active_player": "a",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "a",
+            "life": 60,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            },
+            "starting_life": 60
+          },
+          {
+            "id": "b",
+            "life": 60,
+            "starting_life": 60
+          },
+          {
+            "id": "c",
+            "life": 60,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            },
+            "starting_life": 60
+          },
+          {
+            "id": "d",
+            "life": 60,
+            "starting_life": 60
+          }
+        ],
+        "objects": [
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "a",
+            "controller": "a",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "c",
+            "controller": "c",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "source": "isa",
+            "from_zone": "COMMAND",
+            "description": "a casts commander Isamaru for {W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru enters battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "a",
+            "description": "a passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "c",
+            "source": "m",
+            "target": "isa",
+            "description": "c casts Murder on Isamaru."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "command",
+            "description": "Isamaru returns to command zone."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "source": "isa",
+            "from_zone": "COMMAND",
+            "description": "a recasts Isamaru paying {2}{W}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru enters and a spent exact {2}{W}."
+          },
+          "checkpoint": {
+            "id": "2hg-cmd-recast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "a",
+                "mana": {}
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-2hg-commander-independent-tax-and-command-zone-inv",
+          "description": "Commander tax applies properly inside Two-Headed Giant.",
+          "rules": [
+            "810.1",
+            "903.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-2hg-poison-11-survives-15-threshold",
+      "name": "Wave 4 CR 810.8d: In 2HG, a team dealt 11 poison counters by Blightsteel Colossus does not lose (threshold is 15)",
+      "summary": "Unlike 1v1 (10 poison lethal), a 2HG team taking 11 infect combat damage from Blightsteel Colossus survives (11 < 15).",
+      "rules": [
+        "810.8d",
+        "704.5c"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "turn_number": 3,
+        "active_player": "a",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "a",
+            "life": 30
+          },
+          {
+            "id": "b",
+            "life": 30
+          },
+          {
+            "id": "c",
+            "life": 30
+          },
+          {
+            "id": "d",
+            "life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bc",
+            "card": "blightsteel",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "attackers": [
+              {
+                "attacker": "bc",
+                "target": "c"
+              }
+            ],
+            "description": "a attacks c with Blightsteel Colossus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "c",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Team 1 reaches 11 poison and survives (11 < 15)."
+          },
+          "checkpoint": {
+            "id": "2hg-11-poison-alive",
+            "assertions": [
+              {
+                "kind": "player-poison",
+                "player": "c",
+                "counters": 11
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-2hg-poison-11-survives-15-threshold-inv",
+          "description": "2HG team survives 11 poison counters because threshold is 15 (CR 810.8d).",
+          "rules": [
+            "810.8d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-roi-1-wrath-of-god-spares-out-of-range-player-c",
+      "name": "Wave 4 CR 801.10: With Range of Influence 1, A's Wrath of God destroys B/D creatures but spares C's",
+      "summary": "In a 4-seat circle (A, B, C, D) with RoI=1, C is distance 2 from A so C's Bears survives A's Wrath of God.",
+      "rules": [
+        "801.10",
+        "701.8a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "range_of_influence": 1,
+        "turn_number": 4,
+        "active_player": "a",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 40
+          },
+          {
+            "id": "c",
+            "life": 40
+          },
+          {
+            "id": "d",
+            "life": 40
+          }
+        ],
+        "objects": [
+          {
+            "alias": "w",
+            "card": "wrath",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bc",
+            "card": "bears",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bd",
+            "card": "bears",
+            "owner": "d",
+            "controller": "d",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "source": "w",
+            "description": "a casts Wrath of God."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B and D's Bears die; out-of-range C's Bears survives."
+          },
+          "checkpoint": {
+            "id": "roi-1-wrath-scoped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bb",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bd",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-roi-1-wrath-of-god-spares-out-of-range-player-c-inv",
+          "description": "Range of Influence 1 scopes Wrath of God to distance-1 neighbors.",
+          "rules": [
+            "801.10",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-mp-roi-1-cannot-target-out-of-range-player-c",
+      "name": "Wave 4 CR 801.4 negative control: Under RoI=1, A cannot target distance-2 player C with Lightning Bolt",
+      "summary": "Targeting player C outside A's Range of Influence of 1 is rejected.",
+      "rules": [
+        "801.4",
+        "601.2c"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "range_of_influence": 1,
+        "turn_number": 4,
+        "active_player": "a",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 40
+          },
+          {
+            "id": "c",
+            "life": 40
+          },
+          {
+            "id": "d",
+            "life": 40
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "d",
+            "controller": "d",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "a",
+            "source": "lb",
+            "target": "c",
+            "description": "a illegally attempts to Bolt out-of-range C."
+          },
+          "checkpoint": {
+            "id": "roi-1-target-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-mp-roi-1-cannot-target-out-of-range-player-c-inv",
+          "description": "Range of Influence 1 blocks targeting out-of-range opponents.",
+          "rules": [
+            "801.4"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

@@ -484,7 +484,7 @@ impl EffectWindow {
             }
             _ => {}
         }
-        let candidates = self.eval_object_query_at(
+        let mut candidates = self.eval_object_query_at(
             controller,
             Some(entry),
             &spec.source,
@@ -579,6 +579,119 @@ impl EffectWindow {
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
         }
+        let in_compound_cost = self
+            .resolution_cursor()
+            .and_then(|c| c.compound_cost_end)
+            .is_some_and(|end| index < end);
+        let tap_prompt_mode = if matches!(spec.selection, ZoneSelection::Prompt { .. }) {
+            match &spec.op {
+                ObjectMutation::TapState(TapStateOp::Set(tap)) => Some(*tap),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let counter_exact_prompt = if matches!(spec.selection, ZoneSelection::Prompt { .. }) {
+            match &spec.op {
+                ObjectMutation::Counters(CounterOp::RemoveExact { kind, amount }) => {
+                    let needed = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            amount,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .max(0.into());
+                    Some((*kind, needed))
+                }
+                ObjectMutation::Counters(CounterOp::Remove { kind, amount })
+                    if in_compound_cost =>
+                {
+                    let needed = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            amount,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .max(0.into());
+                    Some((*kind, needed))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(tap) = tap_prompt_mode {
+            let tap_eval = if tap {
+                Some(self.evaluated_characteristics()?)
+            } else {
+                None
+            };
+            candidates.retain(|id| {
+                self.window.cards().get(*id).and_then(GameObject::tapped) == Some(!tap)
+                    && !tap_eval.as_ref().is_some_and(|ev| {
+                        ev.get(*id)
+                            .is_some_and(|o| o.cant_become_tapped_except_attacking)
+                    })
+            });
+        } else if let Some((kind, needed)) = &counter_exact_prompt {
+            let evaluated = if needed.is_positive() {
+                Some(self.evaluated_characteristics()?)
+            } else {
+                None
+            };
+            candidates.retain(|id| {
+                if !self
+                    .window
+                    .cards()
+                    .get(*id)
+                    .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                {
+                    return false;
+                }
+                if !needed.is_positive() {
+                    return true;
+                }
+                match evaluated.as_ref() {
+                    Some(ev) => self.removable_permanent_counters(ev, *id, *kind) >= *needed,
+                    None => true,
+                }
+            });
+        }
+        let remaining_compound_steps = if in_compound_cost
+            && (tap_prompt_mode.is_some()
+                || counter_exact_prompt.is_some()
+                || matches!(
+                    spec.op,
+                    ObjectMutation::Counters(CounterOp::RemoveExact { .. })
+                )) {
+            self.remaining_compound_cost_steps(
+                entry,
+                self.resolution_cursor(),
+                index,
+                tap_prompt_mode,
+            )?
+        } else {
+            Vec::new()
+        };
+        let exact_tap_cost_min = if (tap_prompt_mode.is_some() || counter_exact_prompt.is_some())
+            && (spec.require_exact_min || in_compound_cost)
+            && let ZoneSelection::Prompt { min, .. } = &spec.selection
+        {
+            let req = self
+                .resolve_value_expr_with_source(
+                    controller,
+                    min,
+                    self.resolution_cursor(),
+                    source_id,
+                )?
+                .to_usize()
+                .unwrap_or(0);
+            (req > 0).then_some(req)
+        } else {
+            None
+        };
         let mut pending_sticker_text: Option<String> = None;
         let selected: Vec<ObjectId> = if let Some(PromptChoiceReply::Text(txt)) = pending_reply {
             pending_sticker_text = Some(txt);
@@ -586,6 +699,44 @@ impl EffectWindow {
                 .and_then(|c| c.pending_sticker_targets.take())
                 .unwrap_or(candidates)
         } else if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply {
+            if (tap_prompt_mode.is_some() || counter_exact_prompt.is_some())
+                && !chosen.iter().all(|id| candidates.contains(id))
+            {
+                return Err(EffectError::SelectionOutsideDomain);
+            }
+            if !remaining_compound_steps.is_empty() {
+                let preserved = if let Some(tap) = tap_prompt_mode {
+                    let pre_tapped: Vec<(ObjectId, bool)> =
+                        chosen.iter().map(|&id| (id, tap)).collect();
+                    self.can_complete_compound_steps(
+                        &remaining_compound_steps,
+                        &BTreeSet::new(),
+                        &pre_tapped,
+                    )
+                } else if let Some((kind, needed)) = &counter_exact_prompt
+                    && let Some(per_n) = needed.to_usize()
+                    && per_n > 0
+                    && !chosen.is_empty()
+                {
+                    let mut check_steps = Vec::with_capacity(remaining_compound_steps.len() + 1);
+                    check_steps.push(
+                        super::super::resolution_choices::CompoundCostStep::CounterRemoveSingular {
+                            candidates: chosen.clone(),
+                            kind: *kind,
+                            per_obj_need: per_n,
+                            obj_count: chosen.len(),
+                            req_tapped: None,
+                        },
+                    );
+                    check_steps.extend(remaining_compound_steps.iter().cloned());
+                    self.can_complete_compound_steps(&check_steps, &BTreeSet::new(), &[])
+                } else {
+                    true
+                };
+                if !preserved {
+                    return Err(EffectError::SelectionOutsideDomain);
+                }
+            }
             if let ZoneSelection::Prompt {
                 constraint: Some(constraint),
                 ..
@@ -675,9 +826,78 @@ impl EffectWindow {
                         )?
                         .to_usize()
                         .unwrap_or(0);
+                    if !remaining_compound_steps.is_empty() && min_n > 0 {
+                        let empty = BTreeSet::new();
+                        if let Some(tap) = tap_prompt_mode {
+                            candidates = candidates
+                                .iter()
+                                .copied()
+                                .filter(|&x| {
+                                    let mut check_steps = Vec::with_capacity(
+                                        remaining_compound_steps.len() + usize::from(min_n > 1),
+                                    );
+                                    if min_n > 1 {
+                                        check_steps.push(
+                                            super::super::resolution_choices::CompoundCostStep::TapSet {
+                                                candidates: candidates.clone(),
+                                                need: min_n - 1,
+                                                set_to: tap,
+                                            },
+                                        );
+                                    }
+                                    check_steps.extend(remaining_compound_steps.iter().cloned());
+                                    self.can_complete_compound_steps(&check_steps, &empty, &[(x, tap)])
+                                })
+                                .collect();
+                        } else if let Some((kind, needed)) = &counter_exact_prompt
+                            && let Some(per_n) = needed.to_usize()
+                            && per_n > 0
+                        {
+                            candidates = candidates
+                                .iter()
+                                .copied()
+                                .filter(|&x| {
+                                    let mut check_steps = Vec::with_capacity(
+                                        remaining_compound_steps.len() + 1 + usize::from(min_n > 1),
+                                    );
+                                    check_steps.push(
+                                        super::super::resolution_choices::CompoundCostStep::CounterRemoveSingular {
+                                            candidates: vec![x],
+                                            kind: *kind,
+                                            per_obj_need: per_n,
+                                            obj_count: 1,
+                                            req_tapped: None,
+                                        },
+                                    );
+                                    if min_n > 1 {
+                                        let others: Vec<ObjectId> = candidates
+                                            .iter()
+                                            .copied()
+                                            .filter(|&id| id != x)
+                                            .collect();
+                                        check_steps.push(
+                                            super::super::resolution_choices::CompoundCostStep::CounterRemoveSingular {
+                                                candidates: others,
+                                                kind: *kind,
+                                                per_obj_need: per_n,
+                                                obj_count: min_n - 1,
+                                                req_tapped: None,
+                                            },
+                                        );
+                                    }
+                                    check_steps.extend(remaining_compound_steps.iter().cloned());
+                                    self.can_complete_compound_steps(&check_steps, &empty, &[])
+                                })
+                                .collect();
+                        }
+                    }
                     let clamped_max = max_n.min(candidates.len());
                     let clamped_min = min_n.min(clamped_max);
-                    if candidates.is_empty() || clamped_max == 0 {
+                    if exact_tap_cost_min
+                        .is_some_and(|req| candidates.len() < req || clamped_max < req)
+                        || candidates.is_empty()
+                        || clamped_max == 0
+                    {
                         Vec::new()
                     } else if clamped_min == clamped_max
                         && clamped_min == candidates.len()
@@ -752,7 +972,8 @@ impl EffectWindow {
                             })
                     })
                     .collect();
-                if !changing.is_empty() {
+                let meets_exact_min = exact_tap_cost_min.is_none_or(|req| changing.len() >= req);
+                if !changing.is_empty() && meets_exact_min {
                     if *tap {
                         for &id in &changing {
                             self.turn_face_up_if_pending_before_event(
@@ -775,8 +996,12 @@ impl EffectWindow {
                     self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occurrences))?;
                     succeeded = true;
                 }
-                action_count_override = Some(changing.len());
-                mutated = selected;
+                action_count_override = Some(if meets_exact_min { changing.len() } else { 0 });
+                mutated = if meets_exact_min {
+                    selected
+                } else {
+                    Vec::new()
+                };
             }
             ObjectMutation::TapState(TapStateOp::Toggle) => {
                 let evaluated = self.evaluated_characteristics()?;
@@ -843,9 +1068,7 @@ impl EffectWindow {
                     };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
-                            combat.reconcile(|combatant, _| {
-                                changed.binary_search(&combatant.object()).is_err()
-                            });
+                            combat.remove_from_combat(|id| changed.binary_search(&id).is_ok());
                         }
                         if let Some(src) = match entry.kind() {
                             StackKind::ActivatedAbility { source }
@@ -994,9 +1217,7 @@ impl EffectWindow {
                     };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
-                            combat.reconcile(|combatant, _| {
-                                changed.binary_search(&combatant.object()).is_err()
-                            });
+                            combat.remove_from_combat(|id| changed.binary_search(&id).is_ok());
                         }
                         let holds = self.phased_out_until_source_leaves.entry(src).or_default();
                         for &id in &changed {
@@ -1051,9 +1272,7 @@ impl EffectWindow {
                     };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
-                            combat.reconcile(|combatant, _| {
-                                changed.binary_search(&combatant.object()).is_err()
-                            });
+                            combat.remove_from_combat(|id| changed.binary_search(&id).is_ok());
                         }
                         if let Some(src) = source_id {
                             self.characteristics
@@ -1108,9 +1327,7 @@ impl EffectWindow {
                     };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
-                            combat.reconcile(|combatant, _| {
-                                changed.binary_search(&combatant.object()).is_err()
-                            });
+                            combat.remove_from_combat(|id| changed.binary_search(&id).is_ok());
                         }
                         if let Some(src) = source_id {
                             self.characteristics
@@ -2031,42 +2248,156 @@ impl EffectWindow {
                     .max(0.into());
                 let mut total_removed = RulesInteger::from(0);
                 if needed.is_positive() {
-                    let available: RulesInteger =
-                        selected.iter().fold(RulesInteger::from(0), |acc, &id| {
-                            let c = match kind {
-                                Some(k) => self.characteristics.permanent_counter_count(id, *k),
-                                None => self
-                                    .characteristics
-                                    .present_permanent_counter_kinds(id)
-                                    .into_iter()
-                                    .fold(RulesInteger::from(0), |s, k| {
-                                        s.plus(&self.characteristics.permanent_counter_count(id, k))
-                                    }),
+                    let evaluated = self.evaluated_characteristics()?;
+                    if matches!(spec.selection, ZoneSelection::Prompt { .. }) {
+                        // Singular per-object prompt removal: each selected object must have and
+                        // lose `needed` removable counters (CR 118.3 / 122.1).
+                        let min_ok = exact_tap_cost_min.is_none_or(|req| selected.len() >= req);
+                        let all_have_enough = !selected.is_empty()
+                            && min_ok
+                            && selected.iter().all(|&id| {
+                                self.removable_permanent_counters(&evaluated, id, *kind) >= needed
+                            });
+                        if all_have_enough {
+                            let planned_kinds = if in_compound_cost
+                                && !remaining_compound_steps.is_empty()
+                                && kind.is_none()
+                                && let Some(need_usize) = needed.to_usize()
+                            {
+                                let pairs: Vec<(ObjectId, usize)> =
+                                    selected.iter().map(|&id| (id, need_usize)).collect();
+                                self.find_feasible_counter_kind_plan(
+                                    &pairs,
+                                    *kind,
+                                    &remaining_compound_steps,
+                                )
+                            } else {
+                                None
                             };
-                            acc.plus(&c)
-                        });
-                    if available >= needed {
-                        let mut remaining = needed.clone();
-                        for &id in &selected {
-                            if !remaining.is_positive() {
-                                break;
-                            }
-                            let cap_expr = crate::program::ValueExpr::literal(remaining.clone());
-                            let removed = self.remove_counters_from_objects(
-                                entry,
-                                index,
-                                &[id],
-                                *kind,
-                                Some(&cap_expr),
-                                ctx.append,
-                            )?;
-                            if removed.is_positive() {
-                                total_removed = total_removed.plus(&removed);
-                                remaining = remaining.minus(&removed);
-                                mutated.push(id);
+                            if let Some(plan) = planned_kinds {
+                                let mut removed_by_obj: BTreeMap<ObjectId, RulesInteger> =
+                                    BTreeMap::new();
+                                for (id, ck, take) in plan {
+                                    if take == 0 {
+                                        continue;
+                                    }
+                                    let cap_expr = crate::program::ValueExpr::literal(
+                                        RulesInteger::from_usize(take),
+                                    );
+                                    let removed = self.remove_counters_from_objects(
+                                        entry,
+                                        index,
+                                        &[id],
+                                        Some(ck),
+                                        Some(&cap_expr),
+                                        ctx.append,
+                                    )?;
+                                    if removed.is_positive() {
+                                        total_removed = total_removed.plus(&removed);
+                                        let slot = removed_by_obj
+                                            .entry(id)
+                                            .or_insert_with(|| RulesInteger::from(0));
+                                        *slot = slot.plus(&removed);
+                                    }
+                                }
+                                let mut all_paid = true;
+                                for &id in &selected {
+                                    if removed_by_obj.get(&id).is_some_and(|r| *r >= needed) {
+                                        mutated.push(id);
+                                    } else {
+                                        all_paid = false;
+                                    }
+                                }
+                                succeeded = all_paid;
+                            } else {
+                                let cap_expr = crate::program::ValueExpr::literal(needed.clone());
+                                let mut all_paid = true;
+                                for &id in &selected {
+                                    let removed = self.remove_counters_from_objects(
+                                        entry,
+                                        index,
+                                        &[id],
+                                        *kind,
+                                        Some(&cap_expr),
+                                        ctx.append,
+                                    )?;
+                                    if removed >= needed {
+                                        total_removed = total_removed.plus(&removed);
+                                        mutated.push(id);
+                                    } else {
+                                        all_paid = false;
+                                    }
+                                }
+                                succeeded = all_paid;
                             }
                         }
-                        succeeded = total_removed >= needed;
+                    } else {
+                        let available: RulesInteger =
+                            selected.iter().fold(RulesInteger::from(0), |acc, &id| {
+                                acc.plus(&self.removable_permanent_counters(&evaluated, id, *kind))
+                            });
+                        if available >= needed {
+                            let planned = if in_compound_cost
+                                && !remaining_compound_steps.is_empty()
+                                && let Some(need_usize) = needed.to_usize()
+                            {
+                                self.find_feasible_pooled_counter_allocation(
+                                    &selected,
+                                    *kind,
+                                    need_usize,
+                                    &remaining_compound_steps,
+                                )
+                            } else {
+                                None
+                            };
+                            if let Some(plan) = planned {
+                                for (id, ck, take) in plan {
+                                    if take == 0 {
+                                        continue;
+                                    }
+                                    let cap_expr = crate::program::ValueExpr::literal(
+                                        RulesInteger::from_usize(take),
+                                    );
+                                    let removed = self.remove_counters_from_objects(
+                                        entry,
+                                        index,
+                                        &[id],
+                                        Some(ck),
+                                        Some(&cap_expr),
+                                        ctx.append,
+                                    )?;
+                                    if removed.is_positive() {
+                                        total_removed = total_removed.plus(&removed);
+                                        if !mutated.contains(&id) {
+                                            mutated.push(id);
+                                        }
+                                    }
+                                }
+                            } else {
+                                let mut remaining = needed.clone();
+                                for &id in &selected {
+                                    if !remaining.is_positive() {
+                                        break;
+                                    }
+                                    let cap_expr =
+                                        crate::program::ValueExpr::literal(remaining.clone());
+                                    let removed = self.remove_counters_from_objects(
+                                        entry,
+                                        index,
+                                        &[id],
+                                        *kind,
+                                        Some(&cap_expr),
+                                        ctx.append,
+                                    )?;
+                                    if removed.is_positive() {
+                                        total_removed = total_removed.plus(&removed);
+                                        remaining = remaining.minus(&removed);
+                                        mutated.push(id);
+                                    }
+                                }
+                            }
+                            succeeded = total_removed >= needed;
+                        }
                     }
                 }
                 if let Some(cur) = self.resolution_cursor_mut() {
@@ -3358,6 +3689,12 @@ impl EffectWindow {
                             eligible.push(combatant);
                         }
                     }
+                    let walker_meta = if let Some(wid) = defender_walker {
+                        let ev = self.evaluated_characteristics()?;
+                        Some(self.attacked_permanent_meta(&ev, wid))
+                    } else {
+                        None
+                    };
                     if let Some(combat) = &mut self.combat {
                         for combatant in eligible {
                             let id = combatant.object();
@@ -3366,6 +3703,9 @@ impl EffectWindow {
                                 defender_seat,
                                 defender_walker,
                             );
+                            if let Some((perm_ctrl, is_battle)) = walker_meta {
+                                combat.set_attacked_permanent_meta(id, perm_ctrl, is_battle);
+                            }
                             mutated.push(id);
                             succeeded = true;
                         }
@@ -3383,7 +3723,7 @@ impl EffectWindow {
                                     .insert(id, blocker.attackers().clone());
                             }
                         }
-                        combat.reconcile(|combatant, _| !affected.contains(&combatant.object()));
+                        combat.remove_from_combat(|id| affected.contains(&id));
                     }
                     mutated = selected;
                     succeeded = true;
@@ -3767,6 +4107,12 @@ impl EffectWindow {
                             eligible.push(combatant);
                         }
                     }
+                    let walker_meta = if let Some(wid) = defender_walker {
+                        let ev = self.evaluated_characteristics()?;
+                        Some(self.attacked_permanent_meta(&ev, wid))
+                    } else {
+                        None
+                    };
                     if let Some(combat) = &mut self.combat {
                         for combatant in eligible {
                             let id = combatant.object();
@@ -3775,6 +4121,9 @@ impl EffectWindow {
                                 defender_seat,
                                 defender_walker,
                             );
+                            if let Some((perm_ctrl, is_battle)) = walker_meta {
+                                combat.set_attacked_permanent_meta(id, perm_ctrl, is_battle);
+                            }
                             mutated.push(id);
                             succeeded = true;
                         }

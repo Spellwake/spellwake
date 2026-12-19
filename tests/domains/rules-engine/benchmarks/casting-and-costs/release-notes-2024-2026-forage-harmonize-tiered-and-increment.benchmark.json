@@ -1,0 +1,1424 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/release-notes-2024-2026-forage-harmonize-tiered-and-increment",
+  "title": "2024-2026 Release Notes (Source #4 Part 1): Forage + Yasharn, Harmonize, Tiered + Omniscience & Increment",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "701.61",
+        "summary": "Forage means exile three cards from your graveyard or sacrifice a Food."
+      },
+      {
+        "rule": "702.180b",
+        "summary": "Harmonize lets you tap a creature during cost payment to reduce generic cost by its power, preventing double-dipping the same mana creature."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "Mana abilities are activated before paying total spell costs, so a creature tapped for mana cannot also tap for Harmonize."
+      },
+      {
+        "rule": "702.183a",
+        "summary": "Tiered spells require choosing a mode and paying its associated additional cost."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "Alternative costs such as Omniscience waive only the base mana cost and still require paying additional costs like Tiered."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a modal/Tiered spell on the stack retains the chosen mode without re-paying the additional cost."
+      },
+      {
+        "rule": "702.191",
+        "summary": "Increment triggers when you cast a spell if the mana spent is greater than the creature's power or toughness."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2B Source #4 — 2024-2026 WotC Release Notes keywords (Forage 701.61, Harmonize 702.180b, Tiered 702.183a, Increment 702.191).",
+    "scope_notes": "Strict-mode benchmarks closing zero/thin coverage 2024-2026 keywords with paired controls."
+  },
+  "required_capabilities": [
+    "forage.costs",
+    "harmonize.casting",
+    "increment.triggers",
+    "tiered.modes"
+  ],
+  "cards": {
+    "ambitious_augmenter": {
+      "name": "Ambitious Augmenter",
+      "oracle_id": "d87f0e52-486e-49b4-9cf1-12e238857340",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Turtle Wizard",
+      "oracle_text": "Increment (Whenever you cast a spell, if the amount of mana you spent is greater than this creature's power or toughness, put a +1/+1 counter on this creature.)\nWhen this creature dies, if it had one or more counters on it, create a 0/0 green and blue Fractal creature token, then put this creature's counters on that token.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "bushy_bodyguard": {
+      "name": "Bushy Bodyguard",
+      "oracle_id": "5436bb0d-b5c7-43a9-8b3f-67cdc0dd0381",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Squirrel Warrior",
+      "oracle_text": "Offspring {2} (You may pay an additional {2} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nWhen this creature enters, you may forage. If you do, put two +1/+1 counters on it. (To forage, exile three cards from your graveyard or sacrifice a Food.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "colossal_dreadmaw": {
+      "mana_cost": "{4}{G}{G}",
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6",
+      "type_line": "Creature — Dinosaur"
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "gilded_goose": {
+      "mana_cost": "{G}",
+      "name": "Gilded Goose",
+      "oracle_id": "f2f09757-1931-47c0-a5f0-39280445489d",
+      "oracle_text": "Flying\nWhen this creature enters, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\n{1}{G}, {T}: Create a Food token.\n{T}, Sacrifice a Food: Add one mana of any color.",
+      "power": "0",
+      "toughness": "2",
+      "type_line": "Creature — Bird"
+    },
+    "golden_egg": {
+      "mana_cost": "{2}",
+      "name": "Golden Egg",
+      "oracle_text": "When this artifact enters, draw a card.\n{1}, {T}, Sacrifice this artifact: Add one mana of any color.\n{2}, {T}, Sacrifice this artifact: You gain 3 life.",
+      "type_line": "Artifact — Food",
+      "oracle_id": "25977c02-e2d4-4afd-b12d-37ce4d58f453"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "llanowar_elves": {
+      "mana_cost": "{G}",
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1",
+      "type_line": "Creature — Elf Druid"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "omniscience": {
+      "mana_cost": "{7}{U}{U}{U}",
+      "name": "Omniscience",
+      "oracle_id": "730e39e6-c61d-48b5-8827-bfd952bf1be7",
+      "oracle_text": "You may cast spells from your hand without paying their mana costs.",
+      "type_line": "Enchantment"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "thornvault_forager": {
+      "name": "Thornvault Forager",
+      "oracle_id": "7b18cfad-a1cf-46c2-bcdd-7762c13d50e5",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Squirrel Ranger",
+      "oracle_text": "{T}: Add {G}.\n{T}, Forage: Add two mana in any combination of colors. (To forage, exile three cards from your graveyard or sacrifice a Food.)\n{3}{G}, {T}: Search your library for a Squirrel card, reveal it, put it into your hand, then shuffle.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "thunder_magic": {
+      "name": "Thunder Magic",
+      "oracle_id": "623c1873-cd83-4a5f-b391-fd0d2bb89061",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Tiered (Choose one additional cost.)\n• Thunder — {0} — Thunder Magic deals 2 damage to target creature.\n• Thundara — {3} — Thunder Magic deals 4 damage to target creature.\n• Thundaga — {5}{R} — Thunder Magic deals 8 damage to target creature."
+    },
+    "twincast": {
+      "name": "Twincast",
+      "oracle_id": "8f878efc-850f-43d2-a6fe-5ea8d1dd5afb",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "wild_ride": {
+      "name": "Wild Ride",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature gets +3/+0 and gains haste until end of turn.\nHarmonize {4}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)"
+    },
+    "yasharn": {
+      "mana_cost": "{2}{G}{W}",
+      "name": "Yasharn, Implacable Earth",
+      "oracle_id": "6dc23410-4d8f-4c8a-92b4-a8b3fae1af4e",
+      "oracle_text": "When Yasharn enters, search your library for a basic Forest card and a basic Plains card, reveal those cards, put them into your hand, then shuffle.\nPlayers can't pay life or sacrifice nonland permanents to cast spells or activate abilities.",
+      "power": "4",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Elemental Boar"
+    }
+  },
+  "cases": [
+    {
+      "id": "rn-forage-graveyard-path-produces-two-mana",
+      "name": "CR 701.61: Thornvault Forager exiling 3 graveyard cards produces two mana",
+      "summary": "Activating Thornvault Forager's Forage mana ability by exiling 3 graveyard cards adds 2 mana and exiles the 3 cards.",
+      "rules": [
+        "701.61"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "forager",
+            "card": "thornvault_forager",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gy_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "forager",
+            "ability": "forage",
+            "cards": [
+              "gy_1",
+              "gy_2",
+              "gy_3"
+            ],
+            "description": "A activates Thornvault Forager's Forage ability exiling 3 graveyard cards.",
+            "choices": {
+              "chosen_color": "G"
+            }
+          },
+          "checkpoint": {
+            "id": "forage-exiled-3-and-added-mana",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_3",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forager",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "G": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "forage-exile-3-701-61",
+          "rules": [
+            "701.61"
+          ],
+          "description": "Foraging via graveyard exiles 3 cards and produces mana."
+        }
+      ]
+    },
+    {
+      "id": "rn-forage-under-yasharn-blocks-food-sacrifice-for-activation-cost",
+      "name": "CR 701.61 + Yasharn negative control: Cannot sacrifice Food to activate Thornvault Forager under Yasharn",
+      "summary": "Yasharn prevents sacrificing nonland permanents to activate abilities; supplying an explicit Food artifact (Golden Egg) with 0 cards in graveyard causes Thornvault Forager's Forage activation to be rejected by Yasharn.",
+      "rules": [
+        "701.61"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yasharn",
+            "card": "yasharn",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "forager",
+            "card": "thornvault_forager",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "food_1",
+            "card": "golden_egg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "forager",
+            "ability": "forage",
+            "sacrifice": "food_1",
+            "description": "A tries to Forage by sacrificing Golden Egg (Food) under Yasharn."
+          },
+          "checkpoint": {
+            "id": "yasharn-blocks-forage-food-activation",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forager",
+                "tapped": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "food_1",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "yasharn-blocks-food-activation-cost",
+          "rules": [
+            "701.61"
+          ],
+          "description": "Yasharn blocks sacrificing a Food to pay an activated Forage cost."
+        }
+      ]
+    },
+    {
+      "id": "rn-forage-food-sacrifice-succeeds-without-yasharn",
+      "name": "CR 701.61 paired positive control: Sacrificing Golden Egg (Food) legally pays Thornvault Forager's Forage cost without Yasharn",
+      "summary": "Paired positive control proving the exact same sacrifice='food_1' Forage activation succeeds without Yasharn, sacrificing Golden Egg and adding {G}.",
+      "rules": [
+        "701.61"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "forager",
+            "card": "thornvault_forager",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "food_1",
+            "card": "golden_egg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "forager",
+            "ability": "forage",
+            "sacrifice": "food_1",
+            "description": "A activates Thornvault Forager's Forage mana ability sacrificing Golden Egg.",
+            "choices": {
+              "chosen_color": "G"
+            }
+          },
+          "checkpoint": {
+            "id": "forage-food-sacrificed-and-added-g",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "food_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forager",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "G": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "forage-food-sacrifice-positive-701-61",
+          "rules": [
+            "701.61"
+          ],
+          "description": "Without Yasharn, sacrificing a Food artifact pays Thornvault Forager's Forage cost and adds {G}."
+        }
+      ]
+    },
+    {
+      "id": "rn-forage-under-yasharn-allows-food-sacrifice-during-trigger-resolution",
+      "name": "CR 701.61 + Yasharn positive control: Bushy Bodyguard ETB trigger legally sacrifices Food under Yasharn",
+      "summary": "Yasharn only restricts sacrificing to cast spells or activate abilities; forfeiting a Food during Bushy Bodyguard's ETB trigger resolution remains legal and puts two +1/+1 counters on it.",
+      "rules": [
+        "701.61"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yasharn",
+            "card": "yasharn",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "goose",
+            "card": "gilded_goose",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bodyguard",
+            "card": "bushy_bodyguard",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "goose",
+            "description": "Cast Gilded Goose for Food token."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Goose and Food token."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f3",
+            "description": "Tap Forest 3."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bodyguard",
+            "description": "Cast Bushy Bodyguard without Offspring."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Bodyguard ETB sacrificing Food to Forage."
+          },
+          "checkpoint": {
+            "id": "bodyguard-gets-two-plus-counters-and-food-gone",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bodyguard",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bodyguard",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "yasharn-allows-trigger-forage-701-61",
+          "rules": [
+            "701.61"
+          ],
+          "description": "Foraging a Food during trigger resolution is legal under Yasharn."
+        }
+      ]
+    },
+    {
+      "id": "rn-forage-impossible-with-empty-gy-and-no-food-gives-zero-counters",
+      "name": "CR 701.61 control: Bushy Bodyguard with 0 graveyard cards and 0 Foods cannot forage and gets 0 counters",
+      "summary": "Paired negative control: with neither 3 graveyard cards nor a Food token, Bushy Bodyguard cannot forage and enters with 0 +1/+1 counters.",
+      "rules": [
+        "701.61"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bodyguard",
+            "card": "bushy_bodyguard",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bodyguard",
+            "description": "Cast Bushy Bodyguard with no Forage resources."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Bodyguard ETB with no legal Forage path."
+          },
+          "checkpoint": {
+            "id": "bodyguard-has-zero-plus-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bodyguard",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bodyguard",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "forage-impossible-no-counters-701-61",
+          "rules": [
+            "701.61"
+          ],
+          "description": "Cannot forage with empty graveyard and no Food."
+        }
+      ]
+    },
+    {
+      "id": "rn-harmonize-cannot-double-dip-single-llanowar-elves-for-mana-and-tap",
+      "name": "CR 702.180b + 601.2g: Single Llanowar Elves cannot both tap for {G} and tap for Harmonize cost reduction",
+      "summary": "Real MTGO bug #1146: tapping Llanowar Elves for mana taps it before cost payment, so attempting to also use it as harmonize_tap is rejected.",
+      "rules": [
+        "702.180b",
+        "601.2g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wild_ride",
+            "card": "wild_ride",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m3",
+            "description": "Tap Mountain 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "elves",
+            "description": "Tap Llanowar Elves for G."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wild_ride",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "harmonize",
+            "harmonize_tap": "elves",
+            "target": "elves",
+            "description": "Attempt to double-dip tapped Elves for Harmonize reduction."
+          },
+          "checkpoint": {
+            "id": "double-dip-harmonize-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wild_ride",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "harmonize-no-double-dip-702-180b",
+          "rules": [
+            "702.180b",
+            "601.2g"
+          ],
+          "description": "Tapped mana creature cannot also be tapped for Harmonize reduction."
+        }
+      ]
+    },
+    {
+      "id": "rn-harmonize-two-elves-succeeds-and-exiles-wild-ride",
+      "name": "CR 702.180b control: Two Llanowar Elves (one for mana, one for Harmonize tap) legally cast Wild Ride from graveyard and exile it",
+      "summary": "Paired positive control: tapping elves_1 for {G} and tapping untapped elves_2 for Harmonize reduction pays {3}{R} ({4}{R} reduced by 1), resolving Wild Ride and exiling it.",
+      "rules": [
+        "702.180b",
+        "601.2g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wild_ride",
+            "card": "wild_ride",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "elves_1",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "elves_2",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m3",
+            "description": "Tap Mountain 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "elves_1",
+            "description": "Tap elves_1 for G."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wild_ride",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "harmonize",
+            "harmonize_tap": "elves_2",
+            "target": "elves_1",
+            "description": "Cast Wild Ride with Harmonize tapping elves_2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Wild Ride."
+          },
+          "checkpoint": {
+            "id": "wild-ride-exiled-and-elves1-pumped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wild_ride",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-stats",
+                "object": "elves_1",
+                "power": 4,
+                "toughness": 1
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elves_2",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "harmonize-two-elves-positive-702-180b",
+          "rules": [
+            "702.180b"
+          ],
+          "description": "Separate mana and Harmonize tap creatures resolve Wild Ride and exile it."
+        }
+      ]
+    },
+    {
+      "id": "rn-tiered-omniscience-still-requires-tiered-additional-cost-and-copy-keeps-mode",
+      "name": "CR 702.183a + 118.9d + 707.10: Omniscience still requires paying Thundara's {3}, and Twincast copies Thundara for free",
+      "summary": "Casting Thunder Magic (mode 1 = Thundara +{3}) via Omniscience waives {R} but still requires {3} (CR 118.9d); copying it with Twincast retains mode 1 (4 damage) without re-paying {3} (CR 707.10).",
+      "rules": [
+        "702.183a",
+        "118.9d",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "omni",
+            "card": "omniscience",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "thunder",
+            "card": "thunder_magic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twincast",
+            "card": "twincast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "colossal_dreadmaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "thunder",
+            "alternative_cost_source": "omni",
+            "mode": 1,
+            "target": "dreadmaw",
+            "description": "Attempt Thundara via Omniscience with 0 mana in pool."
+          },
+          "checkpoint": {
+            "id": "omniscience-still-requires-tiered-3",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "thunder",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "thunder",
+            "alternative_cost_source": "omni",
+            "mode": 1,
+            "target": "dreadmaw",
+            "description": "Cast Thundara via Omniscience paying {3} additional cost."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twincast",
+            "alternative_cost_source": "omni",
+            "target": "thunder",
+            "description": "Copy Thundara with Twincast via Omniscience."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Twincast copy (4 dmg) + original Thundara (4 dmg) killing 6/6 Dreadmaw."
+          },
+          "checkpoint": {
+            "id": "dreadmaw-killed-by-two-thundaras",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tiered-omniscience-and-copy-702-183a",
+          "rules": [
+            "702.183a",
+            "118.9d",
+            "707.10"
+          ],
+          "description": "Omniscience requires paying Tiered +{3} additional cost; Twincast copies Thundara (4 dmg) without re-paying."
+        }
+      ]
+    },
+    {
+      "id": "rn-increment-triggers-only-when-mana-spent-exceeds-power-or-toughness",
+      "name": "CR 702.191: Ambitious Augmenter triggers Increment on 2-mana spell (2 > 1) and not on 1-mana spell (1 <= 1)",
+      "summary": "Ambitious Augmenter (1/1) does not trigger Increment when A spends 1 mana on Shock, then triggers Increment when A spends 2 mana on Grizzly Bears becoming 2/2.",
+      "rules": [
+        "702.191"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aug",
+            "card": "ambitious_augmenter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "Cast Shock spending 1 mana (not > 1/1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "no-increment-counter-from-1-mana",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "aug",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "description": "Cast Grizzly Bears spending 2 mana (> 1/1)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Increment trigger and Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "increment-added-one-plus-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "aug",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "aug",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "increment-threshold-702-191",
+          "rules": [
+            "702.191"
+          ],
+          "description": "Increment requires mana spent strictly greater than power or toughness."
+        }
+      ]
+    }
+  ]
+}

@@ -3297,6 +3297,30 @@ pub(crate) fn parse_filter_post_modifiers(
                     )));
                 continue;
             }
+            // `with no [<kind>] counter(s) on it/them` (e.g. Heartless Act) — must run before
+            // `try_eat_counter_kind_on` so `"no"` is not parsed as a named counter kind.
+            {
+                let ncp = ts.checkpoint();
+                if ts.eat_word("no") {
+                    let ck = opt(ts, parse_counter_kind);
+                    if ts.eat_any_word(&["counter", "counters"]) {
+                        let _ = ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]);
+                        if let Some(kind) = ck {
+                            push_exclude_filter(
+                                flt,
+                                ObjectFilter {
+                                    predicates: vec![FilterPredicate::HasCounterKind(kind)],
+                                    ..Default::default()
+                                },
+                            );
+                        } else {
+                            flt.flags = flt.flags.union(FilterFlags::WITHOUT_COUNTERS);
+                        }
+                        continue;
+                    }
+                }
+                ts.restore(ncp);
+            }
             // `with counters on them/it` / `with <kind> counters on them/it` (bare plural without article!)
             {
                 let ccp = ts.checkpoint();

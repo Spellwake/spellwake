@@ -689,8 +689,11 @@ export function ListingsPage({
               name={selected.item.name}
               finish={selected.item.finish}
               setCode={selected.item.setCode}
+              layout={selected.item.layout}
+              typeLine={selected.item.type}
               collectorNumber={selected.item.number}
               promoTypes={selected.item.promoTypes ?? null}
+              showControls
               hideFinishTag
             />
           ) : (

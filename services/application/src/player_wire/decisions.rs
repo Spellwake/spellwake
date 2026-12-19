@@ -307,6 +307,8 @@ pub struct PlayerImpulseMode {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerImpulsePrice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_mana_symbols: Option<u8>,
     pub generic: RulesCount,
     #[serde(deserialize_with = "crate::provider_json::objects")]
     pub required: Vec<ManaSpend>,
@@ -355,6 +357,8 @@ pub struct PlayerHybridSymbol {
     pub alternate_color: Option<ManaColor>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub phyrexian: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_is_life: bool,
 }
 
 /// One active untap-cap constraint on an `UntapKeepTapped` choice (e.g. Winter Orb, Static Orb).
@@ -426,6 +430,8 @@ pub enum PlayerDomain {
     MadnessCast {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_x: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_mana_symbols: Option<u8>,
         spell: PlayerHandle,
         generic: RulesCount,
         #[serde(deserialize_with = "crate::provider_json::objects")]
@@ -444,6 +450,8 @@ pub enum PlayerDomain {
         hybrid_symbols: Vec<PlayerHybridSymbol>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_x: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_mana_symbols: Option<u8>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_alternative: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -608,6 +616,9 @@ pub enum PlayerDomain {
         /// Under a one-attacker limit, any one of the required attackers satisfies the requirement.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         single_attacker: bool,
+        /// Whether declining restarts an already-staged shared-team attack declaration (CR 805.10b).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        allow_restart: bool,
         #[serde(deserialize_with = "crate::provider_json::objects")]
         choices: Vec<AttackerDomain>,
         required: Vec<PlayerHandle>,
@@ -617,6 +628,9 @@ pub enum PlayerDomain {
         defending_seat_id: Option<Uuid>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         single_blocker: bool,
+        /// Whether declining restarts an already-staged shared-team block declaration (CR 805.10c).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        allow_restart: bool,
         #[serde(deserialize_with = "crate::provider_json::objects")]
         choices: Vec<BlockerDomain>,
         required: Vec<PlayerHandle>,
@@ -761,6 +775,7 @@ impl PlayerDomain {
                                 color != ManaColor::Colourless && color != s.first
                             })
                             && (!s.phyrexian || s.alternate_color.is_some())
+                            && (!s.second_is_life || s.alternate_color.is_none())
                     })
                     && targets(xs)
                     && ((!*target_required && xs.is_empty())
@@ -1765,6 +1780,7 @@ impl PlayerDomain {
                     && sum(payment.spend.iter().map(|x| &x.amount))
                         == generic.as_rules_integer().plus(&white)
             }
+            (Self::Attackers { allow_restart, .. }, PlayerChoice::Decline {}) => *allow_restart,
             (
                 Self::Attackers {
                     choices,
@@ -1836,6 +1852,7 @@ impl PlayerDomain {
                             .any(|c| c.attacker == a.attacker && c.defenders.contains(&a.defender))
                     })
             }
+            (Self::Blockers { allow_restart, .. }, PlayerChoice::Decline {}) => *allow_restart,
             (
                 Self::Blockers {
                     choices,

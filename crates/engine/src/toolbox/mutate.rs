@@ -1152,6 +1152,11 @@ pub struct MutateObjectSpec {
     pub op: ObjectMutation,
     pub bind_mutated: Option<BindingId>,
     pub bind_succeeded: Option<BindingId>,
+    /// When `true` (cost payments such as Ward/Echo/Recover/inline `PayCost`), the mutation is
+    /// all-or-nothing: fewer than `min` eligible candidates or actual state changes leaves zero
+    /// objects mutated and `succeeded = false` (CR 118.3). Ordinary mandatory effects leave this
+    /// `false` so partial execution follows CR 609.3 / 701.26a–b.
+    pub require_exact_min: bool,
 }
 
 impl MutateObjectSpec {
@@ -1164,6 +1169,7 @@ impl MutateObjectSpec {
             op,
             bind_mutated: None,
             bind_succeeded: None,
+            require_exact_min: false,
         }
     }
 
@@ -1180,6 +1186,7 @@ impl MutateObjectSpec {
             op,
             bind_mutated: None,
             bind_succeeded: None,
+            require_exact_min: false,
         }
     }
 

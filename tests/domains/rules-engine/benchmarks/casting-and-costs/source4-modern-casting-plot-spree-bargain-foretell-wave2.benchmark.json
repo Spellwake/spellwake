@@ -1,0 +1,3731 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/source4-modern-casting-plot-spree-bargain-foretell-wave2",
+  "title": "Wave 2 Source 4 Modern Casting: Plot, Spree, Bargain, Foretell, Blitz, Casualty & Prototype",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.170a",
+        "summary": "Plot is a keyword ability that functions while the card with plot is in a player’s hand. “Plot [cost]” means “Any time you have priority during your..."
+      },
+      {
+        "rule": "116.2k",
+        "summary": "A player who has a card with plot in their hand may exile that card. This is a special action. A player can take this action any time they have..."
+      },
+      {
+        "rule": "702.170d",
+        "summary": "A plotted card’s owner may cast it from exile without paying its mana cost during their main phase while the stack is empty during any turn after the..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "702.172a",
+        "summary": "Spree is a static ability found on some modal spells (see rule 700.2) that applies while the spell on the stack. Spree means “Choose one or more modes...."
+      },
+      {
+        "rule": "700.2a",
+        "summary": "The controller of a modal spell or activated ability chooses the mode(s) as part of casting that spell or activating that ability. If one of the modes..."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "If an alternative cost is being paid to cast a spell, any additional costs, cost increases, and cost reductions that affect that spell are applied to..."
+      },
+      {
+        "rule": "702.166a",
+        "summary": "Bargain is a static ability that functions while the spell with bargain is on the stack. “Bargain” means “As an additional cost to cast this spell, you..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays the total cost. First, they pay all costs that don’t involve random elements or moving objects from the library to a public zone, in..."
+      },
+      {
+        "rule": "702.143a",
+        "summary": "Foretell is a keyword that functions while the card with foretell is in a player’s hand. Any time a player has priority during their turn, that player..."
+      },
+      {
+        "rule": "116.2h",
+        "summary": "A player who has a card with foretell in their hand may pay {2} and exile that card face down. This is a special action. A player may take this action..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "702.152a",
+        "summary": "Blitz represents three abilities: two static abilities that function while the card with blitz is on the stack, one of which may create a delayed..."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "702.153a",
+        "summary": "Casualty is a keyword that represents two abilities. The first is a static ability that functions while the spell with casualty is on the stack. The..."
+      },
+      {
+        "rule": "707.10",
+        "summary": "To copy a spell, activated ability, or triggered ability means to put a copy of it onto the stack; a copy of a spell isn’t cast and a copy of an..."
+      },
+      {
+        "rule": "702.160a",
+        "summary": "Prototype is a static ability that appears on prototype cards that have a secondary set of power, toughness, and mana cost characteristics. A player..."
+      },
+      {
+        "rule": "718.3b",
+        "summary": "Both a prototyped spell and the permanent it becomes have only its alternative set of power, toughness, and mana cost characteristics. If that mana..."
+      },
+      {
+        "rule": "718.4",
+        "summary": "In every zone except the stack or the battlefield, and while on the stack or the battlefield when not cast as a prototyped spell, a prototype card has..."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "718.3d",
+        "summary": "If a permanent that was a prototyped spell is copied, the copy has the alternative power, toughness, and mana cost characteristics of the permanent and..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch D Pack 21 covering Source 4 modern casting mechanics with paired positive/negative controls: Plot (CR 702.170), Spree + Omniscience (CR 702.172 / 118.9d), Bargain (CR 702.166), Foretell + Delayed Blast Fireball (CR 702.143), Blitz (CR 702.152), Casualty (CR 702.153), and Prototype + Clone + Flicker (CR 718).",
+    "scope_notes": "Wave 2 Batch D Pack 21 (25 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "casting.plot-spree-bargain-foretell-blitz-casualty-prototype",
+    "rules.2024-2026-modern-casting-controls"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "combat_thresher": {
+      "name": "Combat Thresher",
+      "oracle_id": "0c460bdd-460b-4312-9ed2-32f3809a7d36",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Prototype {2}{W} — 1/1 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nDouble strike\nWhen this creature enters, draw a card.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "delayed_blast": {
+      "name": "Delayed Blast Fireball",
+      "oracle_id": "99915b5a-5092-4900-8824-6de2aab1b2c1",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Delayed Blast Fireball deals 2 damage to each opponent and each creature they control. If this spell was cast from exile, it deals 5 damage to each opponent and each creature they control instead.\nForetell {4}{R}{R} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)"
+    },
+    "drannith": {
+      "name": "Drannith Magistrate",
+      "oracle_id": "aadd10d0-6dd0-4bdc-8d93-ff08e29a5863",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Your opponents can't cast spells from anywhere other than their hands.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "final_showdown": {
+      "name": "Final Showdown",
+      "oracle_id": "7e7ec3d6-a84f-4cc3-93f4-4d181d41e126",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1} — All creatures lose all abilities until end of turn.\n+ {1} — Choose a creature you control. It gains indestructible until end of turn.\n+ {3}{W}{W} — Destroy all creatures."
+    },
+    "fleshgorger": {
+      "name": "Phyrexian Fleshgorger",
+      "oracle_id": "d3a5a830-cd14-49da-9412-c50049c74c92",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Phyrexian Wurm",
+      "oracle_text": "Prototype {1}{B}{B} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nMenace, lifelink\nWard—Pay life equal to this creature's power.",
+      "power": "7",
+      "toughness": "5"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "make_disappear": {
+      "name": "Make Disappear",
+      "oracle_id": "5f12f665-f083-48ae-b61a-541051c996ec",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Casualty 1 (As you cast this spell, you may sacrifice a creature with power 1 or greater. When you do, copy this spell and you may choose a new target for the copy.)\nCounter target spell unless its controller pays {2}."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "omniscience": {
+      "name": "Omniscience",
+      "oracle_id": "730e39e6-c61d-48b5-8827-bfd952bf1be7",
+      "mana_cost": "{7}{U}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast spells from your hand without paying their mana costs."
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "railway": {
+      "name": "Railway Brawler",
+      "oracle_id": "b653db44-ddae-44e8-8fa6-6af3232cd586",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Creature — Rhino Warrior",
+      "oracle_text": "Reach, trample\nWhenever another creature you control enters, put X +1/+1 counters on it, where X is its power.\nPlot {3}{G} (You may pay {3}{G} and exile this card from your hand. Cast it as a sorcery on a later turn without paying its mana cost. Plot only as a sorcery.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "saw_it_coming": {
+      "name": "Saw It Coming",
+      "oracle_id": "90edaf33-d0ab-47e0-8f6a-6fba38286e6e",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell.\nForetell {1}{U} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "slickshot": {
+      "name": "Slickshot Show-Off",
+      "oracle_id": "74c7a029-59aa-4511-8e4c-f8f167cda4e2",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Bird Wizard",
+      "oracle_text": "Flying, haste\nWhenever you cast a noncreature spell, this creature gets +2/+0 until end of turn.\nPlot {1}{R} (You may pay {1}{R} and exile this card from your hand. Cast it as a sorcery on a later turn without paying its mana cost. Plot only as a sorcery.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "steel_seraph": {
+      "name": "Steel Seraph",
+      "oracle_id": "7ff8940f-d798-41eb-b82e-a1eba2163fe7",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Prototype {1}{W}{W} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nFlying\nAt the beginning of combat on your turn, target creature you control gains your choice of flying, vigilance, or lifelink until end of turn.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "tenacious": {
+      "name": "Tenacious Underdog",
+      "oracle_id": "598e3ed2-659f-4400-b41d-3aee8068fba6",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "Blitz—{2}{B}{B}, Pay 2 life. (If you cast this spell for its blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it at the beginning of the next end step.)\nYou may cast this card from your graveyard using its blitz ability.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "three_steps": {
+      "name": "Three Steps Ahead",
+      "oracle_id": "282dfeaa-6243-4f92-838a-5cb54fa85184",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1}{U} — Counter target spell.\n+ {3} — Create a token that's a copy of target artifact or creature you control.\n+ {2} — Draw two cards, then discard a card."
+    },
+    "torch_tower": {
+      "name": "Torch the Tower",
+      "oracle_id": "10d33e95-3e5d-447e-ba4a-acd3c33b4045",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Bargain (You may sacrifice an artifact, enchantment, or token as you cast this spell.)\nTorch the Tower deals 2 damage to target creature or planeswalker. If this spell was bargained, instead it deals 3 damage to that permanent and you scry 1.\nIf a permanent dealt damage by Torch the Tower would die this turn, exile it instead."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s4-plot-slickshot-exiles-and-casts-free-next-turn",
+      "name": "Source 4 CR 702.170a: Plotting Slickshot Show-Off for {1}{R} exiles it face up, then A casts it free on a later turn",
+      "summary": "Plot special action exiles face up; cast free as sorcery on a later turn.",
+      "rules": [
+        "702.170a",
+        "116.2k"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "slickshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "ss",
+            "ability": "plot",
+            "description": "A plots Slickshot Show-Off for {1}{R}."
+          },
+          "checkpoint": {
+            "id": "slickshot-plotted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ss",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ss",
+            "from_zone": "EXILE",
+            "description": "A casts plotted Slickshot Show-Off without paying its mana cost."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slickshot Show-Off enters battlefield."
+          },
+          "checkpoint": {
+            "id": "slickshot-cast-free",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ss",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ss",
+                "power": 1,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-plot-slickshot-exiles-and-casts-free-next-turn-inv",
+          "description": "Plot special action exiles face up; cast free as sorcery on a later turn.",
+          "rules": [
+            "702.170a",
+            "116.2k"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-plot-same-turn-cast-rejected",
+      "name": "Source 4 CR 702.170d control: A cannot cast Slickshot Show-Off on the same turn it was plotted",
+      "summary": "Plotted cards can only be cast on a later turn.",
+      "rules": [
+        "702.170d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "slickshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "ss",
+            "ability": "plot",
+            "description": "A plots Slickshot Show-Off."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "ss",
+            "from_zone": "EXILE",
+            "description": "A attempts to cast plotted Slickshot same turn."
+          },
+          "checkpoint": {
+            "id": "plot-same-turn-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-plot-same-turn-cast-rejected-inv",
+          "description": "Plotted cards can only be cast on a later turn.",
+          "rules": [
+            "702.170d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-plot-blocked-by-drannith-magistrate",
+      "name": "Source 4 CR 702.170d & 101.2 control: Opponent's Drannith Magistrate prevents casting a plotted card from exile",
+      "summary": "Casting a plotted card is casting from exile, blocked by Drannith Magistrate.",
+      "rules": [
+        "702.170d",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "slickshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "drannith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "ss",
+            "ability": "plot",
+            "description": "A plots Slickshot Show-Off."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "ss",
+            "from_zone": "EXILE",
+            "description": "A attempts casting plotted Slickshot under Drannith Magistrate."
+          },
+          "checkpoint": {
+            "id": "plot-drannith-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-plot-blocked-by-drannith-magistrate-inv",
+          "description": "Casting a plotted card is casting from exile, blocked by Drannith Magistrate.",
+          "rules": [
+            "702.170d",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-plot-slickshot-cast-trigger-pumps-3-2",
+      "name": "Source 4 CR 702.170a/603.2: Plotted Slickshot Show-Off cast on a later turn triggers +2/+0 from Shock and becomes 3/2",
+      "summary": "Slickshot Show-Off cast from plot retains its noncreature spell cast trigger (+2/+0 -> 3/2).",
+      "rules": [
+        "702.170a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "slickshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "ss",
+            "ability": "plot",
+            "description": "A plots Slickshot."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ss",
+            "from_zone": "EXILE",
+            "description": "A casts plotted Slickshot free."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slickshot enters."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m1",
+            "description": "A taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock at B, triggering Slickshot +2/+0."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slickshot is 3/2 and B is at 18."
+          },
+          "checkpoint": {
+            "id": "slickshot-3-2",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ss",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-plot-slickshot-cast-trigger-pumps-3-2-inv",
+          "description": "Slickshot Show-Off cast from plot retains its noncreature spell cast trigger (+2/+0 -> 3/2).",
+          "rules": [
+            "702.170a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-plot-sorcery-timing-rejected-with-stack-nonempty",
+      "name": "Source 4 CR 702.170a control: Plotting is a sorcery-speed special action and is rejected while B's Shock is on the stack",
+      "summary": "Plot requires empty stack on your main phase.",
+      "rules": [
+        "702.170a",
+        "116.2k"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "slickshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B casts Shock at A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "ss",
+            "ability": "plot",
+            "description": "A attempts plotting Slickshot while stack is non-empty."
+          },
+          "checkpoint": {
+            "id": "plot-nonempty-stack-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-plot-sorcery-timing-rejected-with-stack-nonempty-inv",
+          "description": "Plot requires empty stack on your main phase.",
+          "rules": [
+            "702.170a",
+            "116.2k"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-railway-brawler-plotted-enters-and-doubles-next-creature",
+      "name": "Source 4 CR 702.170a: Plotted Railway Brawler enters free on next turn and gives subsequent Centaur Courser +3/+3 counters (6/6)",
+      "summary": "Railway Brawler puts +1/+1 counters equal to entering creature's power.",
+      "rules": [
+        "702.170a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rb",
+            "card": "railway",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "rb",
+            "ability": "plot",
+            "description": "A plots Railway Brawler for {3}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rb",
+            "from_zone": "EXILE",
+            "description": "A casts plotted Railway Brawler free."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Railway Brawler enters."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "f3",
+            "description": "Tap Forest 3."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cc",
+            "description": "A casts Centaur Courser."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser gets 3 +1/+1 counters -> 6/6!"
+          },
+          "checkpoint": {
+            "id": "brawler-doubled-courser",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "cc",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-railway-brawler-plotted-enters-and-doubles-next-creature-inv",
+          "description": "Railway Brawler puts +1/+1 counters equal to entering creature's power.",
+          "rules": [
+            "702.170a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-three-steps-ahead-counter-mode0",
+      "name": "Source 4 CR 702.172a: Three Steps Ahead with mode 0 (+{1}{U}, total {1}{U}{U}) counters A's Lightning Bolt",
+      "summary": "Spree pays base {U} plus mode 0 +{1}{U}.",
+      "rules": [
+        "702.172a",
+        "700.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tsa",
+            "card": "three_steps",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "tsa",
+            "mode": 0,
+            "target": "lb",
+            "description": "B casts Three Steps Ahead mode 0 targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt is countered; B at 20."
+          },
+          "checkpoint": {
+            "id": "spree-countered-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-three-steps-ahead-counter-mode0-inv",
+          "description": "Spree pays base {U} plus mode 0 +{1}{U}.",
+          "rules": [
+            "702.172a",
+            "700.2a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-three-steps-ahead-insufficient-mana-rejected",
+      "name": "Source 4 CR 702.172a control: Three Steps Ahead mode 0 fails if B only has base {U} (missing +{1}{U} spree cost)",
+      "summary": "Spree additional cost is mandatory for chosen mode.",
+      "rules": [
+        "702.172a",
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tsa",
+            "card": "three_steps",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "tsa",
+            "mode": 0,
+            "target": "lb",
+            "description": "B attempts Three Steps Ahead mode 0 with only {U}."
+          },
+          "checkpoint": {
+            "id": "spree-unpaid-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-three-steps-ahead-insufficient-mana-rejected-inv",
+          "description": "Spree additional cost is mandatory for chosen mode.",
+          "rules": [
+            "702.172a",
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-three-steps-ahead-mode1-copies-artifact-or-creature",
+      "name": "Source 4 CR 702.172a: Three Steps Ahead mode 1 (+{3}, total {3}{U}) creates a token copy of Grizzly Bears",
+      "summary": "Spree mode 1 creates a token copy of target artifact or creature you control.",
+      "rules": [
+        "702.172a",
+        "707.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tsa",
+            "card": "three_steps",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tsa",
+            "mode": 1,
+            "target": "b",
+            "description": "A casts Three Steps Ahead mode 1 targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Creates token copy of Bears."
+          },
+          "bind_new_token": "b_tok",
+          "checkpoint": {
+            "id": "spree-copied-bears",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b_tok",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-three-steps-ahead-mode1-copies-artifact-or-creature-inv",
+          "description": "Spree mode 1 creates a token copy of target artifact or creature you control.",
+          "rules": [
+            "702.172a",
+            "707.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-final-showdown-mode0-strips-all-abilities",
+      "name": "Source 4 CR 702.172a: Final Showdown mode 0 (+{1}, total {1}{W}) strips Flying and Vigilance from Serra Angel",
+      "summary": "Layer 6 ability removal via Spree mode 0.",
+      "rules": [
+        "702.172a",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "final_showdown",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fs",
+            "mode": 0,
+            "description": "A casts Final Showdown mode 0."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel loses flying and vigilance."
+          },
+          "checkpoint": {
+            "id": "final-showdown-m0",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-final-showdown-mode0-strips-all-abilities-inv",
+          "description": "Layer 6 ability removal via Spree mode 0.",
+          "rules": [
+            "702.172a",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-final-showdown-mode2-destroys-all-creatures",
+      "name": "Source 4 CR 702.172a: Final Showdown mode 2 (+{3}{W}{W}, total {3}{W}{W}{W}) destroys all creatures",
+      "summary": "Spree mode 2 acts as an instant-speed wrath.",
+      "rules": [
+        "702.172a",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "final_showdown",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fs",
+            "mode": 2,
+            "description": "A casts Final Showdown mode 2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both creatures destroyed."
+          },
+          "checkpoint": {
+            "id": "final-showdown-m2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-final-showdown-mode2-destroys-all-creatures-inv",
+          "description": "Spree mode 2 acts as an instant-speed wrath.",
+          "rules": [
+            "702.172a",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-final-showdown-omniscience-still-pays-additional-cost",
+      "name": "Source 4 CR 702.172a & 118.9d: Casting Final Showdown via Omniscience waives {W} base cost, STILL requires paying +{1} Spree cost!",
+      "summary": "Alternative costs never waive Spree additional costs.",
+      "rules": [
+        "702.172a",
+        "118.9d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "omni",
+            "card": "omniscience",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fs",
+            "card": "final_showdown",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fs",
+            "mode": 0,
+            "description": "A casts Final Showdown mode 0 via Omniscience paying only {1}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel loses flying/vigilance."
+          },
+          "checkpoint": {
+            "id": "spree-omni-paid-1",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {}
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-final-showdown-omniscience-still-pays-additional-cost-inv",
+          "description": "Alternative costs never waive Spree additional costs.",
+          "rules": [
+            "702.172a",
+            "118.9d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-spree-final-showdown-omniscience-zero-mana-rejected",
+      "name": "Source 4 CR 702.172a & 118.9d control: Omniscience CANNOT cast Final Showdown mode 0 with 0 mana because +{1} Spree cost is unpaid",
+      "summary": "Missing additional cost rejected even under Omniscience.",
+      "rules": [
+        "702.172a",
+        "118.9d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "omni",
+            "card": "omniscience",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fs",
+            "card": "final_showdown",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fs",
+            "mode": 0,
+            "description": "A attempts Final Showdown mode 0 with 0 mana under Omniscience."
+          },
+          "checkpoint": {
+            "id": "spree-omni-0-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-spree-final-showdown-omniscience-zero-mana-rejected-inv",
+          "description": "Missing additional cost rejected even under Omniscience.",
+          "rules": [
+            "702.172a",
+            "118.9d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-bargain-torch-the-tower-deals-3-and-exiles-when-bargained",
+      "name": "Source 4 CR 702.166a: Bargained Torch the Tower sacrifices Ornithopter, deals 3 damage to Centaur Courser, and exiles it instead of graveyard",
+      "summary": "Bargained Torch deals 3 (kills 3/3 Courser) + exile replacement.",
+      "rules": [
+        "702.166a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tt",
+            "card": "torch_tower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orn",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tt",
+            "target": "cc",
+            "sacrifice": "orn",
+            "description": "A casts Torch the Tower bargaining Ornithopter on Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ornithopter sacrificed, Courser takes 3 and is exiled!"
+          },
+          "checkpoint": {
+            "id": "torch-bargained-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "orn",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-bargain-torch-the-tower-deals-3-and-exiles-when-bargained-inv",
+          "description": "Bargained Torch deals 3 (kills 3/3 Courser) + exile replacement.",
+          "rules": [
+            "702.166a",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-bargain-torch-the-tower-unbargained-deals-only-2",
+      "name": "Source 4 CR 702.166a control: Unbargained Torch the Tower deals only 2 damage so 3/3 Centaur Courser survives",
+      "summary": "Without bargain sacrifice, Torch deals 2 damage.",
+      "rules": [
+        "702.166a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tt",
+            "card": "torch_tower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tt",
+            "target": "cc",
+            "description": "A casts unbargained Torch the Tower on Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser takes 2 and survives."
+          },
+          "checkpoint": {
+            "id": "torch-unbargained-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "cc",
+                "damage": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-bargain-torch-the-tower-unbargained-deals-only-2-inv",
+          "description": "Without bargain sacrifice, Torch deals 2 damage.",
+          "rules": [
+            "702.166a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-bargain-rejects-sacrificing-nontoken-creature",
+      "name": "Source 4 CR 702.166a control: Bargain only accepts artifact, enchantment, or token — sacrificing nontoken Grizzly Bears is rejected",
+      "summary": "Nontoken non-artifact non-enchantment creature cannot pay Bargain.",
+      "rules": [
+        "702.166a",
+        "601.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tt",
+            "card": "torch_tower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "tt",
+            "target": "cc",
+            "sacrifice": "b",
+            "description": "A attempts bargaining nontoken Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "bargain-bears-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-bargain-rejects-sacrificing-nontoken-creature-inv",
+          "description": "Nontoken non-artifact non-enchantment creature cannot pay Bargain.",
+          "rules": [
+            "702.166a",
+            "601.2h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-foretell-saw-it-coming-exiles-for-2-and-casts-for-1u-next-turn",
+      "name": "Source 4 CR 702.143a: Foretelling Saw It Coming for {2} exiles it face down, then A casts it for {1}{U} on B's turn to counter Bolt",
+      "summary": "Foretell special action + casting from exile on a later turn for foretell cost.",
+      "rules": [
+        "702.143a",
+        "116.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sic",
+            "card": "saw_it_coming",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "sic",
+            "ability": "foretell-exile-face-down",
+            "description": "A pays {2} to foretell Saw It Coming face down."
+          },
+          "checkpoint": {
+            "id": "sic-foretold",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sic",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to B's main phase."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "m1",
+            "description": "B taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B casts Bolt at A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes to A."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i1",
+            "description": "A taps Island 1."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i2",
+            "description": "A taps Island 2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sic",
+            "from_zone": "EXILE",
+            "target": "lb",
+            "description": "A casts foretold Saw It Coming for {1}{U} targeting Bolt."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt countered; A at 20."
+          },
+          "checkpoint": {
+            "id": "sic-countered-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-foretell-saw-it-coming-exiles-for-2-and-casts-for-1u-next-turn-inv",
+          "description": "Foretell special action + casting from exile on a later turn for foretell cost.",
+          "rules": [
+            "702.143a",
+            "116.2h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-foretell-same-turn-cast-rejected",
+      "name": "Source 4 CR 702.143a control: A cannot cast Saw It Coming on the same turn it was foretold",
+      "summary": "Foretold card can only be cast on a later turn.",
+      "rules": [
+        "702.143a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sic",
+            "card": "saw_it_coming",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "sic",
+            "ability": "foretell-exile-face-down",
+            "description": "A foretells Saw It Coming."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B casts Shock at A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes to A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sic",
+            "from_zone": "EXILE",
+            "target": "sh",
+            "description": "A attempts casting foretold Saw It Coming same turn."
+          },
+          "checkpoint": {
+            "id": "foretell-same-turn-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-foretell-same-turn-cast-rejected-inv",
+          "description": "Foretold card can only be cast on a later turn.",
+          "rules": [
+            "702.143a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-foretell-delayed-blast-fireball-deals-2-from-hand-vs-5-from-exile",
+      "name": "Source 4 Top 250: Delayed Blast Fireball deals 2 damage from hand (Centaur Courser survives), vs 5 damage when foretold from exile (Serra Angel dies!)",
+      "summary": "Delayed Blast Fireball checks if cast from exile -> 5 damage instead of 2.",
+      "rules": [
+        "702.143a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dbf",
+            "card": "delayed_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dbf",
+            "description": "A casts Delayed Blast Fireball from hand (2 dmg)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser takes 2 and survives; B drops to 18."
+          },
+          "checkpoint": {
+            "id": "dbf-hand-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "cc",
+                "damage": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-foretell-delayed-blast-fireball-deals-2-from-hand-vs-5-from-exile-inv",
+          "description": "Delayed Blast Fireball checks if cast from exile -> 5 damage instead of 2.",
+          "rules": [
+            "702.143a",
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-foretell-delayed-blast-fireball-from-exile-deals-5",
+      "name": "Source 4 Top 250: Foretold Delayed Blast Fireball cast from exile deals 5 damage to B and B's Serra Angel!",
+      "summary": "Casting from exile upgrades damage from 2 to 5.",
+      "rules": [
+        "702.143a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dbf",
+            "card": "delayed_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m5",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m6",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "dbf",
+            "ability": "foretell-exile-face-down",
+            "description": "A foretells Delayed Blast Fireball for {2}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m1",
+            "description": "Tap M1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m2",
+            "description": "Tap M2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m3",
+            "description": "Tap M3."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m4",
+            "description": "Tap M4."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m5",
+            "description": "Tap M5."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m6",
+            "description": "Tap M6."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dbf",
+            "from_zone": "EXILE",
+            "description": "A casts foretold Delayed Blast Fireball for {4}{R}{R} from exile."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deals 5 to B (15) and kills 4/4 Serra Angel!"
+          },
+          "checkpoint": {
+            "id": "dbf-exile-5",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-foretell-delayed-blast-fireball-from-exile-deals-5-inv",
+          "description": "Casting from exile upgrades damage from 2 to 5.",
+          "rules": [
+            "702.143a",
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-blitz-tenacious-underdog-haste-sacrifices-and-draws-at-end-step",
+      "name": "Source 4 CR 702.152a: Casting Tenacious Underdog for Blitz {2}{B}{B}, 2 life gives it haste, sacrifices at end step, and draws 1 card",
+      "summary": "Blitz grants haste, end-step sacrifice, and death draw.",
+      "rules": [
+        "702.152a",
+        "603.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tu",
+            "card": "tenacious",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tu",
+            "from_zone": "GRAVEYARD",
+            "ability": "blitz",
+            "description": "A casts Tenacious Underdog from GY with Blitz."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Underdog enters with haste; A at 18 life."
+          },
+          "checkpoint": {
+            "id": "blitz-entered-haste",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "tu",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "tu",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Underdog is sacrificed and A draws 1 card."
+          },
+          "checkpoint": {
+            "id": "blitz-sac-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tu",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-blitz-tenacious-underdog-haste-sacrifices-and-draws-at-end-step-inv",
+          "description": "Blitz grants haste, end-step sacrifice, and death draw.",
+          "rules": [
+            "702.152a",
+            "603.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-blitz-normal-cast-does-not-sacrifice-at-end-step",
+      "name": "Source 4 CR 702.152a control: Casting Tenacious Underdog normally for {1}{B} from hand neither grants haste nor sacrifices at end step",
+      "summary": "Control: normal cast has no Blitz delayed trigger.",
+      "rules": [
+        "702.152a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tu",
+            "card": "tenacious",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tu",
+            "description": "A casts Tenacious Underdog normally."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Underdog enters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Underdog stays on battlefield."
+          },
+          "checkpoint": {
+            "id": "blitz-normal-stayed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tu",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "tu",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-blitz-normal-cast-does-not-sacrifice-at-end-step-inv",
+          "description": "Control: normal cast has no Blitz delayed trigger.",
+          "rules": [
+            "702.152a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-casualty-make-disappear-copies-counter-requiring-4-mana",
+      "name": "Source 4 CR 702.153a: Casting Make Disappear with Casualty 1 (sacrificing Grizzly Bears) copies it so A with {2} can only pay one copy and Bolt is countered!",
+      "summary": "Original + Casualty copy force two separate {2} payments.",
+      "rules": [
+        "702.153a",
+        "707.10"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "md",
+            "card": "make_disappear",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B leaving {2} floating."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "md",
+            "target": "lb",
+            "sacrifice": "b",
+            "description": "B casts Make Disappear sacrificing Bears for Casualty 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A pays {2} for copy, cannot pay {2} for original -> Bolt countered!"
+          },
+          "checkpoint": {
+            "id": "casualty-countered-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-casualty-make-disappear-copies-counter-requiring-4-mana-inv",
+          "description": "Original + Casualty copy force two separate {2} payments.",
+          "rules": [
+            "702.153a",
+            "707.10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-casualty-make-disappear-rejects-0-power-ornithopter",
+      "name": "Source 4 CR 702.153a control: Casualty 1 requires sacrificing a creature with power 1 or greater, rejecting 0/2 Ornithopter",
+      "summary": "0-power creature cannot satisfy Casualty 1.",
+      "rules": [
+        "702.153a",
+        "601.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "md",
+            "card": "make_disappear",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orn",
+            "card": "ornithopter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "md",
+            "target": "lb",
+            "sacrifice": "orn",
+            "description": "B attempts Casualty 1 sacrificing 0/2 Ornithopter."
+          },
+          "checkpoint": {
+            "id": "casualty-0power-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-casualty-make-disappear-rejects-0-power-ornithopter-inv",
+          "description": "0-power creature cannot satisfy Casualty 1.",
+          "rules": [
+            "702.153a",
+            "601.2h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-prototype-phyrexian-fleshgorger-cast-prototyped-3-3-black-mv3",
+      "name": "Source 4 CR 718.3b: Casting Phyrexian Fleshgorger prototyped for {1}{B}{B} enters as a 3/3 black creature (MV 3)",
+      "summary": "Prototyped creature uses prototype P/T, color, and mana value.",
+      "rules": [
+        "702.160a",
+        "718.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pf",
+            "card": "fleshgorger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pf",
+            "ability": "prototype",
+            "description": "A casts Phyrexian Fleshgorger prototyped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fleshgorger enters as 3/3 black."
+          },
+          "checkpoint": {
+            "id": "proto-3-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "pf",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "pf",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-prototype-phyrexian-fleshgorger-cast-prototyped-3-3-black-mv3-inv",
+          "description": "Prototyped creature uses prototype P/T, color, and mana value.",
+          "rules": [
+            "702.160a",
+            "718.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-prototype-flicker-returns-full-size-7-5-colorless",
+      "name": "Source 4 CR 718.4: Cloudshifting a prototyped 3/3 Phyrexian Fleshgorger returns it as a full-size 7/5 colorless creature!",
+      "summary": "Leaving and re-entering resets Prototype to printed full characteristics.",
+      "rules": [
+        "718.4",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pf",
+            "card": "fleshgorger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pf",
+            "ability": "prototype",
+            "description": "A casts Fleshgorger prototyped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "3/3 black Fleshgorger enters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "pf",
+            "description": "A casts Cloudshift on Fleshgorger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Returns as full 7/5 colorless Fleshgorger!"
+          },
+          "checkpoint": {
+            "id": "proto-flicker-7-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "pf",
+                "power": 7,
+                "toughness": 5
+              },
+              {
+                "kind": "object-colors",
+                "object": "pf",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-prototype-flicker-returns-full-size-7-5-colorless-inv",
+          "description": "Leaving and re-entering resets Prototype to printed full characteristics.",
+          "rules": [
+            "718.4",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-prototype-clone-inherits-prototyped-3-3-stats",
+      "name": "Source 4 CR 718.3d: Clone copying a prototyped 3/3 Phyrexian Fleshgorger enters as a 3/3 black creature (NOT 7/5)",
+      "summary": "Prototype values are copiable values under CR 718.3d.",
+      "rules": [
+        "718.3d",
+        "707.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 4,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pf",
+            "card": "fleshgorger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cl",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pf",
+            "ability": "prototype",
+            "description": "A casts Fleshgorger prototyped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "3/3 black Fleshgorger enters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl",
+            "description": "A casts Clone copying prototyped Fleshgorger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "pf",
+            "description": "Clone enters as 3/3 black."
+          },
+          "checkpoint": {
+            "id": "proto-clone-3-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cl",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "cl",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-prototype-clone-inherits-prototyped-3-3-stats-inv",
+          "description": "Prototype values are copiable values under CR 718.3d.",
+          "rules": [
+            "718.3d",
+            "707.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-prototype-combat-thresher-1-1-draws-and-flickers-to-3-3",
+      "name": "Source 4 CR 718.3b/718.4: Prototyped Combat Thresher ({2}{W}) enters 1/1 drawing 1 card, then Cloudshift flickers it to 3/3 drawing a 2nd card!",
+      "summary": "Double ETB draw + full-size 3/3 double strike restoration.",
+      "rules": [
+        "718.3b",
+        "718.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ct",
+            "card": "combat_thresher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ct",
+            "ability": "prototype",
+            "description": "A casts Combat Thresher prototyped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "1/1 white Thresher enters and draws 1."
+          },
+          "checkpoint": {
+            "id": "thresher-1-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ct",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "ct",
+            "description": "A cloudshifts Combat Thresher."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Returns as 3/3 colorless and draws 2nd card!"
+          },
+          "checkpoint": {
+            "id": "thresher-3-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ct",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-prototype-combat-thresher-1-1-draws-and-flickers-to-3-3-inv",
+          "description": "Double ETB draw + full-size 3/3 double strike restoration.",
+          "rules": [
+            "718.3b",
+            "718.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-prototype-steel-seraph-full-cast-is-5-4-colorless",
+      "name": "Source 4 CR 702.160a control: Casting Steel Seraph for full {6} creates a 5/4 colorless creature (NOT 3/3 white)",
+      "summary": "Control: full mana cost ignores prototype box.",
+      "rules": [
+        "702.160a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ss",
+            "card": "steel_seraph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ss",
+            "description": "A casts Steel Seraph for full {6}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "5/4 colorless Steel Seraph enters."
+          },
+          "checkpoint": {
+            "id": "seraph-5-4-full",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ss",
+                "power": 5,
+                "toughness": 4
+              },
+              {
+                "kind": "object-colors",
+                "object": "ss",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-prototype-steel-seraph-full-cast-is-5-4-colorless-inv",
+          "description": "Control: full mana cost ignores prototype box.",
+          "rules": [
+            "702.160a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

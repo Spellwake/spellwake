@@ -1,9 +1,7 @@
 //! Admitted human chat and recipient-owned notifications with exact receipt recovery.
 use super::*;
 use crate::{
-    commands::{CommandDisposition, CommandResponse},
-    game_chat::SendGameMessage,
-    notifications::ReadNotifications,
+    commands::CommandResponse, game_chat::SendGameMessage, notifications::ReadNotifications,
     social::MessageCursor,
 };
 use chrono::{DateTime, Utc};
@@ -84,38 +82,20 @@ pub(super) async fn notifications(State(state): State<ApiState>, request: Reques
         .await
 }
 pub(super) async fn send(State(s): State<ApiState>, p: IdentifierPath, r: Request) -> Response {
-    chat_write(s, p, r, false).await
-}
-pub(super) async fn send_disposition(
-    State(s): State<ApiState>,
-    p: IdentifierPath,
-    r: Request,
-) -> Response {
-    chat_write(s, p, r, true).await
-}
-async fn chat_write(s: ApiState, p: IdentifierPath, r: Request, lookup: bool) -> Response {
     let match_id = match identifier(p) {
         Ok(id) => id,
         Err(reason) => return fail(StatusCode::BAD_REQUEST, "match", reason),
     };
-    write(s, Some(match_id), r, lookup).await
+    write(s, Some(match_id), r).await
 }
 pub(super) async fn mark_read(State(s): State<ApiState>, r: Request) -> Response {
-    write(s, None, r, false).await
-}
-pub(super) async fn read_disposition(State(s): State<ApiState>, r: Request) -> Response {
-    write(s, None, r, true).await
+    write(s, None, r).await
 }
 enum Intent {
     Chat(SendGameMessage),
     Read(ReadNotifications),
 }
-async fn write(
-    state: ApiState,
-    match_id: Option<Uuid>,
-    request: Request,
-    lookup: bool,
-) -> Response {
+async fn write(state: ApiState, match_id: Option<Uuid>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
@@ -145,7 +125,6 @@ async fn write(
         let actor=match config.actor().and_then(|c|c.resolve(&token)){Ok(a)=>a,Err(e)=>return actor_error(e)};
         let Some(owner)=actor.account() else{return fail(StatusCode::CONFLICT,"account","unavailable")};
         if let Some(mid) = match_id
-            && !lookup
             && !chat_limiter.allow(mid, owner)
         {
             return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
@@ -153,17 +132,13 @@ async fn write(
         let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-chat-notifications",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
         let chat=matches!(&input,Intent::Chat(_));
         let (name,params)=match input {
-            Intent::Chat(i)=>(if lookup{"read_game_message_command"}else{"send_game_message_command"},json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_match":match_id,"p_body":i.body})),
-            Intent::Read(i)=>(if lookup{"read_notifications_command"}else{"mark_notifications_read"},json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_notifications":i.notification_ids})),
+            Intent::Chat(i)=>("send_game_message_command",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_match":match_id,"p_body":i.body})),
+            Intent::Read(i)=>("mark_notifications_read",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_notifications":i.notification_ids})),
         };
         let valid_ack=|id:Uuid| !id.is_nil() && (chat || id==owner);
         let response:Result<ApiResponse<CommandResponse>,_>=backend.rpc(name,&params);
         match response {
-            Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)}) if !lookup && valid_ack(ack.resource_id)=>(StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response(),
-            Ok(ApiResponse::Success{data:CommandResponse::Disposition(d)}) if lookup=>{
-                let valid=match &d{CommandDisposition::Accepted{ack}=>valid_ack(ack.resource_id),CommandDisposition::Rejected{errors}=>known_failure(errors,chat),_=>true};
-                if valid{success(d)}else{unavailable()}
-            },
+            Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)}) if valid_ack(ack.resource_id)=>(StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response(),
             Ok(ApiResponse::Fail{data})=> {
                 if data.len()==1 && data.get("session").is_some_and(|s|s=="unauthorized"){return fail(StatusCode::UNAUTHORIZED,"session","unauthorized");}
                 if known_failure(&data,chat) || (data.len()==1 && data.get("request").is_some_and(|v|matches!(v.as_str(),"invalid"|"conflict"))){(StatusCode::CONFLICT,Json(ApiResponse::<Value>::Fail{data})).into_response()}else{unavailable()}

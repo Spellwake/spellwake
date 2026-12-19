@@ -408,8 +408,12 @@ impl EffectWindow {
                 feasible.push(idx);
                 continue;
             };
-            let is_possible = match branch.instructions.as_slice() {
-                [crate::program::Instruction::ZoneOp(zop)] => {
+            let first_action = branch
+                .instructions
+                .iter()
+                .find(|op| !matches!(op, crate::program::Instruction::BindEnv { .. }));
+            let is_possible = match first_action {
+                Some(crate::program::Instruction::ZoneOp(zop)) => {
                     if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &zop.selection {
                         let min_n = self
                             .resolve_value_expr_with_source(
@@ -422,12 +426,84 @@ impl EffectWindow {
                             .to_usize()
                             .unwrap_or(0);
                         if min_n > 0 {
-                            let candidates = self.eval_object_query_at(
+                            let mut candidates = self.eval_object_query_at(
                                 controller,
                                 Some(entry),
                                 &zop.source,
                                 cursor,
                             )?;
+                            if !candidates.is_empty() {
+                                match &zop.destination {
+                                    crate::toolbox::ZoneDest::Graveyard {
+                                        semantics:
+                                            crate::toolbox::GraveyardSemantics::Discard
+                                            | crate::toolbox::GraveyardSemantics::DiscardCost,
+                                    } => {
+                                        let pre_eval = self.evaluated_characteristics()?;
+                                        let mut filtered = Vec::with_capacity(candidates.len());
+                                        for id in candidates {
+                                            if let Some(owner) = self
+                                                .window
+                                                .cards()
+                                                .get(id)
+                                                .map(crate::object_identity::GameObject::owner)
+                                                && self.opposing_discard_prohibited(
+                                                    &pre_eval, owner, controller,
+                                                )?
+                                            {
+                                                continue;
+                                            }
+                                            filtered.push(id);
+                                        }
+                                        candidates = filtered;
+                                    }
+                                    crate::toolbox::ZoneDest::Graveyard {
+                                        semantics: crate::toolbox::GraveyardSemantics::Sacrifice,
+                                    } => {
+                                        let pre_eval = self.evaluated_characteristics()?;
+                                        let mut filtered = Vec::with_capacity(candidates.len());
+                                        for id in candidates {
+                                            if pre_eval.sacrifice_prohibited(id)
+                                                || self.triggered_ability_prohibits_zone_action(
+                                                    &pre_eval, id, false,
+                                                )
+                                            {
+                                                continue;
+                                            }
+                                            if let Some(obj_ctrl) =
+                                                pre_eval.get(id).and_then(|o| o.controller)
+                                                && self.opposing_sacrifice_prohibited(
+                                                    &pre_eval, obj_ctrl, controller,
+                                                )?
+                                            {
+                                                continue;
+                                            }
+                                            filtered.push(id);
+                                        }
+                                        candidates = filtered;
+                                    }
+                                    crate::toolbox::ZoneDest::Graveyard {
+                                        semantics:
+                                            crate::toolbox::GraveyardSemantics::Destroy { .. },
+                                    } => {
+                                        let pre_eval = self.evaluated_characteristics()?;
+                                        candidates.retain(|&id| {
+                                            !pre_eval.get(id).is_some_and(|c| {
+                                                c.has_keyword(
+                                                    crate::characteristics::KeywordAbility::Indestructible,
+                                                )
+                                                    || c.cant_die
+                                                    || c.controller_effects_cant_affect
+                                                        .get(&controller)
+                                                        .is_some_and(
+                                                            |&(cant_destroy, _, _, _)| cant_destroy,
+                                                        )
+                                            })
+                                        });
+                                    }
+                                    _ => {}
+                                }
+                            }
                             candidates.len() >= min_n
                         } else {
                             true
@@ -653,7 +729,17 @@ impl EffectWindow {
                 )?;
                 let offered: Vec<String> = avail
                     .iter()
-                    .filter_map(|&idx| labels.get(usize::from(idx)).cloned())
+                    .filter_map(|&idx| {
+                        let raw = labels.get(usize::from(idx))?;
+                        if raw == "Create tokens"
+                            && let Some(branch) = spec.option_branches.get(usize::from(idx))
+                            && let Some(refined) =
+                                self.describe_create_tokens_branch(&branch.instructions)
+                        {
+                            return Some(refined);
+                        }
+                        Some(raw.clone())
+                    })
                     .collect();
                 let cap = u8::try_from(offered.len()).unwrap_or(u8::MAX);
                 let (raw_min, raw_max) = match dynamic_count.as_deref() {
@@ -1641,5 +1727,78 @@ impl EffectWindow {
             }
         }
         Ok(defenders)
+    }
+
+    /// Derive a specific player-facing label for a modal/choice branch whose generic
+    /// lowered label is `"Create tokens"` (e.g. Tireless Provisioner's Food vs Treasure choice).
+    fn describe_create_tokens_branch(
+        &self,
+        instructions: &[crate::program::Instruction],
+    ) -> Option<String> {
+        let mut parts: Vec<String> = Vec::new();
+        for inst in instructions {
+            let crate::program::Instruction::CreateTokens { creations } = inst else {
+                continue;
+            };
+            for creation in creations {
+                let Ok(prog) = creation.definition.materialize(&self.creature_vocabulary) else {
+                    continue;
+                };
+                let raw_name = prog
+                    .names
+                    .iter()
+                    .next()
+                    .map(|n| n.as_str().to_owned())
+                    .unwrap_or_default();
+                let clean_name = raw_name
+                    .strip_suffix(" Token")
+                    .or_else(|| raw_name.strip_suffix(" token"))
+                    .unwrap_or(&raw_name)
+                    .trim();
+                if clean_name.is_empty() {
+                    continue;
+                }
+                let pt = prog.permanent().and_then(|perm| {
+                    let pt = perm.printed_pt.as_ref()?;
+                    match (&pt.power, &pt.toughness) {
+                        (
+                            crate::characteristics::PrintedStat::Number(p),
+                            crate::characteristics::PrintedStat::Number(t),
+                        ) => Some(format!(
+                            "{}/{} ",
+                            String::from(p.clone()),
+                            String::from(t.clone())
+                        )),
+                        _ => None,
+                    }
+                });
+                let desc = match pt {
+                    Some(pt) => format!("{pt}{clean_name}"),
+                    None => clean_name.to_owned(),
+                };
+                let qty = match &creation.amount {
+                    crate::program::ValueExpr::Literal(n) => n.to_usize(),
+                    _ => None,
+                };
+                let phrase = match qty {
+                    Some(1) | None => {
+                        let first = desc.chars().next().unwrap_or('t').to_ascii_lowercase();
+                        let article = if matches!(first, 'a' | 'e' | 'i' | 'o' | 'u') {
+                            "an"
+                        } else {
+                            "a"
+                        };
+                        format!("{article} {desc} token")
+                    }
+                    Some(n) => format!("{n} {desc} tokens"),
+                };
+                parts.push(phrase);
+            }
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(format!("Create {}", parts.join(" and ")))
+        }
     }
 }

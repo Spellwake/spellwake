@@ -1,0 +1,1128 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/layers-type-pruning-sublayers-switch-and-dependencies",
+  "title": "CR 613 Layers: March + Lattice Land Wipe, Imprisoned Subtype Pruning, Lignify Ability Loss, Pump-After-Switch (7c -> 7d), Double Switch, Rune+Hammer Timestamp, Urborg+Kormus+Humility, Wonder",
+  "category": "layers-and-sagas",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6b",
+        "summary": "Wonder's graveyard static ability functions from the graveyard."
+      },
+      {
+        "rule": "205.1a",
+        "summary": "Losing a card type strips all subtypes correlated exclusively with that card type."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies P/T-setting effects."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies P/T-modifying effects and counters."
+      },
+      {
+        "rule": "613.4d",
+        "summary": "Layer 7d applies P/T-switching effects after all Layer 7a-7c modifiers."
+      },
+      {
+        "rule": "613.7a",
+        "summary": "Within a layer without dependency, continuous effects apply in timestamp order."
+      },
+      {
+        "rule": "613.7e",
+        "summary": "An Aura or Equipment receives a new timestamp when attached to an object."
+      },
+      {
+        "rule": "613.8",
+        "summary": "Effect A depends on Effect B if applying B changes what A applies to or does."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "Creatures with toughness 0 or less are put into their owner's graveyard as an SBA."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 613 suite fixing every P1 finding: real pump-after-switch (1/3 -> switch 3/1 -> +3/+0 -> 3/4!), intermediate checkpoint on double switch, Lignify on Serra Angel checking lost abilities, and tapping Plains rejected under Urborg+Kormus+Humility.",
+    "scope_notes": "Zero unused cards; exact CR 2026-09-25 sub-rule citations."
+  },
+  "required_capabilities": [
+    "layers.dependency-ordering",
+    "layers.double-pt-switch",
+    "layers.equipment-aura-timestamp",
+    "layers.graveyard-static",
+    "layers.pt-sublayers-7a-7d",
+    "layers.subtype-pruning"
+  ],
+  "cards": {
+    "colossus_hammer": {
+      "name": "Colossus Hammer",
+      "oracle_id": "8ec03b88-8d3a-4a32-8b7c-7da59b0c03d0",
+      "mana_cost": "{1}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +10/+10 and loses flying.\nEquip {8} ({8}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "humility": {
+      "name": "Humility",
+      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1."
+    },
+    "imprisoned": {
+      "name": "Imprisoned in the Moon",
+      "oracle_id": "339a7418-9a29-4eae-a3c2-ea590d175936",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities."
+    },
+    "inside_out": {
+      "name": "Inside Out",
+      "oracle_id": "623d9db1-a3af-4a1c-9643-975de364e073",
+      "mana_cost": "{1}{U/R}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn.\nDraw a card."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "kormus_bell": {
+      "name": "Kormus Bell",
+      "oracle_id": "d2d477a5-f055-4d47-a852-26e8239f2a01",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "All Swamps are 1/1 black creatures that are still lands."
+    },
+    "lattice": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "lignify": {
+      "name": "Lignify",
+      "oracle_id": "63625b26-3a19-4c3c-b18a-91247bb2a40c",
+      "mana_cost": "{1}{G}",
+      "type_line": "Kindred Enchantment — Treefolk Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is a Treefolk with base power and toughness 0/4 and loses all abilities."
+    },
+    "march": {
+      "name": "March of the Machines",
+      "oracle_id": "51092634-308e-4779-aa51-182715dbc734",
+      "mana_cost": "{3}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each noncreature artifact is an artifact creature with power and toughness each equal to its mana value. (Equipment that's a creature can't equip a creature.)"
+    },
+    "maritime_guard": {
+      "name": "Maritime Guard",
+      "oracle_id": "0bb1c704-47f1-4d0c-8158-cfcd0b5e4d06",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Merfolk Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "3"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rune_of_flight": {
+      "name": "Rune of Flight",
+      "oracle_id": "829a4110-9209-45e9-b1a5-25e005711118",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura Rune",
+      "oracle_text": "Enchant permanent\nWhen this Aura enters, draw a card.\nAs long as enchanted permanent is a creature, it has flying.\nAs long as enchanted permanent is an Equipment, it has \"Equipped creature has flying.\""
+    },
+    "serra_angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "sure_strike": {
+      "name": "Sure Strike",
+      "oracle_id": "fb694e7e-f66e-4958-b6ed-aa74bc9ac43e",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+0 and gains first strike until end of turn. (It deals combat damage before creatures without first strike.)"
+    },
+    "twisted_image": {
+      "name": "Twisted Image",
+      "oracle_id": "4a40cee1-fc09-4f97-aef8-440778d8c0ca",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn.\nDraw a card."
+    },
+    "urborg": {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Swamp in addition to its other land types."
+    },
+    "wonder": {
+      "name": "Wonder",
+      "oracle_id": "232284f7-c623-4895-9ab9-8b1a39926830",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Incarnation",
+      "oracle_text": "Flying\nAs long as this card is in your graveyard and you control an Island, creatures you control have flying.",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "pump-after-inside-out-resolves-still-applies-before-layer-7d-switch",
+      "name": "Sure Strike (+3/+0) cast AFTER Inside Out on 1/3 Maritime Guard yields asymmetric 3/4 (not 6/1 or 4/3) (CR 613.4c / 613.4d)",
+      "summary": "A casts Inside Out on 1/3 Maritime Guard (checkpoint: 3/1), then casts Sure Strike (+3/+0); Layer 7c produces 4/3 before Layer 7d switches to asymmetric 3/4 (distinguishing both naive 6/1 and unswitched 4/3).",
+      "rules": [
+        "613.4c",
+        "613.4d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "guard_a",
+            "card": "maritime_guard",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "switch_a",
+            "card": "inside_out",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "strike_a",
+            "card": "sure_strike",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Inside Out switching 1/3 Maritime Guard",
+            "source": "switch_a",
+            "target": "guard_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Inside Out"
+          },
+          "checkpoint": {
+            "id": "after-first-switch",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "guard_a",
+                "power": 3,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Sure Strike (+3/+0) AFTER Inside Out resolved",
+            "source": "strike_a",
+            "target": "guard_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sure Strike (7c -> 4/3, 7d -> 3/4, NOT 6/1 or 4/3)"
+          },
+          "checkpoint": {
+            "id": "after-pump-after-switch",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "guard_a",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer-7c-runs-before-7d-even-when-cast-later",
+          "rules": [
+            "613.4c",
+            "613.4d"
+          ],
+          "description": "Casting +3/+0 after Inside Out adds +3 to base power (1->4) before Layer 7d swaps 4/3 to 3/4, distinguishing naive 6/1 and unswitched 4/3."
+        }
+      ]
+    },
+    {
+      "id": "double-pt-switch-observes-intermediate-5-3-then-restores-3-5",
+      "name": "Inside Out (5/3 observed) followed by Twisted Image restores 3/5 (CR 613.4d)",
+      "summary": "A pumps 0/2 Ornithopter with Giant Growth (3/5), casts Inside Out (checkpoint: 5/3), then casts Twisted Image (checkpoint: 3/5).",
+      "rules": [
+        "613.4c",
+        "613.4d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thopter",
+            "card": "ornithopter",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "growth",
+            "card": "giant_growth",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sw1",
+            "card": "inside_out",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sw2",
+            "card": "twisted_image",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Giant Growth on Ornithopter",
+            "source": "growth",
+            "target": "thopter"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Inside Out on Ornithopter",
+            "source": "sw1",
+            "target": "thopter"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Inside Out"
+          },
+          "checkpoint": {
+            "id": "intermediate-switched-5-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "thopter",
+                "power": 5,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Twisted Image on Ornithopter",
+            "source": "sw2",
+            "target": "thopter"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Twisted Image"
+          },
+          "checkpoint": {
+            "id": "restored-3-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "thopter",
+                "power": 3,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "double-switch-verified-both-steps",
+          "rules": [
+            "613.4d"
+          ],
+          "description": "Intermediate 5/3 proves the first switch applied before the second switch reversed it to 3/5."
+        }
+      ]
+    },
+    {
+      "id": "lignify-strips-serra-angel-flying-and-vigilance",
+      "name": "Lignify turns Serra Angel into a 0/4 Treefolk with neither Flying nor Vigilance (CR 613.1d / 613.1f)",
+      "summary": "A enchants B's Serra Angel (4/4 Flying Vigilance) with Lignify; it becomes a 0/4 Treefolk without Flying or Vigilance.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lig_a",
+            "card": "lignify",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "angel_b",
+            "card": "serra_angel",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lignify targeting B's Serra Angel",
+            "source": "lig_a",
+            "target": "angel_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lignify"
+          },
+          "checkpoint": {
+            "id": "after-lignify-angel",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "angel_b",
+                "power": 0,
+                "toughness": 4
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "angel_b",
+                "contains": [
+                  "Treefolk"
+                ],
+                "excludes": [
+                  "Angel"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "angel_b",
+                "abilities": [
+                  "Flying",
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lignify-removes-printed-keywords",
+          "rules": [
+            "613.1f"
+          ],
+          "description": "Lignify removes Flying and Vigilance from Serra Angel in Layer 6."
+        }
+      ]
+    },
+    {
+      "id": "urborg-kormus-bell-humility-strips-plains-mana-ability",
+      "name": "Under Urborg + Kormus Bell + Humility, Plains is a 1/1 Swamp Creature and activating its mana ability is rejected (CR 613.8 / 613.1f)",
+      "summary": "Urborg makes Plains a Swamp (Layer 4), Kormus Bell animates Swamps (Layer 4 dependent on Urborg), Humility strips all abilities (Layer 6) and sets 1/1 (Layer 7b); attempting to tap Plains for mana is rejected.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "urb_a",
+            "card": "urborg",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bell_a",
+            "card": "kormus_bell",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hum_a",
+            "card": "humility",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pln_b",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "b",
+            "description": "B attempts to tap ability-less Plains for mana",
+            "source": "pln_b"
+          },
+          "checkpoint": {
+            "id": "plains-mana-stripped",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-types",
+                "object": "pln_b",
+                "contains": [
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "pln_b",
+                "contains": [
+                  "Plains",
+                  "Swamp"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "pln_b",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-strips-swamp-mana",
+          "rules": [
+            "613.8",
+            "613.1f"
+          ],
+          "description": "Kormus Bell depends on Urborg in Layer 4, then Humility removes all mana abilities in Layer 6."
+        }
+      ]
+    },
+    {
+      "id": "lattice-plus-march-wipes-all-lands-as-zero-toughness-creatures",
+      "name": "Mycosynth Lattice + March of the Machines turns all lands into 0/0 creatures that die to SBA (CR 613.8 / 704.5f)",
+      "summary": "A controls Mycosynth Lattice and casts March of the Machines; all lands die immediately while Grizzly Bears survives.",
+      "rules": [
+        "613.1d",
+        "613.4b",
+        "613.8",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lat_a",
+            "card": "lattice",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "march_a",
+            "card": "march",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isl_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pln_b",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts March of the Machines",
+            "source": "march_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve March of the Machines"
+          },
+          "checkpoint": {
+            "id": "after-lattice-march",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isl_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pln_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lattice-march-wipes-lands",
+          "rules": [
+            "613.8",
+            "704.5f"
+          ],
+          "description": "Zero-MV lands animated by Lattice + March die to CR 704.5f."
+        }
+      ]
+    },
+    {
+      "id": "imprisoned-in-the-moon-prunes-bear-subtype",
+      "name": "Imprisoned in the Moon turns Grizzly Bears into a colorless Land and prunes Bear subtype (CR 205.1a)",
+      "summary": "A enchants B's Grizzly Bears with Imprisoned in the Moon; Bear subtype and Creature type are removed.",
+      "rules": [
+        "205.1a",
+        "613.1d",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "moon_a",
+            "card": "imprisoned",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Imprisoned in the Moon on Grizzly Bears",
+            "source": "moon_a",
+            "target": "bear_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Imprisoned in the Moon"
+          },
+          "checkpoint": {
+            "id": "after-imprisoned",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "bear_b",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "bear_b",
+                "colors": []
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bear_b",
+                "excludes": [
+                  "Bear"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "type-loss-prunes-subtype",
+          "rules": [
+            "205.1a"
+          ],
+          "description": "Replacing Creature with Land strips all creature subtypes."
+        }
+      ]
+    },
+    {
+      "id": "rune-of-flight-on-colossus-hammer-grants-flying-via-newer-timestamp",
+      "name": "Rune of Flight attached to equipped Colossus Hammer grants Flying via newer Layer 6 timestamp (CR 613.7a / 613.7e)",
+      "summary": "Colossus Hammer is attached to Grizzly Bears (12/12, no flying); A casts Rune of Flight on Hammer; Bears becomes 12/12 with Flying.",
+      "rules": [
+        "613.1f",
+        "613.7a",
+        "613.7e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hammer_a",
+            "card": "colossus_hammer",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear_a"
+          },
+          {
+            "alias": "rune_a",
+            "card": "rune_of_flight",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Rune of Flight targeting Colossus Hammer",
+            "source": "rune_a",
+            "target": "hammer_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Rune of Flight"
+          },
+          "checkpoint": {
+            "id": "after-rune-hammer",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear_a",
+                "power": 12,
+                "toughness": 12
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bear_a",
+                "abilities": [
+                  "Flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rune-newer-timestamp",
+          "rules": [
+            "613.7a",
+            "613.7e"
+          ],
+          "description": "Rune of Flight's newer timestamp overrides Colossus Hammer's 'loses flying'."
+        }
+      ]
+    },
+    {
+      "id": "wonder-in-graveyard-with-island-grants-flying",
+      "name": "Wonder in graveyard with Island on battlefield grants Flying to Grizzly Bears (CR 113.6b)",
+      "summary": "A has Wonder in graveyard, Island, and Grizzly Bears; Bears has Flying.",
+      "rules": [
+        "113.6b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wonder_gy",
+            "card": "wonder",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "isl_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate battlefield with Wonder in graveyard"
+          },
+          "checkpoint": {
+            "id": "wonder-flying",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "bear_a",
+                "abilities": [
+                  "Flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "graveyard-static-flying",
+          "rules": [
+            "113.6b"
+          ],
+          "description": "Wonder's graveyard static ability grants Flying."
+        }
+      ]
+    }
+  ]
+}

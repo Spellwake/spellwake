@@ -104,7 +104,7 @@ pub(super) async fn read(
                             })
                         }
                     }
-                    ApiResponse::Fail { data } => native_receipt_routes::failure(data),
+                    ApiResponse::Fail { data } => receipt_failure(data),
                     ApiResponse::Error { .. } => unavailable(),
                 };
                 // The common View scope renews the complete native source AFTER this
@@ -120,4 +120,21 @@ pub(super) async fn read(
         })
         .await;
     delivery::publish(result)
+}
+
+fn receipt_failure(data: BTreeMap<String, String>) -> Response {
+    if data.len() != 1 {
+        return unavailable();
+    }
+    let Some((field, reason)) = data.iter().next() else {
+        return unavailable();
+    };
+    let status = match (field.as_str(), reason.as_str()) {
+        ("session", "unauthorized") => StatusCode::UNAUTHORIZED,
+        ("game", "unavailable") => StatusCode::NOT_FOUND,
+        ("request", "conflict") => StatusCode::CONFLICT,
+        ("request", "invalid") => StatusCode::BAD_REQUEST,
+        _ => return unavailable(),
+    };
+    (status, Json(ApiResponse::<Value>::Fail { data })).into_response()
 }

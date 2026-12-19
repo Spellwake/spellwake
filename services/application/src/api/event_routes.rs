@@ -332,7 +332,7 @@ pub(super) async fn detail(
             let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -1218,7 +1218,10 @@ enum EventRoom {
 }
 
 enum SingleAdmission<'a> {
-    Commander(&'a crate::native_game::CommanderRelease),
+    Commander {
+        release: &'a crate::native_game::CommanderRelease,
+        profile_id: Uuid,
+    },
     Constructed {
         manifest: &'a crate::native_game::AdmissionManifest,
         owner: &'a crate::native_game::NativeHostOwner,
@@ -1228,8 +1231,15 @@ enum SingleAdmission<'a> {
 
 impl<'a> SingleAdmission<'a> {
     fn select(config: &'a ApiConfig, format_key: &str, event: &Value) -> Option<Self> {
+        let profile_key = event.get("profileKey").and_then(Value::as_str);
         if format_key == "commander" {
-            return config.commander_admission.as_deref().map(Self::Commander);
+            let release = config.commander_admission.as_deref()?;
+            let profile_id = release
+                .event_profile(profile_key, event.get("seatCount").and_then(Value::as_u64))?;
+            return Some(Self::Commander {
+                release,
+                profile_id,
+            });
         }
         let manifest = config.admission.as_deref()?;
         let mode =
@@ -1243,7 +1253,17 @@ impl<'a> SingleAdmission<'a> {
         if has_ai != (ai_count > 0) {
             return None;
         }
-        let profile_id = manifest.single_match_profile(format_key, mode, ai_count)?;
+        let seat_count = match event.get("seatCount") {
+            Some(count) => u8::try_from(count.as_u64()?).ok()?,
+            None => 2,
+        };
+        let profile_id = manifest.single_match_profile_for_table(
+            format_key,
+            mode,
+            ai_count,
+            seat_count,
+            profile_key,
+        )?;
         Some(Self::Constructed {
             manifest,
             owner: config.native_host_owner.as_ref()?,
@@ -1253,7 +1273,14 @@ impl<'a> SingleAdmission<'a> {
 
     fn pins(&self) -> (Uuid, Uuid, Uuid) {
         match self {
-            Self::Commander(m) => (m.profile_id, m.legality_revision_id, m.release_id),
+            Self::Commander {
+                release,
+                profile_id,
+            } => (
+                *profile_id,
+                release.legality_revision_id,
+                release.release_id,
+            ),
             Self::Constructed {
                 manifest,
                 profile_id,
@@ -1380,14 +1407,14 @@ fn admit_and_open_single_match(
     let finalize_ms = t_finalize.elapsed().as_millis() as u64;
     let t_open = std::time::Instant::now();
     let opened = match manifest {
-        SingleAdmission::Commander(commander) => {
-            crate::native_game::open_commander_game_with_runtime(
-                backend.clone(),
-                runtime,
-                commander,
-                game_id,
-            )
-        }
+        SingleAdmission::Commander {
+            release: commander, ..
+        } => crate::native_game::open_commander_game_with_runtime(
+            backend.clone(),
+            runtime,
+            commander,
+            game_id,
+        ),
         SingleAdmission::Constructed {
             manifest, owner, ..
         } => crate::native_game::open_qualified_game_with_runtime(
@@ -1457,9 +1484,9 @@ fn reserve_event_match(
         })?
         .ok_or(LaunchError::Unavailable)?;
     let (qualification, inputs) = match manifest {
-        SingleAdmission::Commander(commander) => {
-            runtime.prepare_commander_event_start(commander, &observation)
-        }
+        SingleAdmission::Commander {
+            release: commander, ..
+        } => runtime.prepare_commander_event_start(commander, &observation),
         SingleAdmission::Constructed { manifest, .. } => manifest
             .prepare_event_start(&repo, runtime.admission_programs(), &observation)
             .map_err(|err| {
@@ -1551,13 +1578,82 @@ pub(super) async fn active_session(State(state): State<ApiState>, request: Reque
     };
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(&token, "read_my_active_session", &json!({}))
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            let result = config.actor().and_then(|c| {
+                let mut reply = c.authenticated_rpc(&token, "read_my_active_session", &json!({}))?;
+                if let ApiResponse::Success { ref mut data } = reply
+                    && let Some(runtime) = &config.native_views
+                    && data
+                        .get("activeMatch")
+                        .and_then(|m| m.get("state"))
+                        .and_then(Value::as_str)
+                        == Some("active")
+                    && let Some(match_id) = data
+                        .get("activeMatch")
+                        .and_then(|m| m.get("matchId"))
+                        .and_then(Value::as_str)
+                        .and_then(|s| Uuid::parse_str(s).ok())
+                    && let Ok(actor) = c.resolve(&token)
+                    && let Some(account_id) = actor.account()
+                    && let Ok(rows) = c.authenticated_table_get(
+                        &token,
+                        &format!(
+                            "/rest/v1/match?id=eq.{match_id}&select=current_game_id,match_seat(id,account_id,controller_kind)&limit=1"
+                        ),
+                    )
+                    && let Some(row) = rows.as_array().and_then(|arr| arr.first())
+                    && let Some(game_id) = row
+                        .get("current_game_id")
+                        .and_then(Value::as_str)
+                        .and_then(|s| Uuid::parse_str(s).ok())
+                    && let Some(seat_id) = row
+                        .get("match_seat")
+                        .and_then(Value::as_array)
+                        .and_then(|seats| {
+                            seats.iter().find_map(|s| {
+                                let acct = s
+                                    .get("account_id")
+                                    .and_then(Value::as_str)
+                                    .and_then(|v| Uuid::parse_str(v).ok())?;
+                                let kind = s.get("controller_kind").and_then(Value::as_str)?;
+                                (acct == account_id && kind == "human")
+                                    .then(|| {
+                                        s.get("id")
+                                            .and_then(Value::as_str)
+                                            .and_then(|v| Uuid::parse_str(v).ok())
+                                    })
+                                    .flatten()
+                            })
+                        })
+                    && let Ok(backend) = config.backend("spellwake-active-session")
+                {
+                    let repo =
+                        crate::native_game::NativeSourceRepository::new(backend);
+                    if runtime.is_seat_eliminated(&repo, game_id, seat_id) == Some(true) {
+                        let match_event_id = data
+                            .get("activeMatch")
+                            .and_then(|m| m.get("eventId"))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        data["activeMatch"] = Value::Null;
+                        if match_event_id.is_some()
+                            && data
+                                .get("activeSyncEvent")
+                                .and_then(|ev| ev.get("eventId"))
+                                .and_then(Value::as_str)
+                                == match_event_id.as_deref()
+                            && data
+                                .get("activeSyncEvent")
+                                .and_then(|ev| ev.get("tournamentStructure"))
+                                .and_then(Value::as_str)
+                                == Some("single_match")
+                        {
+                            data["activeSyncEvent"] = Value::Null;
+                        }
+                    }
+                }
+                Ok(reply)
+            });
+            relay_event_rpc(result, &[], StatusCode::OK)
         })
         .await
 }
@@ -1800,55 +1896,6 @@ pub(super) async fn set_ready(
         .await
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CountdownBody {
-    #[serde(default)]
-    cancel: bool,
-}
-
-/// `POST /v1/events/{event}/countdown`: any seated player can stop the countdown by withdrawing readiness.
-pub(super) async fn countdown(
-    State(state): State<ApiState>,
-    path: IdentifierPath,
-    request: Request,
-) -> Response {
-    let event_id = match identifier(path) {
-        Ok(id) => id,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
-    };
-    let outdated = client_version::outdated(state.config.min_play_version, request.headers());
-    let (token, input): (String, CountdownBody) = match parse_event_body(request, 1024).await {
-        Ok(v) => v,
-        Err(resp) => return resp,
-    };
-    state
-        .blocking(move |config| {
-            if !input.cancel && outdated && !continuing_tournament(config, &token, event_id) {
-                return client_version::reject();
-            }
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "trigger_event_countdown",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_cancel": input.cancel,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KickBody {
@@ -1925,6 +1972,48 @@ pub(super) async fn switch_team(
                         &json!({
                             "p_event_id": event_id,
                             "p_team_ref": input.team_ref,
+                            "p_participant_id": input.participant_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesignateEmperorBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    participant_id: Uuid,
+}
+
+/// `POST /v1/events/{event}/emperor`: select a team leader in the lobby.
+pub(super) async fn designate_emperor(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, DesignateEmperorBody) = match parse_event_body(request, 1024).await
+    {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "designate_event_emperor",
+                        &json!({
+                            "p_event_id": event_id,
                             "p_participant_id": input.participant_id,
                         }),
                     )

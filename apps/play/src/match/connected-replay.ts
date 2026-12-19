@@ -91,6 +91,7 @@ export function useConnectedReplay(
     queryKey: ["replay-history", owner?.accountId, game?.id],
     enabled: read && !!game?.contextId,
     staleTime: Infinity,
+    retry: false,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId) return [];
       const bearer = await ownerBearer(services, owner);
@@ -142,6 +143,7 @@ export function useConnectedReplay(
     ],
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
     staleTime: Infinity,
+    retry: false,
     // The table stays on screen while the next step is read.
     placeholderData: (previous, query) => {
       const key = query?.queryKey;

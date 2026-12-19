@@ -20,6 +20,7 @@ import {
 } from "../../cosmetics/connected-cosmetics";
 import type { DefaultSelection } from "../../cosmetics/cosmetic-sources";
 import { ownerBearer } from "../../data/account";
+import { isExcludedCatalogueCard } from "../../data/catalogue-policy";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import {
   builderCardFromMetadata,
@@ -48,12 +49,14 @@ function cubeCardFromMetadata(meta: CardMetadata): CubeCard {
     definitionId: meta.definitionId,
     printingId: meta.printingId,
     name: facts.name,
+    ...(facts.flavorName ? { flavorName: facts.flavorName } : {}),
     type: facts.type,
     manaValue: facts.manaValue,
     colors: facts.colors,
     cost: facts.cost,
     faceUrl: facts.faceUrl || null,
     finish: meta.finish ?? null,
+    layout: meta.layout ?? null,
     promoTypes: facts.promoTypes ?? null,
     setCode: meta.setCode ?? null,
     collectorNumber: parseCardCharacteristics(meta).collectorNumber ?? null,
@@ -404,6 +407,7 @@ export function CubeBuilderRoute(): ReactElement {
     const q = debouncedQuery.toLowerCase();
     if (q.length === 0) return [];
     const matchesFilters = (card: CubeCard): boolean =>
+      !isExcludedCatalogueCard({ layout: card.layout, typeLine: card.type }) &&
       matchesBuilderColorFilter(
         {
           colors: card.colors as ("W" | "U" | "B" | "R" | "G")[],
@@ -433,6 +437,7 @@ export function CubeBuilderRoute(): ReactElement {
           cost: ownedCard.cost ?? [],
           faceUrl: primary.faceUrl ?? null,
           finish: primary.finish ?? null,
+          layout: primary.layout ?? null,
           promoTypes: primary.promoTypes ?? null,
           setCode: primary.setCode ?? null,
           collectorNumber: primary.number ?? null,

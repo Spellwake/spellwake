@@ -1,4 +1,5 @@
 import { useCallback, useEffect, type ReactElement } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAccount } from "../auth/AccountProvider";
 import { MatchPage } from "../routes/match/MatchPage";
@@ -9,20 +10,24 @@ import { keepTableAwake } from "./screen-wake";
 
 function ConnectedMatch(): ReactElement {
   const { state } = useAccount();
+  const queryClient = useQueryClient();
   const accountId = state.status === "ready" ? state.session.accountId : null;
   const navigate = useNavigate();
   const { gameId } = useParams();
   const [params] = useSearchParams();
   const returnEventId = params.get("event");
-  const leave = useCallback(
-    () =>
-      void navigate(
-        returnEventId
-          ? `/events/${encodeURIComponent(returnEventId)}/hub`
+  const isOpenPlay = params.get("mode") === "open";
+  const leave = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["account-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["economy-inventory"] });
+    void navigate(
+      returnEventId
+        ? `/events/${encodeURIComponent(returnEventId)}/hub`
+        : isOpenPlay
+          ? "/open-play/tables"
           : "/collection/decks",
-      ),
-    [navigate, returnEventId],
-  );
+    );
+  }, [navigate, queryClient, returnEventId, isOpenPlay]);
   const source = useConnectedMatch(
     {
       gameId: gameId ?? params.get("game"),
@@ -35,6 +40,11 @@ function ConnectedMatch(): ReactElement {
   const active = source.status === "ready" && !source.result && source.connectionState === "live";
   const matchId = source.status === "ready" ? source.matchId : null;
   const finished = source.status === "ready" && !!source.result;
+  useEffect(() => {
+    if (!finished) return;
+    void queryClient.invalidateQueries({ queryKey: ["account-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["economy-inventory"] });
+  }, [finished, queryClient]);
   useEffect(() => {
     if (!webHost || !standalone() || !accountId || !matchId) return;
     if (active) rememberTable(accountId, matchId);

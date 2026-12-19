@@ -4,7 +4,6 @@ export function generator(state: number) {
     return state / 4294967296;
   };
 }
-const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 function pixels(image: HTMLImageElement, w: number, h: number) {
   const canvas = document.createElement("canvas");
@@ -89,8 +88,7 @@ export function contours(frame: HTMLImageElement, w = 900) {
   return { w, h, dx, dy, seeds, light };
 }
 
-// Two independent film samples travel out of each strand. One random
-// position per cell provides even coverage without a visible dot grid.
+// Keep even coverage for the interactive burn, independent of the opening.
 const columns = 300,
   rows = 200;
 export const count = (columns * rows) / 2;
@@ -117,7 +115,7 @@ export function particleSeeds() {
 
 // Rasterize the live controls at their measured positions, so the escaping
 // sparks can trace the type and borders before the HTML becomes interactive.
-export function labelTargets() {
+function labelTargets(result: Float32Array) {
   const w = innerWidth,
     h = innerHeight;
   const canvas = document.createElement("canvas");
@@ -183,8 +181,54 @@ export function labelTargets() {
     for (let i = 0; i < rw * rh; i++)
       if (mask[i * 4 + 3] > 64) points.push([(x + (i % rw) - w / 2) / h, (y + Math.floor(i / rw)) / h - 0.5]);
   }
-  const result = new Float32Array(count * 2);
-  for (let i = 0; i < labelCount; i++)
-    result.set(points[Math.floor(random() * points.length)] ?? [0, 0], i * 2);
+  for (let i = 0; i < labelCount * 2; i++)
+    result.set(points[Math.floor(random() * points.length)] ?? [0, 0], i * 4);
+}
+
+export function projectedHeight(aspect: number, ratio: number) {
+  return aspect <= 1 ? aspect / ratio : Math.max(1, aspect / ratio);
+}
+
+// Route each fan of the burst to nearby edges in the visible crop. Store the
+// tangent too, so a moving spark can turn into a brush stroke on arrival.
+export function openingTargets(frame: HTMLImageElement, strands: Float32Array) {
+  const { w, h, seeds, dx, dy } = contours(frame, 640);
+  const result = new Float32Array(count * 8);
+  const sectors = Array.from({ length: 32 }, (): number[] => []);
+  const tau = 2 * Math.PI;
+  function sector(angle: number) {
+    return sectors[Math.floor(((angle / tau + 1) % 1) * sectors.length)];
+  }
+  const aspect = innerWidth / innerHeight;
+  const ratio = frame.naturalWidth / frame.naturalHeight;
+  const height = projectedHeight(aspect, ratio);
+  const width = height * ratio;
+  const random = generator(194);
+  for (const i of seeds) {
+    const x = (((i % w) + 0.5) / w - 0.5) * width;
+    const y = ((Math.floor(i / w) + 0.5) / h - 0.5) * height;
+    if (Math.abs(x) < aspect / 2 && Math.abs(y) < 0.5) sector(Math.atan2(y, x / aspect)).push(i);
+  }
+  for (let i = labelCount * 8; i < result.length; i += 8) {
+    for (let offset = 0; offset <= 4; offset += 4) {
+      // Match launch() at each end of the strand (u = .25 or .75).
+      const angle = (strands[i] + (1 + offset / 2) * strands[i + 1]) * tau;
+      const bin = sector(angle + (random() - 0.5) * 1.2);
+      const k = bin[Math.floor(random() * bin.length)];
+      const j = i + offset;
+      if (k === undefined) {
+        result[j] = strands[i + 4 + offset / 2] * aspect;
+        result[j + 1] = strands[i + 5 + offset / 2] * Math.min(height, 1);
+        result[j + 2] = 1;
+        result[j + 3] = 0;
+        continue;
+      }
+      result[j] = (((k % w) + random()) / w - 0.5) * width;
+      result[j + 1] = ((Math.floor(k / w) + random()) / h - 0.5) * height;
+      result[j + 2] = dx[k];
+      result[j + 3] = dy[k];
+    }
+  }
+  labelTargets(result);
   return result;
 }

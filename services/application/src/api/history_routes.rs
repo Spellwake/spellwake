@@ -88,20 +88,17 @@ enum TargetKind {
     Games,
     Seats,
     Decisions,
-    Ante,
     Ballot,
-    AiStatus,
 }
 impl TargetKind {
     fn field(self) -> &'static str {
         match self {
             Self::Ballot => "season",
-            Self::AiStatus => "room",
             _ => "match",
         }
     }
     fn paged(self) -> bool {
-        !matches!(self, Self::Detail | Self::Ante)
+        !matches!(self, Self::Detail)
     }
 }
 pub(super) async fn detail(State(s): State<ApiState>, p: IdentifierPath, r: Request) -> Response {
@@ -120,18 +117,8 @@ pub(super) async fn decisions(
 ) -> Response {
     target(s, p, r, TargetKind::Decisions).await
 }
-pub(super) async fn ante(State(s): State<ApiState>, p: IdentifierPath, r: Request) -> Response {
-    target(s, p, r, TargetKind::Ante).await
-}
 pub(super) async fn ballot(State(s): State<ApiState>, p: IdentifierPath, r: Request) -> Response {
     target(s, p, r, TargetKind::Ballot).await
-}
-pub(super) async fn ai_status(
-    State(s): State<ApiState>,
-    p: IdentifierPath,
-    r: Request,
-) -> Response {
-    target(s, p, r, TargetKind::AiStatus).await
 }
 async fn target(
     state: ApiState,
@@ -186,21 +173,11 @@ async fn target(
                     .and_then(|c| c.match_decisions(&token, id, after, limit)),
                 Some("match"),
             ),
-            TargetKind::Ante => economy_routes::projection(
-                config.actor().and_then(|c| c.match_ante(&token, id)),
-                Some("match"),
-            ),
             TargetKind::Ballot => economy_routes::projection(
                 config
                     .actor()
                     .and_then(|c| c.ballot(&token, id, after, limit)),
                 Some("ballot"),
-            ),
-            TargetKind::AiStatus => economy_routes::projection(
-                config
-                    .actor()
-                    .and_then(|c| c.room_ai_status(&token, id, after, limit)),
-                Some("room"),
             ),
         })
         .await

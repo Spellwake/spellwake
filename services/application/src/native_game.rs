@@ -35,8 +35,9 @@ mod results;
 pub use results::{NativeTerminal, PreparedNativeResults};
 mod source_reader;
 pub(crate) use source_reader::{
-    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead, OpenGameOutcome,
-    open_commander_game_with_runtime, open_qualified_game_with_runtime,
+    ControllerStepPreview, NativeHistoryRead, NativeReadOutcome, NativeReadRefusal,
+    NativeReplayRead, OpenGameOutcome, open_commander_game_with_runtime,
+    open_qualified_game_with_runtime,
 };
 mod translate;
 
@@ -435,6 +436,10 @@ impl NativeBinding {
     /// Exact player basis derived from the accepted native source, not a fence epoch.
     pub fn public_basis(&self) -> &PlayerBasis {
         &self.public_basis
+    }
+    /// Native seat corresponding to the verified viewer.
+    pub(crate) fn actor(&self) -> SeatId {
+        self.actor
     }
 }
 

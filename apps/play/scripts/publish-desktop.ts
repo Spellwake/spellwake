@@ -185,5 +185,5 @@ if (import.meta.main) {
   for (const [key, url] of Object.entries(links)) {
     if (verified[key] !== url) throw new Error("Published link mismatch");
   }
-  console.info("Published and verified all eight assets for", tag);
+  console.info("Published and verified", files.length, "assets for", tag);
 }

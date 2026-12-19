@@ -33,8 +33,8 @@ import {
   type RoomCatalogEntry,
 } from "@spellwake/game-scene";
 import {
+  ActionButton,
   ActionMenu,
-  ConfirmationDialog,
   Dialog,
   EmptyState,
   TabBar,
@@ -65,6 +65,7 @@ import {
 import { MatchControlsPanel } from "./MatchControlsPanel";
 import * as account from "../account/account-modal.css";
 import * as inbox from "../messages/messages.css";
+import * as end from "./game-end.css";
 import * as s from "./match.css";
 
 /** How close to the end of the history counts as reading the newest message. */
@@ -221,6 +222,7 @@ export function TableChat({
             scrollRef={log}
             ariaLabel="Table messages"
             tabIndex={0}
+            showSenderNames
             onScroll={(event) => {
               const node = event.currentTarget;
               atEnd.current =
@@ -313,6 +315,7 @@ export function MatchSettings({
   open,
   onClose,
   onConcede,
+  onLeave,
   fullControl,
   developerSource,
   rooms = [],
@@ -324,6 +327,8 @@ export function MatchSettings({
   fullControl?: { enabled: boolean; shortcut: string; toggle: () => void } | undefined;
   /** Absent for a player who is watching. */
   onConcede?: (() => void) | undefined;
+  /** Shown when the player is watching (e.g., conceded/eliminated in multiplayer) so they can exit. */
+  onLeave?: (() => void) | undefined;
   /** Available 3D room scenes from the configured room catalog. */
   rooms?: readonly RoomCatalogEntry[];
   roomChoice?: string;
@@ -545,7 +550,7 @@ export function MatchSettings({
           </div>
         )}
 
-        {onConcede && (
+        {onConcede ? (
           <button
             type="button"
             className={`${account.interactiveRow} ${account.dangerRow}`}
@@ -563,7 +568,20 @@ export function MatchSettings({
               </span>
             </span>
           </button>
-        )}
+        ) : onLeave ? (
+          <button
+            type="button"
+            className={account.interactiveRow}
+            onClick={onLeave}
+          >
+            <span className={account.rowLeft}>
+              <span className={account.rowIcon} aria-hidden="true">
+                <LogOut size={20} strokeWidth={1.7} />
+              </span>
+              <span className={account.rowTitle}>Leave match</span>
+            </span>
+          </button>
+        ) : null}
       </div>
     </Dialog>
   );
@@ -578,33 +596,77 @@ export function ConcedeConfirmation({
   open,
   pending,
   failed,
+  seatCount = 2,
+  isTeamGame = false,
   onCancel,
   onConfirm,
 }: {
   open: boolean;
   pending: boolean;
   failed: boolean;
+  seatCount?: number | undefined;
+  isTeamGame?: boolean | undefined;
   onCancel: () => void;
   onConfirm: () => void;
-}): ReactElement {
+}): ReactElement | null {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   useToastFeedback(
     open && failed
       ? [{ id: "concede-failed", tone: "error", text: "Couldn’t concede." }]
       : [],
   );
+  useLayoutEffect(() => {
+    const node = dialogRef.current;
+    if (!open || !node) return;
+    if (!node.open) node.showModal();
+    return () => {
+      if (node.open) node.close();
+    };
+  }, [open]);
+
+  if (!open) return null;
+  const title = isTeamGame ? "Concede for your team?" : "Concede match?";
+  const description = isTeamGame
+    ? "Conceding ends the match immediately for both you and your teammate."
+    : seatCount > 2
+      ? "You’ll leave the active turn order immediately and can stay to watch."
+      : "This ends the match immediately and awards the game to your opponent.";
+
   return (
-    <ConfirmationDialog
-      open={open}
-      appearance="match"
-      tone="danger"
-      title="Concede?"
-      description="You can stay and watch."
-      cancelLabel="Cancel"
-      confirmLabel="Concede"
-      pending={pending}
-      dismissOnBackdrop
-      onCancel={onCancel}
-      onConfirm={onConfirm}
-    />
+    <dialog
+      ref={dialogRef}
+      className={end.concedeBackdrop}
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!pending) onCancel();
+      }}
+      onClick={(event) => {
+        if (!pending && event.target === dialogRef.current) onCancel();
+      }}
+    >
+      <section className={end.concedeCard}>
+        <div className={end.concedeCrest} aria-hidden="true">
+          <span className={end.concedeMedallion}>
+            <LogOut size={20} strokeWidth={1.75} />
+          </span>
+        </div>
+        <h2 className={end.concedeTitle}>{title}</h2>
+        <p className={end.concedeBody}>{description}</p>
+        <div className={end.concedeActions}>
+          <ActionButton disabled={pending} onClick={onCancel}>
+            Return to table
+          </ActionButton>
+          <ActionButton
+            className={end.concedeDangerBtn}
+            pending={pending}
+            pendingPlacement="center"
+            onClick={onConfirm}
+          >
+            Concede
+          </ActionButton>
+        </div>
+      </section>
+    </dialog>
   );
 }

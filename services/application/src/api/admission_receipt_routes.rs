@@ -7,15 +7,6 @@ use crate::{
     },
 };
 
-pub(super) async fn between(State(state): State<ApiState>, request: Request) -> Response {
-    read(state,request,|_,backend,actor,original:BetweenGameIntent| {
-        let result = backend.rpc_object("read_qualified_between_game_command",
-            &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_original":original}));
-        command_routes::typed_reply(result,true,|ack:&StoredBetweenAck|original.valid_ack(&ack.0),
-            between_failure,|errors| errors.len()==1 && errors.get("actor").is_some_and(|s|s=="unavailable"))
-    }).await
-}
-
 pub(super) async fn execute_between(State(state): State<ApiState>, request: Request) -> Response {
     use crate::commands::{CommandDisposition, CommandResponse};
     use crate::qualified_intents::BetweenDecisionOwner;

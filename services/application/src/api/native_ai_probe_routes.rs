@@ -11,8 +11,8 @@ use crate::{
             render_sideboard_screenshot,
         },
         worker_provider::{
-            AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AiWorkerProbeRequest,
-            AiWorkerProbeResponse, AiWorkerScreenshotRequest, AiWorkerScreenshotResponse,
+            AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AiWorkerProbeResponse,
+            AiWorkerRawProbeRequest, AiWorkerScreenshotRequest, AiWorkerScreenshotResponse,
             AiWorkerScreenshotView,
         },
     },
@@ -87,7 +87,7 @@ pub(super) async fn probe(State(state): State<ApiState>, request: Request) -> Re
         Ok(bytes) => bytes,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
     };
-    let probe_request: AiWorkerProbeRequest = match parse_object(&bytes) {
+    let probe_request: AiWorkerRawProbeRequest = match parse_object(&bytes) {
         Ok(parsed) => parsed,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
     };
@@ -106,7 +106,7 @@ pub(super) async fn probe(State(state): State<ApiState>, request: Request) -> Re
                 Err(_) => return unavailable(),
             };
             let repository = NativeSourceRepository::new(backend);
-            match runtime.probe_candidates(&repository, &probe_request) {
+            match runtime.probe_candidates_json(&repository, &probe_request) {
                 Ok(NativeProbeOutcome::Results(results)) => {
                     let body = AiWorkerProbeResponse { results };
                     if body.validate().is_err() {

@@ -2,7 +2,6 @@ import {
   infiniteQueryOptions,
   queryOptions,
   useInfiniteQuery,
-  useQueries,
   useQuery,
 } from "@tanstack/react-query";
 import {
@@ -227,14 +226,6 @@ function useEconomyScope(): EconomyReadScope | null {
 export function useEconomicInventory(enabled = true) {
   return useInfiniteQuery(inventoryQueryOptions(useEconomyScope(), enabled));
 }
-export function useTrades(
-  query: Omit<TradePageQuery, "after"> = {},
-  enabled = true,
-) {
-  return useInfiniteQuery(
-    tradesQueryOptions(useEconomyScope(), query, enabled),
-  );
-}
 export function useMarketListings(
   query: Omit<MarketPageQuery, "after"> = {},
   enabled = true,
@@ -242,12 +233,6 @@ export function useMarketListings(
   return useInfiniteQuery(
     marketQueryOptions(useEconomyScope(), query, enabled),
   );
-}
-export function useTrade(id: string | null, enabled = true) {
-  return useQuery(tradeQueryOptions(useEconomyScope(), id, enabled));
-}
-export function useMarketListing(id: string | null, enabled = true) {
-  return useQuery(listingQueryOptions(useEconomyScope(), id, enabled));
 }
 export function usePackOutcome(id: string | null, enabled = true) {
   return useQuery(packOutcomeQueryOptions(useEconomyScope(), id, enabled));
@@ -350,13 +335,4 @@ export function usePackQuote(
   return useQuery(
     packQuoteQueryOptions(useEconomyScope(), recipeId, quantity, enabled),
   );
-}
-/** Quantity-one quotes for many products at once, as a supply gallery shows them. */
-export function usePackQuotes(recipeIds: readonly string[], enabled = true) {
-  const scope = useEconomyScope();
-  return useQueries({
-    queries: recipeIds.map((recipeId) =>
-      packQuoteQueryOptions(scope, recipeId, "1", enabled),
-    ),
-  });
 }

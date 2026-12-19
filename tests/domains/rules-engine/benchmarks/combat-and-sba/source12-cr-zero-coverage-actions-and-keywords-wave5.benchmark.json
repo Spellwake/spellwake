@@ -1,0 +1,2453 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/source12-cr-zero-coverage-actions-and-keywords-wave5",
+  "title": "Wave 5 Source 12 CR 2026-09-25 Zero-Coverage Closure: Fight, Surveil, Bushido, Umbra Armor, Exalted, Living Weapon, Afterlife, Battle Cry, Skulk, Renown, Persist, Undying, Counter Annihilation, Afflict, Mentor, Training & Flanking",
+  "category": "combat-and-sba",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "701.14a",
+        "summary": "A spell or ability may instruct a creature to fight another creature or it may instruct two creatures to fight each other. Each of those creatures..."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "If a creature has toughness greater than 0, it has damage marked on it, and the total damage marked on it is greater than or equal to its toughness,..."
+      },
+      {
+        "rule": "701.25a",
+        "summary": "To “surveil N” means to look at the top N cards of your library, then put any number of them into your graveyard and the rest on top of your library in..."
+      },
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      },
+      {
+        "rule": "702.45a",
+        "summary": "Bushido is a triggered ability. “Bushido N” means “Whenever this creature blocks or becomes blocked, it gets +N/+N until end of turn.” (See rule 509,..."
+      },
+      {
+        "rule": "509.1a",
+        "summary": "The defending player chooses which creatures they control, if any, will block. The chosen creatures must be untapped and they can’t also be battles...."
+      },
+      {
+        "rule": "702.89a",
+        "summary": "Umbra armor is a static ability that appears on some Auras. “Umbra armor” means “If enchanted permanent would be destroyed, instead remove all damage..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "702.83a",
+        "summary": "Exalted is a triggered ability. “Exalted” means “Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.”"
+      },
+      {
+        "rule": "508.1a",
+        "summary": "The active player chooses which creatures that they control, if any, will attack. The chosen creatures must be untapped, they can’t also be battles,..."
+      },
+      {
+        "rule": "702.92a",
+        "summary": "Living weapon is a triggered ability. “Living weapon” means “When this Equipment enters, create a 0/0 black Phyrexian Germ creature token, then attach..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "702.135a",
+        "summary": "Afterlife is a triggered ability. “Afterlife N” means “When this permanent is put into a graveyard from the battlefield, create N 1/1 white and black..."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "702.91a",
+        "summary": "Battle cry is a triggered ability. “Battle cry” means “Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn.”"
+      },
+      {
+        "rule": "702.118a",
+        "summary": "Skulk is an evasion ability."
+      },
+      {
+        "rule": "702.118b",
+        "summary": "A creature with skulk can’t be blocked by creatures with greater power. (See rule 509, “Declare Blockers Step.”)"
+      },
+      {
+        "rule": "509.1b",
+        "summary": "The defending player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t block, or..."
+      },
+      {
+        "rule": "702.112a",
+        "summary": "Renown is a triggered ability. “Renown N” means “When this creature deals combat damage to a player, if it isn’t renowned, put N +1/+1 counters on it..."
+      },
+      {
+        "rule": "510.2",
+        "summary": "Second, all combat damage that’s been assigned is dealt simultaneously. This turn-based action doesn’t use the stack. No player has the chance to cast..."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist is a triggered ability. “Persist” means “When this permanent is put into a graveyard from the battlefield, if it had no -1/-1 counters on it,..."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying is a triggered ability. “Undying” means “When this permanent is put into a graveyard from the battlefield, if it had no +1/+1 counters on it,..."
+      },
+      {
+        "rule": "704.5q",
+        "summary": "If a permanent has both a +1/+1 counter and a -1/-1 counter on it, N +1/+1 and N -1/-1 counters are removed from it, where N is the smaller of the..."
+      },
+      {
+        "rule": "702.130a",
+        "summary": "Afflict is a triggered ability. “Afflict N” means “Whenever this creature becomes blocked, defending player loses N life.”"
+      },
+      {
+        "rule": "702.134a",
+        "summary": "Mentor is a triggered ability. “Mentor” means “Whenever this creature attacks, put a +1/+1 counter on target attacking creature with power less than..."
+      },
+      {
+        "rule": "702.149a",
+        "summary": "Training is a triggered ability. “Training” means “Whenever this creature and at least one other creature with power greater than this creature’s power..."
+      },
+      {
+        "rule": "702.25a",
+        "summary": "Flanking is a triggered ability that triggers during the declare blockers step. (See rule 509, “Declare Blockers Step.”) “Flanking” means “Whenever..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Source 12 CR 2026-09-25 zero-citation closure pack",
+    "scope_notes": "Closes actionable CR 701.* and 702.* zero-coverage keyword actions and abilities under strict mode."
+  },
+  "required_capabilities": [
+    "wave5.source12-cr-zero-coverage-closure"
+  ],
+  "cards": {
+    "batterskull": {
+      "name": "Batterskull",
+      "oracle_id": "d12e5ce0-5705-4c35-9a93-b883db52c80c",
+      "mana_cost": "{5}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Living weapon (When this Equipment enters, create a 0/0 black Phyrexian Germ creature token, then attach this to it.)\nEquipped creature gets +4/+4 and has vigilance and lifelink.\n{3}: Return this Equipment to its owner's hand.\nEquip {5}"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "benalish_cavalry": {
+      "name": "Benalish Cavalry",
+      "oracle_id": "0bf619f9-4b19-404c-995f-f23a4b859dd4",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "Flanking (Whenever a creature without flanking blocks this creature, the blocking creature gets -1/-1 until end of turn.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "boros_challenger": {
+      "name": "Boros Challenger",
+      "oracle_id": "bc6b40b1-0d17-4dd2-bec9-f1653611dba3",
+      "mana_cost": "{R}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Mentor (Whenever this creature attacks, put a +1/+1 counter on target attacking creature with lesser power.)\n{2}{R}{W}: This creature gets +1/+1 until end of turn.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "consider": {
+      "name": "Consider",
+      "oracle_id": "4c9bcba6-87b5-4fb3-97ee-6fe5b739337d",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card."
+    },
+    "craw": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    },
+    "devoted_retainer": {
+      "name": "Devoted Retainer",
+      "oracle_id": "54970935-b3d3-4f65-a262-c4975f2787e5",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Samurai",
+      "oracle_text": "Bushido 1 (Whenever this creature blocks or becomes blocked, it gets +1/+1 until end of turn.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "farbog_revenant": {
+      "name": "Farbog Revenant",
+      "oracle_id": "6d32139f-839f-441b-930f-151816143142",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Skulk (This creature can't be blocked by creatures with greater power.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "hyena_umbra": {
+      "name": "Hyena Umbra",
+      "oracle_id": "354affb3-1be7-4a9e-91da-2989eb54f62d",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +1/+1 and has first strike.\nUmbra armor (If enchanted creature would be destroyed, instead remove all damage from it and destroy this Aura.)"
+    },
+    "imperious_oligarch": {
+      "name": "Imperious Oligarch",
+      "oracle_id": "b0381c2a-40e2-4002-82e3-ae2d687daed3",
+      "mana_cost": "{W}{B}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Vigilance\nAfterlife 1 (When this creature dies, create a 1/1 white and black Spirit creature token with flying.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "khenra_eternal": {
+      "name": "Khenra Eternal",
+      "oracle_id": "91b46b22-8062-434b-8432-5ed1062ccaf9",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie Jackal Warrior",
+      "oracle_text": "Afflict 1 (Whenever this creature becomes blocked, defending player loses 1 life.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "kitchen_finks": {
+      "name": "Kitchen Finks",
+      "oracle_id": "5470dcfa-4eff-43da-abf7-19922841f719",
+      "mana_cost": "{1}{G/W}{G/W}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "When this creature enters, you gain 2 life.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "parish_blade": {
+      "name": "Parish-Blade Trainee",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Training (Whenever this creature attacks with another creature with greater power, put a +1/+1 counter on this creature.)\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "prey_upon": {
+      "name": "Prey Upon",
+      "oracle_id": "b3c12848-528d-4005-878f-4f950a07240a",
+      "mana_cost": "{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature you control fights target creature you don't control. (Each deals damage equal to its power to the other.)"
+    },
+    "signal_pest": {
+      "name": "Signal Pest",
+      "oracle_id": "724f3d2f-0513-4efd-961f-56a7ea7b5731",
+      "mana_cost": "{1}",
+      "type_line": "Artifact Creature — Pest",
+      "oracle_text": "Battle cry (Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn.)\nThis creature can't be blocked except by creatures with flying or reach.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "squire": {
+      "name": "Squire",
+      "oracle_id": "aa6cdcc7-f5ea-47bf-9448-1c63e36b18d1",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "2"
+    },
+    "strangleroot": {
+      "name": "Strangleroot Geist",
+      "oracle_id": "af12758f-4a7b-4156-8942-de4716aa0623",
+      "mana_cost": "{G}{G}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Haste\nUndying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "sublime_archangel": {
+      "name": "Sublime Archangel",
+      "oracle_id": "b5479c97-df19-49c7-b305-7a0336fd1cb3",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nExalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\nOther creatures you control have exalted. (If a creature has multiple instances of exalted, each triggers separately.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "topan_freeblade": {
+      "name": "Topan Freeblade",
+      "oracle_id": "9e2cd0d5-1537-412b-9ecd-989ab4ac2700",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Vigilance (Attacking doesn't cause this creature to tap.)\nRenown 1 (When this creature deals combat damage to a player, if it isn't renowned, put a +1/+1 counter on it and it becomes renowned.)",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-cr701-14a-fight-prey-upon-kills-bears",
+      "name": "Wave 5 Source 12 CR 701.14a: Prey Upon fight between 6/4 Craw Wurm and 2/2 Bears kills Bears",
+      "summary": "Both creatures deal damage equal to their power to each other; 2/2 Bears dies while 6/4 Craw Wurm survives.",
+      "rules": [
+        "701.14a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "w",
+            "card": "craw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pu",
+            "card": "prey_upon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pu",
+            "targets": [
+              "w",
+              "b"
+            ],
+            "description": "A casts Prey Upon targeting Craw Wurm and Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies from 6 damage; Craw Wurm survives with 2 damage."
+          },
+          "checkpoint": {
+            "id": "fight-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "w",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "w",
+                "damage": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr701-14a-fight-prey-upon-kills-bears-inv",
+          "description": "CR 701.14a Fight causes mutual power damage.",
+          "rules": [
+            "701.14a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr701-25a-surveil-consider-draws-1",
+      "name": "Wave 5 Source 12 CR 701.25a: Consider surveils top card to graveyard then draws the next card",
+      "summary": "Casting Consider bins l_a_1 via Surveil 1 into graveyard and draws l_a_2 into hand.",
+      "rules": [
+        "701.25a",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "co",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "co",
+            "description": "A casts Consider."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "objects": [
+                "l_a_1"
+              ]
+            },
+            "description": "Consider surveils l_a_1 into graveyard and draws l_a_2."
+          },
+          "checkpoint": {
+            "id": "surveil-binned-and-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "l_a_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l_a_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr701-25a-surveil-consider-draws-1-inv",
+          "description": "Consider surveils l_a_1 to graveyard and draws l_a_2 (CR 701.25a).",
+          "rules": [
+            "701.25a",
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-45a-bushido-pumps-blocked-devoted-retainer",
+      "name": "Wave 5 Source 12 CR 702.45a: Devoted Retainer (1/1 Bushido 1) becomes 2/2 when blocked by 1/2 Squire, killing Squire",
+      "summary": "Blocking Devoted Retainer triggers Bushido 1 (+1/+1 -> 2/2), killing 1/2 Squire while surviving 1 damage.",
+      "rules": [
+        "702.45a",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr",
+            "card": "devoted_retainer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "dr",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Devoted Retainer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sq",
+                "attacker": "dr"
+              }
+            ],
+            "description": "B blocks with 1/2 Squire."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Bushido 1 pumps Retainer to 2/2; Squire dies and Retainer lives."
+          },
+          "checkpoint": {
+            "id": "bushido-killed-squire",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sq",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dr",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-45a-bushido-pumps-blocked-devoted-retainer-inv",
+          "description": "Bushido 1 grants +1/+1 when blocked (CR 702.45a).",
+          "rules": [
+            "702.45a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-89a-umbra-armor-saves-bears-from-murder",
+      "name": "Wave 5 Source 12 CR 702.89a: Hyena Umbra's Umbra armor replaces Murder destroying Bears by destroying Hyena Umbra instead",
+      "summary": "Murder resolves on Bears; Umbra armor destroys Hyena Umbra instead and Bears survives.",
+      "rules": [
+        "702.89a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hu",
+            "card": "hyena_umbra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "b"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "b",
+            "description": "B casts Murder on enchanted Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Hyena Umbra is destroyed instead; Bears survives."
+          },
+          "checkpoint": {
+            "id": "umbra-saved-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hu",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-89a-umbra-armor-saves-bears-from-murder-inv",
+          "description": "Umbra armor replaces destruction of enchanted creature (CR 702.89a).",
+          "rules": [
+            "702.89a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-83a-exalted-sublime-archangel-pumps-solo-attacker",
+      "name": "Wave 5 Source 12 CR 702.83a: Sublime Archangel gives Bears and itself Exalted; solo-attacking Bears becomes 4/4",
+      "summary": "Both Sublime Archangel and Bears trigger Exalted (+1/+1 each -> Bears hits B for 4).",
+      "rules": [
+        "702.83a",
+        "508.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "sublime_archangel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks alone with Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Two Exalted triggers pump Bears to 4/4 dealing 4 to B."
+          },
+          "checkpoint": {
+            "id": "exalted-hit-4",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-83a-exalted-sublime-archangel-pumps-solo-attacker-inv",
+          "description": "Multiple Exalted triggers stack on solo attacker (CR 702.83a).",
+          "rules": [
+            "702.83a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-92a-living-weapon-batterskull-creates-4-4-germ",
+      "name": "Wave 5 Source 12 CR 702.92a: Batterskull Living Weapon creates a 0/0 Germ token and attaches as 4/4",
+      "summary": "Batterskull enters, creates 0/0 Germ token, and attaches before SBAs kill the Germ (4/4).",
+      "rules": [
+        "702.92a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 5,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "batterskull",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "description": "A casts Batterskull."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Batterskull creates Germ and attaches -> 4/4."
+          },
+          "bind_new_token": "germ",
+          "checkpoint": {
+            "id": "batterskull-germ-4-4",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "germ",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "bs",
+                "target": "germ"
+              },
+              {
+                "kind": "object-stats",
+                "object": "germ",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-92a-living-weapon-batterskull-creates-4-4-germ-inv",
+          "description": "Living weapon attaches Equipment to 0/0 Germ before SBA check.",
+          "rules": [
+            "702.92a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-135a-afterlife-imperious-oligarch-creates-spirit",
+      "name": "Wave 5 Source 12 CR 702.135a: Imperious Oligarch dying to Murder triggers Afterlife 1 creating a 1/1 Spirit token",
+      "summary": "Killing Imperious Oligarch leaves A with a 1/1 white and black Spirit creature token with flying.",
+      "rules": [
+        "702.135a",
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "io",
+            "card": "imperious_oligarch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "io",
+            "description": "B casts Murder on Imperious Oligarch."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Afterlife 1 creates a 1/1 flying Spirit token."
+          },
+          "bind_new_token": "sp",
+          "checkpoint": {
+            "id": "afterlife-spirit",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "io",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sp",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sp",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-135a-afterlife-imperious-oligarch-creates-spirit-inv",
+          "description": "Afterlife 1 creates a 1/1 flying Spirit token on death (CR 702.135a).",
+          "rules": [
+            "702.135a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-91a-battle-cry-signal-pest-pumps-other-attacker",
+      "name": "Wave 5 Source 12 CR 702.91a: Signal Pest's Battle cry gives co-attacking Bears +1/+0 -> 3 damage to B",
+      "summary": "Signal Pest (0/1 Battle cry) + Bears (2/2) attacking together deal 0 + 3 = 3 damage to B.",
+      "rules": [
+        "702.91a",
+        "508.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "signal_pest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "sp",
+                "target": "B"
+              },
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Signal Pest and Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Battle cry pumps Bears to 3/2 dealing 3 total damage."
+          },
+          "checkpoint": {
+            "id": "battle-cry-3-dmg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-91a-battle-cry-signal-pest-pumps-other-attacker-inv",
+          "description": "Battle cry gives other attacking creatures +1/+0 (CR 702.91a).",
+          "rules": [
+            "702.91a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-118a-skulk-rejects-greater-power-blocker",
+      "name": "Wave 5 Source 12 CR 702.118a/b: Farbog Revenant (1/3 Skulk) cannot be blocked by 2/2 Grizzly Bears",
+      "summary": "Skulk forbids blocking by creatures with greater power (2 > 1).",
+      "rules": [
+        "702.118a",
+        "702.118b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fr",
+            "card": "farbog_revenant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "squire",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "fr",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Farbog Revenant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "fr"
+              }
+            ],
+            "description": "B illegally tries to block 1-power Skulk with 2-power Bears."
+          },
+          "checkpoint": {
+            "id": "skulk-rejected-bears",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-118a-skulk-rejects-greater-power-blocker-inv",
+          "description": "Skulk prevents blocking by higher-power creatures (CR 702.118b).",
+          "rules": [
+            "702.118a",
+            "702.118b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-112a-renown-topan-freeblade-gets-counter",
+      "name": "Wave 5 Source 12 CR 702.112a: Unblocked Topan Freeblade deals combat damage and becomes renowned (+1/+1 counter -> 3/3)",
+      "summary": "First combat damage to player triggers Renown 1, placing a +1/+1 counter on Topan Freeblade.",
+      "rules": [
+        "702.112a",
+        "510.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tf",
+            "card": "topan_freeblade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "tf",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Topan Freeblade."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Topan Freeblade deals 2 and triggers Renown 1."
+          },
+          "checkpoint": {
+            "id": "renown-triggered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-counters",
+                "object": "tf",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "tf",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-112a-renown-topan-freeblade-gets-counter-inv",
+          "description": "Renown 1 puts a +1/+1 counter on unblocked combat hit (CR 702.112a).",
+          "rules": [
+            "702.112a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-79a-persist-kitchen-finks-returns-with-minus1-counter",
+      "name": "Wave 5 Source 12 CR 702.79a: Murdered Kitchen Finks returns via Persist with a -1/-1 counter (2/1) and gains 2 life",
+      "summary": "Kitchen Finks dies with no -1/-1 counter; Persist returns it as 2/1 with a -1/-1 counter and gains 2 life.",
+      "rules": [
+        "702.79a",
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kf",
+            "card": "kitchen_finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "kf",
+            "description": "B casts Murder on Kitchen Finks."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kitchen Finks persists back as 2/1 and A gains 2 life."
+          },
+          "checkpoint": {
+            "id": "finks-persisted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "kf",
+                "counter_type": "-1/-1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "kf",
+                "power": 2,
+                "toughness": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-79a-persist-kitchen-finks-returns-with-minus1-counter-inv",
+          "description": "Persist returns creature with a -1/-1 counter (CR 702.79a).",
+          "rules": [
+            "702.79a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-93a-undying-strangleroot-geist-returns-with-plus1-counter",
+      "name": "Wave 5 Source 12 CR 702.93a: Murdered Strangleroot Geist returns via Undying with a +1/+1 counter (3/2)",
+      "summary": "Strangleroot Geist dies with no +1/+1 counter; Undying returns it as 3/2 with a +1/+1 counter.",
+      "rules": [
+        "702.93a",
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "strangleroot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "sg",
+            "description": "B casts Murder on Strangleroot Geist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Strangleroot Geist returns with a +1/+1 counter as 3/2."
+          },
+          "checkpoint": {
+            "id": "geist-undying",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "sg",
+                "power": 3,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-93a-undying-strangleroot-geist-returns-with-plus1-counter-inv",
+          "description": "Undying returns creature with a +1/+1 counter (CR 702.93a).",
+          "rules": [
+            "702.93a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr704-5q-plus1-and-minus1-counters-annihilate-sba",
+      "name": "Wave 5 Source 12 CR 704.5q: A +1/+1 counter and -1/-1 counter on Bears cancel each other on SBA check",
+      "summary": "Two +1/+1 counters and one -1/-1 counter on Grizzly Bears annihilate to one +1/+1 and zero -1/-1 (3/3).",
+      "rules": [
+        "704.5q"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2,
+              "-1/-1": 1
+            }
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBA cancels 1 pair of +1/+1 and -1/-1 counters."
+          },
+          "checkpoint": {
+            "id": "counters-annihilated",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr704-5q-plus1-and-minus1-counters-annihilate-sba-inv",
+          "description": "CR 704.5q removes equal numbers of +1/+1 and -1/-1 counters.",
+          "rules": [
+            "704.5q"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-130a-afflict-khenra-eternal-drains-blocker-controller",
+      "name": "Wave 5 Source 12 CR 702.130a: Blocking Khenra Eternal (Afflict 1) causes defending player B to lose 1 life",
+      "summary": "When B blocks Khenra Eternal with 1/2 Squire, Afflict 1 resolves dropping B from 20 to 19.",
+      "rules": [
+        "702.130a",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ke",
+            "card": "khenra_eternal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "ke",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Khenra Eternal."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sq",
+                "attacker": "ke"
+              }
+            ],
+            "description": "B blocks with Squire."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Afflict 1 causes B to lose 1 life."
+          },
+          "checkpoint": {
+            "id": "afflict-1-triggered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-130a-afflict-khenra-eternal-drains-blocker-controller-inv",
+          "description": "Afflict 1 causes defending player to lose 1 life when blocked (CR 702.130a).",
+          "rules": [
+            "702.130a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-134a-mentor-boros-challenger-buffs-lesser-power-squire",
+      "name": "Wave 5 Source 12 CR 702.134a: Boros Challenger (2/3 Mentor) attacking alongside 1/2 Squire puts a +1/+1 counter on Squire",
+      "summary": "Mentor triggers for co-attacking lesser-power Squire, elevating Squire to 2/3.",
+      "rules": [
+        "702.134a",
+        "508.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bc",
+            "card": "boros_challenger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bc",
+                "target": "B"
+              },
+              {
+                "attacker": "sq",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Boros Challenger and Squire."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sq",
+            "description": "Mentor puts a +1/+1 counter on Squire (now 2/3)."
+          },
+          "checkpoint": {
+            "id": "mentor-buffed-squire",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "sq",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "sq",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-134a-mentor-boros-challenger-buffs-lesser-power-squire-inv",
+          "description": "Mentor places a +1/+1 counter on co-attacking creature with lesser power (CR 702.134a).",
+          "rules": [
+            "702.134a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-149a-training-parish-blade-trainee-gets-counter",
+      "name": "Wave 5 Source 12 CR 702.149a: Parish-Blade Trainee (1/2 Training) attacking with 2/2 Bears gets a +1/+1 counter (2/3)",
+      "summary": "Training triggers when attacking alongside a creature with greater power (2 > 1).",
+      "rules": [
+        "702.149a",
+        "508.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pbt",
+            "card": "parish_blade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "pbt",
+                "target": "B"
+              },
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Trainee and Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Training puts a +1/+1 counter on Trainee (now 2/3)."
+          },
+          "checkpoint": {
+            "id": "training-buffed-trainee",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "pbt",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "pbt",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-149a-training-parish-blade-trainee-gets-counter-inv",
+          "description": "Training places a +1/+1 counter when attacking with greater power (CR 702.149a).",
+          "rules": [
+            "702.149a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-cr702-25a-flanking-benalish-cavalry-debuffs-bears-to-1-1",
+      "name": "Wave 5 Source 12 CR 702.25a: Blocking Benalish Cavalry (Flanking) with non-flanking Bears gives Bears -1/-1 (1/1)",
+      "summary": "Flanking triggers when blocked by a creature without flanking, reducing Bears to 1/1 before combat damage.",
+      "rules": [
+        "702.25a",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bc",
+            "card": "benalish_cavalry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bc",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Benalish Cavalry."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "bc"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flanking reduces Bears to 1/1."
+          },
+          "checkpoint": {
+            "id": "flanking-debuffed-bears",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-cr702-25a-flanking-benalish-cavalry-debuffs-bears-to-1-1-inv",
+          "description": "Flanking gives non-flanking blocker -1/-1 (CR 702.25a).",
+          "rules": [
+            "702.25a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

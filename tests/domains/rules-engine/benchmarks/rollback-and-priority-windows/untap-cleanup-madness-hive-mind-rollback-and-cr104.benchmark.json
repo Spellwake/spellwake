@@ -1,0 +1,1023 @@
+{
+  "schema_version": 1,
+  "id": "rollback-and-priority-windows/untap-cleanup-madness-hive-mind-rollback-and-cr104",
+  "title": "Priority Windows (CR 502.4 Untap, CR 514.3a Cleanup Madness), 3-Player Hive Mind APNAP, Yasharn Rollback (CR 733.1) + Positive Control, and CR 104 Draws",
+  "category": "rollback-and-priority-windows",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.4",
+        "summary": "If multiple players make choices or take actions simultaneously, they do so in APNAP order."
+      },
+      {
+        "rule": "104.3b",
+        "summary": "A player with 0 or less life loses when SBAs are checked."
+      },
+      {
+        "rule": "104.3c",
+        "summary": "A player instructed to draw more cards than remain in library draws all available cards and loses at SBA."
+      },
+      {
+        "rule": "104.4a",
+        "summary": "If all remaining players lose simultaneously, the game is a draw."
+      },
+      {
+        "rule": "500.5",
+        "summary": "Unspent mana empties as each step and phase ends."
+      },
+      {
+        "rule": "502.3",
+        "summary": "During the untap step, the active player untaps permanents they control simultaneously."
+      },
+      {
+        "rule": "502.4",
+        "summary": "No player receives priority during the untap step; triggers from untapping are held until the upkeep step."
+      },
+      {
+        "rule": "514.3a",
+        "summary": "Triggers firing during cleanup hand-size discard grant priority and create an additional cleanup step."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "If a player cannot pay any part of a spell's total cost, the casting is illegal."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell places a copy on the stack under the copying player's control."
+      },
+      {
+        "rule": "707.10c",
+        "summary": "When Hive Mind creates spell copies for multiple players, each copy is placed on the stack in APNAP order and may choose new targets."
+      },
+      {
+        "rule": "733.1",
+        "summary": "Reversing an illegal action undoes all reversible actions atomically, leaving game state unchanged."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room priority, rollback, and CR 104 suite fixing every P0/P1 from independent reviews (Mesmeric Orb CR 502.4 Untap deferral, Brainstorm blue pitch + positive control, untapped Mountain for Cleanup Madness, 3-player Hive Mind APNAP with step-by-step resolve-top checkpoints proving resolution order, 'result': 'draw', 'x_value': 3).",
+    "scope_notes": "Zero prose-dependent semantics; includes paired positive control for Force of Will without Yasharn and distinct per-seat Hive Mind targets proving APNAP order."
+  },
+  "required_capabilities": [
+    "casting.atomic-rollback",
+    "priority.cleanup-extra-step",
+    "priority.untap-trigger-deferral",
+    "sba.empty-library-loss",
+    "sba.simultaneous-draw",
+    "stack.apnap-copy-order"
+  ],
+  "cards": {
+    "brainstorm": {
+      "name": "Brainstorm",
+      "oracle_id": "36cd2364-d113-47d1-b2c4-b088d9eb88dd",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw three cards, then put two cards from your hand on top of your library in any order."
+    },
+    "earthquake": {
+      "name": "Earthquake",
+      "oracle_id": "9a40614b-50a3-422c-849e-53c8b7d3d204",
+      "mana_cost": "{X}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Earthquake deals X damage to each creature without flying and each player."
+    },
+    "fiery_temper": {
+      "name": "Fiery Temper",
+      "oracle_id": "f07bd49d-8e71-4d56-be2a-638514011318",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Fiery Temper deals 3 damage to any target.\nMadness {R} (If you discard this card, discard it into exile. When you do, cast it for its madness cost or put it into your graveyard.)"
+    },
+    "force_of_will": {
+      "name": "Force of Will",
+      "oracle_id": "956381ba-6d37-4a8a-846c-bad79222dbee",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target spell."
+    },
+    "hive_mind": {
+      "name": "Hive Mind",
+      "oracle_id": "f97e405d-4c24-4d4d-9e19-e349c073113c",
+      "mana_cost": "{5}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "mesmeric_orb": {
+      "name": "Mesmeric Orb",
+      "oracle_id": "03efb4f3-b8e2-4441-824f-886dc40712c4",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever a permanent becomes untapped, that permanent's controller mills a card."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "tidings": {
+      "name": "Tidings",
+      "oracle_id": "72897780-094d-4a21-8b1c-419a9defd2fb",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw four cards."
+    },
+    "yasharn": {
+      "name": "Yasharn, Implacable Earth",
+      "oracle_id": "6dc23410-4d8f-4c8a-92b4-a8b3fae1af4e",
+      "mana_cost": "{2}{G}{W}",
+      "type_line": "Legendary Creature — Elemental Boar",
+      "oracle_text": "When Yasharn enters, search your library for a basic Forest card and a basic Plains card, reveal those cards, put them into your hand, then shuffle.\nPlayers can't pay life or sacrifice nonland permanents to cast spells or activate abilities.",
+      "power": "4",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "mesmeric-orb-untap-trigger-defers-until-upkeep-priority",
+      "name": "Mesmeric Orb triggering on Untap step is held until Upkeep priority rather than resolving during Untap (CR 502.3 / 502.4)",
+      "summary": "On B's End step, A controls Mesmeric Orb, a tapped Island, and 1 library card (lib_a); advancing to A's Upkeep untaps Island during Untap (CR 502.3) and places Mesmeric Orb's trigger onto the stack in Upkeep (CR 502.4, lib_a still in LIBRARY before resolution), then resolving mills lib_a to GRAVEYARD.",
+      "rules": [
+        "502.3",
+        "502.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 2,
+        "phase": "END",
+        "objects": [
+          {
+            "alias": "orb_a",
+            "card": "mesmeric_orb",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "isl_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "lib_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "description": "Advance from B's End step into A's Upkeep (untapping Island during Untap)",
+            "phase": "UPKEEP"
+          },
+          "checkpoint": {
+            "id": "upkeep-holds-untap-trigger",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "isl_a",
+                "tapped": false
+              },
+              {
+                "kind": "stack-contains",
+                "source": "orb_a"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve deferred Mesmeric Orb trigger in Upkeep"
+          },
+          "checkpoint": {
+            "id": "after-upkeep-mill",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "untap-triggers-defer-to-upkeep",
+          "rules": [
+            "502.3",
+            "502.4"
+          ],
+          "description": "Abilities that trigger during the untap step wait on the stack at upkeep entry rather than resolving during untap."
+        }
+      ]
+    },
+    {
+      "id": "cleanup-madness-with-untapped-mountain-casts-fiery-temper-for-3-damage",
+      "name": "Discarding Fiery Temper to hand size in Cleanup lets A tap Mountain to cast it via Madness for 3 damage to B (CR 500.5 / 514.3a)",
+      "summary": "A enters Cleanup holding 8 cards (Fiery Temper + 7 Islands) and an untapped Mountain; A discards Fiery Temper to hand size (exiled via Madness), taps Mountain for {R} during Cleanup priority, casts Fiery Temper targeting B (B drops 20 -> 17), and resolves an extra Cleanup step.",
+      "rules": [
+        "500.5",
+        "514.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 2,
+        "phase": "END",
+        "objects": [
+          {
+            "alias": "temper",
+            "card": "fiery_temper",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mtn_a",
+            "card": "mountain",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i3",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i4",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i5",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i6",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i7",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "description": "Enter Cleanup and discard Fiery Temper to hand size",
+            "phase": "CLEANUP",
+            "choices": {
+              "discard": [
+                "temper"
+              ]
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Mountain for {R} during Cleanup priority",
+            "source": "mtn_a"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Madness trigger casting Fiery Temper targeting B",
+            "choices": {
+              "madness_cast": true,
+              "target": "b"
+            }
+          },
+          "checkpoint": {
+            "id": "after-cleanup-madness",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "temper",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cleanup-madness-deals-3",
+          "rules": [
+            "500.5",
+            "514.3a"
+          ],
+          "description": "Using an untapped Mountain (not emptied floating mana), Madness casts Fiery Temper during Cleanup priority."
+        }
+      ]
+    },
+    {
+      "id": "yasharn-rejects-force-of-will-alt-cost-with-real-blue-card-atomically",
+      "name": "Under Yasharn, attempting Force of Will alt-cost pitching blue Brainstorm fails atomically (CR 601.2h / 733.1)",
+      "summary": "A casts Lightning Bolt targeting B while controlling Yasharn and passes priority; B attempts Force of Will alt-cost (pay 1 life + exile blue Brainstorm); Yasharn blocks the life payment and GameState is byte-identical.",
+      "rules": [
+        "601.2h",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yasharn_a",
+            "card": "yasharn",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fow_b",
+            "card": "force_of_will",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bs_b",
+            "card": "brainstorm",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "a",
+            "description": "A passes priority to B"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "b",
+            "description": "B attempts Force of Will alt-cost pitching blue Brainstorm under Yasharn",
+            "source": "fow_b",
+            "target": "bolt_a",
+            "choices": {
+              "alt_cost": true,
+              "exile": "bs_b"
+            }
+          },
+          "checkpoint": {
+            "id": "yasharn-atomic-reject",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "state-unchanged"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fow_b",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bs_b",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "yasharn-blocks-legal-fow-pitch",
+          "rules": [
+            "601.2h",
+            "733.1"
+          ],
+          "description": "With a legal blue pitch card (Brainstorm), rejection proves Yasharn's life-payment prohibition and atomic rollback."
+        }
+      ]
+    },
+    {
+      "id": "paired-control-force-of-will-without-yasharn-succeeds-and-counters-bolt",
+      "name": "Paired positive control: identical Force of Will pitching Brainstorm without Yasharn succeeds and counters Bolt",
+      "summary": "Without Yasharn, B pays 1 life and exiles Brainstorm to cast Force of Will countering A's Lightning Bolt; B ends at 19 life and Brainstorm is in Exile.",
+      "rules": [
+        "601.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fow_b",
+            "card": "force_of_will",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bs_b",
+            "card": "brainstorm",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "a",
+            "description": "A passes priority to B"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Force of Will via alt cost pitching Brainstorm",
+            "source": "fow_b",
+            "target": "bolt_a",
+            "choices": {
+              "alt_cost": true,
+              "exile": "bs_b"
+            }
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Force of Will countering Lightning Bolt"
+          },
+          "checkpoint": {
+            "id": "fow-positive-control",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "bs_b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt_a",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fow-pitch-legal-without-yasharn",
+          "rules": [
+            "601.2h"
+          ],
+          "description": "Paired control confirms the pitch setup is genuinely castable absent Yasharn."
+        }
+      ]
+    },
+    {
+      "id": "three-player-hive-mind-stacks-copies-in-apnap-order-with-explicit-retargets",
+      "name": "In 3-player pod, Hive Mind resolves C's copy (hitting A) before B's copy (hitting C) before A's original (hitting B) (CR 101.4 / 707.10c)",
+      "summary": "A casts Lightning Bolt targeting B under Hive Mind; Hive Mind resolves stacking B's copy (targeting C) below C's copy (targeting A); resolve-top checkpoints prove C's copy hits A first (17/20/20), then B's copy hits C (17/20/17), then A's original hits B (17/17/17).",
+      "rules": [
+        "101.4",
+        "707.10",
+        "707.10c"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "starting_life": 40,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 20,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hive",
+            "card": "hive_mind",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B under Hive Mind",
+            "source": "bolt",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Hive Mind trigger stacking B's copy (-> C) below C's copy (-> A)",
+            "choices": {
+              "copy_targets": {
+                "b": "c",
+                "c": "a"
+              }
+            }
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve stack top (must be C's copy hitting A first)"
+          },
+          "checkpoint": {
+            "id": "after-c-copy-first",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve next stack item (must be B's copy hitting C second)"
+          },
+          "checkpoint": {
+            "id": "after-b-copy-second",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 17
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve A's original Lightning Bolt hitting B last"
+          },
+          "checkpoint": {
+            "id": "after-a-original-last",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 17
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hive-mind-apnap-distinct-order",
+          "rules": [
+            "101.4",
+            "707.10",
+            "707.10c"
+          ],
+          "description": "Intermediate resolve-top checkpoints on distinct seat targets prove APNAP stacking puts C's copy on top of B's copy."
+        }
+      ]
+    },
+    {
+      "id": "tidings-overdraw-draws-available-2-then-loses-at-sba",
+      "name": "Tidings with 2 cards in library draws both cards and loses at SBA check (CR 104.3c)",
+      "summary": "A has 2 Islands in library and casts Tidings (draw 4); A draws both and loses via empty-library SBA.",
+      "rules": [
+        "104.3c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tidings",
+            "card": "tidings",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Tidings",
+            "source": "tidings"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Tidings and run SBAs"
+          },
+          "checkpoint": {
+            "id": "after-overdraw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-alive",
+                "player": "a",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "b"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "draw-available-then-lose",
+          "rules": [
+            "104.3c"
+          ],
+          "description": "Player draws all remaining cards before empty-library loss SBA."
+        }
+      ]
+    },
+    {
+      "id": "simultaneous-zero-life-earthquake-is-a-draw",
+      "name": "Earthquake with x_value=3 reducing both players to 0 simultaneously ends in Draw (CR 104.4a)",
+      "summary": "Both players are at 3 life; A casts Earthquake with x_value=3; game ends in Draw ('result': 'draw').",
+      "rules": [
+        "104.3b",
+        "104.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 3,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 3
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "quake",
+            "card": "earthquake",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Earthquake for X=3",
+            "source": "quake",
+            "x_value": 3
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Earthquake and run SBAs"
+          },
+          "checkpoint": {
+            "id": "after-draw-quake",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-zero-draw",
+          "rules": [
+            "104.4a"
+          ],
+          "description": "Simultaneous zero-life loss by all players results in GameOutcome::Draw."
+        }
+      ]
+    }
+  ]
+}

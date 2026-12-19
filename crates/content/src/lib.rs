@@ -864,12 +864,28 @@ pub fn inventory(
             .games
             .as_ref()
             .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
+        // Scryfall's oracle_cards bulk file picks one representative printing per oracle_id
+        // (usually the most recent). Classic paper cards whose newest reprint is a digital-only
+        // MTGO remaster (`vma`, `tpr`, `me1`..`me4`) report `digital: true` and `games: ["mtgo"]`
+        // despite having real paper format legalities (`vintage`, `legacy`, `commander`, etc.).
+        // Preserve Zero-Alchemy exclusion while never dropping paper-legal oracle cards.
+        let has_paper_legality = legalities
+            .values()
+            .chain(extended_legalities.values())
+            .any(|l| matches!(l, Legality::Legal | Legality::Restricted | Legality::Banned));
+        let is_alchemy_set = raw
+            .set_type
+            .as_deref()
+            .is_some_and(|st| st.eq_ignore_ascii_case("alchemy"));
+        let effective_digital =
+            raw.digital.unwrap_or(false) && (!has_paper_legality || is_alchemy_set);
+        let effective_has_paper = has_paper || (has_paper_legality && !is_alchemy_set);
         let bucket = policy.classify_printing_full(
             raw.set.as_deref().unwrap_or(""),
             raw.set_name.as_deref().unwrap_or(""),
             raw.set_type.as_deref(),
-            raw.digital.unwrap_or(false),
-            has_paper,
+            effective_digital,
+            effective_has_paper,
             &raw.layout,
             &raw.name,
             faces.first().and_then(|f| f.type_line.as_deref()),

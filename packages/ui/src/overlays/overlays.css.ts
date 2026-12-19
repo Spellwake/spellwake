@@ -7,7 +7,7 @@ const surface = style({
   boxSizing: "border-box",
   position: "relative",
   fontFamily: t.font.face,
-  fontSize: "19px",
+  fontSize: t.font.size,
   lineHeight: "26px",
   color: t.color.ink,
   WebkitFontSmoothing: "antialiased",
@@ -33,7 +33,7 @@ export const menu = style([
     minWidth: "min(220px, calc(100vw - 16px))",
     maxWidth: "calc(100vw - 16px)",
     outline: "none",
-    borderRadius: "14px",
+    borderRadius: t.radius.lg,
     background: t.glass.elevated,
     backdropFilter: t.glass.blurPanel,
     WebkitBackdropFilter: t.glass.blurPanel,
@@ -50,6 +50,13 @@ export const menu = style([
 export const scrollArea = style({
   maxHeight: "calc(var(--radix-dropdown-menu-content-available-height) - 16px)",
   overflowY: "auto",
+});
+
+export const menuHeading = style({
+  padding: "8px 14px",
+  color: t.ink.secondary,
+  font: `600 ${t.type.md}/1.3 ${t.font.face}`,
+  overflowWrap: "anywhere",
 });
 
 export const label = style({ fontWeight: 500 });
@@ -103,7 +110,7 @@ globalStyle(
   },
 );
 
-export const danger = style({ color: "#f5bdb7" });
+export const danger = style({ color: t.status.dangerInk });
 
 export const leading = style({
   width: 22,
@@ -199,9 +206,9 @@ export const tipBody = style([
   surface,
   {
     padding: "8px 13px",
-    fontSize: "14.5px",
+    fontSize: t.type.sm,
     lineHeight: "20px",
-    borderRadius: "8px",
+    borderRadius: t.radius.md,
     background: t.glass.elevated,
     backdropFilter: t.glass.blurPanel,
     WebkitBackdropFilter: t.glass.blurPanel,

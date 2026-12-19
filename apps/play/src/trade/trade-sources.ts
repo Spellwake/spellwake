@@ -31,6 +31,10 @@ export type TradeAsset = {
   setCode?: string | null;
   /** Card finish ("nonfoil", "foil", etc.), or null. */
   finish?: string | null;
+  /** Optional Scryfall/MTG layout ("normal", "split", "planar", "transform", etc.). */
+  layout?: string | null;
+  /** Optional card type line (e.g. "Battle — Siege // ...") for zoom auto-rotation. */
+  typeLine?: string | null;
   /** A pack's set, which colours its wrapper. */
   setName: string | null;
 };
@@ -87,6 +91,8 @@ export type TradeSource =
       expiresAt: string | null;
       /** True when either player is trade-restricted and the current offer is uneven. */
       unevenTrade: boolean;
+      /** Which side is short of fair value when unevenTrade is true, without revealing exact coin amounts. */
+      unevenDirection?: "own_short" | "partner_short" | "both" | null;
       /** Your own holdings, for Add items and quantity limits. */
       holdings: readonly TradeHolding[];
       holdingsState: "loading" | "ready" | "failed";

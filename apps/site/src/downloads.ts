@@ -9,10 +9,60 @@ function platform() {
   return "windows";
 }
 
+// The Mac user agent can say "Intel" on Apple silicon. Only trust an explicit chip hint.
+async function macPackage() {
+  const { userAgentData } = navigator as Navigator & {
+    userAgentData?: {
+      getHighEntropyValues(keys: string[]): Promise<{ architecture?: string }>;
+    };
+  };
+  try {
+    const hints = await userAgentData?.getHighEntropyValues(["architecture"]);
+    if (hints?.architecture === "arm") return "macArm64";
+    if (hints?.architecture === "x86") return "macX64";
+  } catch {
+    // Browsers can withhold hints. Keep the chip guide and both download links.
+  }
+}
+
+async function recommendInstaller(installers: HTMLElement, device: "mac" | "linux") {
+  const linuxPackage = /Debian|Ubuntu/i.test(navigator.userAgent) ? "deb" : "appImage";
+  const key = device === "mac" ? await macPackage() : linuxPackage;
+  if (!key) return;
+  const match = installers.querySelector(`[data-package="${key}"]`);
+  if (match) {
+    installers.prepend(match);
+    match.classList.add("recommended");
+  }
+  const help = installers.querySelector<HTMLElement>(".chip-help");
+  if (!help) return;
+  if (match) help.hidden = true;
+  else {
+    const chip = key === "macArm64" ? "Apple silicon" : "Intel";
+    help.textContent = `The ${chip} build for this Mac isn’t available yet.`;
+    installers.prepend(help);
+  }
+}
+
 export function bindDownloads(trigger: HTMLElement, dialog: HTMLDialogElement, onChange: () => void) {
   const list = dialog.querySelector<HTMLElement>(".platforms")!;
-  const detected = list.querySelector<HTMLButtonElement>("#device-" + platform())!;
+  // Finder stores one background per image. Change the actual links so keyboard
+  // activation, copying a link and opening a new tab all use the same variant.
+  const appearance = matchMedia("(prefers-color-scheme: dark)");
+  for (const link of list.querySelectorAll<HTMLAnchorElement>("#install-mac a[data-dark-href]")) {
+    const light = link.href;
+    const dark = link.dataset.darkHref!;
+    const sync = () => {
+      link.href = appearance.matches ? dark : light;
+    };
+    appearance.addEventListener("change", sync);
+    sync();
+  }
+  const device = platform();
+  const detected = list.querySelector<HTMLButtonElement>("#device-" + device)!;
   list.prepend(detected.closest(".platform-row")!);
+  const installers = list.querySelector<HTMLElement>(`#install-${device} .installers`);
+  if (installers && (device === "mac" || device === "linux")) void recommendInstaller(installers, device);
   const buttons = Array.from(list.querySelectorAll("button"));
   const panels = buttons.map((button) => document.getElementById(button.getAttribute("aria-controls")!)!);
 
@@ -49,14 +99,15 @@ export function bindDownloads(trigger: HTMLElement, dialog: HTMLDialogElement, o
       buttons[target].focus();
     });
   }
-  trigger.addEventListener("click", () => {
+  function open() {
     expand(detected);
     detected.autofocus = true;
     dialog.showModal();
     detected.autofocus = false;
     dialog.scrollTop = 0;
     onChange();
-  });
+  }
+  trigger.addEventListener("click", open);
   dialog.querySelector(".close-downloads")!.addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
@@ -65,4 +116,5 @@ export function bindDownloads(trigger: HTMLElement, dialog: HTMLDialogElement, o
     trigger.focus({ preventScroll: true });
     onChange();
   });
+  return open;
 }

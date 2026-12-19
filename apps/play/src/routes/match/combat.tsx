@@ -12,8 +12,7 @@ import type {
   PlayerDecision,
   PlayerObject,
 } from "@spellwake/application-contracts";
-import type { MatchAction } from "@spellwake/ui";
-import { combatActions } from "../../match/combat-actions";
+import { combatActions, type MatchAction } from "../../match/combat-actions";
 import {
   attackTarget,
   attackTargets,
@@ -98,17 +97,48 @@ export function useCombat(
   const [changed, setChanged] = useState(false);
   const [sent, setSent] = useState<{
     key: string;
+    turn: string | undefined;
     step: string | undefined;
     words: string;
     failed: string;
   } | null>(null);
-  const [note, setNote] = useState<{ words: string; step: string | undefined } | null>(null);
+  const [note, setNote] = useState<{
+    words: string;
+    turn: string | undefined;
+    step: string | undefined;
+  } | null>(null);
   const [declaration, setDeclaration] = useState<{
     view: ReadyMatch["snapshot"]; lines: CombatLine[];
   } | null>(null);
   const fighting = source.snapshot.turn?.phase === "combat";
-  const confirmed = useMemo(() => {
-    if (!declaration || !fighting) return [];
+  const confirmed = useMemo((): CombatLine[] => {
+    if (!fighting) return [];
+    const serverCombat = source.snapshot.combat;
+    if (serverCombat) {
+      const lines: CombatLine[] = [];
+      for (const { attacker, defender } of serverCombat.attackers ?? []) {
+        lines.push({
+          from: "card:" + attacker,
+          to:
+            defender.kind === "seat"
+              ? "seat:" + defender.seatId
+              : "card:" + defender.handle,
+          directional: defender.kind === "seat",
+          tone: "copper",
+        });
+      }
+      for (const { blocker, attackers } of serverCombat.blockers ?? []) {
+        for (const attacker of attackers) {
+          lines.push({
+            from: "card:" + blocker,
+            to: "card:" + attacker,
+            tone: "gold",
+          });
+        }
+      }
+      if (lines.length > 0) return lines;
+    }
+    if (!declaration) return [];
     const current = (key: string) => {
       if (!key.startsWith("card:")) return key;
       const obj = currentObject(declaration.view, source.snapshot, key.slice(5)) ??
@@ -157,7 +187,7 @@ export function useCombat(
   useEffect(() => {
     if (!sent || commandPending) return;
     if (key === sent.key) return;
-    if (!commandError) setNote({ words: sent.words, step: sent.step });
+    if (!commandError) setNote({ words: sent.words, turn: sent.turn, step: sent.step });
     setSent(null);
   }, [sent, commandPending, commandError, key]);
 
@@ -190,7 +220,13 @@ export function useCombat(
       failed: string,
     ) => {
       if (!key || commandPending) return;
-      setSent({ key, words, failed, step: source.snapshot.turn?.step });
+      setSent({
+        key,
+        words,
+        failed,
+        turn: source.snapshot.turn?.number,
+        step: source.snapshot.turn?.step,
+      });
       setChanged(false);
       void sendAction({ kind: "choose", decision: key, response }, () => {
         const setConfirmed = (lines: CombatLine[]) => setDeclaration({ view: source.snapshot, lines });
@@ -469,7 +505,17 @@ export function useCombat(
     submit,
     source.snapshot.viewerSeatId,
   ]);
-  return { ui, note: !ui && note && note.step === source.snapshot.turn?.step ? note.words : null, confirmed };
+  return {
+    ui,
+    note:
+      !ui &&
+      note &&
+      note.turn === source.snapshot.turn?.number &&
+      note.step === source.snapshot.turn?.step
+        ? note.words
+        : null,
+    confirmed,
+  };
 }
 type AttackTargetValue = NonNullable<
   ReturnType<AttackDraft["assigned"]["get"]>

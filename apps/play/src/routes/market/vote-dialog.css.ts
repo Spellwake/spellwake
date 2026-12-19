@@ -581,7 +581,7 @@ export const quietState = style({
 
 export const quietTitle = style({
   margin: 0,
-  fontFamily: shellTokens.serif,
+  fontFamily: t.font.face,
   fontSize: t.type.xl,
   fontWeight: 500,
   color: shellTokens.ink,

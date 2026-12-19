@@ -17,6 +17,15 @@ const B: SeatId = SeatId(1);
 mod developer;
 
 fn fixture() -> GameState {
+    fixture_with_planes(false)
+}
+fn fixture_with_planes(with_planes: bool) -> GameState {
+    planar_fixture(with_planes, vec![])
+}
+fn planar_fixture(
+    with_planes: bool,
+    mut modifiers: Vec<crate::characteristics::StaticContinuousAbility>,
+) -> GameState {
     let mut cards: Vec<_> = (1..=2)
         .map(|id| SeedCard {
             card: CardId(id),
@@ -58,6 +67,34 @@ fn fixture() -> GameState {
         destination: ObjectDestination::Battlefield { controller: B },
         program: Program::creature(None, 3.into(), 3.into(), std::collections::BTreeSet::new()),
     });
+    let source = &mut cards.last_mut().unwrap().program;
+    source.continuous = modifiers.pop();
+    source.additional_battlefield_abilities = modifiers;
+    let planar = if with_planes {
+        let deck = [5, 7, 6]
+            .into_iter()
+            .map(|id| {
+                let mut program = Program::land(Default::default(), vec![]);
+                program.card_types = std::collections::BTreeSet::from([if id == 7 {
+                    crate::program::CardType::Phenomenon
+                } else {
+                    crate::program::CardType::Plane
+                }]);
+                (
+                    SeedCard {
+                        card: CardId(id),
+                        owner: A,
+                        destination: ObjectDestination::Command,
+                        program,
+                    },
+                    format!("Plane {id}"),
+                )
+            })
+            .collect();
+        Some(deck)
+    } else {
+        None
+    };
     GameState::initialize_scheduled(
         GameId(7),
         GameContext::new(
@@ -70,28 +107,34 @@ fn fixture() -> GameState {
             spellwake_contracts::names::NameRules::literal_names().id(),
         )
         .unwrap(),
-        GameSeed::with_uniform_life(
-            vec![A, B],
-            A,
-            cards,
-            vec![CardId(4)],
-            vec![
-                FloatingMana {
-                    player: A,
-                    mana_type: ManaType::Red,
-                    amount: 7.into(),
-                },
-                FloatingMana {
-                    player: B,
-                    mana_type: ManaType::Blue,
-                    amount: 11.into(),
-                },
-            ],
-            20.into(),
-            CombatRules::UnrestrictedFreeForAll,
-            crate::test_support::creature_types::synthetic_vocabulary_for_rules("cr"),
-            std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
-        ),
+        {
+            let mut seed = GameSeed::with_uniform_life(
+                vec![A, B],
+                A,
+                cards,
+                vec![CardId(4)],
+                vec![
+                    FloatingMana {
+                        player: A,
+                        mana_type: ManaType::Red,
+                        amount: 7.into(),
+                    },
+                    FloatingMana {
+                        player: B,
+                        mana_type: ManaType::Blue,
+                        amount: 11.into(),
+                    },
+                ],
+                20.into(),
+                CombatRules::UnrestrictedFreeForAll,
+                crate::test_support::creature_types::synthetic_vocabulary_for_rules("cr"),
+                std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+            );
+            if let Some(deck) = planar {
+                seed.install_planar_deck(deck).unwrap();
+            }
+            seed
+        },
         TurnStart {
             number: 1,
             step: Step::PrecombatMain,
@@ -100,6 +143,134 @@ fn fixture() -> GameState {
     .unwrap()
     .into_state()
 }
+#[test]
+fn planar_choice_keeps_one_result_then_bottoms_one_card_without_rerolling() {
+    use crate::characteristics::{
+        ReplaceableEvent, StaticAbilityId, StaticContinuousAbility, StaticReplacementAction,
+    };
+    use crate::program::AffectedPlayers;
+    let player = AffectedPlayers::EachPlayer;
+    let modifiers = vec![
+        StaticContinuousAbility::EventReplacement {
+            id: StaticAbilityId(1),
+            event: ReplaceableEvent::RollDice {
+                player,
+                planar: true,
+                sides: None,
+            },
+            condition: None,
+            action: StaticReplacementAction::RollExtraDieIgnoreChosen,
+        },
+        StaticContinuousAbility::EventReplacement {
+            id: StaticAbilityId(2),
+            event: ReplaceableEvent::Planeswalk { player },
+            condition: None,
+            action: StaticReplacementAction::PlaneswalkLookReorder { look: 2, bottom: 1 },
+        },
+    ];
+    let roll = |state: &GameState| {
+        state
+            .advance(GameInput {
+                basis: state.basis.clone(),
+                actor: A,
+                command: GameCommand::RollPlanarDie,
+            })
+            .unwrap()
+            .into_state()
+    };
+    let choose = |state: &GameState, actor, index| {
+        state.advance(GameInput {
+            basis: state.basis.clone(),
+            actor,
+            command: GameCommand::Reply {
+                decision: state.pending_decision().unwrap().id(),
+                choice: DecisionReply::OptionIndex(index),
+            },
+        })
+    };
+    // A modified blank must be presented as chaos, just as it will resolve.
+    let mut altered = modifiers.clone();
+    altered.push(StaticContinuousAbility::Modifier {
+        id: StaticAbilityId(3),
+        rule: crate::characteristics::StaticModifierRule::PlanarDieBlankIsChaos,
+    });
+    let modified = roll(&planar_fixture(true, altered).with_entropy(EntropyTape::new(vec![2, 0])));
+    let RuleFrame::OptionIndex(options) = modified.pending_decision().unwrap().frame() else {
+        panic!()
+    };
+    assert_eq!(options.labels(), ["Keep chaos", "Keep planeswalk"]);
+
+    let mut game = planar_fixture(true, modifiers).with_entropy(EntropyTape::new(vec![2, 3, 0, 1]));
+    // Both faces blank. No meaningless prompt.
+    game = roll(&game);
+    assert!(game.pending_decision().is_none());
+    game = roll(&game);
+    assert_eq!(game.entropy().unwrap().position(), 4);
+    assert_eq!(game.execution().mana(A, ManaType::Red), 6.into());
+    let RuleFrame::OptionIndex(faces) = game.pending_decision().unwrap().frame() else {
+        panic!()
+    };
+    assert_eq!(faces.labels(), ["Keep chaos", "Keep planeswalk"]);
+    let original = game.clone();
+    assert!(choose(&game, B, 1).is_err());
+    assert!(choose(&game, A, 2).is_err());
+    assert_eq!(game, original);
+    let chaos = choose(&game, A, 0).unwrap().into_state();
+    assert_eq!(
+        chaos.planechase().unwrap().last_roll(),
+        Some(crate::variants::PlanarDieOutcome::Chaos)
+    );
+    assert_eq!(
+        chaos.planechase().unwrap().active_plane().unwrap().name,
+        "Plane 5"
+    );
+    game = choose(&game, A, 1).unwrap().into_state();
+    let RuleFrame::OptionIndex(order) = game.pending_decision().unwrap().frame() else {
+        panic!()
+    };
+    assert_eq!(
+        order.labels(),
+        ["Put Plane 7 on bottom", "Put Plane 6 on bottom"]
+    );
+    assert!(choose(&game, B, 0).is_err());
+    game = choose(&game, A, 0).unwrap().into_state();
+    assert!(game.pending_decision().is_none());
+    assert_eq!(
+        game.planechase().unwrap().active_plane().unwrap().name,
+        "Plane 6"
+    );
+    assert_eq!(game.planechase().unwrap().next_roll_generic_cost(), 2);
+    assert_eq!(game.execution().mana(A, ManaType::Red), 6.into());
+    assert_eq!(game.entropy().unwrap().position(), 4);
+}
+
+#[test]
+fn planar_roll_spends_only_after_first_and_preserves_rejected_state() {
+    let roll = |state: &GameState, actor| {
+        state.advance(GameInput {
+            basis: state.basis.clone(),
+            actor,
+            command: GameCommand::RollPlanarDie,
+        })
+    };
+    assert!(roll(&fixture().with_entropy(EntropyTape::new(vec![0])), A).is_err());
+    let mut game = fixture_with_planes(true).with_entropy(EntropyTape::new(vec![2, 0, 1, 3, 4]));
+    assert!(roll(&game, B).is_err());
+    assert_eq!(game.entropy().unwrap().position(), 0);
+    for (cost, mana) in [(0, 7), (1, 6), (2, 4), (3, 1)] {
+        assert_eq!(game.planechase().unwrap().next_roll_generic_cost(), cost);
+        game = roll(&game, A).unwrap().into_state();
+        assert_eq!(game.execution().mana(A, ManaType::Red), mana.into());
+    }
+    assert_eq!(
+        game.planechase().unwrap().active_plane().unwrap().name,
+        "Plane 6"
+    );
+    let original = game.clone();
+    assert!(roll(&game, A).is_err());
+    assert_eq!(game, original);
+}
+
 fn object(state: &GameState, id: u64) -> ObjectId {
     state
         .execution

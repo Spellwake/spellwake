@@ -2,7 +2,7 @@
 use super::*;
 use crate::stack_window::StackEntry;
 use crate::{
-    characteristics::PowerToughnessCounters,
+    characteristics::{PowerToughnessCounters, WorldEvalCtx},
     occurrence::{EventCause, RulesOccurrence},
 };
 
@@ -130,9 +130,9 @@ impl EffectWindow {
                         CounterKind::PlusOne,
                         entering.is_some(),
                     );
-                let static_add = non_eff_add.saturating_add(eff_add);
+                let static_add = non_eff_add.plus(&RulesInteger::from(eff_add));
                 static_factors.extend(eff_factors);
-                let total_add = static_add.saturating_add(i64::from(additional));
+                let total_add = static_add.plus(&RulesInteger::from(i64::from(additional)));
                 let double_doublers = self.count_double_doubling_effects(&selector_eval);
                 let mut mult_factors: Vec<usize> =
                     Vec::with_capacity(doublers.saturating_add(static_factors.len()));
@@ -143,8 +143,9 @@ impl EffectWindow {
                         double_doublers,
                     ));
                 }
+                let has_add_delta = total_add != RulesInteger::from(0);
                 let mults_before_addition =
-                    if (total_add > 0 || halve_count > 0) && !mult_factors.is_empty() {
+                    if (has_add_delta || halve_count > 0) && !mult_factors.is_empty() {
                         self.counter_replacement_order(
                             controller,
                             object,
@@ -154,12 +155,12 @@ impl EffectWindow {
                     } else {
                         mult_factors.len()
                     };
-                if mult_factors.is_empty() && total_add > 0 && halve_count > 0 {
+                if mult_factors.is_empty() && has_add_delta && halve_count > 0 {
                     // CR 616.1e + CR 614.7: Affected permanent's controller chooses the order
-                    // between additive replacements (e.g. Hardened Scales) and opposing halvers
-                    // (e.g. Vorinclex): `halves_before_addition` halvers apply first, then if
-                    // at least 1 counter remains (CR 614.7), `+total_add` applies, then any
-                    // remaining halvers apply.
+                    // between additive replacements (e.g. Hardened Scales / Vizier of Remedies)
+                    // and opposing halvers (e.g. Vorinclex): `halves_before_addition` halvers
+                    // apply first, then if at least 1 counter remains (CR 614.7), `+total_add`
+                    // applies (clamped >= 0), then any remaining halvers apply.
                     let halves_before_addition = self.counter_replacement_order(
                         controller,
                         object,
@@ -170,7 +171,7 @@ impl EffectWindow {
                         counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
                     }
                     if counters.plus_one.is_positive() {
-                        counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
+                        counters.plus_one = counters.plus_one.plus(&total_add).max(0.into());
                     }
                     for _ in halves_before_addition..halve_count {
                         counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
@@ -181,8 +182,8 @@ impl EffectWindow {
                             i64::try_from(factor).unwrap_or(i64::MAX),
                         ));
                     }
-                    if total_add > 0 {
-                        counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
+                    if total_add != RulesInteger::from(0) {
+                        counters.plus_one = counters.plus_one.plus(&total_add).max(0.into());
                     } else if halve_count > 0 {
                         for _ in 0..halve_count {
                             counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
@@ -193,7 +194,7 @@ impl EffectWindow {
                             i64::try_from(factor).unwrap_or(i64::MAX),
                         ));
                     }
-                    if total_add > 0 {
+                    if total_add != RulesInteger::from(0) {
                         for _ in 0..halve_count {
                             counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
                         }
@@ -221,12 +222,13 @@ impl EffectWindow {
         object: ObjectId,
         kind: CounterKind,
         is_entering: bool,
-    ) -> (i64, Vec<u8>, i64, Vec<u8>, usize) {
-        let mut non_effect_add = 0i64;
+    ) -> (RulesInteger, Vec<u8>, i64, Vec<u8>, usize) {
+        let mut non_effect_add = RulesInteger::from(0);
         let mut non_effect_factors: Vec<u8> = Vec::new();
         let mut effect_only_add = 0i64;
         let mut effect_only_factors: Vec<u8> = Vec::new();
         let mut halve_count: usize = 0;
+        let excluded_subtypes = BTreeSet::new();
         let target_ctrl = selector_eval.get(object).and_then(|p| p.controller);
         // CR 122.6: If a permanent enters the battlefield with counters on it, the player who
         // controls that permanent is the one who puts those counters on it (even if an opponent's
@@ -306,10 +308,80 @@ impl EffectWindow {
                             effect_only_factors.push(*multiply);
                         }
                     } else {
-                        non_effect_add = non_effect_add.saturating_add(i64::from(*add));
+                        non_effect_add = non_effect_add.plus(&RulesInteger::from(i64::from(*add)));
                         if *multiply > 1 {
                             non_effect_factors.push(*multiply);
                         }
+                    }
+                }
+                // CR 122.6 / 614.1c: Entering-with-counters paths evaluate static counter
+                // modifiers directly (without calling `apply_put_counters_event_replacement`),
+                // so `EventReplacement::PutCounters` modifiers such as Lae'zel, Vlaakith's
+                // Champion must also apply here when `is_entering` is true.
+                if is_entering
+                    && let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        event:
+                            crate::characteristics::ReplaceableEvent::PutCounters {
+                                selector: Some(filter),
+                                kind: req_kind,
+                                modular_only: false,
+                                ..
+                            },
+                        condition,
+                        action:
+                            crate::characteristics::StaticReplacementAction::ModifyAmount {
+                                add,
+                                multiply,
+                            },
+                        ..
+                    } = ability
+                    && req_kind.is_none_or(|req| req == kind)
+                    && selector_eval.get(object).is_some_and(|perm| {
+                        self.matches_object_filter(
+                            *filter,
+                            perm,
+                            source_ctrl,
+                            Some(source.object),
+                            &excluded_subtypes,
+                            selector_eval,
+                        )
+                    })
+                    && condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            selector_eval,
+                            cond,
+                            Some(source.object),
+                            source_ctrl,
+                            target_ctrl,
+                        )
+                    })
+                {
+                    let add_val = if let crate::program::ValueExpr::Literal(v) = add.as_ref() {
+                        v.clone()
+                    } else {
+                        let ctx = WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &selector_eval.objects,
+                            source: source.object,
+                            controller: source_ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: Some(object),
+                            related_player: target_ctrl,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        crate::characteristics::eval_world_value_expr(&ctx, add)
+                    };
+                    non_effect_add = non_effect_add.plus(&add_val);
+                    if *multiply > 1 {
+                        non_effect_factors.push(*multiply);
                     }
                 }
             }
@@ -368,10 +440,73 @@ impl EffectWindow {
                         effect_only_factors.push(*multiply);
                     }
                 } else {
-                    non_effect_add = non_effect_add.saturating_add(i64::from(*add));
+                    non_effect_add = non_effect_add.plus(&RulesInteger::from(i64::from(*add)));
                     if *multiply > 1 {
                         non_effect_factors.push(*multiply);
                     }
+                }
+            }
+            if is_entering
+                && let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event:
+                        crate::characteristics::ReplaceableEvent::PutCounters {
+                            selector: Some(filter),
+                            kind: req_kind,
+                            modular_only: false,
+                            ..
+                        },
+                    condition,
+                    action:
+                        crate::characteristics::StaticReplacementAction::ModifyAmount { add, multiply },
+                    ..
+                } = ability.as_ref()
+                && req_kind.is_none_or(|req| req == kind)
+                && selector_eval.get(object).is_some_and(|perm| {
+                    self.matches_object_filter(
+                        *filter,
+                        perm,
+                        source_ctrl,
+                        active.source_object,
+                        &excluded_subtypes,
+                        selector_eval,
+                    )
+                })
+                && condition.as_deref().is_none_or(|cond| {
+                    self.eval_static_source_condition_at(
+                        selector_eval,
+                        cond,
+                        active.source_object,
+                        source_ctrl,
+                        target_ctrl,
+                    )
+                })
+            {
+                let add_val = if let crate::program::ValueExpr::Literal(v) = add.as_ref() {
+                    v.clone()
+                } else {
+                    let ctx = WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &selector_eval.objects,
+                        source: active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        controller: source_ctrl,
+                        name_rules: &self.name_rules,
+                        trigger_subject: Some(object),
+                        related_player: target_ctrl,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::eval_world_value_expr(&ctx, add)
+                };
+                non_effect_add = non_effect_add.plus(&add_val);
+                if *multiply > 1 {
+                    non_effect_factors.push(*multiply);
                 }
             }
         }
@@ -472,7 +607,8 @@ impl EffectWindow {
             self.collect_static_counter_modifiers(&selector_eval, object, kind, entering.is_some());
         let double_doublers = self.count_double_doubling_effects(&selector_eval);
         let mut remaining_halves = halve_count;
-        if non_eff_add > 0 || !non_eff_factors.is_empty() {
+        let zero = RulesInteger::from(0);
+        if non_eff_add != zero || !non_eff_factors.is_empty() {
             modified_by_effect = true;
         } else if !is_effect && remaining_halves > 0 {
             // CR 614.16 / 715.3c: For a non-effect TBA (e.g. Saga lore counter) with only an
@@ -488,11 +624,14 @@ impl EffectWindow {
             }
             modified_by_effect = true;
         }
-        if non_eff_add > 0 {
-            amount = amount.plus(&RulesInteger::from(non_eff_add));
+        if non_eff_add != zero {
+            amount = amount.plus(&non_eff_add).max(0.into());
         }
-        if modified_by_effect && eff_add > 0 {
-            amount = amount.plus(&RulesInteger::from(eff_add));
+        if modified_by_effect && eff_add != 0 {
+            amount = amount.plus(&RulesInteger::from(eff_add)).max(0.into());
+        }
+        if !amount.is_positive() {
+            return 0.into();
         }
         for factor in non_eff_factors {
             let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);

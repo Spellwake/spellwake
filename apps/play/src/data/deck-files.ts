@@ -174,6 +174,7 @@ export function textFromDeckCsv(csv: string): string | null {
 
   const nameIdx = findCol(["name", "cardname", "card"]);
   if (nameIdx < 0) return null;
+  const flavorIdx = findCol(["flavorname", "printedname"]);
   const qtyIdx = findCol(["count", "quantity", "qty", "amount"]);
   const setIdx = findCol(["edition", "setcode", "set"]);
   const numIdx = findCol(["collectornumber", "cardnumber", "number"]);
@@ -190,12 +191,17 @@ export function textFromDeckCsv(csv: string): string | null {
   };
 
   for (const cells of rows.slice(1)) {
-    const name = cells[nameIdx]?.trim();
+    const rawName = cells[nameIdx]?.trim() ?? "";
+    const flavorName = flavorIdx >= 0 ? (cells[flavorIdx]?.trim() ?? "") : "";
+    const setCode = setIdx >= 0 ? (cells[setIdx]?.trim() ?? "") : "";
+    const collector = numIdx >= 0 ? (cells[numIdx]?.trim() ?? "") : "";
+    // Prefer flavorName when no printing hint is present (or when Name is blank)
+    // so alternate-name printings resolve to the exact alternate printing.
+    const name =
+      (!setCode || !collector) && flavorName ? flavorName : rawName || flavorName;
     if (!name) continue;
     const rawQty = qtyIdx >= 0 ? (cells[qtyIdx]?.trim() ?? "1") : "1";
     const qty = /^[1-9]\d*$/.test(rawQty) ? rawQty : "1";
-    const setCode = setIdx >= 0 ? (cells[setIdx]?.trim() ?? "") : "";
-    const collector = numIdx >= 0 ? (cells[numIdx]?.trim() ?? "") : "";
     const rawFoil = foilIdx >= 0 ? (cells[foilIdx]?.trim().toLowerCase() ?? "") : "";
     const foilFlag = rawFoil.includes("etch")
       ? " *E*"

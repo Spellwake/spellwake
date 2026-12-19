@@ -376,7 +376,7 @@ export const center = style({
 });
 export const quietTitle = style({
   margin: 0,
-  font: `italic 34px/1.2 ${shellTokens.serif}`,
+  font: `500 26px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
   textAlign: "center",
 });
@@ -510,7 +510,7 @@ export const status = style({
   alignItems: "center",
   gap: "22px",
   marginTop: "34px",
-  font: `29px/1.2 ${shellTokens.serif}`,
+  font: `500 24px/1.2 ${t.font.face}`,
   textAlign: "center",
 });
 /** With the pack staged, it waits in this space and the status sits below it. */
@@ -526,7 +526,7 @@ export const statusStaged = style([
     flexShrink: 0,
     marginTop: "8px",
     paddingBottom: "36px",
-    font: `25px/1.2 ${shellTokens.serif}`,
+    font: `500 22px/1.2 ${t.font.face}`,
     selectors: { [phone]: { fontSize: "21px", paddingBottom: "20px" } },
   },
 ]);

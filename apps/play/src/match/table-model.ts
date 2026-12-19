@@ -95,8 +95,15 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
     front,
     lands,
     others,
-    command: objectsOf("command", null).filter(
-      (object) => object.ownerSeatId === seatId,
+    command: [
+      ...objectsOf("command", null),
+      ...objectsOf("outside-the-game", seatId).filter(obj => obj.revealedCompanion),
+    ].filter(
+      (object) => object.ownerSeatId === seatId &&
+        !(snapshot.archenemy && object.identity.kind === "known" &&
+          /^(?:Ongoing )?Scheme\b/i.test(object.identity.characteristics.typeLine)) &&
+        !(snapshot.planechase && object.identity.kind === "known" &&
+          /^(Plane|Phenomenon)\b/.test(object.identity.characteristics.typeLine)),
     ),
     graveyard: objectsOf("graveyard", seatId),
     exile: objectsOf("exile", null).filter(
@@ -125,6 +132,11 @@ export interface Placement {
   zone: "battlefield" | "command" | "exile" | "hand" | "pile";
   /** Screen-space shortcut to a card outside the viewer’s hand. */
   inHandFan?: boolean;
+  /** Local display only. This slot has no rules object or action handle. */
+  roleCard?: true;
+  /** Shared face-up piles use the same physical plates as a graveyard. */
+  planar?: "active" | "departed";
+  scheme?: "deck" | "current" | "ongoing" | "departed";
   /** A physical row outside the opponent mat, independent of the local fan. */
   opponentFan?: boolean;
   /** Related permanents in inspection order, top first. */
@@ -158,7 +170,13 @@ const PILE_CLEARANCE = LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
 
-type Stage = { width: number; height: number; handRightInset?: number; handBottomInset?: number };
+type Stage = {
+  width: number;
+  height: number;
+  handRightInset?: number;
+  handBottomInset?: number;
+  showRoleCard?: boolean;
+};
 
 /** Group centres with smaller gutters first, followed by overlapped edges for packed rows. */
 export function rowCentres(
@@ -203,7 +221,7 @@ type BoardGroup = {
   attached: boolean;
 };
 
-function permanentRotation(object: PlayerObject): number {
+export function permanentRotation(object: PlayerObject): number {
   // Landscape faces turn once for display. Tapping is a separate quarter turn.
   return (types(object).includes("battle") ? 90 : 0) + (object.tapped ? 90 : 0);
 }
@@ -663,12 +681,17 @@ function placeHand(
 ): number {
   // Keep ongoing exile permissions in place across priority changes. The
   // match still checks priority and the current offers before casting.
-  const extras = sideCards(
+  const extras: { object: PlayerObject | null; zone: "command" | "exile" }[] = sideCards(
     board,
     (object) =>
       Boolean(isPlayable?.(object)) ||
       isPlayableFromZone(object, "exile", board.seatId, noOffers, true),
   );
+  if (stage.showRoleCard) {
+    // Keep partners together and never mix a role into the real hand or exile.
+    const firstExile = extras.findIndex((slot) => slot.zone === "exile");
+    extras.splice(firstExile < 0 ? extras.length : firstExile, 0, { object: null, zone: "command" });
+  }
   const count = Math.max(
     board.hand.length,
     Math.min(board.handCount, board.hand.length + 12),
@@ -705,11 +728,13 @@ function placeHand(
   for (let index = 0; index < count + extras.length; index++) {
     const slot = index - count;
     const extra = extras[slot];
-    const object = extra?.object ?? board.hand[index] ?? null;
+    const object = extra ? extra.object : board.hand[index] ?? null;
+    const roleCard = extra?.object === null;
     const pose = fan.position(index);
     placed.push({
-      key: object?.handle ?? board.seatId + ":hand:" + index,
-      kind: object?.identity.kind === "known" ? "card" : "back",
+      key: roleCard ? board.seatId + ":role" : object?.handle ?? board.seatId + ":hand:" + index,
+      kind: roleCard || object?.identity.kind === "known" ? "card" : "back",
+      ...(roleCard ? { roleCard: true as const } : {}),
       seatId: board.seatId,
       object,
       x: centre + width * pose.x,
@@ -727,7 +752,105 @@ function placeHand(
   return lift + width * HAND_REVEAL;
 }
 
+function placeSchemeDeck(
+  snapshot: PlayerSnapshot, stage: Stage, placements: Placement[], focusX: number | undefined,
+) {
+  const game = snapshot.archenemy;
+  if (!game || !snapshot.turn) return;
+  const command = snapshot.zones.find(z => z.zoneType === "command");
+  const byName = new Map<string, PlayerObject>();
+  for (const card of snapshot.visibleObjects) {
+    if (card.zone === command?.handle && publicFace(card) && card.identity.kind === "known" &&
+        /^(?:Ongoing )?Scheme\b/i.test(card.identity.characteristics.typeLine)) {
+      byName.set(card.identity.characteristics.name, card);
+    }
+  }
+  // A single main phase can reveal multiple schemes. Only face-up
+  // command objects are projected, including every pending scheme.
+  const alongside = [...byName.keys()].filter(name => name !== game.current);
+  const unit = stage.height / 32;
+  const wide = focusX !== undefined && stage.width >= stage.height * 1.2;
+  const width = unit * Math.min(2.22, (wide ? 9 : 6) / (1.65 + alongside.length * 1.08));
+  const pitch = width * 1.08;
+  // Keep both shared decks accessible when Planechase is also enabled.
+  const center = focusX ?? stage.width / 2;
+  const x = center + (wide ? -8.6 * unit + width : snapshot.planechase ? -5 * unit : -alongside.length * pitch / 2);
+  const base = { seatId: game.seatId, zone: "pile", y: stage.height / 2,
+    width, rotate: 0, kind: "graveyard" } as const;
+  if (game.departed.length) placements.push({
+    ...base, kind: "exile", key: "scheme:departed", scheme: "departed", object: null,
+    x: x - width * .57, count: game.departed.length, order: placements.length,
+  });
+  const current = game.current ? byName.get(game.current) : undefined;
+  placements.push({
+    ...base, key: "scheme:top", scheme: current ? "current" : "deck",
+    object: current ?? null, x, count: game.deckSize, order: placements.length,
+  });
+  alongside.forEach((name, index) => {
+    const object = byName.get(name);
+    if (object) placements.push({
+      ...base, key: "scheme:" + name, scheme: game.ongoing.includes(name) ? "ongoing" : "current", object,
+      x: x + (index + 1) * pitch, count: 1, order: placements.length,
+    });
+  });
+}
+
+function placePlanarDeck(
+  snapshot: PlayerSnapshot, stage: Stage, placements: Placement[], focusX: number | undefined,
+) {
+  const game = snapshot.planechase;
+  if (!game) return;
+  const command = snapshot.zones.find(z => z.zoneType === "command");
+  if (!command) return;
+  const active = snapshot.visibleObjects.filter(object =>
+    object.zone === command.handle && publicFace(object) && object.identity.kind === "known" &&
+    /^(Plane|Phenomenon)\b/i.test(object.identity.characteristics.typeLine));
+  if (!active.length) return;
+  // Opaque handles rotate on every pass. Multiple active planes must not
+  // exchange the top of the stack or the card under the pointer.
+  const name = (card: PlayerObject) => card.identity.kind === "known"
+    ? card.identity.characteristics.name : "";
+  active.sort((a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0);
+  const departed = game.departed ?? [];
+  const unit = stage.height / 32;
+  const y = stage.height / 2;
+  // Reserve the discard recess before the first walk so the deck stays put.
+  const width = unit * Math.min(2.35, 13 / ((active.length + 1) * CARD_RATIO + 1.6));
+  const pitch = width * (CARD_RATIO + .12);
+  const dieOffset = (active.length - 1) * pitch + width * CARD_RATIO / 2 + unit * .8;
+  const exposed = width * .58;
+  const left = exposed + width * CARD_RATIO / 2;
+  const right = dieOffset + unit * .55;
+  const clearance = (x: number) => placements.filter(c =>
+    c.zone === "battlefield" && Math.abs(c.y - y) < (width + c.width * CARD_RATIO) / 2 &&
+    c.x + c.width * CARD_RATIO / 2 > x - left &&
+    c.x - c.width * CARD_RATIO / 2 < x + right).length;
+  // Use the right edge of the focused mat when there is room. Keep
+  // narrow screens and multi-plane encounters in the middle lane.
+  const edge = unit * 9.7;
+  const centerX = focusX ?? stage.width / 2;
+  const positions = focusX !== undefined && stage.width >= stage.height * 1.2 && active.length === 1
+    ? [centerX + edge - right, centerX - edge + left, centerX]
+    : [centerX];
+  const x = positions.reduce((best, candidate) =>
+    clearance(candidate) < clearance(best) ? candidate : best);
+  const base = { seatId: snapshot.viewerSeatId, kind: "graveyard", zone: "pile", y,
+    width, rotate: 90 } as const;
+  // Like exile under a graveyard, only the exposed lip accepts clicks.
+  if (departed.length) placements.push({
+    ...base, kind: "exile", key: "plane:departed", planar: "departed", object: null,
+    x: x - exposed, count: departed.length, order: placements.length,
+  });
+  active.forEach((object, index) => placements.push({
+    ...base, key: "plane:" + index, planar: "active", object, x: x + pitch * index,
+    count: index ? 1 : Math.max(1, game.deckSize - departed.length + 1),
+    order: placements.length,
+  }));
+  return { x: x + dieOffset, y };
+}
+
 export interface TableLayout {
+  planarDie?: { x: number; y: number } | undefined;
   placements: Placement[];
   roomReversed: boolean;
   handOrder: HandOrder | undefined;
@@ -930,6 +1053,10 @@ export function layoutTable(
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
   }
 
+  const focusX = view.kind === "seat"
+    ? playmats.find(mat => mat.seatId === view.seatId)?.x : undefined;
+  const planarDie = placePlanarDeck(snapshot, stage, placements, focusX);
+  placeSchemeDeck(snapshot, stage, placements, focusX);
   const viewer = boards.get(snapshot.viewerSeatId);
   const handOrder = viewer
     ? arrangeHand(viewer, snapshot.basis.gameId, previousHand)
@@ -939,6 +1066,7 @@ export function layoutTable(
     : 0;
   return {
     placements,
+    planarDie,
     handOrder,
     roomReversed,
     playmats,

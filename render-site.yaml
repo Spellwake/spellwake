@@ -37,3 +37,28 @@ services:
       - path: /*
         name: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
+    routes:
+      - type: redirect
+        source: /crucible
+        destination: https://app.spellwake.com/crucible
+      - type: redirect
+        source: /crucible/*
+        destination: https://app.spellwake.com/crucible/*
+      - type: redirect
+        source: /agreement
+        destination: https://app.spellwake.com/agreement
+      - type: redirect
+        source: /privacy
+        destination: https://app.spellwake.com/privacy
+      - type: redirect
+        source: /terms
+        destination: https://app.spellwake.com/terms
+      - type: redirect
+        source: /policy
+        destination: https://app.spellwake.com/agreement
+      - type: redirect
+        source: /install
+        destination: https://app.spellwake.com/install
+      - type: redirect
+        source: /install/*
+        destination: https://app.spellwake.com/install/*

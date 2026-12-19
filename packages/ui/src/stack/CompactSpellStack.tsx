@@ -38,6 +38,8 @@ export interface CompactSpellStackProps {
   offeredIds?: readonly string[];
   /** Expose title bars vertically instead of fanning cards sideways. */
   titleStep?: number;
+  /** Optional custom renderer for stack ability cards (e.g., composited 1062x1482 frame). */
+  renderAbility?: (item: Extract<StackEntry, { kind: "ability" }>) => ReactNode;
 }
 const width = 178,
   height = 249;
@@ -91,6 +93,7 @@ export function CompactSpellStack({
   onSelect,
   offeredIds,
   titleStep,
+  renderAbility,
 }: CompactSpellStackProps) {
   const root = useRef<HTMLDivElement>(null),
     lastWheel = useRef(-Infinity),
@@ -285,6 +288,8 @@ export function CompactSpellStack({
             <div className={s.surface} aria-hidden>
               {item.kind === "spell" ? (
                 <OriginalCardFace image={item.image} />
+              ) : renderAbility ? (
+                renderAbility(item)
               ) : (
                 <TriggeredAbilityFace {...item} />
               )}

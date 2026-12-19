@@ -402,6 +402,7 @@ impl Joins {
                         | TriggerRelated::FinalSagaChapter { .. }
                         | TriggerRelated::Step { .. }
                         | TriggerRelated::ReflexiveTrigger { .. }
+                        | TriggerRelated::ActionAmount(_)
                         | TriggerRelated::DieRollResult(_)
                         | TriggerRelated::LifeChanged(_) => None,
                         TriggerRelated::MiracleRevealed(object)

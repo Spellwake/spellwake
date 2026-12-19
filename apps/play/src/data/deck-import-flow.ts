@@ -19,6 +19,12 @@ export type ImportEntries =
       importedCount?: number;
       totalCount?: number;
       missingCount?: number;
+      /**
+       * Map of `printingId -> flavorName` for printings that were inferred from
+       * a bare/parenthetical alternate name (no explicit `(SET) CN` or finish hint),
+       * so Collection Play can fill from owned foil/sibling printings cleanly.
+       */
+      flexibleFlavorPrintings?: ReadonlyMap<string, string>;
     }
   /** The catalogue could not be asked, which is not the same as a card being absent. */
   | { status: "unavailable" }
@@ -44,7 +50,8 @@ export type ImportEntriesOptions = {
 };
 
 export async function importEntries(
-  api: Pick<ApplicationApi, "cards" | "namedPrintings">,
+  api: Pick<ApplicationApi, "cards" | "namedPrintings"> &
+    Partial<Pick<ApplicationApi, "resolveCardNames">>,
   bearer: string,
   text: string,
   pause: () => Promise<void> = () => Promise.resolve(),
@@ -102,7 +109,24 @@ export async function importEntries(
         }));
   const fallback = unprinted.length ? await lookUp(unprinted) : [];
   if (!fallback) return { status: "unavailable" };
-  const found = [...resolved, ...fallback].flatMap((line) =>
+  const allResolved = [...resolved, ...fallback];
+  const explicitPrintingIds = new Set<string>();
+  const flexibleFlavorPrintings = new Map<string, string>();
+  for (const line of allResolved) {
+    if (line.state !== "resolved" || !line.identity.printingId) continue;
+    if (line.implicitFlavorName) {
+      if (!explicitPrintingIds.has(line.identity.printingId)) {
+        flexibleFlavorPrintings.set(
+          line.identity.printingId,
+          line.implicitFlavorName,
+        );
+      }
+    } else {
+      explicitPrintingIds.add(line.identity.printingId);
+      flexibleFlavorPrintings.delete(line.identity.printingId);
+    }
+  }
+  const found = allResolved.flatMap((line) =>
     line.state === "resolved"
       ? [
           {
@@ -129,6 +153,7 @@ export async function importEntries(
     importedCount,
     totalCount,
     missingCount: Math.max(0, totalCount - importedCount),
+    ...(flexibleFlavorPrintings.size > 0 ? { flexibleFlavorPrintings } : {}),
   };
 }
 
@@ -136,28 +161,21 @@ export type CollectionImportOwnership = {
   /** Owned printings per card definition (ordered by preference). */
   ownedPrintingsByDef: ReadonlyMap<
     string,
-    readonly { printingId: string; available: number }[]
+    readonly {
+      printingId: string;
+      available: number;
+      flavorName?: string | null | undefined;
+    }[]
   >;
   /** Canonical unlimited basic land printing ID per basic land definition (Plains, Island, Swamp, Mountain, Forest, Wastes). */
   unlimitedBasicPrintingByDef: ReadonlyMap<string, string>;
 };
 
-/**
- * Reconciles resolved deck import entries against a player's Collection Play
- * ownership:
- * - Specific printing requested (`printingId !== null`): keeps only owned copies
- *   of that exact printing (or unlimited if it is one of the 6 canonical basic
- *   land printings); missing copies are dropped and counted in `missingCount`.
- * - Printing-agnostic (`printingId === null`): fills from the player's owned
- *   printings first (spilling across printings if needed), and for any of the 6
- *   canonical basic lands (Plains, Island, Swamp, Mountain, Forest, Wastes),
- *   fills any remaining copies from the canonical unlimited printing so basic
- *   land slots never fail.
- */
 export function reconcileCollectionImportEntries(
   entries: readonly Entry[],
   ownership: CollectionImportOwnership,
   originalTotalCount?: number,
+  flexibleFlavorPrintings?: ReadonlyMap<string, string>,
 ): {
   entries: Entry[];
   importedCount: number;
@@ -179,10 +197,16 @@ export function reconcileCollectionImportEntries(
     ownership.unlimitedBasicPrintingByDef.values(),
   );
 
-  // Fill specific-printing requests first so printing-agnostic lines don't steal
-  // copies that another line explicitly asked for.
+  const isStrictPrinting = (e: Entry): boolean =>
+    e.printingId !== null && !flexibleFlavorPrintings?.has(e.printingId);
+
+  // Fill strict specific-printing requests first, then bare flavor-name
+  // requests, then printing-agnostic lines so agnostic lines don't steal copies.
   const ordered = [
-    ...entries.filter((e) => e.printingId !== null),
+    ...entries.filter(isStrictPrinting),
+    ...entries.filter(
+      (e) => e.printingId !== null && Boolean(flexibleFlavorPrintings?.has(e.printingId)),
+    ),
     ...entries.filter((e) => e.printingId === null),
   ];
 
@@ -196,11 +220,52 @@ export function reconcileCollectionImportEntries(
         kept.push(entry);
         continue;
       }
-      const avail = remainingByPrinting.get(entry.printingId) ?? 0;
-      const take = Math.min(wanted, avail);
-      if (take > 0) {
-        remainingByPrinting.set(entry.printingId, avail - take);
-        kept.push({ ...entry, quantity: String(take) });
+      const flexibleFlavor = flexibleFlavorPrintings?.get(entry.printingId);
+      if (!flexibleFlavor) {
+        const avail = remainingByPrinting.get(entry.printingId) ?? 0;
+        const take = Math.min(wanted, avail);
+        if (take > 0) {
+          remainingByPrinting.set(entry.printingId, avail - take);
+          kept.push({ ...entry, quantity: String(take) });
+        }
+        continue;
+      }
+      // Bare alternate-name line (e.g. "1 Eleven, the Mage" without "(SLD) 343"):
+      // 1. Prefer the exact suggested printing,
+      // 2. Then any other owned printing sharing that alternate flavorName (e.g. foil),
+      // 3. Then any owned printing of the same canonical card (CR 201.3).
+      let needed = wanted;
+      const ownedList =
+        ownership.ownedPrintingsByDef.get(entry.definitionId) ?? [];
+      const flavorNeedle = flexibleFlavor.trim().toLowerCase();
+      const matchesFlavor = (fn: string | null | undefined): boolean => {
+        const norm = (fn ?? "").trim().toLowerCase();
+        if (!norm) return false;
+        if (norm === flavorNeedle) return true;
+        const sep = norm.indexOf(" // ");
+        return sep > 0 && norm.slice(0, sep).trim() === flavorNeedle;
+      };
+      const prioritized = [
+        ...ownedList.filter((p) => p.printingId === entry.printingId),
+        ...ownedList.filter(
+          (p) => p.printingId !== entry.printingId && matchesFlavor(p.flavorName),
+        ),
+        ...ownedList.filter(
+          (p) => p.printingId !== entry.printingId && !matchesFlavor(p.flavorName),
+        ),
+      ];
+      for (const p of prioritized) {
+        if (needed <= 0) break;
+        const avail = remainingByPrinting.get(p.printingId) ?? 0;
+        if (avail <= 0) continue;
+        const take = Math.min(needed, avail);
+        remainingByPrinting.set(p.printingId, avail - take);
+        kept.push({
+          ...entry,
+          printingId: p.printingId,
+          quantity: String(take),
+        });
+        needed -= take;
       }
       continue;
     }

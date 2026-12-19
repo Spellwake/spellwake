@@ -91,7 +91,7 @@ const SAVE_ATTEMPTS = 3;
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, ms));
 
-const PATREON_MEMBERSHIP_URL = "https://www.patreon.com/spellwake/membership";
+const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/join";
 
 const PATREON_TIER_INFO: ReadonlyArray<{
   prefix: string;

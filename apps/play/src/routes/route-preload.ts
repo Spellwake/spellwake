@@ -35,7 +35,6 @@ export const routeLoaders = {
   customCards: loadWithRetry(
     () => import("./custom-cards/CustomCardsStudioRoute"),
   ),
-  lobby: loadWithRetry(() => import("../lobby/LobbyRoutes")),
   eventsLobby: loadWithRetry(() => import("./events/UnifiedEventLobbyRoute")),
   eventsDraft: loadWithRetry(() => import("./events/EventDraftPage")),
   eventsDeckbuild: loadWithRetry(() => import("./events/EventDeckbuildPage")),
@@ -89,8 +88,6 @@ export function preloadRouteChunk(path: string): void {
     warmChunk("eventsHub");
   } else if (clean.startsWith("/events/") || clean.includes("/tables")) {
     warmChunk("eventsLobby");
-  } else if (clean.includes("/lobby")) {
-    warmChunk("lobby");
   } else if (clean.startsWith("/decks/")) {
     warmChunk("deckBuilder");
   } else if (clean.startsWith("/collection/trade")) {

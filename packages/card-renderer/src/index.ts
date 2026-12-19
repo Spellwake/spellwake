@@ -80,6 +80,7 @@ export {
   preloadManaSymbolsForCardInput,
   renderCardFrameToCanvas,
   renderCardFrameToPngBytes,
+  inlineStaticAssetUrl,
   renderCardFrameToPreviewBlob,
   type CardCanvasRenderOptions,
 } from "./card-frame-canvas";

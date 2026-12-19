@@ -856,7 +856,7 @@ fn bearer_trigger(keyword: &str, vocabulary: &CreatureTypeVocabulary) -> Option<
         .map(|word| vocabulary.resolve_label(word))
         .collect::<Option<Vec<_>>>()?;
     let mut token = Program::creature(None, pt.into(), pt.into(), types.iter().copied().collect());
-    token.color_indicator = color.map(|color| BTreeSet::from([color]));
+    token.effect_defined_colors = Some(color.into_iter().collect());
     let definition = TokenDefinition::new(
         token,
         TokenName::Default {

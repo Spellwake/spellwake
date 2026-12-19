@@ -358,10 +358,15 @@ export function useConnectedListings(): ListingsSource {
           legality[k.toLowerCase()] = v.toLowerCase();
         }
       }
+      const flavorName =
+        printing.flavorName ??
+        metadataIndex.byPrinting.get(printing.id)?.flavorName ??
+        null;
       return {
         kind: "card",
         cardId: printing.definitionId,
         name: cardMeta.name,
+        ...(flavorName ? { flavorName } : {}),
         setCode: printing.set.code?.toUpperCase() ?? null,
         setName: printing.set.name,
         number: printing.collectorNumber,
@@ -371,6 +376,7 @@ export function useConnectedListings(): ListingsSource {
           frameEffects: printing.frameEffects ?? null,
           borderColor: printing.borderColor ?? null,
         }),
+        layout: printing.layout ?? richMeta?.layout ?? null,
         ...(promoTypes ? { promoTypes } : {}),
         rarity: rarityOf(printing.rarity),
         faceUrl:
@@ -1069,8 +1075,29 @@ export function useConnectedListings(): ListingsSource {
       );
     },
     dismissOperation: () =>
-      setPending((current) =>
-        current?.operation.stage.kind === "rejected" ? null : current,
-      ),
+      setPending((current) => {
+        if (!current) return null;
+        if (current.operation.stage.kind === "rejected") return null;
+        if (
+          current.operation.stage.kind === "unconfirmed" &&
+          !current.operation.stage.isChecking
+        ) {
+          if (origin && accountId) {
+            try {
+              const key = `spellwake.economy-command.v1:${origin}:${accountId}:${current.kind}:${current.targetId}`;
+              window.localStorage.removeItem(key);
+            } catch {
+              // Storage unavailable; still clear in-memory pending dialog.
+            }
+          }
+          void Promise.all([
+            queries.invalidateQueries({ queryKey: ["market-listings"] }),
+            queries.invalidateQueries({ queryKey: ["economy-inventory"] }),
+            queries.invalidateQueries({ queryKey: ["account-summary"] }),
+          ]);
+          return null;
+        }
+        return current;
+      }),
   };
 }

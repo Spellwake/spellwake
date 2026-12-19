@@ -1,0 +1,4007 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/cr-702-combat-keywords-defender-reach-menace-exalted-shadow-and-skulk",
+  "title": "CR 702 Combat Keywords: Defender, Reach, Shadow, Menace, Skulk, Exalted, Battle Cry, Bushido, Afflict, Mentor, Renown, Dethrone, Melee, Modular & Umbra Armor",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.3b",
+        "summary": "A creature with defender can't attack."
+      },
+      {
+        "rule": "702.17b",
+        "summary": "A creature with flying can't be blocked except by creatures with flying and/or reach."
+      },
+      {
+        "rule": "702.28b",
+        "summary": "A creature with shadow can't be blocked by creatures without shadow, and vice versa."
+      },
+      {
+        "rule": "702.43a",
+        "summary": "Modular enters with +1/+1 counters and may move them to target artifact creature when it dies."
+      },
+      {
+        "rule": "702.45a",
+        "summary": "Bushido N grants +N/+N until end of turn whenever this creature blocks or becomes blocked."
+      },
+      {
+        "rule": "702.83a",
+        "summary": "Exalted grants +1/+1 until end of turn whenever a creature you control attacks alone."
+      },
+      {
+        "rule": "702.89a",
+        "summary": "Umbra armor replaces destruction of enchanted permanent by removing damage and destroying the Aura instead."
+      },
+      {
+        "rule": "702.91a",
+        "summary": "Battle cry gives each other attacking creature +1/+0 until end of turn whenever this creature attacks."
+      },
+      {
+        "rule": "702.105a",
+        "summary": "Dethrone puts a +1/+1 counter on the creature when it attacks the player with the most life or tied for most life."
+      },
+      {
+        "rule": "702.111b",
+        "summary": "A creature with menace can't be blocked except by two or more creatures."
+      },
+      {
+        "rule": "702.112a",
+        "summary": "Renown N puts N +1/+1 counters on the creature and makes it renowned the first time it deals combat damage to a player."
+      },
+      {
+        "rule": "702.118b",
+        "summary": "A creature with skulk can't be blocked by creatures with greater power."
+      },
+      {
+        "rule": "702.121a",
+        "summary": "Melee gives +1/+1 until end of turn per opponent attacked this combat whenever this creature attacks."
+      },
+      {
+        "rule": "702.130a",
+        "summary": "Afflict N causes the defending player to lose N life whenever this creature becomes blocked."
+      },
+      {
+        "rule": "702.134a",
+        "summary": "Mentor puts a +1/+1 counter on target attacking creature with lesser power whenever this creature attacks."
+      },
+      {
+        "rule": "508.1c",
+        "summary": "The active player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t attack, or that it..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "702.9b",
+        "summary": "A creature with flying can’t be blocked except by creatures with flying and/or reach. A creature with flying can block a creature with or without flying...."
+      },
+      {
+        "rule": "506.5",
+        "summary": "A creature attacks alone if it’s the only creature declared as an attacker during the declare attackers step. A creature is attacking alone if it’s..."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term dies means “is put into a graveyard from the battlefield.”"
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens. A modified event occurs instead, which may in turn trigger abilities. Note that the modified event may contain..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "If a creature has toughness greater than 0, it has damage marked on it, and the total damage marked on it is greater than or equal to its toughness, that..."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t a..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 (Source #12 zero-citation closure) — CR 702 combat keywords with paired positive and negative controls.",
+    "scope_notes": "Closes 15 previously uncited CR 702.x combat keyword sections in strict_mode with paired legality, trigger, SBA, and ability-removal controls."
+  },
+  "required_capabilities": [
+    "combat.attack-triggers",
+    "combat.blocking-restrictions",
+    "combat.damage-assignment",
+    "keywords.modular",
+    "keywords.umbra-armor"
+  ],
+  "cards": {
+    "accorder_paladin": {
+      "name": "Accorder Paladin",
+      "oracle_id": "6891c8b7-7112-40dc-8b94-b84ad1885e5e",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "Battle cry (Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn.)",
+      "power": "3",
+      "toughness": "1"
+    },
+    "adriana": {
+      "name": "Adriana, Captain of the Guard",
+      "oracle_id": "de23275e-e9c1-4151-aed8-f79ead03d5d4",
+      "mana_cost": "{3}{R}{W}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Melee (Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)\nOther creatures you control have melee. (If a creature has multiple instances of melee, each triggers separately.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "alley_strangler": {
+      "name": "Alley Strangler",
+      "oracle_id": "fb9af562-7384-4575-93bb-34f1ada23735",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Aetherborn Rogue",
+      "oracle_text": "Menace",
+      "power": "2",
+      "toughness": "3"
+    },
+    "arcbound_ravager": {
+      "name": "Arcbound Ravager",
+      "oracle_id": "62e7e7b1-9887-4d15-b0e5-a8ddc711bd88",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature — Beast",
+      "oracle_text": "Sacrifice an artifact: Put a +1/+1 counter on this creature.\nModular 1 (This creature enters with a +1/+1 counter on it. When it dies, you may put its +1/+1 counters on target artifact creature.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "arcbound_worker": {
+      "name": "Arcbound Worker",
+      "oracle_id": "6d9af084-cd5d-4242-b0f0-24a36d0a75d4",
+      "mana_cost": "{1}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Modular 1 (This creature enters with a +1/+1 counter on it. When it dies, you may put its +1/+1 counters on target artifact creature.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "aven_squire": {
+      "name": "Aven Squire",
+      "oracle_id": "01518a87-6b16-4b7b-805d-b652404c6356",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Bird Soldier",
+      "oracle_text": "Flying\nExalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "battle_mad_ronin": {
+      "name": "Battle-Mad Ronin",
+      "oracle_id": "39a7c52d-0b89-47c1-a376-5004c94c2e0f",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Samurai",
+      "oracle_text": "Bushido 2 (Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.)\nThis creature attacks each combat if able.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "blade_instructor": {
+      "name": "Blade Instructor",
+      "oracle_id": "77cff683-013c-4568-8ae0-f86ef0590fe1",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Mentor (Whenever this creature attacks, put a +1/+1 counter on target attacking creature with lesser power.)",
+      "power": "3",
+      "toughness": "1"
+    },
+    "dauthi_slayer": {
+      "name": "Dauthi Slayer",
+      "oracle_id": "c1d0537b-954f-4d3b-b9fe-1dd7ffaa1197",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Dauthi Soldier",
+      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nThis creature attacks each combat if able.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "diabolic_edict": {
+      "name": "Diabolic Edict",
+      "oracle_id": "058917c1-21ab-488a-9f9c-591c55f3c596",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target player sacrifices a creature of their choice."
+    },
+    "doom_blade": {
+      "name": "Doom Blade",
+      "oracle_id": "59e7f2ae-4535-4191-98be-3e65b6b2befa",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature."
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "frontline_devastator": {
+      "name": "Frontline Devastator",
+      "oracle_id": "5ace15b8-f853-4c44-b9c7-d307367b612c",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Zombie Minotaur Warrior",
+      "oracle_text": "Afflict 2 (Whenever this creature becomes blocked, defending player loses 2 life.)\n{1}{R}: This creature gets +1/+0 until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "giant_spider": {
+      "name": "Giant Spider",
+      "oracle_id": "e740ce2f-2134-473c-afa1-1b6d2d1e38ef",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach (This creature can block creatures with flying.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "goblin_wardriver": {
+      "name": "Goblin Wardriver",
+      "oracle_id": "10849bbb-50ca-4194-a7cb-fa872272b29b",
+      "mana_cost": "{R}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "Battle cry (Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hitchclaw_recluse": {
+      "name": "Hitchclaw Recluse",
+      "oracle_id": "241ec1fc-cc50-468e-8ee3-f95a82a3e07b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach",
+      "power": "1",
+      "toughness": "4"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sigiled_paladin": {
+      "name": "Sigiled Paladin",
+      "oracle_id": "b68e99df-7899-493e-9453-59da14ff7de4",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike\nExalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "soltari_priest": {
+      "name": "Soltari Priest",
+      "oracle_id": "f8c9cb9f-3a37-4004-9cde-f51ca5579e1a",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Soltari Cleric",
+      "oracle_text": "Protection from red\nShadow (This creature can block or be blocked by only creatures with shadow.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "spider_umbra": {
+      "name": "Spider Umbra",
+      "oracle_id": "f32aaa81-96bd-4213-b0b8-8c021f3cea57",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +1/+1 and has reach. (It can block creatures with flying.)\nUmbra armor (If enchanted creature would be destroyed, instead remove all damage from it and destroy this Aura.)"
+    },
+    "topan_freeblade": {
+      "name": "Topan Freeblade",
+      "oracle_id": "9e2cd0d5-1537-412b-9ecd-989ab4ac2700",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Vigilance (Attacking doesn't cause this creature to tap.)\nRenown 1 (When this creature deals combat damage to a player, if it isn't renowned, put a +1/+1 counter on it and it becomes renowned.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "treasonous_ogre": {
+      "name": "Treasonous Ogre",
+      "oracle_id": "826d4279-1576-4898-a1c2-26fd547fb0d0",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Ogre Shaman",
+      "oracle_text": "Dethrone (Whenever this creature attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)\nPay 3 life: Add {R}.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "vampire_cutthroat": {
+      "name": "Vampire Cutthroat",
+      "oracle_id": "2e163679-7303-4e05-9d20-86b76dfa1407",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Vampire Rogue",
+      "oracle_text": "Skulk (This creature can't be blocked by creatures with greater power.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "wall_of_omens": {
+      "name": "Wall of Omens",
+      "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Wall",
+      "oracle_text": "Defender\nWhen this creature enters, draw a card.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "wind_drake": {
+      "name": "Wind Drake",
+      "oracle_id": "d6ffdaf0-ac08-4de9-bbce-2eab2f86bcca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Drake",
+      "oracle_text": "Flying",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "cr702-3b-defender-cannot-attack",
+      "name": "CR 702.3b: Defender prevents Wall of Omens from attacking",
+      "summary": "Wall of Omens has defender and cannot be declared as an attacker.",
+      "rules": [
+        "702.3b",
+        "508.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "wall",
+            "card": "wall_of_omens",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "wall",
+                "target": "B"
+              }
+            ],
+            "description": "A attempts to declare Wall of Omens as an attacker."
+          },
+          "checkpoint": {
+            "id": "defender-attack-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "wall",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "defender-blocks-attack-702-3b",
+          "rules": [
+            "702.3b",
+            "508.1c"
+          ],
+          "description": "A creature with defender cannot be declared as an attacker."
+        }
+      ]
+    },
+    {
+      "id": "cr702-3b-defender-removed-by-dress-down-attacks",
+      "name": "CR 702.3b control: Dress Down removes defender so Wall of Omens legally attacks",
+      "summary": "Paired negative control confirming Layer 6 ability removal strips defender so Wall of Omens can attack.",
+      "rules": [
+        "702.3b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "wall",
+            "card": "wall_of_omens",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "wall",
+                "target": "B"
+              }
+            ],
+            "description": "A legally attacks B with Wall of Omens while Dress Down removes defender."
+          },
+          "checkpoint": {
+            "id": "wall-attacks-under-dress-down",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "wall",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "wall",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "defender-removed-allows-attack-702-3b",
+          "rules": [
+            "702.3b",
+            "613.1f"
+          ],
+          "description": "Removing defender via Layer 6 allows the creature to attack."
+        }
+      ]
+    },
+    {
+      "id": "cr702-17b-reach-blocks-flying",
+      "name": "CR 702.17b: Giant Spider with reach blocks attacking Wind Drake",
+      "summary": "Giant Spider (2/4 reach) legally blocks Wind Drake (2/2 flying) and kills it in combat.",
+      "rules": [
+        "702.17b",
+        "702.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "drake",
+            "card": "wind_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "drake",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Wind Drake."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "spider",
+                "attacker": "drake"
+              }
+            ],
+            "description": "B blocks Wind Drake with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "reach-kills-flier",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "drake",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spider",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reach-blocks-flying-702-17b",
+          "rules": [
+            "702.17b",
+            "702.9b"
+          ],
+          "description": "A creature with reach legally blocks an attacking creature with flying."
+        }
+      ]
+    },
+    {
+      "id": "cr702-17b-non-reach-cannot-block-flying",
+      "name": "CR 702.17b control: Grizzly Bears without reach cannot block Wind Drake",
+      "summary": "Paired negative control: a ground creature lacking flying and reach is rejected as a blocker for Wind Drake.",
+      "rules": [
+        "702.17b",
+        "702.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "drake",
+            "card": "wind_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "drake",
+                "target": "B"
+              },
+              {
+                "attacker": "ally_bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Wind Drake and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "bears",
+            "target": "drake",
+            "description": "B attempts illegal block with Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "non-reach-block-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "drake",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-reach-cannot-block-flying-702-17b",
+          "rules": [
+            "702.17b",
+            "702.9b"
+          ],
+          "description": "A creature without flying or reach cannot block a creature with flying."
+        }
+      ]
+    },
+    {
+      "id": "cr702-17b-reach-is-not-evasion",
+      "name": "CR 702.17b control: attacking creature with reach can still be blocked by ground creature",
+      "summary": "Reach grants no evasion; Giant Spider attacking is legally blocked by Grizzly Bears.",
+      "rules": [
+        "702.17b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "spider",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Giant Spider."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "bears",
+                "attacker": "spider"
+              }
+            ],
+            "description": "B blocks Giant Spider with Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "ground-blocks-reach",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spider",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reach-not-evasion-702-17b",
+          "rules": [
+            "702.17b"
+          ],
+          "description": "Reach does not prevent non-flying creatures from blocking the creature."
+        }
+      ]
+    },
+    {
+      "id": "cr702-28b-nonshadow-cannot-block-shadow",
+      "name": "CR 702.28b: Creature without shadow cannot block creature with shadow",
+      "summary": "Grizzly Bears is rejected when attempting to block attacking Soltari Priest.",
+      "rules": [
+        "702.28b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "soltari",
+            "card": "soltari_priest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "soltari",
+                "target": "B"
+              },
+              {
+                "attacker": "ally_bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Soltari Priest and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "bears",
+            "target": "soltari",
+            "description": "B attempts to block Soltari Priest with Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "nonshadow-block-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "nonshadow-cannot-block-shadow-702-28b",
+          "rules": [
+            "702.28b"
+          ],
+          "description": "A creature without shadow cannot block a creature with shadow."
+        }
+      ]
+    },
+    {
+      "id": "cr702-28b-shadow-cannot-block-nonshadow",
+      "name": "CR 702.28b: Creature with shadow cannot block creature without shadow",
+      "summary": "Soltari Priest is rejected when attempting to block attacking Grizzly Bears.",
+      "rules": [
+        "702.28b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "soltari",
+            "card": "soltari_priest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally_blocker",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "soltari",
+            "target": "bears",
+            "description": "B attempts to block Grizzly Bears with Soltari Priest."
+          },
+          "checkpoint": {
+            "id": "shadow-block-nonshadow-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shadow-cannot-block-nonshadow-702-28b",
+          "rules": [
+            "702.28b"
+          ],
+          "description": "A creature with shadow cannot block a creature without shadow."
+        }
+      ]
+    },
+    {
+      "id": "cr702-28b-shadow-blocks-shadow",
+      "name": "CR 702.28b control: Creature with shadow legally blocks another creature with shadow",
+      "summary": "Dauthi Slayer (2/2 shadow) legally blocks Soltari Priest (2/1 shadow) and both trade in combat.",
+      "rules": [
+        "702.28b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "soltari",
+            "card": "soltari_priest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dauthi",
+            "card": "dauthi_slayer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "soltari",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Soltari Priest."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "dauthi",
+                "attacker": "soltari"
+              }
+            ],
+            "description": "B blocks Soltari Priest with Dauthi Slayer."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "shadow-trade",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "soltari",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dauthi",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shadow-blocks-shadow-702-28b",
+          "rules": [
+            "702.28b"
+          ],
+          "description": "Two creatures with shadow legally block and deal combat damage to each other."
+        }
+      ]
+    },
+    {
+      "id": "cr702-111b-menace-rejects-single-blocker",
+      "name": "CR 702.111b: Menace creature cannot be blocked by only one creature",
+      "summary": "Single Grizzly Bears is rejected when blocking Alley Strangler (2/3 menace).",
+      "rules": [
+        "702.111b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "strangler",
+            "card": "alley_strangler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "strangler",
+                "target": "B"
+              },
+              {
+                "attacker": "ally_bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Alley Strangler and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "bears",
+            "target": "strangler",
+            "description": "B attempts single block on menace creature."
+          },
+          "checkpoint": {
+            "id": "menace-single-block-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "menace-single-block-rejected-702-111b",
+          "rules": [
+            "702.111b"
+          ],
+          "description": "A creature with menace cannot be blocked by fewer than two creatures."
+        }
+      ]
+    },
+    {
+      "id": "cr702-111b-menace-blocked-by-two",
+      "name": "CR 702.111b control: Two creatures legally block a creature with menace",
+      "summary": "Grizzly Bears and Wind Drake both block Alley Strangler (2/3 menace); Strangler assigns 2 damage to Bears and dies to 4 total damage.",
+      "rules": [
+        "702.111b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "strangler",
+            "card": "alley_strangler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "drake",
+            "card": "wind_drake",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "strangler",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Alley Strangler."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "bears",
+                "attacker": "strangler"
+              },
+              {
+                "blocker": "drake",
+                "attacker": "strangler"
+              }
+            ],
+            "description": "B double-blocks Alley Strangler."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "strangler",
+                "target": "bears",
+                "amount": 2
+              }
+            ],
+            "description": "A assigns 2 combat damage to Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "menace-double-block-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "strangler",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "drake",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "menace-double-block-702-111b",
+          "rules": [
+            "702.111b"
+          ],
+          "description": "Two creatures legally block a creature with menace."
+        }
+      ]
+    },
+    {
+      "id": "cr702-111b-dress-down-removes-menace",
+      "name": "CR 702.111b control: Dress Down removes menace allowing a single blocker",
+      "summary": "With Dress Down on the battlefield, single Grizzly Bears legally blocks Alley Strangler.",
+      "rules": [
+        "702.111b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "strangler",
+            "card": "alley_strangler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "strangler",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Alley Strangler."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "bears",
+                "attacker": "strangler"
+              }
+            ],
+            "description": "B single-blocks Alley Strangler under Dress Down."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "menace-removed-single-block",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "strangler",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-removes-menace-702-111b",
+          "rules": [
+            "702.111b",
+            "613.1f"
+          ],
+          "description": "Removing menace in Layer 6 permits blocking with a single creature."
+        }
+      ]
+    },
+    {
+      "id": "cr702-118b-skulk-rejects-greater-power",
+      "name": "CR 702.118b: Skulk creature cannot be blocked by creature with greater power",
+      "summary": "Grizzly Bears (power 2) is rejected when blocking Vampire Cutthroat (1/1 skulk).",
+      "rules": [
+        "702.118b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "cutthroat",
+            "card": "vampire_cutthroat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ally_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cutthroat",
+                "target": "B"
+              },
+              {
+                "attacker": "ally_bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Vampire Cutthroat and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "source": "bears",
+            "target": "cutthroat",
+            "description": "B attempts to block 1/1 skulk with 2/2 Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "skulk-greater-power-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "skulk-rejects-greater-power-702-118b",
+          "rules": [
+            "702.118b"
+          ],
+          "description": "A creature with skulk cannot be blocked by a creature with greater power."
+        }
+      ]
+    },
+    {
+      "id": "cr702-118b-skulk-blocked-by-equal-power",
+      "name": "CR 702.118b control: Creature with equal power legally blocks skulk attacker",
+      "summary": "Hitchclaw Recluse (1/4, power 1) legally blocks Vampire Cutthroat (1/1 skulk lifelink); Cutthroat dies and A gains 1 life.",
+      "rules": [
+        "702.118b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "cutthroat",
+            "card": "vampire_cutthroat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "recluse",
+            "card": "hitchclaw_recluse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cutthroat",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Vampire Cutthroat."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "recluse",
+                "attacker": "cutthroat"
+              }
+            ],
+            "description": "B blocks with 1/4 Hitchclaw Recluse."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "skulk-equal-power-blocked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cutthroat",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "recluse",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "skulk-allows-equal-power-702-118b",
+          "rules": [
+            "702.118b"
+          ],
+          "description": "A creature with power equal to or less than the skulk attacker legally blocks it."
+        }
+      ]
+    },
+    {
+      "id": "cr702-83a-exalted-triggers-stack",
+      "name": "CR 702.83a: Multiple Exalted triggers stack when a creature attacks alone",
+      "summary": "Aven Squire and Sigiled Paladin both give +1/+1 to solo-attacking Grizzly Bears (4/4 dealing 4 damage).",
+      "rules": [
+        "702.83a",
+        "506.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "squire",
+            "card": "aven_squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sigiled",
+            "card": "sigiled_paladin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks alone with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve exalted triggers and combat damage."
+          },
+          "checkpoint": {
+            "id": "exalted-stacked-damage",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exalted-stacks-702-83a",
+          "rules": [
+            "702.83a",
+            "506.5"
+          ],
+          "description": "Multiple instances of exalted trigger independently and stack when a creature attacks alone."
+        }
+      ]
+    },
+    {
+      "id": "cr702-83a-exalted-negative-two-attackers",
+      "name": "CR 702.83a control: Exalted does not trigger when two creatures attack",
+      "summary": "Attacking with both Grizzly Bears (2/2) and Aven Squire (1/1) triggers zero exalted bonuses (3 damage, not 5).",
+      "rules": [
+        "702.83a",
+        "506.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "squire",
+            "card": "aven_squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              },
+              {
+                "attacker": "squire",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with two creatures."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "exalted-did-not-trigger",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "squire",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exalted-negative-two-attackers-702-83a",
+          "rules": [
+            "702.83a",
+            "506.5"
+          ],
+          "description": "Exalted never triggers when more than one creature is declared as an attacker."
+        }
+      ]
+    },
+    {
+      "id": "cr702-91a-battle-cry-buffs-other-attackers",
+      "name": "CR 702.91a: Battle cry gives +1/+0 to each other attacking creature, not itself",
+      "summary": "Accorder Paladin (3/1 battle cry) and Grizzly Bears (2/2) attack: Bears becomes 3/2 while Paladin stays 3/1 (6 damage).",
+      "rules": [
+        "702.91a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "paladin",
+            "card": "accorder_paladin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "paladin",
+                "target": "B"
+              },
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Accorder Paladin and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve battle cry and combat damage."
+          },
+          "checkpoint": {
+            "id": "battle-cry-buffed-bears",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "paladin",
+                "power": 3,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "battle-cry-other-attackers-702-91a",
+          "rules": [
+            "702.91a"
+          ],
+          "description": "Battle cry gives +1/+0 only to other attacking creatures."
+        }
+      ]
+    },
+    {
+      "id": "cr702-91a-battle-cry-solo-no-self-buff",
+      "name": "CR 702.91a control: Battle cry attacking alone gives no self-buff",
+      "summary": "Goblin Wardriver (2/2 battle cry) attacks alone and remains 2/2 (deals 2 damage).",
+      "rules": [
+        "702.91a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "wardriver",
+            "card": "goblin_wardriver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "wardriver",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks alone with Goblin Wardriver."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "battle-cry-solo-unchanged",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "wardriver",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "battle-cry-solo-negative-702-91a",
+          "rules": [
+            "702.91a"
+          ],
+          "description": "A creature with battle cry does not buff itself when attacking."
+        }
+      ]
+    },
+    {
+      "id": "cr702-45a-bushido-triggers-when-blocked",
+      "name": "CR 702.45a: Bushido 2 gives +2/+2 when Battle-Mad Ronin becomes blocked",
+      "summary": "Battle-Mad Ronin (1/1 bushido 2) blocked by Grizzly Bears (2/2) becomes 3/3, kills Bears, and survives.",
+      "rules": [
+        "702.45a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ronin",
+            "card": "battle_mad_ronin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "ronin",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Battle-Mad Ronin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "bears",
+                "attacker": "ronin"
+              }
+            ],
+            "description": "B blocks Ronin with Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve bushido 2 and combat damage."
+          },
+          "checkpoint": {
+            "id": "bushido-wins-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ronin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ronin",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bushido-blocked-702-45a",
+          "rules": [
+            "702.45a"
+          ],
+          "description": "Bushido N grants +N/+N until end of turn when the creature becomes blocked."
+        }
+      ]
+    },
+    {
+      "id": "cr702-45a-bushido-unblocked-negative",
+      "name": "CR 702.45a control: Bushido does not trigger when attacker goes unblocked",
+      "summary": "Unblocked Battle-Mad Ronin remains 1/1 and deals 1 combat damage to B.",
+      "rules": [
+        "702.45a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ronin",
+            "card": "battle_mad_ronin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "ronin",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Battle-Mad Ronin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve unblocked combat damage."
+          },
+          "checkpoint": {
+            "id": "bushido-unblocked-no-buff",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ronin",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bushido-unblocked-negative-702-45a",
+          "rules": [
+            "702.45a"
+          ],
+          "description": "Bushido does not trigger when an attacking creature is not blocked."
+        }
+      ]
+    },
+    {
+      "id": "cr702-130a-afflict-blocked-drains-defender",
+      "name": "CR 702.130a: Afflict 2 causes defending player to lose 2 life when blocked",
+      "summary": "Frontline Devastator (3/3 afflict 2) blocked by Giant Spider (2/4) deals 0 combat damage to B, yet B loses 2 life to Afflict.",
+      "rules": [
+        "702.130a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "devastator",
+            "card": "frontline_devastator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "spider",
+            "card": "giant_spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "devastator",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Frontline Devastator."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "spider",
+                "attacker": "devastator"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve afflict trigger and combat damage."
+          },
+          "checkpoint": {
+            "id": "afflict-life-loss",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "devastator",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spider",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "afflict-blocked-702-130a",
+          "rules": [
+            "702.130a"
+          ],
+          "description": "Afflict N causes the defending player to lose N life when the creature becomes blocked."
+        }
+      ]
+    },
+    {
+      "id": "cr702-130a-afflict-unblocked-negative",
+      "name": "CR 702.130a control: Afflict does not trigger when attacker is unblocked",
+      "summary": "Unblocked Frontline Devastator deals only its 3 combat damage (life 17, not 15).",
+      "rules": [
+        "702.130a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "devastator",
+            "card": "frontline_devastator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "devastator",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Frontline Devastator."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve unblocked combat damage."
+          },
+          "checkpoint": {
+            "id": "afflict-unblocked-no-drain",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "afflict-unblocked-negative-702-130a",
+          "rules": [
+            "702.130a"
+          ],
+          "description": "Afflict does not trigger when the creature goes unblocked."
+        }
+      ]
+    },
+    {
+      "id": "cr702-134a-mentor-buffs-lesser-power-attacker",
+      "name": "CR 702.134a: Mentor puts a +1/+1 counter on target attacking creature with lesser power",
+      "summary": "Blade Instructor (3/1 mentor) and Grizzly Bears (2/2) attack -> Bears receives +1/+1 counter and deals 3 damage (6 total).",
+      "rules": [
+        "702.134a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "instructor",
+            "card": "blade_instructor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "instructor",
+                "target": "B"
+              },
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "choices": {
+              "target": "bears"
+            },
+            "description": "A attacks with Blade Instructor and Grizzly Bears, targeting Bears with Mentor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve mentor trigger and combat damage."
+          },
+          "checkpoint": {
+            "id": "mentor-counter-applied",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mentor-lesser-power-702-134a",
+          "rules": [
+            "702.134a"
+          ],
+          "description": "Mentor puts a +1/+1 counter on an attacking creature with strictly lesser power."
+        }
+      ]
+    },
+    {
+      "id": "cr702-134a-mentor-negative-greater-power",
+      "name": "CR 702.134a control: Mentor cannot target attacking creature with equal or greater power",
+      "summary": "Blade Instructor (3/1 mentor) attacks with Adriana (4/4) -> Adriana gets 0 +1/+1 counters.",
+      "rules": [
+        "702.134a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "instructor",
+            "card": "blade_instructor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "adriana",
+            "card": "adriana",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "instructor",
+                "target": "B"
+              },
+              {
+                "attacker": "adriana",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Blade Instructor (3/1) and Adriana (4/4)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "mentor-no-target-greater-power",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "adriana",
+                "counter": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mentor-greater-power-negative-702-134a",
+          "rules": [
+            "702.134a"
+          ],
+          "description": "Mentor does not put a counter on an attacking creature whose power is not lesser."
+        }
+      ]
+    },
+    {
+      "id": "cr702-112a-renown-triggers-once-on-player-damage",
+      "name": "CR 702.112a: Renown triggers on first combat damage to a player and not again once renowned",
+      "summary": "Topan Freeblade (2/2 renown 1) hits B on turn 3 -> gains 1 +1/+1 counter; hits B again on turn 5 -> stays at 1 counter (5 total damage).",
+      "rules": [
+        "702.112a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "freeblade",
+            "card": "topan_freeblade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "freeblade",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Topan Freeblade on turn 3."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat damage and renown trigger."
+          },
+          "checkpoint": {
+            "id": "renown-first-hit",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "freeblade",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's next turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to A's declare attackers step."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "freeblade",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks again with already-renowned Topan Freeblade."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve second combat damage."
+          },
+          "checkpoint": {
+            "id": "renown-does-not-retrigger",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "freeblade",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "renown-once-only-702-112a",
+          "rules": [
+            "702.112a"
+          ],
+          "description": "Renown triggers once when dealing combat damage to a player and does not retrigger once renowned."
+        }
+      ]
+    },
+    {
+      "id": "cr702-112a-renown-blocked-negative",
+      "name": "CR 702.112a control: Renown does not trigger when combat damage is dealt only to a blocker",
+      "summary": "Topan Freeblade blocked by Hitchclaw Recluse deals 0 damage to B and stays at 0 counters.",
+      "rules": [
+        "702.112a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "freeblade",
+            "card": "topan_freeblade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "recluse",
+            "card": "hitchclaw_recluse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "freeblade",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Topan Freeblade."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "recluse",
+                "attacker": "freeblade"
+              }
+            ],
+            "description": "B blocks with Hitchclaw Recluse."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "renown-blocked-zero-counters",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "freeblade",
+                "counter": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "renown-blocked-negative-702-112a",
+          "rules": [
+            "702.112a"
+          ],
+          "description": "Renown does not trigger when the creature deals combat damage only to a blocker."
+        }
+      ]
+    },
+    {
+      "id": "cr702-105a-dethrone-tied-highest-life",
+      "name": "CR 702.105a: Dethrone triggers when attacking a player tied for the most life",
+      "summary": "Both players at 20 life -> Treasonous Ogre (2/3 dethrone) attacks B -> gains +1/+1 counter and deals 3 damage.",
+      "rules": [
+        "702.105a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ogre",
+            "card": "treasonous_ogre",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "ogre",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Treasonous Ogre."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve dethrone and combat damage."
+          },
+          "checkpoint": {
+            "id": "dethrone-triggered-on-tie",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ogre",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "ogre",
+                "power": 3,
+                "toughness": 4
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dethrone-tied-highest-life-702-105a",
+          "rules": [
+            "702.105a"
+          ],
+          "description": "Dethrone triggers when attacking a player tied for the most life."
+        }
+      ]
+    },
+    {
+      "id": "cr702-105a-dethrone-lower-life-negative",
+      "name": "CR 702.105a control: Dethrone does not trigger against player with strictly less life",
+      "summary": "A at 20 life, B at 15 life -> Treasonous Ogre attacks B -> gets 0 counters and deals 2 damage.",
+      "rules": [
+        "702.105a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 15
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ogre",
+            "card": "treasonous_ogre",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "ogre",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks lower-life B with Treasonous Ogre."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "dethrone-negative-lower-life",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ogre",
+                "counter": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "ogre",
+                "power": 2,
+                "toughness": 3
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dethrone-lower-life-negative-702-105a",
+          "rules": [
+            "702.105a"
+          ],
+          "description": "Dethrone does not trigger when attacking a player with strictly less life than another player."
+        }
+      ]
+    },
+    {
+      "id": "cr702-121a-melee-buffs-attackers",
+      "name": "CR 702.121a: Melee gives +1/+1 until end of turn per opponent attacked",
+      "summary": "Adriana (4/4 melee, grants melee) and Grizzly Bears (2/2) attack B -> 5/5 + 3/3 = 8 combat damage.",
+      "rules": [
+        "702.121a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "adriana",
+            "card": "adriana",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "adriana",
+                "target": "B"
+              },
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Adriana and Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve melee triggers and combat damage."
+          },
+          "checkpoint": {
+            "id": "melee-bonus-applied",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "adriana",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "melee-attack-bonus-702-121a",
+          "rules": [
+            "702.121a"
+          ],
+          "description": "Melee grants +1/+1 per opponent attacked this combat."
+        }
+      ]
+    },
+    {
+      "id": "cr702-121a-melee-nonattacker-negative",
+      "name": "CR 702.121a control: Non-attacking creature with melee gets no bonus",
+      "summary": "Adriana stays back while Grizzly Bears attacks -> Bears gets +1/+1 (3/3) while Adriana stays 4/4.",
+      "rules": [
+        "702.121a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "adriana",
+            "card": "adriana",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks only with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "melee-nonattacker-unchanged",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "adriana",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "melee-nonattacker-negative-702-121a",
+          "rules": [
+            "702.121a"
+          ],
+          "description": "Melee does not buff a creature that did not attack."
+        }
+      ]
+    },
+    {
+      "id": "cr702-43a-modular-moves-counters-on-death",
+      "name": "CR 702.43a: Modular enters with +1/+1 counters and moves them to target artifact creature on death",
+      "summary": "Arcbound Worker enters with 1 +1/+1 counter; Shock kills it; Modular moves its +1/+1 counter onto Arcbound Ravager (2 counters).",
+      "rules": [
+        "702.43a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "worker",
+            "card": "arcbound_worker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ravager",
+            "card": "arcbound_ravager",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ravager",
+            "description": "A casts Arcbound Ravager."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Arcbound Ravager (enters with 1 +1/+1 counter)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "worker",
+            "description": "A casts Arcbound Worker."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Arcbound Worker (enters with 1 +1/+1 counter)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "worker",
+            "description": "A casts Shock targeting Arcbound Worker."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "target": "ravager"
+            },
+            "description": "Resolve Shock and Modular trigger targeting Arcbound Ravager."
+          },
+          "checkpoint": {
+            "id": "modular-transferred-counter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "worker",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "ravager",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "ravager",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "modular-death-transfer-702-43a",
+          "rules": [
+            "702.43a"
+          ],
+          "description": "Modular transfers +1/+1 counters to target artifact creature when the creature dies."
+        }
+      ]
+    },
+    {
+      "id": "cr702-43a-modular-blocked-by-rest-in-peace",
+      "name": "CR 702.43a control: Rest in Peace exiles Arcbound Worker so Modular death trigger never fires",
+      "summary": "With Rest in Peace on the battlefield, Shock exiles Arcbound Worker instead of dying; Arcbound Ravager stays at 1 counter.",
+      "rules": [
+        "702.43a",
+        "700.4",
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "worker",
+            "card": "arcbound_worker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ravager",
+            "card": "arcbound_ravager",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ravager",
+            "description": "A casts Arcbound Ravager."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Arcbound Ravager."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "worker",
+            "description": "A casts Arcbound Worker."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Arcbound Worker."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "worker",
+            "description": "A casts Shock targeting Arcbound Worker."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock (Worker exiled by Rest in Peace)."
+          },
+          "checkpoint": {
+            "id": "modular-prevented-by-rip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "worker",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "ravager",
+                "counter": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "modular-rip-negative-702-43a",
+          "rules": [
+            "702.43a",
+            "700.4",
+            "614.6"
+          ],
+          "description": "When graveyard entry is replaced by exile, Modular does not trigger."
+        }
+      ]
+    },
+    {
+      "id": "cr702-89a-umbra-armor-replaces-destroy",
+      "name": "CR 702.89a: Umbra armor replaces destruction of enchanted creature by destroying the Aura instead",
+      "summary": "Spider Umbra enchants Grizzly Bears; Doom Blade destroys Spider Umbra instead and Grizzly Bears survives.",
+      "rules": [
+        "702.89a",
+        "701.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "umbra",
+            "card": "spider_umbra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "doom",
+            "card": "doom_blade",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "umbra",
+            "target": "bears",
+            "description": "A casts Spider Umbra enchanting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Spider Umbra."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "doom",
+            "target": "bears",
+            "description": "B casts Doom Blade targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Doom Blade (Umbra armor destroys Spider Umbra instead)."
+          },
+          "checkpoint": {
+            "id": "umbra-saves-from-destroy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "umbra",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "umbra-armor-destroy-702-89a",
+          "rules": [
+            "702.89a",
+            "701.8a"
+          ],
+          "description": "Umbra armor replaces destruction of the enchanted permanent by destroying the Aura."
+        }
+      ]
+    },
+    {
+      "id": "cr702-89a-umbra-armor-replaces-lethal-damage",
+      "name": "CR 702.89a: Umbra armor replaces lethal-damage destruction and removes all marked damage",
+      "summary": "Grizzly Bears enchanted with Spider Umbra (3/3) takes 3 damage from Lightning Bolt -> Spider Umbra is destroyed instead and Bears has 0 damage.",
+      "rules": [
+        "702.89a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "umbra",
+            "card": "spider_umbra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "umbra",
+            "target": "bears",
+            "description": "A casts Spider Umbra enchanting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Spider Umbra."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "bears",
+            "description": "B casts Lightning Bolt targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lightning Bolt (Umbra armor removes all damage and destroys Spider Umbra)."
+          },
+          "checkpoint": {
+            "id": "umbra-saves-from-lethal-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears",
+                "damage": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "umbra",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "umbra-armor-lethal-damage-702-89a",
+          "rules": [
+            "702.89a",
+            "704.5g"
+          ],
+          "description": "Umbra armor replaces lethal-damage destruction and removes all marked damage from the creature."
+        }
+      ]
+    },
+    {
+      "id": "cr702-89a-umbra-armor-does-not-save-sacrifice",
+      "name": "CR 702.89a control: Umbra armor does not replace sacrifice",
+      "summary": "Negative control: Diabolic Edict forces A to sacrifice Grizzly Bears; sacrifice is not destruction so both Bears and Spider Umbra go to graveyard.",
+      "rules": [
+        "702.89a",
+        "701.21a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "umbra",
+            "card": "spider_umbra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "edict",
+            "card": "diabolic_edict",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "umbra",
+            "target": "bears",
+            "description": "A casts Spider Umbra enchanting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Spider Umbra."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "edict",
+            "target": "A",
+            "description": "B casts Diabolic Edict targeting A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Diabolic Edict (A sacrifices sole creature Grizzly Bears)."
+          },
+          "checkpoint": {
+            "id": "umbra-sacrifice-negative",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "umbra",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "umbra-armor-sacrifice-negative-702-89a",
+          "rules": [
+            "702.89a",
+            "701.21a"
+          ],
+          "description": "Umbra armor does not prevent sacrifice because sacrifice is not destruction."
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:12:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

@@ -56,7 +56,7 @@ export function hasTournamentSeat(
   );
 }
 
-const lobbyAction = /^\/v1\/events\/([^/]+)\/(start|ready|countdown)$/;
+const lobbyAction = /^\/v1\/events\/([^/]+)\/(start|ready)$/;
 
 /** Only a live commitment to this exact tournament can outlast a release. */
 export async function continuesTournament(
@@ -74,15 +74,7 @@ export async function continuesTournament(
 export function isNewAdmission(method: string, path: string, body: unknown) {
   if (method !== "POST") return false;
   const input = body as Record<string, unknown> | undefined;
-  if (path === "/v1/rooms/commands") return input?.kind === "create";
-  if (
-    path === "/v1/queue" ||
-    path === "/v1/events" ||
-    path === "/v1/open-play/quick-test"
-  )
-    return true;
-  if (/^\/v1\/rooms\/[^/]+\/(join|force-start|draft\/start)$/.test(path))
-    return true;
+  if (path === "/v1/queue" || path === "/v1/events") return true;
   if (
     /^\/v1\/events\/([^/]+\/join|limited\/[^/]+\/enroll|swiss\/[^/]+\/register)$/.test(
       path,
@@ -91,7 +83,6 @@ export function isNewAdmission(method: string, path: string, body: unknown) {
     return true;
   const action = lobbyAction.exec(path)?.[2];
   if (action === "ready") return input?.ready === true;
-  if (action === "countdown") return input?.cancel !== true;
   return !!action;
 }
 

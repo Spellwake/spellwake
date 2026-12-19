@@ -2,7 +2,7 @@
   --muted: #bdb9b2;
   --edge: 30px;
   --indent: 36px;
-  width: min(460px, 100% - 24px);
+  width: min(500px, 100% - 24px);
   max-width: none;
   max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 0;
@@ -190,30 +190,92 @@
   height: 1.15em;
   vertical-align: -0.18em;
 }
-.install-content .action {
-  height: 43px;
-  font-size: 14px;
-  padding-inline: 18px;
+.install-content li a {
+  color: var(--gold);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 4px;
 }
-.install-web {
-  margin-block: 16px 22px;
-}
-.installers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding-top: 4px;
-}
-.installers p {
-  width: 100%;
-  margin-bottom: 6px;
-}
-.installers + .install-web {
-  background: transparent;
-  border-color: transparent;
+.install-content li a:hover {
   color: var(--paper);
-  box-shadow: none;
-  margin-top: 8px;
+  text-decoration-color: currentColor;
+}
+.installers,
+.unavailable,
+.install-content ol {
+  padding-top: 8px;
+  margin-bottom: 20px;
+}
+.installer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.installer + .installer {
+  margin-top: 14px;
+  padding-top: 14px;
+  background: var(--divider-cut-x) top center / 100% 1px no-repeat;
+}
+.package-info {
+  display: grid;
+  gap: 2px;
+}
+.package-info strong {
+  font-size: 15px;
+}
+.package-info span,
+.install-tip,
+.chip-help {
+  font-size: 13px;
+}
+.install-tip {
+  margin-top: 14px;
+  text-wrap: pretty;
+}
+.chip-help:not([hidden]) {
+  display: block;
+}
+.installers > .chip-help {
+  margin-bottom: 12px;
+}
+.installer a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid #eee7db40;
+  background: #eee7db08;
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 150ms, border-color 150ms;
+}
+.installer a svg {
+  width: 16px;
+  height: 16px;
+}
+.installer.recommended a,
+#install-windows .installer a {
+  background-color: #efe9d8;
+  color: #14120e;
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .installer a:hover {
+    background-color: #eee7db16;
+    border-color: var(--gold);
+  }
+  .installer.recommended a:hover,
+  #install-windows .installer a:hover {
+    background-color: #fffaf0;
+    border-color: transparent;
+  }
 }
 @media (max-width: 450px) {
   #downloads {
@@ -235,8 +297,13 @@
     gap: 10px;
     font-size: 15px;
   }
-  .install-content .action {
-    width: 100%;
+  .installer a {
+    padding-inline: 12px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .package-info strong {
+    font-size: 14px;
   }
 }
 @media (max-height: 490px) {
@@ -252,8 +319,10 @@
   .platform-toggle {
     min-height: 48px;
   }
-  .install-web {
-    margin-block: 12px 16px;
+  .installers,
+  .unavailable,
+  .install-content ol {
+    margin-bottom: 12px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

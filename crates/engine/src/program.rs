@@ -581,12 +581,12 @@ pub use trigger_spec::{
     TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
-    AttachedCountKind, BountyTargetKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind,
-    ManaSourceTrait, MatchObjectRef, ObjectPrintingPredicate, ObjectStatKind, OpponentTurnStat,
-    PhaseCheck, PlayerCountMetric, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
-    SourceZoneKind, StatAggregate, StickerMetadataQuery, TabletopPlayerFlag, TabletopPlayerMetric,
-    TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery, UnaryMathOp, ValueExpr,
-    ValueObjectRef, ValueZone,
+    AnchorPlayerComparison, AttachedCountKind, BountyTargetKind, CounterSubjectRef,
+    EntryProvenanceKind, EventValueKind, ManaSourceTrait, MatchObjectRef, ObjectPrintingPredicate,
+    ObjectStatKind, OpponentTurnStat, PhaseCheck, PlayerCountMetric, PlayerStatExpr,
+    QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate, StickerMetadataQuery,
+    TabletopPlayerFlag, TabletopPlayerMetric, TrackedPlayerStat, TurnEventAggregate,
+    TurnEventMetric, TurnEventQuery, UnaryMathOp, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -1274,6 +1274,8 @@ pub enum SearchDestination {
     SplitBattlefieldTappedAndHand,
     /// Put into hand, or optionally onto the battlefield if a creature died this turn (Morbid).
     HandOrBattlefieldIfCreatureDied,
+    /// Reveal a single card and put it into hand unless its name matches.
+    BattlefieldIfNamed(ExactNameKey),
     /// Put one found card into hand and the other into graveyard.
     SplitHandAndGraveyard,
     /// Leave found card(s) in the library and bind their object IDs into resolution state
@@ -1461,6 +1463,7 @@ impl LibrarySearch {
             self.destination,
             SearchDestination::Battlefield { .. }
                 | SearchDestination::SplitBattlefieldTappedAndHand
+                | SearchDestination::BattlefieldIfNamed(_)
                 | SearchDestination::HandOrBattlefieldIfCreatureDied
         )
     }
@@ -1711,6 +1714,8 @@ pub enum DamageGroup {
     RelatedPlayerOrTheirPlaneswalker,
     VolunteeringOpponent,
     CapturedAttackedPlayerOrPlaneswalker,
+    /// Captured player, planeswalker, or battle being attacked by the triggering/source creature.
+    CapturedAttackedDefender,
     /// The resolving activated or triggered ability's own source permanent.
     AbilitySource,
     /// Creatures whose current types do not include the vocabulary-bound subtype.
@@ -1748,6 +1753,8 @@ pub enum RelatedExileGroup {
 pub enum LinkedExileGroup {
     FiendHunter,
     Helvault,
+    /// Primary ability-linked exile group stored on `characteristics.linked_exiles` (CR 607.2a).
+    Primary,
     /// Generalized source-linked exile returned when the source leaves the battlefield.
     SourceLinked,
     /// Exile link created by a Champion ETB ability (CR 702.72).
@@ -2121,6 +2128,9 @@ pub enum TemporaryRuleKind {
         extra: Option<Box<ZoneReplacementExtra>>,
     },
     DamageCantBePrevented,
+    /// CR 615.12: Damage dealt by the resolving spell or ability's source cannot be prevented
+    /// this turn (e.g. Banefire X >= 5), without disabling prevention for unrelated sources.
+    SourceDamageCantBePrevented,
     /// CR 702.179: Temporary/permanent speed cap override (`Max speed is N`).
     MaxSpeedCap(u8),
     /// Temporary exile replacement when matching permanents die or leave the battlefield,
@@ -2214,6 +2224,134 @@ pub enum TemporaryRuleKind {
 }
 
 impl TemporaryRuleKind {
+    /// Exhaustively report whether this temporary rule references `role` (or its matching
+    /// `ControllerFilter`) in any player selector, filter, value expression, condition,
+    /// damage shield, or nested static ability.
+    #[must_use]
+    pub fn references_resolving_player(&self, role: ResolvingPlayer) -> bool {
+        let ap_uses = |ap: AffectedPlayers| {
+            matches!(
+                ap,
+                AffectedPlayers::One(r)
+                    | AffectedPlayers::OpponentsOf(r)
+                    | AffectedPlayers::EachPlayerExcept(r)
+                    if r == role
+            )
+        };
+        match self {
+            Self::CantBeCountered { filter, .. } => {
+                filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::PlayerCantGainLife { players }
+            | Self::TemporaryPlayerRestriction { players, .. }
+            | Self::CantActivateAbilities { players, .. }
+            | Self::TurnedToStone { players }
+            | Self::PayCostAnyTimeAsInstant { players, .. }
+            | Self::PlayerGrantKeyword { players, .. }
+            | Self::CastMaxMoreSpellsThisTurn { players, .. } => ap_uses(*players),
+            Self::CantCastSpells {
+                players, filter, ..
+            }
+            | Self::CantPlayLands { players, filter } => {
+                ap_uses(*players) || filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::ExileReplacement {
+                subject,
+                players,
+                filter,
+                ..
+            } => {
+                ap_uses(*players)
+                    || filter.is_some_and(|f| f.has_resolving_player_role(role))
+                    || subject
+                        .as_deref()
+                        .is_some_and(|s| s.references_resolving_player(role))
+            }
+            Self::SpellCostModifier {
+                players,
+                filter,
+                amount,
+                ..
+            } => {
+                ap_uses(*players)
+                    || filter.has_resolving_player_role(role)
+                    || amount.references_resolving_player(role)
+            }
+            Self::AdditionalLandPlay { player, .. } => *player == role,
+            Self::IgnoreShroudForPlayer { target, player, .. } => {
+                *player == role || target.references_resolving_player(role)
+            }
+            Self::NextSpellModifier {
+                player,
+                filter,
+                affinity_filter,
+                entry_counters,
+                ..
+            } => {
+                *player == role
+                    || filter.is_some_and(|f| f.has_resolving_player_role(role))
+                    || affinity_filter.is_some_and(|f| f.has_resolving_player_role(role))
+                    || entry_counters
+                        .iter()
+                        .any(|(_, expr)| expr.references_resolving_player(role))
+            }
+            Self::FilteredFlash { player, filter, .. } => {
+                *player == role || filter.has_resolving_player_role(role)
+            }
+            Self::ZoneCastPermission { player, filter, .. } => {
+                *player == role || filter.is_some_and(|f| f.has_resolving_player_role(role))
+            }
+            Self::TemporaryStatic {
+                players,
+                ability,
+                condition,
+                ..
+            } => {
+                players.is_some_and(ap_uses)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| c.references_resolving_player(role))
+                    || ability.references_resolving_player(role)
+            }
+            Self::PreventDamageShield {
+                amount,
+                source,
+                recipient,
+                ..
+            } => {
+                amount
+                    .as_deref()
+                    .is_some_and(|expr| expr.references_resolving_player(role))
+                    || source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || recipient.references_resolving_player(role)
+            }
+            Self::PreventHalfDamageShield {
+                half_amount,
+                recipient,
+                ..
+            } => {
+                half_amount.references_resolving_player(role)
+                    || recipient.references_resolving_player(role)
+            }
+            Self::RedirectNextDamage {
+                source,
+                from,
+                amount,
+                ..
+            } => {
+                source.is_some_and(|f| f.has_resolving_player_role(role))
+                    || from.references_resolving_player(role)
+                    || amount
+                        .as_deref()
+                        .is_some_and(|expr| expr.references_resolving_player(role))
+            }
+            Self::TemporaryZoneReplacement { .. }
+            | Self::DamageCantBePrevented
+            | Self::SourceDamageCantBePrevented
+            | Self::MaxSpeedCap(_) => false,
+        }
+    }
+
     /// Construct a shield preventing all combat damage this turn.
     #[must_use]
     pub fn prevent_all_combat_damage() -> Self {
@@ -2616,7 +2754,9 @@ impl TemporaryRuleKind {
                         .as_deref()
                         .is_some_and(crate::toolbox::ConditionExpr::uses_target)
             }
-            Self::DamageCantBePrevented | Self::MaxSpeedCap(_) => false,
+            Self::DamageCantBePrevented
+            | Self::SourceDamageCantBePrevented
+            | Self::MaxSpeedCap(_) => false,
             Self::IgnoreShroudForPlayer { .. } => false,
             Self::PayCostAnyTimeAsInstant { action, .. } => matches!(
                 action,
@@ -2683,6 +2823,9 @@ pub enum CastTimingRestriction {
     /// Enforce `inner` only when the spell is cast via flashback or an alternative cost
     /// (for example, Light Up the Night: "If you cast this spell this way, X can't be 0.").
     WhenAlternativeCast(Box<CastTimingRestriction>),
+    /// CR 106.6: Spend only mana produced by sources with this trait to cast this spell
+    /// (e.g. Myr Superion: `ManaSourceTrait::Creature`).
+    SpendOnlyManaFromTrait(crate::program::ManaSourceTrait),
     All(Vec<CastTimingRestriction>),
     /// Cast if at least one of the listed restrictions is satisfied.
     Any(Vec<CastTimingRestriction>),
@@ -2725,6 +2868,7 @@ impl CastTimingRestriction {
             | Self::DuringOwnStep(_)
             | Self::DuringOpponentsStep(_)
             | Self::XNonZero
+            | Self::SpendOnlyManaFromTrait(_)
             | Self::AfterCombat
             | Self::NotDuringControllersFirstNTurns(_) => Ok(()),
         }
@@ -5103,11 +5247,20 @@ impl BodyTarget {
     }
 }
 
+/// Additional payment that changes the number of legal targets at announcement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetPayment {
+    Gift,
+    Kicker(usize),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutableBody {
     pub target: BodyTarget,
     pub instructions: Vec<Instruction>,
     pub(crate) triggered_modes: Option<TriggeredModes>,
+    /// The printed bounds apply when the payment is made. Otherwise use this range.
+    pub unpaid_target_bounds: Option<(TargetPayment, u16, u16)>,
     graveyard_target_bounds: Option<(usize, usize)>,
     pub permanent_target_bounds: Option<(u16, u16)>,
     x_target_count: bool,
@@ -5115,11 +5268,44 @@ pub struct ExecutableBody {
     up_to_one_target: bool,
     pub targets_must_differ_in_controller: bool,
     pub targets_must_share_card_type: bool,
+    pub targets_must_not_share_creature_type: bool,
     /// When true, this body still resolves even if its target becomes illegal (Gilded Drake).
     pub resolves_if_target_illegal: bool,
 }
 
 impl ExecutableBody {
+    /// Defer a shared-type predicate until the first fixed target is known.
+    /// Domain enumeration uses the types permitted for that first choice.
+    pub(crate) fn shares_first_target_type(&self) -> bool {
+        if let BodyTarget::Object {
+            filter: ObjectFilter::Clause(c),
+            ..
+        } = &self.target
+        {
+            c.relation_predicate.is_some_and(|p| {
+                p.property == SharedObjectProperty::CardType
+                    && p.reference == RelationReference::Target
+                    && !p.negated
+            })
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn bind_shared_target_types(&mut self, types: CardTypeMask) -> bool {
+        if self.shares_first_target_type()
+            && let BodyTarget::Object {
+                filter: ObjectFilter::Clause(c),
+                ..
+            } = &mut self.target
+        {
+            c.relation_predicate = None;
+            c.any_types = types;
+            return true;
+        }
+        false
+    }
+
     /// Whether resolving this body could add mana to a player's mana pool
     /// (CR 605.1a / CR 605.1b).
     #[must_use]
@@ -5351,7 +5537,9 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::ExilersOf(query) => {
             validate_toolbox_object_query(query, context, target, definitely_exiled_target)
         }
-        PlayerSelector::Bound(_) | PlayerSelector::Fixed(_) => Ok(None),
+        PlayerSelector::Bound(_)
+        | PlayerSelector::Fixed(_)
+        | PlayerSelector::EachDefendingPlayer => Ok(None),
         PlayerSelector::EachOtherOpponent => {
             if ResolvingPlayer::TargetPlayer
                 .validate(context, target, definitely_exiled_target)
@@ -6104,7 +6292,15 @@ impl ExecutableBody {
                         total.as_ref(),
                         ValueExpr::Literal(n) if n.is_positive()
                     );
-                    let min_t = usize::from(positive_literal && max_targets.is_some());
+                    let equipment_value = matches!(
+                        total.as_ref(),
+                        ValueExpr::ObjectStat {
+                            subject: ValueObjectRef::AbilitySource,
+                            stat: ObjectStatKind::ManaValue
+                        }
+                    );
+                    let min_t =
+                        usize::from((positive_literal || equipment_value) && max_targets.is_some());
                     Some((min_t, *max_targets))
                 }
                 _ => None,
@@ -6216,6 +6412,7 @@ impl ExecutableBody {
             target,
             instructions,
             triggered_modes: None,
+            unpaid_target_bounds: None,
             graveyard_target_bounds: None,
             permanent_target_bounds: None,
             x_target_count: false,
@@ -6223,6 +6420,7 @@ impl ExecutableBody {
             up_to_one_target: false,
             targets_must_differ_in_controller: false,
             targets_must_share_card_type: false,
+            targets_must_not_share_creature_type: false,
             resolves_if_target_illegal: false,
         }
     }
@@ -6269,6 +6467,7 @@ impl ExecutableBody {
     pub const fn has_multi_target_constraints(&self) -> bool {
         self.targets_must_differ_in_controller
             || self.targets_must_share_card_type
+            || self.targets_must_not_share_creature_type
             || self.targets_must_share_graveyard()
     }
 
@@ -6420,7 +6619,10 @@ impl ExecutableBody {
                 return Err(DefinitionError::InvalidInstruction);
             }
         }
-        if self.targets_must_differ_in_controller || self.targets_must_share_card_type {
+        if self.targets_must_differ_in_controller
+            || self.targets_must_share_card_type
+            || self.targets_must_not_share_creature_type
+        {
             let valid_target = matches!(
                 &self.target,
                 BodyTarget::Object {
@@ -11589,7 +11791,8 @@ impl ExecutableBody {
                 }
                 None
             }
-            TemporaryRuleKind::DamageCantBePrevented => None,
+            TemporaryRuleKind::DamageCantBePrevented
+            | TemporaryRuleKind::SourceDamageCantBePrevented => None,
             TemporaryRuleKind::ExileReplacement {
                 subject,
                 players,
@@ -14291,6 +14494,13 @@ mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
+    /// A sacrifice whose mana value sets the division total, with no X in the price.
+    pub fn division_from_sacrificed_mana_value(&self) -> bool {
+        self.x_mana_symbols == 0
+            && matches!(self.sacrifice_cast_cost_filter, Some(ObjectFilter::Clause(c)) if c.mana_value == ManaValueFilter::EqualX)
+            && matches!(&self.kind, ProgramKind::Spell(spell) if spell.body.target_division_expr().is_some_and(ValueExpr::is_chosen_x))
+    }
+
     /// Whether this program's spell definition is modal (CR 700.2).
     #[must_use]
     pub fn is_modal_spell(&self) -> bool {

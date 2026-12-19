@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   desktopInstallers,
   desktopRelease,
@@ -31,7 +31,10 @@ test("build numbers alone cannot upgrade or roll back a desktop release", () => 
   const old = "app-v1.9.4-build-2-1";
   expect(releaseVersion("app-v1.9.5", old)).toBe("1.9.5");
   expect(() => releaseVersion("app-v1.9.5", "app-v1.9.5")).toThrow();
-  expect(new Set(Object.values(installerLinks("1.9.5"))).size).toBe(5);
+  const links = installerLinks("1.9.5");
+  expect(new Set(Object.values(links)).size).toBe(7);
+  expect(links.macArm64Dark).toBe(links.macArm64.replace(".dmg", "-dark.dmg"));
+  expect(links.macX64Dark).toBe(links.macX64.replace(".dmg", "-dark.dmg"));
   expect(installerLinks("1.9.5").macX64).toEndWith(
     "/app-v1.9.5/Spellwake_1.9.5_x64.dmg",
   );
@@ -77,7 +80,9 @@ test("Tauri-signed packages produce a verified per-platform feed and reject tamp
     for (const name of [
       ...packages,
       "macos-x64/dmg/x64.dmg",
+      "macos-x64/dmg/x64-dark.dmg",
       "macos-arm64/dmg/arm64.dmg",
+      "macos-arm64/dmg/arm64-dark.dmg",
     ]) {
       const file = join(root, "spellwake-" + name);
       await mkdir(dirname(file), { recursive: true });
@@ -87,7 +92,7 @@ test("Tauri-signed packages produce a verified per-platform feed and reject tamp
     }
     const tag = "app-v1.2.3-build-5-1";
     const files = await desktopRelease(root, tag, publicKey);
-    expect(new Set(files.map((f) => f.name)).size).toBe(8);
+    expect(new Set(files.map((f) => f.name)).size).toBe(10);
     const draft = {
       id: 123,
       draft: true,
@@ -203,6 +208,16 @@ test("the release selects only the expected installers and checks the bytes GitH
     await put(names[2]!, "");
     await expect(desktopInstallers(root)).rejects.toThrow("Empty installer");
     await put(names[2]!);
+    const armDark = names[1]!.replace(".dmg", "-dark.dmg");
+    const intelDark = names[2]!.replace(".dmg", "-dark.dmg");
+    await put(armDark);
+    await expect(desktopInstallers(root)).rejects.toThrow("Missing dark installer");
+    await put(intelDark);
+    const themed = await desktopInstallers(root);
+    expect(themed.filter((file) => file.key.endsWith("Dark")).map((file) => file.name))
+      .toEqual([basename(armDark), basename(intelDark)]);
+    await put("macos-x64/dmg/unexpected-dark.dmg");
+    await expect(desktopInstallers(root)).rejects.toThrow("Unexpected dark installer");
     await put("macos-x64/dmg/extra.dmg");
     await expect(desktopInstallers(root)).rejects.toThrow(
       "exactly one installer",
@@ -215,20 +230,26 @@ test("the release selects only the expected installers and checks the bytes GitH
 test("website links require a published release and matching anonymous downloads", async () => {
   const tag = "app-v0.1.0-build-1-1";
   const name = "Spellwake_0.1.0_aarch64.dmg";
+  const darkName = name.replace(".dmg", "-dark.dmg");
   const url = `https://github.com/Spellwake/spellwake/releases/download/${tag}/${name}`;
   const data = "simulated installer";
   const digest = "sha256:" + createHash("sha256").update(data).digest("hex");
   const files = [
     { key: "macArm64", path: name, name, size: data.length, digest },
+    { key: "macArm64Dark", path: darkName, name: darkName, size: data.length, digest },
   ];
+  const darkUrl = url.replace(name, darkName);
   const release = {
     tag_name: tag,
     draft: false,
-    assets: [{ ...files[0], state: "uploaded", browser_download_url: url }],
+    assets: [
+      { ...files[0], state: "uploaded", browser_download_url: url },
+      { ...files[1], state: "uploaded", browser_download_url: darkUrl },
+    ],
   };
   const request = async (path: string) =>
-    path === url ? new Response(data) : Response.json(release);
-  expect(await publishedLinks(files, tag, request)).toEqual({ macArm64: url });
+    path === url || path === darkUrl ? new Response(data) : Response.json(release);
+  expect(await publishedLinks(files, tag, request)).toEqual({ macArm64: url, macArm64Dark: darkUrl });
   await expect(
     publishedLinks(files, tag, async (path) =>
       path === url

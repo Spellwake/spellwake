@@ -1,0 +1,5904 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/source1-rulings-combat-and-sba-part39-wave4",
+  "title": "Wave 4 Scryfall WotC Rulings & Catalog (combat-and-sba, Part 39): Clean-Room Paired Verification",
+  "category": "combat-and-sba",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.111b",
+        "summary": "A creature with menace can’t be blocked except by two or more creatures. (See rule 509, “Declare Blockers Step.”)"
+      },
+      {
+        "rule": "509.1b",
+        "summary": "The defending player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t block, or..."
+      },
+      {
+        "rule": "509.1a",
+        "summary": "The defending player chooses which creatures they control, if any, will block. The chosen creatures must be untapped and they can’t also be battles...."
+      },
+      {
+        "rule": "702.20b",
+        "summary": "Attacking doesn’t cause creatures with vigilance to tap. (See rule 508, “Declare Attackers Step.”)"
+      },
+      {
+        "rule": "508.1f",
+        "summary": "The active player taps the chosen creatures. Tapping a creature when it’s declared as an attacker isn’t a cost; attacking simply causes creatures to..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "702.17b",
+        "summary": "A creature with flying can’t be blocked except by creatures with flying and/or reach. (See rule 509, “Declare Blockers Step,” and rule 702.9, “Flying.”)"
+      },
+      {
+        "rule": "702.9b",
+        "summary": "A creature with flying can’t be blocked except by creatures with flying and/or reach. A creature with flying can block a creature with or without..."
+      },
+      {
+        "rule": "702.17a",
+        "summary": "Reach is a static ability."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "The controller of an attacking creature with trample first assigns damage to the creature(s) blocking it. Once all those blocking creatures are..."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature assigns its combat damage to the creatures blocking it. If no creatures are currently blocking it (if, for example, they were..."
+      },
+      {
+        "rule": "702.7b",
+        "summary": "If at least one attacking or blocking creature has first strike or double strike (see rule 702.4) as the combat damage step begins, the only creatures..."
+      },
+      {
+        "rule": "510.4",
+        "summary": "If at least one attacking or blocking creature has first strike (see rule 702.7) or double strike (see rule 702.4) as the combat damage step begins,..."
+      },
+      {
+        "rule": "702.2b",
+        "summary": "A creature with toughness greater than 0 that’s been dealt damage by a source with deathtouch since the last time state-based actions were checked is..."
+      },
+      {
+        "rule": "704.5h",
+        "summary": "If a creature has toughness greater than 0, and it’s been dealt damage by a source with deathtouch since the last time state-based actions were..."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "702.3b",
+        "summary": "A creature with defender can’t attack."
+      },
+      {
+        "rule": "508.1c",
+        "summary": "The active player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t attack, or that..."
+      },
+      {
+        "rule": "702.3a",
+        "summary": "Defender is a static ability."
+      },
+      {
+        "rule": "702.10b",
+        "summary": "If a creature has haste, it can attack even if it hasn’t been controlled by its controller continuously since their most recent turn began. (See rule..."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 4 Source 1 Scryfall WotC rulings & official catalog clean-room paired verification",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Source 1 & official catalog cards in combat-and-sba (part 39)."
+  },
+  "required_capabilities": [
+    "wave4.combat-and-sba-rulings-part-39"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_splinter_the_mentor": {
+      "name": "Splinter, the Mentor",
+      "oracle_id": "fdcb016e-36e7-46b3-9dff-20b9b9cc421d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Legendary Creature — Mutant Ninja Rat",
+      "oracle_text": "Menace\nWhenever Splinter or another nontoken creature you control leaves the battlefield, create a Mutagen token.\nPartner—Character select (You can have two commanders if both have this ability.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_spock_logical_choice": {
+      "name": "Spock, Logical Choice",
+      "oracle_id": "a877820f-8999-4dfe-a50d-09f63c885ce3",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature — Vulcan Human Scientist",
+      "oracle_text": "Vigilance (Attacking doesn't cause this creature to tap.)\n{T}: Draw a card.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "c_sporecap_spider": {
+      "name": "Sporecap Spider",
+      "oracle_id": "e9b5d4f3-b98a-463a-b628-289c2df81204",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach",
+      "power": "1",
+      "toughness": "5"
+    },
+    "c_sprite_dragon": {
+      "name": "Sprite Dragon",
+      "oracle_id": "a9d8ab76-70a4-475e-b87e-4737c090553a",
+      "mana_cost": "{U}{R}",
+      "type_line": "Creature — Faerie Dragon",
+      "oracle_text": "Flying, haste\nWhenever you cast a noncreature spell, put a +1/+1 counter on this creature.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_sprite_noble": {
+      "name": "Sprite Noble",
+      "oracle_id": "bf3e3004-4133-4542-9ee3-2fb98e759ffa",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Creature — Faerie Noble",
+      "oracle_text": "Flying\nOther creatures you control with flying get +0/+1.\n{T}: Other creatures you control with flying get +1/+0 until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_sproutback_trudge": {
+      "name": "Sproutback Trudge",
+      "oracle_id": "d9826660-0f34-4d82-8915-cf2796ab8d9a",
+      "mana_cost": "{7}{G}{G}",
+      "type_line": "Creature — Fungus Beast",
+      "oracle_text": "This spell costs {X} less to cast, where X is the amount of life you gained this turn.\nTrample\nAt the beginning of your end step, if you gained life this turn, you may cast this creature from your graveyard.",
+      "power": "9",
+      "toughness": "7"
+    },
+    "c_squall_drifter": {
+      "name": "Squall Drifter",
+      "oracle_id": "63ec5617-0da6-4534-b502-34304b1ea02b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Snow Creature — Elemental",
+      "oracle_text": "Flying\n{W}, {T}: Tap target creature.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_squall_gunblade_duelist": {
+      "name": "Squall, Gunblade Duelist",
+      "oracle_id": "880c2b0a-b708-4f11-a88a-ec990c904602",
+      "mana_cost": "{R}{W}{B}",
+      "type_line": "Legendary Creature — Human Mercenary",
+      "oracle_text": "First strike\nAs Squall enters, choose a number.\nWhenever one or more creatures attack one of your opponents, if any of those creatures have power or toughness equal to the chosen number, Squall deals damage equal to its power to defending player.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "c_squirrelanoids": {
+      "name": "Squirrelanoids",
+      "oracle_id": "315ddc7a-c39c-43d9-b134-23acbd865e3e",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Squirrel Mutant",
+      "oracle_text": "Deathtouch",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_stalked_researcher": {
+      "name": "Stalked Researcher",
+      "oracle_id": "8ec3c334-8a53-46d8-8cfb-c647c3a1ef74",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Defender\nEerie — Whenever an enchantment you control enters and whenever you fully unlock a Room, this creature can attack this turn as though it didn't have defender.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "c_stalking_vengeance": {
+      "name": "Stalking Vengeance",
+      "oracle_id": "5f4ff27f-ebc1-4a86-8b0b-eeea470a25fb",
+      "mana_cost": "{5}{R}{R}",
+      "type_line": "Creature — Avatar",
+      "oracle_text": "Haste\nWhenever another creature you control dies, it deals damage equal to its power to target player or planeswalker.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "c_stalwart_pathlighter": {
+      "name": "Stalwart Pathlighter",
+      "oracle_id": "88ba283d-2d03-4455-a4a3-a2a5622209bd",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Vigilance\nCoven — At the beginning of combat on your turn, if you control three or more creatures with different powers, creatures you control gain indestructible until end of turn.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "c_stalwart_shield_bearers": {
+      "name": "Stalwart Shield-Bearers",
+      "oracle_id": "55aafc25-76c5-4621-941b-754bd8f13e64",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Defender\nOther creatures you control with defender get +0/+2.",
+      "power": "0",
+      "toughness": "3"
+    },
+    "c_stalwart_successor": {
+      "name": "Stalwart Successor",
+      "oracle_id": "45392882-e4b9-4c74-a10f-985c2b4e2be9",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "Menace (This creature can't be blocked except by two or more creatures.)\nWhenever one or more counters are put on a creature you control, if it's the first time counters have been put on that creature this turn, put a +1/+1 counter on that creature.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "c_stalwart_valkyrie": {
+      "name": "Stalwart Valkyrie",
+      "oracle_id": "b6b4c459-9c8b-4b95-8706-05d972b8daea",
+      "mana_cost": "{3}{W}",
+      "type_line": "Creature — Angel Warrior",
+      "oracle_text": "You may pay {1}{W} and exile a creature card from your graveyard rather than pay this spell's mana cost.\nFlying",
+      "power": "3",
+      "toughness": "2"
+    },
+    "c_stampeding_serow": {
+      "name": "Stampeding Serow",
+      "oracle_id": "7e605a8c-d6d4-410a-aca4-52576d08d81c",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Antelope Beast",
+      "oracle_text": "Trample\nAt the beginning of your upkeep, return a green creature you control to its owner's hand.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "c_stampeding_wildebeests": {
+      "name": "Stampeding Wildebeests",
+      "oracle_id": "c270c770-91ed-4540-b281-c4b60b943b34",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Antelope Beast",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nAt the beginning of your upkeep, return a green creature you control to its owner's hand.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "c_standing_troops": {
+      "name": "Standing Troops",
+      "oracle_id": "9e9d5242-424d-4f61-b625-806295dbb0c7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Vigilance",
+      "power": "1",
+      "toughness": "4"
+    },
+    "c_star_charter": {
+      "name": "Star Charter",
+      "oracle_id": "578ddb51-e128-43e5-a115-471f0cae1222",
+      "mana_cost": "{3}{W}",
+      "type_line": "Creature — Bat Cleric",
+      "oracle_text": "Flying\nAt the beginning of your end step, if you gained or lost life this turn, look at the top four cards of your library. You may reveal a creature card with power 3 or less from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "c_star_whale": {
+      "name": "Star Whale",
+      "oracle_id": "3e84d719-bb76-43a4-b61a-fee30c3aac68",
+      "mana_cost": "{6}{U}{U}",
+      "type_line": "Creature — Alien Whale",
+      "oracle_text": "Flying, vigilance\nOther creatures you control have ward {2}.\nSuspend 6—{1}{U} (Rather than cast this card from your hand, you may pay {1}{U} and exile it with six time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost. It has haste.)",
+      "power": "8",
+      "toughness": "8"
+    },
+    "c_starbreach_whale": {
+      "name": "Starbreach Whale",
+      "oracle_id": "076865e9-ee10-4a87-9180-4274202d37c1",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Whale",
+      "oracle_text": "Flying\nWhen this creature enters, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nWarp {1}{U} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+      "power": "3",
+      "toughness": "5"
+    },
+    "c_starfield_shepherd": {
+      "name": "Starfield Shepherd",
+      "oracle_id": "42fa99ab-d35f-4439-ab00-fe99bad626ac",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nWhen this creature enters, search your library for a basic Plains card or a creature card with mana value 1 or less, reveal it, put it into your hand, then shuffle.\nWarp {1}{W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "craw": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    },
+    "crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "runeclaw": {
+      "name": "Runeclaw Bear",
+      "oracle_id": "ec49dfcf-d16d-4621-af4b-4a6f09043221",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "spider": {
+      "name": "Giant Spider",
+      "oracle_id": "e740ce2f-2134-473c-afa1-1b6d2d1e38ef",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach (This creature can block creatures with flying.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "squire": {
+      "name": "Squire",
+      "oracle_id": "aa6cdcc7-f5ea-47bf-9448-1c63e36b18d1",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "w4-kw-splinter-the-mentor-menace-rejects-single-block",
+      "name": "Splinter, the Mentor negative control: Menace rejects a single blocker (CR 702.111b)",
+      "summary": "B cannot block Menace creature Splinter, the Mentor with only Grizzly Bears.",
+      "rules": [
+        "702.111b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_splinter_the_mentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "runeclaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Splinter, the Mentor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b1",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block Splinter, the Mentor with 1 Bear."
+          },
+          "checkpoint": {
+            "id": "menace-single-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-splinter-the-mentor-menace-rejects-single-block-inv",
+          "description": "Menace rejects single blocker on Splinter, the Mentor.",
+          "rules": [
+            "702.111b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-splinter-the-mentor-menace-accepts-double-block",
+      "name": "Splinter, the Mentor positive control: Menace allows two blockers",
+      "summary": "B blocks Splinter, the Mentor with two Bears, preventing combat damage to B.",
+      "rules": [
+        "702.111b",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_splinter_the_mentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "runeclaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Splinter, the Mentor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b1",
+                "attacker": "c"
+              },
+              {
+                "blocker": "b2",
+                "attacker": "c"
+              }
+            ],
+            "description": "B double-blocks Splinter, the Mentor."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat resolves with 0 damage to B."
+          },
+          "checkpoint": {
+            "id": "menace-double-blocked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-splinter-the-mentor-menace-accepts-double-block-inv",
+          "description": "Two blockers legally block Menace Splinter, the Mentor.",
+          "rules": [
+            "702.111b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-spock-logical-choice-vigilance-stays-untapped",
+      "name": "Spock, Logical Choice positive control: Vigilance does not tap when attacking (CR 702.20b)",
+      "summary": "Spock, Logical Choice attacks B and remains untapped.",
+      "rules": [
+        "702.20b",
+        "508.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_spock_logical_choice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with vigilant Spock, Logical Choice."
+          },
+          "checkpoint": {
+            "id": "vigilant-untapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "c",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-spock-logical-choice-vigilance-stays-untapped-inv",
+          "description": "Vigilance keeps Spock, Logical Choice untapped on attack.",
+          "rules": [
+            "702.20b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-spock-logical-choice-vigilance-stripped-by-dress-down",
+      "name": "Spock, Logical Choice negative control: Dress Down strips Vigilance so attacking taps it",
+      "summary": "Under Dress Down, Spock, Logical Choice loses Vigilance and taps when declared as attacker.",
+      "rules": [
+        "702.20b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_spock_logical_choice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Spock, Logical Choice under Dress Down."
+          },
+          "checkpoint": {
+            "id": "dress-down-taps-attacker",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "c",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-spock-logical-choice-vigilance-stripped-by-dress-down-inv",
+          "description": "Dress Down strips Vigilance so Spock, Logical Choice taps on attack.",
+          "rules": [
+            "702.20b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sporecap-spider-reach-blocks-flyer",
+      "name": "Sporecap Spider positive control: Reach blocks flying Storm Crow (CR 702.17b)",
+      "summary": "Sporecap Spider has Reach and legally blocks attacking Storm Crow.",
+      "rules": [
+        "702.17b",
+        "702.9b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sc",
+            "card": "crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "c",
+            "card": "c_sporecap_spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "sc",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Storm Crow."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "c",
+                "attacker": "sc"
+              }
+            ],
+            "description": "B blocks with Sporecap Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Storm Crow blocked; B stays at 20."
+          },
+          "checkpoint": {
+            "id": "reach-blocked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sporecap-spider-reach-blocks-flyer-inv",
+          "description": "Reach Sporecap Spider blocks Storm Crow.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sporecap-spider-reach-characteristics",
+      "name": "Sporecap Spider characteristics check: Reach keyword and 1/5 printed stats",
+      "summary": "Sporecap Spider enters with Reach and printed 1/5 stats.",
+      "rules": [
+        "702.17a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sporecap_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Verify Sporecap Spider has Reach keyword and printed 1/5 stats."
+          },
+          "checkpoint": {
+            "id": "reach-stats",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "c",
+                "abilities": [
+                  "reach"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "c",
+                "power": 1,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sporecap-spider-reach-characteristics-inv",
+          "description": "Sporecap Spider has Reach and 1/5 stats.",
+          "rules": [
+            "702.17a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sprite-dragon-flying-rejects-ground-block",
+      "name": "Sprite Dragon negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Sprite Dragon.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sprite_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Sprite Dragon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Sprite Dragon with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sprite-dragon-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Sprite Dragon.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sprite-dragon-flying-blocked-by-reach",
+      "name": "Sprite Dragon positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Sprite Dragon, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sprite_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Sprite Dragon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sprite-dragon-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Sprite Dragon.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sprite-noble-flying-rejects-ground-block",
+      "name": "Sprite Noble negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Sprite Noble.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sprite_noble",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Sprite Noble."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Sprite Noble with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sprite-noble-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Sprite Noble.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sprite-noble-flying-blocked-by-reach",
+      "name": "Sprite Noble positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Sprite Noble, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sprite_noble",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Sprite Noble."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sprite-noble-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Sprite Noble.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sproutback-trudge-trample-excess-damage",
+      "name": "Sproutback Trudge positive control: Trample deals 7 excess damage over 2/2 Bears (CR 702.19b)",
+      "summary": "Blocked by 2/2 Grizzly Bears, Sproutback Trudge assigns 2 lethal damage and tramples 7 to B.",
+      "rules": [
+        "702.19b",
+        "510.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sproutback_trudge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Sproutback Trudge."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Bears dies and B takes 7 trample damage."
+          },
+          "checkpoint": {
+            "id": "trample-excess",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sproutback-trudge-trample-excess-damage-inv",
+          "description": "Trample deals 7 excess damage to B.",
+          "rules": [
+            "702.19b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-sproutback-trudge-trample-stripped-by-dress-down",
+      "name": "Sproutback Trudge negative control: Dress Down removes Trample so B takes 0 excess damage",
+      "summary": "Under Dress Down, Sproutback Trudge loses Trample and deals 0 damage to B when blocked by Bears.",
+      "rules": [
+        "702.19b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sproutback_trudge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Sproutback Trudge."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "B takes 0 damage with Trample stripped."
+          },
+          "checkpoint": {
+            "id": "no-trample-excess",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-sproutback-trudge-trample-stripped-by-dress-down-inv",
+          "description": "Dress Down removes Trample so 0 excess damage hits B.",
+          "rules": [
+            "702.19b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-squall-drifter-flying-rejects-ground-block",
+      "name": "Squall Drifter negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Squall Drifter.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_squall_drifter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Squall Drifter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Squall Drifter with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-squall-drifter-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Squall Drifter.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-squall-drifter-flying-blocked-by-reach",
+      "name": "Squall Drifter positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Squall Drifter, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_squall_drifter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Squall Drifter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-squall-drifter-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Squall Drifter.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-squall-gunblade-duelist-first-strike-kills-bears-unscathed",
+      "name": "Squall, Gunblade Duelist positive control: First strike kills blocking Grizzly Bears before regular damage (CR 702.7b)",
+      "summary": "Squall, Gunblade Duelist deals 3 first-strike damage killing 2/2 Bears before Bears deals damage back.",
+      "rules": [
+        "702.7b",
+        "510.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_squall_gunblade_duelist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Squall, Gunblade Duelist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Bears dies in first-strike step; Squall, Gunblade Duelist survives."
+          },
+          "checkpoint": {
+            "id": "first-strike-won",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-squall-gunblade-duelist-first-strike-kills-bears-unscathed-inv",
+          "description": "First strike kills Bears before regular combat damage.",
+          "rules": [
+            "702.7b",
+            "510.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-squall-gunblade-duelist-first-strike-stripped-by-dress-down",
+      "name": "Squall, Gunblade Duelist control: Dress Down removes First strike so combat damage is simultaneous",
+      "summary": "Under Dress Down, Squall, Gunblade Duelist loses First strike and takes 2 damage from Grizzly Bears.",
+      "rules": [
+        "702.7b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_squall_gunblade_duelist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Squall, Gunblade Duelist."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat resolves simultaneously under Dress Down."
+          },
+          "checkpoint": {
+            "id": "dress-down-simultaneous",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-squall-gunblade-duelist-first-strike-stripped-by-dress-down-inv",
+          "description": "Dress Down removes First strike from Squall, Gunblade Duelist.",
+          "rules": [
+            "702.7b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-squirrelanoids-deathtouch-kills-craw-wurm",
+      "name": "Squirrelanoids positive control: Deathtouch kills 6/4 Craw Wurm (CR 702.2b / 704.5h)",
+      "summary": "Any nonzero damage from Deathtouch Squirrelanoids is lethal to Craw Wurm.",
+      "rules": [
+        "702.2b",
+        "704.5h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_squirrelanoids",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "w",
+            "card": "craw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Squirrelanoids."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "w",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Craw Wurm."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Craw Wurm dies to deathtouch."
+          },
+          "checkpoint": {
+            "id": "craw-died-deathtouch",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "w",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-squirrelanoids-deathtouch-kills-craw-wurm-inv",
+          "description": "Deathtouch Squirrelanoids kills Craw Wurm.",
+          "rules": [
+            "702.2b",
+            "704.5h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-squirrelanoids-deathtouch-indestructible-survives",
+      "name": "Squirrelanoids negative control: indestructible Darksteel Myr survives Deathtouch",
+      "summary": "Indestructible prevents Darksteel Myr from dying to Deathtouch damage.",
+      "rules": [
+        "702.12b",
+        "704.5h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_squirrelanoids",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Squirrelanoids."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "m",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Darksteel Myr."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Darksteel Myr survives deathtouch."
+          },
+          "checkpoint": {
+            "id": "myr-survived-deathtouch",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-squirrelanoids-deathtouch-indestructible-survives-inv",
+          "description": "Indestructible survives Squirrelanoids deathtouch.",
+          "rules": [
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalked-researcher-defender-cannot-attack",
+      "name": "Stalked Researcher negative control: Defender prevents attacking (CR 702.3b)",
+      "summary": "Stalked Researcher has Defender and is rejected when declared as an attacker.",
+      "rules": [
+        "702.3b",
+        "508.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalked_researcher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_atk",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A illegally attempts to attack with Defender Stalked Researcher."
+          },
+          "checkpoint": {
+            "id": "defender-cant-attack",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalked-researcher-defender-cannot-attack-inv",
+          "description": "Defender prevents Stalked Researcher from attacking.",
+          "rules": [
+            "702.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalked-researcher-defender-blocks-bears",
+      "name": "Stalked Researcher positive control: Defender can legally block attacking Grizzly Bears",
+      "summary": "Stalked Researcher blocks attacking Grizzly Bears, preventing 2 combat damage to B.",
+      "rules": [
+        "702.3a",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "c",
+            "card": "c_stalked_researcher",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "c",
+                "attacker": "b"
+              }
+            ],
+            "description": "B blocks with Stalked Researcher."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat resolves; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "defender-blocked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalked-researcher-defender-blocks-bears-inv",
+          "description": "Defender Stalked Researcher legally blocks Bears.",
+          "rules": [
+            "702.3a",
+            "509.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalking-vengeance-haste-attacks-immediately",
+      "name": "Stalking Vengeance positive control: Haste attacks the turn it enters (CR 702.10b)",
+      "summary": "A casts Stalking Vengeance on turn 3 and legally attacks immediately on turn 3.",
+      "rules": [
+        "702.10b",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalking_vengeance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts hasty Stalking Vengeance."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stalking Vengeance enters turn 3."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks turn 3 with hasty Stalking Vengeance."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "B takes 5 damage."
+          },
+          "checkpoint": {
+            "id": "haste-hit",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalking-vengeance-haste-attacks-immediately-inv",
+          "description": "Haste allows Stalking Vengeance to attack turn 3.",
+          "rules": [
+            "702.10b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalking-vengeance-haste-stripped-by-dress-down",
+      "name": "Stalking Vengeance negative control: Dress Down removes Haste, restoring summoning sickness",
+      "summary": "Under Dress Down, newly cast turn-3 Stalking Vengeance loses Haste and cannot attack.",
+      "rules": [
+        "702.10b",
+        "302.6",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalking_vengeance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "legal_atk",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Stalking Vengeance under Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stalking Vengeance enters without Haste."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A illegally attempts to attack with summoning-sick Stalking Vengeance under Dress Down."
+          },
+          "checkpoint": {
+            "id": "dress-down-blocks-haste",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalking-vengeance-haste-stripped-by-dress-down-inv",
+          "description": "Dress Down removes Haste from Stalking Vengeance.",
+          "rules": [
+            "302.6",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-pathlighter-vigilance-stays-untapped",
+      "name": "Stalwart Pathlighter positive control: Vigilance does not tap when attacking (CR 702.20b)",
+      "summary": "Stalwart Pathlighter attacks B and remains untapped.",
+      "rules": [
+        "702.20b",
+        "508.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_pathlighter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with vigilant Stalwart Pathlighter."
+          },
+          "checkpoint": {
+            "id": "vigilant-untapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "c",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-pathlighter-vigilance-stays-untapped-inv",
+          "description": "Vigilance keeps Stalwart Pathlighter untapped on attack.",
+          "rules": [
+            "702.20b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-pathlighter-vigilance-stripped-by-dress-down",
+      "name": "Stalwart Pathlighter negative control: Dress Down strips Vigilance so attacking taps it",
+      "summary": "Under Dress Down, Stalwart Pathlighter loses Vigilance and taps when declared as attacker.",
+      "rules": [
+        "702.20b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_pathlighter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stalwart Pathlighter under Dress Down."
+          },
+          "checkpoint": {
+            "id": "dress-down-taps-attacker",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "c",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-pathlighter-vigilance-stripped-by-dress-down-inv",
+          "description": "Dress Down strips Vigilance so Stalwart Pathlighter taps on attack.",
+          "rules": [
+            "702.20b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-shield-bearers-defender-cannot-attack",
+      "name": "Stalwart Shield-Bearers negative control: Defender prevents attacking (CR 702.3b)",
+      "summary": "Stalwart Shield-Bearers has Defender and is rejected when declared as an attacker.",
+      "rules": [
+        "702.3b",
+        "508.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_shield_bearers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_atk",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-attack",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A illegally attempts to attack with Defender Stalwart Shield-Bearers."
+          },
+          "checkpoint": {
+            "id": "defender-cant-attack",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-shield-bearers-defender-cannot-attack-inv",
+          "description": "Defender prevents Stalwart Shield-Bearers from attacking.",
+          "rules": [
+            "702.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-shield-bearers-defender-blocks-bears",
+      "name": "Stalwart Shield-Bearers positive control: Defender can legally block attacking Grizzly Bears",
+      "summary": "Stalwart Shield-Bearers blocks attacking Grizzly Bears, preventing 2 combat damage to B.",
+      "rules": [
+        "702.3a",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "c",
+            "card": "c_stalwart_shield_bearers",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "c",
+                "attacker": "b"
+              }
+            ],
+            "description": "B blocks with Stalwart Shield-Bearers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat resolves; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "defender-blocked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-shield-bearers-defender-blocks-bears-inv",
+          "description": "Defender Stalwart Shield-Bearers legally blocks Bears.",
+          "rules": [
+            "702.3a",
+            "509.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-successor-menace-rejects-single-block",
+      "name": "Stalwart Successor negative control: Menace rejects a single blocker (CR 702.111b)",
+      "summary": "B cannot block Menace creature Stalwart Successor with only Grizzly Bears.",
+      "rules": [
+        "702.111b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_successor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "runeclaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stalwart Successor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b1",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block Stalwart Successor with 1 Bear."
+          },
+          "checkpoint": {
+            "id": "menace-single-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-successor-menace-rejects-single-block-inv",
+          "description": "Menace rejects single blocker on Stalwart Successor.",
+          "rules": [
+            "702.111b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-successor-menace-accepts-double-block",
+      "name": "Stalwart Successor positive control: Menace allows two blockers",
+      "summary": "B blocks Stalwart Successor with two Bears, preventing combat damage to B.",
+      "rules": [
+        "702.111b",
+        "509.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_successor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "runeclaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stalwart Successor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b1",
+                "attacker": "c"
+              },
+              {
+                "blocker": "b2",
+                "attacker": "c"
+              }
+            ],
+            "description": "B double-blocks Stalwart Successor."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat resolves with 0 damage to B."
+          },
+          "checkpoint": {
+            "id": "menace-double-blocked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-successor-menace-accepts-double-block-inv",
+          "description": "Two blockers legally block Menace Stalwart Successor.",
+          "rules": [
+            "702.111b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-valkyrie-flying-rejects-ground-block",
+      "name": "Stalwart Valkyrie negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Stalwart Valkyrie.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_valkyrie",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Stalwart Valkyrie."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Stalwart Valkyrie with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-valkyrie-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Stalwart Valkyrie.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stalwart-valkyrie-flying-blocked-by-reach",
+      "name": "Stalwart Valkyrie positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Stalwart Valkyrie, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stalwart_valkyrie",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stalwart Valkyrie."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stalwart-valkyrie-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Stalwart Valkyrie.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stampeding-serow-trample-excess-damage",
+      "name": "Stampeding Serow positive control: Trample deals 3 excess damage over 2/2 Bears (CR 702.19b)",
+      "summary": "Blocked by 2/2 Grizzly Bears, Stampeding Serow assigns 2 lethal damage and tramples 3 to B.",
+      "rules": [
+        "702.19b",
+        "510.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stampeding_serow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stampeding Serow."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Bears dies and B takes 3 trample damage."
+          },
+          "checkpoint": {
+            "id": "trample-excess",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stampeding-serow-trample-excess-damage-inv",
+          "description": "Trample deals 3 excess damage to B.",
+          "rules": [
+            "702.19b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stampeding-serow-trample-stripped-by-dress-down",
+      "name": "Stampeding Serow negative control: Dress Down removes Trample so B takes 0 excess damage",
+      "summary": "Under Dress Down, Stampeding Serow loses Trample and deals 0 damage to B when blocked by Bears.",
+      "rules": [
+        "702.19b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stampeding_serow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stampeding Serow."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "B takes 0 damage with Trample stripped."
+          },
+          "checkpoint": {
+            "id": "no-trample-excess",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stampeding-serow-trample-stripped-by-dress-down-inv",
+          "description": "Dress Down removes Trample so 0 excess damage hits B.",
+          "rules": [
+            "702.19b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stampeding-wildebeests-trample-excess-damage",
+      "name": "Stampeding Wildebeests positive control: Trample deals 3 excess damage over 2/2 Bears (CR 702.19b)",
+      "summary": "Blocked by 2/2 Grizzly Bears, Stampeding Wildebeests assigns 2 lethal damage and tramples 3 to B.",
+      "rules": [
+        "702.19b",
+        "510.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stampeding_wildebeests",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stampeding Wildebeests."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Bears dies and B takes 3 trample damage."
+          },
+          "checkpoint": {
+            "id": "trample-excess",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stampeding-wildebeests-trample-excess-damage-inv",
+          "description": "Trample deals 3 excess damage to B.",
+          "rules": [
+            "702.19b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-stampeding-wildebeests-trample-stripped-by-dress-down",
+      "name": "Stampeding Wildebeests negative control: Dress Down removes Trample so B takes 0 excess damage",
+      "summary": "Under Dress Down, Stampeding Wildebeests loses Trample and deals 0 damage to B when blocked by Bears.",
+      "rules": [
+        "702.19b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_stampeding_wildebeests",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Stampeding Wildebeests."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "B takes 0 damage with Trample stripped."
+          },
+          "checkpoint": {
+            "id": "no-trample-excess",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-stampeding-wildebeests-trample-stripped-by-dress-down-inv",
+          "description": "Dress Down removes Trample so 0 excess damage hits B.",
+          "rules": [
+            "702.19b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-standing-troops-vigilance-stays-untapped",
+      "name": "Standing Troops positive control: Vigilance does not tap when attacking (CR 702.20b)",
+      "summary": "Standing Troops attacks B and remains untapped.",
+      "rules": [
+        "702.20b",
+        "508.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_standing_troops",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with vigilant Standing Troops."
+          },
+          "checkpoint": {
+            "id": "vigilant-untapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "c",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-standing-troops-vigilance-stays-untapped-inv",
+          "description": "Vigilance keeps Standing Troops untapped on attack.",
+          "rules": [
+            "702.20b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-standing-troops-vigilance-stripped-by-dress-down",
+      "name": "Standing Troops negative control: Dress Down strips Vigilance so attacking taps it",
+      "summary": "Under Dress Down, Standing Troops loses Vigilance and taps when declared as attacker.",
+      "rules": [
+        "702.20b",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_standing_troops",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Standing Troops under Dress Down."
+          },
+          "checkpoint": {
+            "id": "dress-down-taps-attacker",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "c",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-standing-troops-vigilance-stripped-by-dress-down-inv",
+          "description": "Dress Down strips Vigilance so Standing Troops taps on attack.",
+          "rules": [
+            "702.20b",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-star-charter-flying-rejects-ground-block",
+      "name": "Star Charter negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Star Charter.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_star_charter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Star Charter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Star Charter with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-star-charter-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Star Charter.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-star-charter-flying-blocked-by-reach",
+      "name": "Star Charter positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Star Charter, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_star_charter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Star Charter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-star-charter-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Star Charter.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-star-whale-flying-rejects-ground-block",
+      "name": "Star Whale negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Star Whale.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_star_whale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Star Whale."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Star Whale with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-star-whale-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Star Whale.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-star-whale-flying-blocked-by-reach",
+      "name": "Star Whale positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Star Whale, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_star_whale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Star Whale."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-star-whale-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Star Whale.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-starbreach-whale-flying-rejects-ground-block",
+      "name": "Starbreach Whale negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Starbreach Whale.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_starbreach_whale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Starbreach Whale."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Starbreach Whale with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-starbreach-whale-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Starbreach Whale.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-starbreach-whale-flying-blocked-by-reach",
+      "name": "Starbreach Whale positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Starbreach Whale, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_starbreach_whale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Starbreach Whale."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-starbreach-whale-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Starbreach Whale.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-starfield-shepherd-flying-rejects-ground-block",
+      "name": "Starfield Shepherd negative control: ground Grizzly Bears cannot block Flying (CR 702.9b)",
+      "summary": "Grizzly Bears lacks flying or reach and cannot block Starfield Shepherd.",
+      "rules": [
+        "702.9b",
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_starfield_shepherd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "legal_blk",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with flying Starfield Shepherd."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "c"
+              }
+            ],
+            "description": "B illegally tries to block flying Starfield Shepherd with Bears."
+          },
+          "checkpoint": {
+            "id": "flying-ground-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-starfield-shepherd-flying-rejects-ground-block-inv",
+          "description": "Ground creature cannot block flying Starfield Shepherd.",
+          "rules": [
+            "702.9b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-kw-starfield-shepherd-flying-blocked-by-reach",
+      "name": "Starfield Shepherd positive control: Giant Spider with Reach blocks Flying (CR 702.17b)",
+      "summary": "Giant Spider has Reach and legally blocks Starfield Shepherd, keeping B at 20 life.",
+      "rules": [
+        "702.9b",
+        "702.17b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_starfield_shepherd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "c",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Starfield Shepherd."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sp",
+                "attacker": "c"
+              }
+            ],
+            "description": "B blocks with Giant Spider."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat ends; B takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "reach-blocked-flyer",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-kw-starfield-shepherd-flying-blocked-by-reach-inv",
+          "description": "Reach legally blocks flying Starfield Shepherd.",
+          "rules": [
+            "702.17b"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

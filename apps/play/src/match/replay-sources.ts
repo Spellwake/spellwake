@@ -49,6 +49,7 @@ export function viewingSnapshot(frame: PlayerSnapshot): PlayerSnapshot {
     castOffers: [],
     landPlayOffers: [],
     hasPriorityAction: false,
+    ...(frame.planechase && { planechase: { ...frame.planechase, canRoll: false } }),
     turn: frame.turn && { ...frame.turn, prioritySeatIds: [] },
   };
 }

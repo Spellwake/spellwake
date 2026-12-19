@@ -1,3 +1,4 @@
+import { DeckGroupIcon } from "./DeckGroupIcon";
 import {
   memo,
   useEffect,
@@ -23,8 +24,9 @@ import {
   Trash2,
 } from "@spellwake/ui/icons";
 import { EmptyState, RadioGroup, SelectMenu, TabBar } from "@spellwake/ui";
+import { dividerBottom } from "@spellwake/ui/tokens";
 import { builderCurveExpandedAtom } from "../../atoms/builder-curve";
-import { CardCostPips } from "../CardSearchPane";
+import { BuilderListRowContent } from "./BuilderListRowContent";
 import { BuilderManaCurveDock } from "./BuilderManaCurveDock";
 import {
   computeManaCurve,
@@ -33,6 +35,14 @@ import {
 } from "./mana-curve";
 import { focusBuilderEntry } from "./use-builder-keyboard";
 import * as s from "../../routes/builder/builder.css";
+import {
+  DeckBoard,
+  DisplayMenu,
+  SelectionToolbar,
+  ViewPicker,
+  type DeckBoardActions,
+} from "./DeckBoard";
+import * as boardStyle from "./deck-board.css";
 import * as curveStyles from "./mana-curve.css";
 
 export type BuilderStepperModifiers = {
@@ -43,6 +53,8 @@ export type BuilderStepperModifiers = {
 export type BuilderListItem = {
   id: string;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   quantity: string;
   removeOnDecrease: boolean;
   canIncrease?: boolean;
@@ -72,6 +84,7 @@ export type BuilderListSection = {
 };
 
 export type BuilderListPaneProps<T extends BuilderListItem> = {
+  board?: DeckBoardActions;
   paneAriaLabel: string;
   /** Optional pane slot class (defaults to `s.deckPane`; pass `s.searchPane` when mounted in the right slot). */
   paneClassName?: string;
@@ -250,69 +263,15 @@ const MemoListRow = memo(function MemoListRow({
         aria-pressed={isSelected}
         onClick={() => handlersRef.current.onSelectEntry(entry)}
       />
-      {entry.hideStepper ? (
-        <span className={s.quantity}>{entry.quantity}</span>
-      ) : (
-        <span className={s.inlineStepper} data-inline-stepper="">
-          <button
-            type="button"
-            className={s.inlineStepperBtn}
-            aria-label={
-              entry.removeOnDecrease
-                ? `Remove ${entry.name}`
-                : `Decrease ${entry.name}`
-            }
-            onClick={(event) => {
-              event.stopPropagation();
-              handlersRef.current.onDecreaseEntry(entry, {
-                shift: event.shiftKey,
-                ctrlOrMeta: event.ctrlKey || event.metaKey,
-              });
-            }}
-          >
-            {entry.removeOnDecrease ? (
-              <Trash2 aria-hidden="true" />
-            ) : (
-              <Minus aria-hidden="true" />
-            )}
-          </button>
-          <span className={s.inlineStepperCount}>{entry.quantity}</span>
-          <button
-            type="button"
-            className={s.inlineStepperBtn}
-            aria-label={`Increase ${entry.name}`}
-            disabled={entry.canIncrease === false}
-            onClick={(event) => {
-              event.stopPropagation();
-              handlersRef.current.onIncreaseEntry(entry, {
-                shift: event.shiftKey,
-                ctrlOrMeta: event.ctrlKey || event.metaKey,
-              });
-            }}
-          >
-            <Plus aria-hidden="true" />
-          </button>
-        </span>
-      )}
-      {entry.artUrl ? (
-        <img
-          className={s.thumb}
-          src={entry.artUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-        />
-      ) : (
-        <span className={s.thumb} aria-hidden="true" />
-      )}
-      <span className={s.cardNameGroup}>
-        <span className={s.cardName}>{entry.name}</span>
-        {!entry.invalidMark && entry.statusMark}
-      </span>
-      <span className={s.cardType}>{entry.subLabel ?? ""}</span>
-      <span className={s.rowEnd}>
-        {entry.invalidMark ?? <CardCostPips cost={entry.cost} />}
-      </span>
+      <BuilderListRowContent
+        entry={entry}
+        onDecreaseEntry={(item, modifiers) =>
+          handlersRef.current.onDecreaseEntry(item, modifiers)
+        }
+        onIncreaseEntry={(item, modifiers) =>
+          handlersRef.current.onIncreaseEntry(item, modifiers)
+        }
+      />
     </div>
   );
 });
@@ -325,110 +284,142 @@ interface DeckHeadHandlers {
   onHeadArrowDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
-const MemoDeckHead = memo(function MemoDeckHead({
-  tabsAriaLabel,
-  layoutIdPrefix,
-  activeSection,
-  sections,
-  sectionsKey: _sectionsKey,
-  view,
-  extraFilterControl,
-  groupBy,
-  groupOptions,
-  sortBy,
-  sortOptions,
-  headHandlersRef,
-}: {
-  tabsAriaLabel: string;
-  layoutIdPrefix: string;
-  activeSection: string;
-  sections: readonly BuilderListSection[];
-  sectionsKey: string;
-  view: "list" | "cards";
-  extraFilterControl?: ReactNode;
-  groupBy: string;
-  groupOptions: readonly { value: string; label: string }[];
-  sortBy: string;
-  sortOptions: readonly { value: string; label: string }[];
-  headHandlersRef: MutableRefObject<DeckHeadHandlers>;
-}): ReactElement {
-  const tabs = useMemo(
-    () =>
-      sections.map((sec) => ({
-        value: sec.id,
-        label: sec.label,
-        count: sec.count,
-      })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [_sectionsKey],
-  );
-  return (
-    <div
-      className={s.deckHead}
-      onKeyDown={(event) => headHandlersRef.current.onHeadArrowDown(event)}
-    >
-      <TabBar
-        label={tabsAriaLabel}
-        layout="stretch"
-        layoutId={`${layoutIdPrefix}-section-indicator`}
-        value={activeSection}
-        onValueChange={(sec) => headHandlersRef.current.onSectionChange(sec)}
-        tabs={tabs}
-      />
+const MemoDeckHead = memo(
+  function MemoDeckHead({
+    tabsAriaLabel,
+    layoutIdPrefix,
+    activeSection,
+    sections,
+    sectionsKey: _sectionsKey,
+    board,
+    boardControls,
+    view,
+    extraFilterControl,
+    groupBy,
+    groupOptions,
+    sortBy,
+    sortOptions,
+    headHandlersRef,
+  }: {
+    tabsAriaLabel: string;
+    layoutIdPrefix: string;
+    activeSection: string;
+    sections: readonly BuilderListSection[];
+    sectionsKey: string;
+    board: DeckBoardActions | undefined;
+    boardControls: ReactNode;
+    view: "list" | "cards";
+    extraFilterControl?: ReactNode;
+    groupBy: string;
+    groupOptions: readonly { value: string; label: string }[];
+    sortBy: string;
+    sortOptions: readonly { value: string; label: string }[];
+    headHandlersRef: MutableRefObject<DeckHeadHandlers>;
+  }): ReactElement {
+    const tabs = useMemo(
+      () =>
+        sections.map((sec) => ({
+          value: sec.id,
+          label: sec.label,
+          count: sec.count,
+        })),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [_sectionsKey],
+    );
+    return (
+      <div
+        className={s.deckHead}
+        onKeyDown={(event) => headHandlersRef.current.onHeadArrowDown(event)}
+      >
+        <TabBar
+          label={tabsAriaLabel}
+          layout="stretch"
+          bordered={false}
+          className={dividerBottom}
+          layoutId={`${layoutIdPrefix}-section-indicator`}
+          value={activeSection}
+          onValueChange={(sec) => headHandlersRef.current.onSectionChange(sec)}
+          tabs={tabs}
+        />
 
-      <div className={s.deckControls}>
-        <div className={s.viewToggle}>
-          <RadioGroup
-            treatment="segmented"
-            segmentSize="compact"
-            label="View mode"
-            value={view}
-            onValueChange={(next) => headHandlersRef.current.onViewChange(next)}
-            options={[
-              { value: "list", label: "List", icon: <LayoutList /> },
-              { value: "cards", label: "Cards", icon: <RectangleVertical /> },
-            ]}
-          />
-        </div>
+        {board?.selecting ? (
+          boardControls
+        ) : (
+          <div
+            className={
+              board ? `${s.deckControls} ${boardStyle.toolbar}` : s.deckControls
+            }
+          >
+            <div className={s.viewToggle}>
+              {board ? (
+                <ViewPicker board={board} />
+              ) : (
+                <RadioGroup
+                  treatment="segmented"
+                  segmentSize="compact"
+                  label="View mode"
+                  value={view}
+                  onValueChange={(next) =>
+                    headHandlersRef.current.onViewChange(next)
+                  }
+                  options={[
+                    { value: "list", label: "List", icon: <LayoutList /> },
+                    {
+                      value: "cards",
+                      label: "Cards",
+                      icon: <RectangleVertical />,
+                    },
+                  ]}
+                />
+              )}
+            </div>
 
-        {extraFilterControl}
+            {extraFilterControl}
 
-        <span className={s.sortBox}>
-          <SelectMenu
-            label="Group"
-            leadingIcon={<LayerGroup />}
-            value={groupBy}
-            options={groupOptions}
-            onValueChange={(v) => headHandlersRef.current.onGroupByChange(v)}
-          />
-        </span>
-        <span className={s.sortBox}>
-          <SelectMenu
-            label="Sort"
-            leadingIcon={<ArrowUpDown />}
-            value={sortBy}
-            options={sortOptions}
-            onValueChange={(v) => headHandlersRef.current.onSortByChange(v)}
-          />
-        </span>
+            <span className={s.sortBox}>
+              <SelectMenu
+                label="Group"
+                leadingIcon={<LayerGroup />}
+                value={groupBy}
+                options={groupOptions}
+                onValueChange={(v) =>
+                  headHandlersRef.current.onGroupByChange(v)
+                }
+              />
+            </span>
+            <span className={s.sortBox}>
+              <SelectMenu
+                label="Sort"
+                leadingIcon={<ArrowUpDown />}
+                value={sortBy}
+                options={sortOptions}
+                onValueChange={(v) => headHandlersRef.current.onSortByChange(v)}
+              />
+            </span>
+            {boardControls}
+          </div>
+        )}
       </div>
-    </div>
-  );
-}, (prev, next) => (
-  prev.tabsAriaLabel === next.tabsAriaLabel &&
-  prev.layoutIdPrefix === next.layoutIdPrefix &&
-  prev.activeSection === next.activeSection &&
-  prev.sectionsKey === next.sectionsKey &&
-  prev.view === next.view &&
-  prev.extraFilterControl === next.extraFilterControl &&
-  prev.groupBy === next.groupBy &&
-  prev.groupOptions === next.groupOptions &&
-  prev.sortBy === next.sortBy &&
-  prev.sortOptions === next.sortOptions
-));
+    );
+  },
+  (prev, next) =>
+    !prev.board &&
+    !next.board &&
+    prev.tabsAriaLabel === next.tabsAriaLabel &&
+    prev.layoutIdPrefix === next.layoutIdPrefix &&
+    prev.activeSection === next.activeSection &&
+    prev.sectionsKey === next.sectionsKey &&
+    prev.view === next.view &&
+    prev.extraFilterControl === next.extraFilterControl &&
+    prev.groupBy === next.groupBy &&
+    prev.groupOptions === next.groupOptions &&
+    prev.sortBy === next.sortBy &&
+    prev.sortOptions === next.sortOptions,
+);
 
 export function BuilderListPane<T extends BuilderListItem>({
   paneAriaLabel,
+  board,
   paneClassName = s.deckPane,
   tabsAriaLabel,
   scrollAriaLabel,
@@ -483,18 +474,18 @@ export function BuilderListPane<T extends BuilderListItem>({
 
   const curveSummary = useMemo(() => {
     if (!showManaCurve) return null;
-    const flatEntries: T[] = [];
+    const entries = new Map<string, T>();
     for (const group of groups) {
-      for (const entry of group.entries) flatEntries.push(entry);
+      for (const entry of group.entries) entries.set(entry.id, entry);
     }
-    return computeManaCurve(flatEntries);
+    return computeManaCurve([...entries.values()]);
   }, [groups, showManaCurve]);
 
   const hasCurveDock = Boolean(
     showManaCurve &&
-      curveSummary &&
-      curveSummary.totalCards > 0 &&
-      (curveSummary.knownSpellCount > 0 || curveSummary.landCount > 0),
+    curveSummary &&
+    curveSummary.totalCards > 0 &&
+    (curveSummary.knownSpellCount > 0 || curveSummary.landCount > 0),
   );
 
   // Reset bucket highlight when switching section tabs (e.g. Main -> Sideboard).
@@ -550,9 +541,7 @@ export function BuilderListPane<T extends BuilderListItem>({
     }));
   };
 
-  const handleSelectCurveBucket = (
-    next: ManaCurveBucketIndex | null,
-  ): void => {
+  const handleSelectCurveBucket = (next: ManaCurveBucketIndex | null): void => {
     setActiveCurveBucket(next);
     if (next === null) return;
     let firstMatchId: string | null = null;
@@ -652,8 +641,30 @@ export function BuilderListPane<T extends BuilderListItem>({
   };
 
   return (
-    <section className={`${s.pane} ${paneClassName}`} aria-label={paneAriaLabel}>
+    <section
+      className={`${s.pane} ${paneClassName}`}
+      aria-label={paneAriaLabel}
+    >
       <MemoDeckHead
+        board={board}
+        boardControls={
+          board?.selecting ? (
+            <SelectionToolbar
+              board={board}
+              groups={groups}
+              sections={sections}
+              activeSection={activeSection}
+            />
+          ) : (
+            board && (
+              <DisplayMenu
+                board={board}
+                groups={groups}
+                collapsed={collapsed}
+              />
+            )
+          )
+        }
         tabsAriaLabel={tabsAriaLabel}
         layoutIdPrefix={layoutIdPrefix}
         activeSection={activeSection}
@@ -695,6 +706,22 @@ export function BuilderListPane<T extends BuilderListItem>({
                   {...(emptyAction ? { action: emptyAction } : {})}
                 />
               </div>
+            ) : board ? (
+              <DeckBoard
+                {...{
+                  board,
+                  groups,
+                  collapsed,
+                  onToggleGroup,
+                  selectedEntryId,
+                  onSelectEntry,
+                  onIncreaseEntry,
+                  onDecreaseEntry,
+                  sections,
+                  activeSection,
+                }}
+                bucket={activeCurveBucket}
+              />
             ) : (
               <div className={view === "cards" ? s.tiles : undefined}>
                 {groups.map((group) => {
@@ -711,6 +738,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                         onClick={() => onToggleGroup(group.label)}
                       >
                         <ChevronDown aria-hidden="true" />
+                        <DeckGroupIcon label={group.label} />
                         <span>{group.label}</span>
                         <span className={s.groupCount}>
                           {String(group.count)}

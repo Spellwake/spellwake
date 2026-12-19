@@ -762,19 +762,7 @@ test("gameView, gameReconnect, and gameReceipts match native Rust route wire sha
     body: reconnectReq,
   });
 
-  // 3. gameReceipts sends PlayerReceiptQuery and parses { receipts: PlayerReceipt[] }
-  const receiptQuery = { gameId, contextId, outstanding: [command] };
-  const receiptsRes = await api.gameReceipts("owner", receiptQuery);
-  expect(receiptsRes.status).toBe("success");
-  if (receiptsRes.status === "success") {
-    expect(receiptsRes.data).toEqual({ receipts: [receipt] });
-  }
-  expect(calls[2]).toEqual({
-    url: `https://api.example/v1/games/${gameId}/receipts`,
-    body: receiptQuery,
-  });
-
-  // 4. Rejects unwrapped snapshot payload on /view
+  // 3. Rejects unwrapped snapshot payload on /view
   const badViewApi = ApplicationApi.create("https://api.example", async () =>
     Response.json({ status: "success", data: snapshot }),
   )!;

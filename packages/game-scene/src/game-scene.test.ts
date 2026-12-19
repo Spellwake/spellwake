@@ -13,10 +13,6 @@ import {
 import {
   ALL_COSMETIC_DICE_3D_SPECS,
   buildDice3DAssembly,
-  cardTargetQuaternion,
-  createBeveledD20Geometry,
-  createBeveledD6Geometry,
-  createDoubleSidedCoinGeometry,
   dirnameUrl,
   fetchRoomCatalog,
   foldedFan,
@@ -25,16 +21,23 @@ import {
   parseGraphicsQuality,
   parseHarnessScreenshotRequest,
   resolveDice3DSpec,
-  resolveGraphicsProfile,
-  RoomCatalogSchema,
   type RoomManifest,
-  RoomManifestSchema,
-  SceneVfxManager,
+} from "./index";
+import { resolveGraphicsProfile } from "./graphics";
+import { RoomCatalogSchema, RoomManifestSchema } from "./room-manifest";
+import {
+  createBeveledD20Geometry,
+  createBeveledD6Geometry,
+  createDoubleSidedCoinGeometry,
+} from "./cosmetic-dice-3d";
+import {
+  cardTargetQuaternion,
   stageToHandLocal,
   stageToTableWorld,
   tableCameraDistance,
-  TabletopPropsRig,
-} from "./index";
+} from "./live-match-scene";
+import { TabletopPropsRig } from "./tabletop-props";
+import { SceneVfxManager } from "./vfx";
 
 describe("@spellwake/game-scene core contracts and geometry", () => {
   test("playable cards use steady light at lower tiers and under reduced motion", () => {

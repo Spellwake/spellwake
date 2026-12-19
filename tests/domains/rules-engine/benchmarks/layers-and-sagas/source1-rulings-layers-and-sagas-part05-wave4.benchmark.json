@@ -1,0 +1,4955 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/source1-rulings-layers-and-sagas-part05-wave4",
+  "title": "Wave 4 Scryfall WotC Rulings & Catalog (layers-and-sagas, Part 05): Clean-Room Paired Verification",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.122a",
+        "summary": "Crew is an activated ability of Vehicle cards. “Crew N” means “Tap any number of other untapped creatures you control with total power N or greater:..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "702.18a",
+        "summary": "Shroud is a static ability. “Shroud” means “This permanent or player can’t be the target of spells or abilities.”"
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability “This Saga enters with a lore counter on it.” This ability creates a replacement effect (see..."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "714.4",
+        "summary": "If the number of lore counters on a Saga permanent with one or more chapter abilities is greater than or equal to its final chapter number, and it..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "303.4a",
+        "summary": "An Aura spell requires a target, which is defined by its enchant ability."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "If an Aura is attached to an illegal object or player, or is not attached to an object or player, that Aura is put into its owner’s graveyard."
+      },
+      {
+        "rule": "303.4c",
+        "summary": "If an Aura is enchanting an illegal object or player as defined by its enchant ability and other applicable effects, the object it was attached to no..."
+      },
+      {
+        "rule": "702.6a",
+        "summary": "Equip is an activated ability of Equipment cards. “Equip [cost]” means “[Cost]: Attach this permanent to target creature you control. Activate only as..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "“Hexproof” on a permanent means “This permanent can’t be the target of spells or abilities your opponents control.”"
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 4 Source 1 Scryfall WotC rulings & official catalog clean-room paired verification",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Source 1 & official catalog cards in layers-and-sagas (part 5)."
+  },
+  "required_capabilities": [
+    "wave4.layers-and-sagas-rulings-part-05"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_spectral_flight": {
+      "name": "Spectral Flight",
+      "oracle_id": "d127d1e6-f3a6-4f68-bea5-d7b4123476e5",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +2/+2 and has flying."
+    },
+    "c_spidersilk_net": {
+      "name": "Spidersilk Net",
+      "oracle_id": "04979f18-1ba8-47a3-a078-ab6b84bfac72",
+      "mana_cost": "{0}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +0/+2 and has reach. (It can block creatures with flying.)\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "c_stab": {
+      "name": "Stab",
+      "oracle_id": "b4ee6843-bb79-4665-9763-83f656863dc5",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -2/-2 until end of turn."
+    },
+    "craw_wurm": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    },
+    "gladecover": {
+      "name": "Gladecover Scout",
+      "oracle_id": "385c1208-bfea-44e2-b236-4f38bc90db9f",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Scout",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "shroud_troll": {
+      "name": "Calciderm",
+      "oracle_id": "329d53eb-d443-4376-ae5a-4be7dfb1fc91",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Shroud (This creature can't be the target of spells or abilities.)\nVanishing 4 (This creature enters with four time counters on it. At the beginning of your upkeep, remove a time counter from it. When the last is removed, sacrifice it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "silent_submersible": {
+      "name": "Silent Submersible",
+      "oracle_id": "43257a85-2cbe-4931-9755-106808ab124a",
+      "mana_cost": "{U}{U}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Whenever this Vehicle deals combat damage to a player or planeswalker, draw a card.\nCrew 2 (Tap any number of creatures you control with total power 2 or more: This Vehicle becomes an artifact creature until end of turn.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "silk_net": {
+      "name": "Silk Net",
+      "oracle_id": "58511cb8-348d-409e-8fd6-772be20e57cd",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +1/+1 and gains reach until end of turn. (It can block creatures with flying.)"
+    },
+    "skillful_lunge": {
+      "name": "Skillful Lunge",
+      "oracle_id": "bc730e60-b9c2-4c49-b97b-2878be105b04",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/+0 and gains first strike until end of turn."
+    },
+    "sky_cycle": {
+      "name": "Sky Cycle",
+      "oracle_id": "599402d9-2ea6-4709-b010-b35636be8c8c",
+      "mana_cost": "{4}{R}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Flying\nWhen this Vehicle enters, it deals X damage to up to one target creature, where X is twice the number of Vehicles you control.\nCrew 2 (Tap any number of creatures you control with total power 2 or more: This Vehicle becomes an artifact creature until end of turn.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "skyseer_s_chariot": {
+      "name": "Skyseer's Chariot",
+      "oracle_id": "92d28545-4403-4c24-8547-efab4dde6a53",
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Flying\nAs this Vehicle enters, choose a nonland card name.\nActivated abilities of sources with the chosen name cost {2} more to activate.\nCrew 2",
+      "power": "3",
+      "toughness": "3"
+    },
+    "skysovereign_consul_flagship": {
+      "name": "Skysovereign, Consul Flagship",
+      "oracle_id": "50b14338-9318-4327-a1dd-c0ef38903cc4",
+      "mana_cost": "{5}",
+      "type_line": "Legendary Artifact — Vehicle",
+      "oracle_text": "Flying\nWhenever Skysovereign enters or attacks, it deals 3 damage to target creature or planeswalker an opponent controls.\nCrew 3 (Tap any number of creatures you control with total power 3 or more: This Vehicle becomes an artifact creature until end of turn.)",
+      "power": "6",
+      "toughness": "5"
+    },
+    "slaughter_cry": {
+      "name": "Slaughter Cry",
+      "oracle_id": "924e20d5-b8a0-4883-9273-97ca01bf702a",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+0 and gains first strike until end of turn. (It deals combat damage before creatures without first strike.)"
+    },
+    "smaug_s_fury": {
+      "name": "Smaug's Fury",
+      "oracle_id": "5c034266-8e63-4b43-8f9e-564e6fff6ec1",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+0 and gains reach and first strike until end of turn."
+    },
+    "smuggler_s_buggy": {
+      "name": "Smuggler's Buggy",
+      "oracle_id": "e19e1e83-75e5-4cfa-8d50-8ed0b027a202",
+      "mana_cost": "{4}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Hideaway 4 (When this artifact enters, look at the top four cards of your library, exile one face down, then put the rest on the bottom in a random order.)\nWhenever this Vehicle deals combat damage to a player, you may cast the exiled card without paying its mana cost. If you do, return this Vehicle to its owner's hand.\nCrew 2",
+      "power": "5",
+      "toughness": "5"
+    },
+    "snare_the_skies": {
+      "name": "Snare the Skies",
+      "oracle_id": "7d011e22-335b-465f-9111-e95a72ebffe9",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +1/+1 and gains reach until end of turn. (It can block creatures with flying.)"
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "song_of_e_rendil": {
+      "name": "Song of Eärendil",
+      "oracle_id": "440366dd-7654-4ede-aa47-7e8a7916e31e",
+      "mana_cost": "{3}{G}{U}",
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Scry 2, then draw two cards.\nII — Create a Treasure token and a 2/2 blue Bird creature token with flying.\nIII — Put a flying counter on each creature you control without flying."
+    },
+    "song_of_freyalise": {
+      "name": "Song of Freyalise",
+      "oracle_id": "9fe1f3ef-2c30-4ccc-9a67-5349e98e2502",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II — Until your next turn, creatures you control gain \"{T}: Add one mana of any color.\"\nIII — Put a +1/+1 counter on each creature you control. Those creatures gain vigilance, trample, and indestructible until end of turn."
+    },
+    "spire_mechcycle": {
+      "name": "Spire Mechcycle",
+      "oracle_id": "7d347d59-0cd5-4207-86cb-5d6244c7c70a",
+      "mana_cost": "{4}{R}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Haste\nExhaust — Tap another untapped Mount or Vehicle you control: This Vehicle becomes an artifact creature. Put a +1/+1 counter on it for each Mount and/or Vehicle you control other than this Vehicle. (Activate each exhaust ability only once.)\nCrew 2",
+      "power": "5",
+      "toughness": "4"
+    },
+    "squire": {
+      "name": "Squire",
+      "oracle_id": "aa6cdcc7-f5ea-47bf-9448-1c63e36b18d1",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "2"
+    },
+    "staggering_size": {
+      "name": "Staggering Size",
+      "oracle_id": "57bda813-ad4b-40ab-aa35-3f8343ff8668",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 and gains trample until end of turn."
+    },
+    "stand_firm": {
+      "name": "Stand Firm",
+      "oracle_id": "c0406e70-8131-4e13-b1d5-4e943ad296b8",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +1/+1 until end of turn. Scry 2. (Look at the top two cards of your library, then put any number of them on the bottom and the rest on top in any order.)"
+    },
+    "stony_silence": {
+      "name": "Stony Silence",
+      "oracle_id": "12c63a45-7eb2-4262-b571-3358182f5610",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Activated abilities of artifacts can't be activated."
+    }
+  },
+  "cases": [
+    {
+      "id": "w4-veh-silent-submersible-crew-2-animates",
+      "name": "Silent Submersible positive control: Crew 2 animates Vehicle into 2/3 artifact creature (CR 702.122a)",
+      "summary": "Tapping 6/4 Craw Wurm satisfies Crew 2 and turns Silent Submersible into a 2/3 creature.",
+      "rules": [
+        "702.122a",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "silent_submersible",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "craw_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "cw"
+            ],
+            "description": "A crews Silent Submersible with Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Silent Submersible is now a 2/3 artifact creature."
+          },
+          "checkpoint": {
+            "id": "vehicle-crewed",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cw",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "v",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "v",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-silent-submersible-crew-2-animates-inv",
+          "description": "Crew 2 animates Silent Submersible into a 2/3 creature.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-silent-submersible-crew-2-rejects-power-1-squire",
+      "name": "Silent Submersible negative control: 1/2 Squire lacks total power 2 to Crew Silent Submersible (CR 702.122a)",
+      "summary": "Attempting to pay Crew 2 with only a 1/2 Squire is rejected.",
+      "rules": [
+        "702.122a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "silent_submersible",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "sq"
+            ],
+            "description": "A illegally attempts Crew 2 with 1/2 Squire."
+          },
+          "checkpoint": {
+            "id": "crew-insufficient-power",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-silent-submersible-crew-2-rejects-power-1-squire-inv",
+          "description": "Crew 2 rejects total creature power < 2.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-silk-net-buffs-bears",
+      "name": "Silk Net positive control: Layer 7c buffs Grizzly Bears by +1/+1 to 3/3 (CR 613.4c)",
+      "summary": "Casting Silk Net on Grizzly Bears updates its evaluated stats to 3/3.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "silk_net",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Silk Net targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 3/3."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-silk-net-buffs-bears-inv",
+          "description": "Silk Net applies +1/+1 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-silk-net-blocked-by-shroud",
+      "name": "Silk Net negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Silk Net.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "silk_net",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Silk Net."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-silk-net-blocked-by-shroud-inv",
+          "description": "Shroud blocks Silk Net from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-skillful-lunge-buffs-bears",
+      "name": "Skillful Lunge positive control: Layer 7c buffs Grizzly Bears by +2/+0 to 4/2 (CR 613.4c)",
+      "summary": "Casting Skillful Lunge on Grizzly Bears updates its evaluated stats to 4/2.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "skillful_lunge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Skillful Lunge targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 4/2."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-skillful-lunge-buffs-bears-inv",
+          "description": "Skillful Lunge applies +2/+0 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-skillful-lunge-blocked-by-shroud",
+      "name": "Skillful Lunge negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Skillful Lunge.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "skillful_lunge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Skillful Lunge."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-skillful-lunge-blocked-by-shroud-inv",
+          "description": "Shroud blocks Skillful Lunge from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-sky-cycle-crew-2-animates",
+      "name": "Sky Cycle positive control: Crew 2 animates Vehicle into 4/3 artifact creature (CR 702.122a)",
+      "summary": "Tapping 6/4 Craw Wurm satisfies Crew 2 and turns Sky Cycle into a 4/3 creature.",
+      "rules": [
+        "702.122a",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "sky_cycle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "craw_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "cw"
+            ],
+            "description": "A crews Sky Cycle with Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sky Cycle is now a 4/3 artifact creature."
+          },
+          "checkpoint": {
+            "id": "vehicle-crewed",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cw",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "v",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "v",
+                "power": 4,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-sky-cycle-crew-2-animates-inv",
+          "description": "Crew 2 animates Sky Cycle into a 4/3 creature.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-sky-cycle-crew-2-rejects-power-1-squire",
+      "name": "Sky Cycle negative control: 1/2 Squire lacks total power 2 to Crew Sky Cycle (CR 702.122a)",
+      "summary": "Attempting to pay Crew 2 with only a 1/2 Squire is rejected.",
+      "rules": [
+        "702.122a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "sky_cycle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "sq"
+            ],
+            "description": "A illegally attempts Crew 2 with 1/2 Squire."
+          },
+          "checkpoint": {
+            "id": "crew-insufficient-power",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-sky-cycle-crew-2-rejects-power-1-squire-inv",
+          "description": "Crew 2 rejects total creature power < 2.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-skyseer-s-chariot-crew-2-animates",
+      "name": "Skyseer's Chariot positive control: Crew 2 animates Vehicle into 3/3 artifact creature (CR 702.122a)",
+      "summary": "Tapping 6/4 Craw Wurm satisfies Crew 2 and turns Skyseer's Chariot into a 3/3 creature.",
+      "rules": [
+        "702.122a",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "skyseer_s_chariot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "craw_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "cw"
+            ],
+            "description": "A crews Skyseer's Chariot with Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Skyseer's Chariot is now a 3/3 artifact creature."
+          },
+          "checkpoint": {
+            "id": "vehicle-crewed",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cw",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "v",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "v",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-skyseer-s-chariot-crew-2-animates-inv",
+          "description": "Crew 2 animates Skyseer's Chariot into a 3/3 creature.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-skyseer-s-chariot-crew-2-rejects-power-1-squire",
+      "name": "Skyseer's Chariot negative control: 1/2 Squire lacks total power 2 to Crew Skyseer's Chariot (CR 702.122a)",
+      "summary": "Attempting to pay Crew 2 with only a 1/2 Squire is rejected.",
+      "rules": [
+        "702.122a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "skyseer_s_chariot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "sq"
+            ],
+            "description": "A illegally attempts Crew 2 with 1/2 Squire."
+          },
+          "checkpoint": {
+            "id": "crew-insufficient-power",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-skyseer-s-chariot-crew-2-rejects-power-1-squire-inv",
+          "description": "Crew 2 rejects total creature power < 2.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-skysovereign-consul-flagship-crew-3-animates",
+      "name": "Skysovereign, Consul Flagship positive control: Crew 3 animates Vehicle into 6/5 artifact creature (CR 702.122a)",
+      "summary": "Tapping 6/4 Craw Wurm satisfies Crew 3 and turns Skysovereign, Consul Flagship into a 6/5 creature.",
+      "rules": [
+        "702.122a",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "skysovereign_consul_flagship",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "craw_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "cw"
+            ],
+            "description": "A crews Skysovereign, Consul Flagship with Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Skysovereign, Consul Flagship is now a 6/5 artifact creature."
+          },
+          "checkpoint": {
+            "id": "vehicle-crewed",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cw",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "v",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "v",
+                "power": 6,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-skysovereign-consul-flagship-crew-3-animates-inv",
+          "description": "Crew 3 animates Skysovereign, Consul Flagship into a 6/5 creature.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-skysovereign-consul-flagship-crew-3-rejects-power-1-squire",
+      "name": "Skysovereign, Consul Flagship negative control: 1/2 Squire lacks total power 3 to Crew Skysovereign, Consul Flagship (CR 702.122a)",
+      "summary": "Attempting to pay Crew 3 with only a 1/2 Squire is rejected.",
+      "rules": [
+        "702.122a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "skysovereign_consul_flagship",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "sq"
+            ],
+            "description": "A illegally attempts Crew 3 with 1/2 Squire."
+          },
+          "checkpoint": {
+            "id": "crew-insufficient-power",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-skysovereign-consul-flagship-crew-3-rejects-power-1-squire-inv",
+          "description": "Crew 3 rejects total creature power < 3.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-slaughter-cry-buffs-bears",
+      "name": "Slaughter Cry positive control: Layer 7c buffs Grizzly Bears by +3/+0 to 5/2 (CR 613.4c)",
+      "summary": "Casting Slaughter Cry on Grizzly Bears updates its evaluated stats to 5/2.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "slaughter_cry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Slaughter Cry targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 5/2."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 5,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-slaughter-cry-buffs-bears-inv",
+          "description": "Slaughter Cry applies +3/+0 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-slaughter-cry-blocked-by-shroud",
+      "name": "Slaughter Cry negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Slaughter Cry.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "slaughter_cry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Slaughter Cry."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-slaughter-cry-blocked-by-shroud-inv",
+          "description": "Shroud blocks Slaughter Cry from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-smaug-s-fury-buffs-bears",
+      "name": "Smaug's Fury positive control: Layer 7c buffs Grizzly Bears by +3/+0 to 5/2 (CR 613.4c)",
+      "summary": "Casting Smaug's Fury on Grizzly Bears updates its evaluated stats to 5/2.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "smaug_s_fury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Smaug's Fury targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 5/2."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 5,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-smaug-s-fury-buffs-bears-inv",
+          "description": "Smaug's Fury applies +3/+0 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-smaug-s-fury-blocked-by-shroud",
+      "name": "Smaug's Fury negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Smaug's Fury.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "smaug_s_fury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Smaug's Fury."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-smaug-s-fury-blocked-by-shroud-inv",
+          "description": "Shroud blocks Smaug's Fury from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-smuggler-s-buggy-crew-2-animates",
+      "name": "Smuggler's Buggy positive control: Crew 2 animates Vehicle into 5/5 artifact creature (CR 702.122a)",
+      "summary": "Tapping 6/4 Craw Wurm satisfies Crew 2 and turns Smuggler's Buggy into a 5/5 creature.",
+      "rules": [
+        "702.122a",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "smuggler_s_buggy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "craw_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "cw"
+            ],
+            "description": "A crews Smuggler's Buggy with Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Smuggler's Buggy is now a 5/5 artifact creature."
+          },
+          "checkpoint": {
+            "id": "vehicle-crewed",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cw",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "v",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "v",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-smuggler-s-buggy-crew-2-animates-inv",
+          "description": "Crew 2 animates Smuggler's Buggy into a 5/5 creature.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-smuggler-s-buggy-crew-2-rejects-power-1-squire",
+      "name": "Smuggler's Buggy negative control: 1/2 Squire lacks total power 2 to Crew Smuggler's Buggy (CR 702.122a)",
+      "summary": "Attempting to pay Crew 2 with only a 1/2 Squire is rejected.",
+      "rules": [
+        "702.122a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "smuggler_s_buggy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "sq"
+            ],
+            "description": "A illegally attempts Crew 2 with 1/2 Squire."
+          },
+          "checkpoint": {
+            "id": "crew-insufficient-power",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-smuggler-s-buggy-crew-2-rejects-power-1-squire-inv",
+          "description": "Crew 2 rejects total creature power < 2.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-snare-the-skies-buffs-bears",
+      "name": "Snare the Skies positive control: Layer 7c buffs Grizzly Bears by +1/+1 to 3/3 (CR 613.4c)",
+      "summary": "Casting Snare the Skies on Grizzly Bears updates its evaluated stats to 3/3.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "snare_the_skies",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Snare the Skies targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 3/3."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-snare-the-skies-buffs-bears-inv",
+          "description": "Snare the Skies applies +1/+1 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-snare-the-skies-blocked-by-shroud",
+      "name": "Snare the Skies negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Snare the Skies.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "snare_the_skies",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Snare the Skies."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-snare-the-skies-blocked-by-shroud-inv",
+          "description": "Shroud blocks Snare the Skies from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-saga-song-of-e-rendil-enters-with-one-lore-counter",
+      "name": "Song of Eärendil positive control: Saga enters with 1 lore counter (CR 714.3a)",
+      "summary": "Casting Song of Eärendil puts it onto the battlefield with 1 lore counter via CR 714.3a.",
+      "rules": [
+        "714.3a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "song_of_e_rendil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sg",
+            "description": "A casts Song of Eärendil."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Song of Eärendil enters with 1 lore counter."
+          },
+          "checkpoint": {
+            "id": "saga-lore-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "lore",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-saga-song-of-e-rendil-enters-with-one-lore-counter-inv",
+          "description": "Song of Eärendil enters with 1 lore counter per CR 714.3a.",
+          "rules": [
+            "714.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-saga-song-of-e-rendil-solemnity-zero-lore-survives",
+      "name": "Song of Eärendil negative control: Solemnity prevents initial lore counter and Saga survives (CR 714.4 / 101.2)",
+      "summary": "Under Solemnity, Song of Eärendil enters with 0 lore counters and is not sacrificed by CR 714.4.",
+      "rules": [
+        "714.3a",
+        "714.4",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "song_of_e_rendil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sg",
+            "description": "A casts Song of Eärendil under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Song of Eärendil enters with 0 lore counters and stays on battlefield."
+          },
+          "checkpoint": {
+            "id": "saga-solemnity-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "lore",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-saga-song-of-e-rendil-solemnity-zero-lore-survives-inv",
+          "description": "Solemnity prevents Song of Eärendil from gaining its entry lore counter.",
+          "rules": [
+            "714.4",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-saga-song-of-freyalise-enters-with-one-lore-counter",
+      "name": "Song of Freyalise positive control: Saga enters with 1 lore counter (CR 714.3a)",
+      "summary": "Casting Song of Freyalise puts it onto the battlefield with 1 lore counter via CR 714.3a.",
+      "rules": [
+        "714.3a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "song_of_freyalise",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sg",
+            "description": "A casts Song of Freyalise."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Song of Freyalise enters with 1 lore counter."
+          },
+          "checkpoint": {
+            "id": "saga-lore-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "lore",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-saga-song-of-freyalise-enters-with-one-lore-counter-inv",
+          "description": "Song of Freyalise enters with 1 lore counter per CR 714.3a.",
+          "rules": [
+            "714.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-saga-song-of-freyalise-solemnity-zero-lore-survives",
+      "name": "Song of Freyalise negative control: Solemnity prevents initial lore counter and Saga survives (CR 714.4 / 101.2)",
+      "summary": "Under Solemnity, Song of Freyalise enters with 0 lore counters and is not sacrificed by CR 714.4.",
+      "rules": [
+        "714.3a",
+        "714.4",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sg",
+            "card": "song_of_freyalise",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sg",
+            "description": "A casts Song of Freyalise under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Song of Freyalise enters with 0 lore counters and stays on battlefield."
+          },
+          "checkpoint": {
+            "id": "saga-solemnity-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "sg",
+                "counter_type": "lore",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-saga-song-of-freyalise-solemnity-zero-lore-survives-inv",
+          "description": "Solemnity prevents Song of Freyalise from gaining its entry lore counter.",
+          "rules": [
+            "714.4",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-aura-spectral-flight-enchants-and-buffs",
+      "name": "Spectral Flight positive control: enchants Grizzly Bears for 4/4 (CR 303.4a)",
+      "summary": "Casting Spectral Flight targeting Bears attaches it and sets stats to 4/4.",
+      "rules": [
+        "303.4a",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "au",
+            "card": "c_spectral_flight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "au",
+            "target": "b",
+            "description": "A casts Spectral Flight targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spectral Flight attaches to Bears."
+          },
+          "checkpoint": {
+            "id": "aura-attached",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "au",
+                "target": "b"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-aura-spectral-flight-enchants-and-buffs-inv",
+          "description": "Spectral Flight attaches to Bears and grants +2/+2.",
+          "rules": [
+            "303.4a",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-aura-spectral-flight-falls-off-on-sba",
+      "name": "Spectral Flight control: unattached Aura moves to graveyard via CR 704.5m when host dies",
+      "summary": "Destroying the enchanted Grizzly Bears causes Spectral Flight to go to graveyard via SBA.",
+      "rules": [
+        "704.5m",
+        "303.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "au",
+            "card": "c_spectral_flight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "b"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A casts Murder on enchanted Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies and Spectral Flight goes to graveyard via SBA."
+          },
+          "checkpoint": {
+            "id": "aura-sba-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "au",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-aura-spectral-flight-falls-off-on-sba-inv",
+          "description": "Spectral Flight goes to graveyard via CR 704.5m when host dies.",
+          "rules": [
+            "704.5m"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-equip-spidersilk-net-buffs-creature",
+      "name": "Spidersilk Net positive control: Equip attaches to Grizzly Bears for 2/4 (CR 702.6a)",
+      "summary": "Activating Spidersilk Net's Equip attaches it to Grizzly Bears, setting stats to 2/4.",
+      "rules": [
+        "702.6a",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "eq",
+            "card": "c_spidersilk_net",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "eq",
+            "target": "b",
+            "ability": "equip",
+            "description": "A activates Equip on Spidersilk Net."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spidersilk Net attaches to Bears."
+          },
+          "checkpoint": {
+            "id": "equipped",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "eq",
+                "target": "b"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 2,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-equip-spidersilk-net-buffs-creature-inv",
+          "description": "Equipping Spidersilk Net sets Bears to 2/4.",
+          "rules": [
+            "702.6a",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-equip-spidersilk-net-blocked-by-stony-silence",
+      "name": "Spidersilk Net negative control: Stony Silence locks Equip activation",
+      "summary": "Stony Silence prevents activating artifact abilities, blocking Spidersilk Net's Equip.",
+      "rules": [
+        "702.6a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "eq",
+            "card": "c_spidersilk_net",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ss",
+            "card": "stony_silence",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "eq",
+            "target": "b",
+            "ability": "equip",
+            "description": "A illegally tries to activate Equip on Spidersilk Net under Stony Silence."
+          },
+          "checkpoint": {
+            "id": "stony-blocks-equip",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-equip-spidersilk-net-blocked-by-stony-silence-inv",
+          "description": "Stony Silence blocks Spidersilk Net Equip.",
+          "rules": [
+            "702.6a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-spire-mechcycle-crew-2-animates",
+      "name": "Spire Mechcycle positive control: Crew 2 animates Vehicle into 5/4 artifact creature (CR 702.122a)",
+      "summary": "Tapping 6/4 Craw Wurm satisfies Crew 2 and turns Spire Mechcycle into a 5/4 creature.",
+      "rules": [
+        "702.122a",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "spire_mechcycle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "craw_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "cw"
+            ],
+            "description": "A crews Spire Mechcycle with Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spire Mechcycle is now a 5/4 artifact creature."
+          },
+          "checkpoint": {
+            "id": "vehicle-crewed",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cw",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "v",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "v",
+                "power": 5,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-spire-mechcycle-crew-2-animates-inv",
+          "description": "Crew 2 animates Spire Mechcycle into a 5/4 creature.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-veh-spire-mechcycle-crew-2-rejects-power-1-squire",
+      "name": "Spire Mechcycle negative control: 1/2 Squire lacks total power 2 to Crew Spire Mechcycle (CR 702.122a)",
+      "summary": "Attempting to pay Crew 2 with only a 1/2 Squire is rejected.",
+      "rules": [
+        "702.122a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "v",
+            "card": "spire_mechcycle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sq",
+            "card": "squire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "v",
+            "ability": "crew",
+            "cards": [
+              "sq"
+            ],
+            "description": "A illegally attempts Crew 2 with 1/2 Squire."
+          },
+          "checkpoint": {
+            "id": "crew-insufficient-power",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-veh-spire-mechcycle-crew-2-rejects-power-1-squire-inv",
+          "description": "Crew 2 rejects total creature power < 2.",
+          "rules": [
+            "702.122a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-debuff-stab-kills-indestructible-sba",
+      "name": "Stab reduces indestructible Darksteel Myr toughness to <=0 (CR 704.5f)",
+      "summary": "Zero-toughness SBA puts indestructible Darksteel Myr into graveyard despite indestructible.",
+      "rules": [
+        "704.5f",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_stab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "m",
+            "description": "A casts Stab on Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr dies to 0 toughness SBA."
+          },
+          "checkpoint": {
+            "id": "myr-zero-toughness",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-debuff-stab-kills-indestructible-sba-inv",
+          "description": "Stab kills indestructible 0/1 via CR 704.5f.",
+          "rules": [
+            "704.5f",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-debuff-stab-blocked-by-hexproof",
+      "name": "Stab negative control: hexproof blocks targeting Gladecover Scout",
+      "summary": "Hexproof rejects Stab targeting opponent's Gladecover Scout.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_stab",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gs",
+            "card": "gladecover",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "gs",
+            "description": "A illegally targets hexproof Scout with Stab."
+          },
+          "checkpoint": {
+            "id": "hexproof-blocks-debuff",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-debuff-stab-blocked-by-hexproof-inv",
+          "description": "Hexproof blocks Stab.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-staggering-size-buffs-bears",
+      "name": "Staggering Size positive control: Layer 7c buffs Grizzly Bears by +3/+3 to 5/5 (CR 613.4c)",
+      "summary": "Casting Staggering Size on Grizzly Bears updates its evaluated stats to 5/5.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "staggering_size",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Staggering Size targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 5/5."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-staggering-size-buffs-bears-inv",
+          "description": "Staggering Size applies +3/+3 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-staggering-size-blocked-by-shroud",
+      "name": "Staggering Size negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Staggering Size.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "staggering_size",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Staggering Size."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-staggering-size-blocked-by-shroud-inv",
+          "description": "Shroud blocks Staggering Size from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-stand-firm-buffs-bears",
+      "name": "Stand Firm positive control: Layer 7c buffs Grizzly Bears by +1/+1 to 3/3 (CR 613.4c)",
+      "summary": "Casting Stand Firm on Grizzly Bears updates its evaluated stats to 3/3.",
+      "rules": [
+        "613.4c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "stand_firm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Stand Firm targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears becomes 3/3."
+          },
+          "checkpoint": {
+            "id": "bears-pumped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-stand-firm-buffs-bears-inv",
+          "description": "Stand Firm applies +1/+1 in Layer 7c.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w4-pumpx-stand-firm-blocked-by-shroud",
+      "name": "Stand Firm negative control: Shroud prevents targeting own Calciderm (CR 702.18a)",
+      "summary": "A cannot target A's own Shroud creature with Stand Firm.",
+      "rules": [
+        "702.18a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "stand_firm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "st",
+            "card": "shroud_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sp",
+            "target": "st",
+            "description": "A illegally targets own Shroud creature with Stand Firm."
+          },
+          "checkpoint": {
+            "id": "shroud-blocks-pump",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w4-pumpx-stand-firm-blocked-by-shroud-inv",
+          "description": "Shroud blocks Stand Firm from targeting own creature.",
+          "rules": [
+            "702.18a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

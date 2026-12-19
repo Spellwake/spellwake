@@ -772,60 +772,72 @@ impl ZoneReplacementBatch {
             _ => return Err(ZoneReplacementError::InapplicableApplication.into()),
         };
         if let Some(copy) = copy {
+            let copied_loses_all = self.copy_pool.prospective_copy_loses_all_abilities(
+                object,
+                controller,
+                &copy.definition,
+            );
             self.copy_rules.remove(&object);
-            if let Some(rule) = &copy.definition.entry_copy
-                && self
-                    .used_intrinsic_copies
-                    .get(&object)
-                    .is_none_or(|used| !used.contains(rule))
-            {
-                self.copy_rules.insert(object, rule.clone());
-            }
-            if copy.definition.permanent().is_some_and(|card| {
-                card.entry_tap == Some(crate::land::EntryTap::ChosenOpponentControls)
-            }) && self.entry_controller(object).is_none()
-                && let Some(opponents) = self.entry_opponents.get(&controller)
-                && !opponents.is_empty()
-            {
-                self.controller_domains
-                    .insert(object, (controller, opponents.clone()));
-            }
             let candidate = self
                 .candidates
                 .values()
                 .find(|candidate| candidate.before.id() == object)
                 .ok_or(ZoneReplacementError::InconsistentBatch)?;
-            Self::set_entrant_replacements(
-                &mut self.sources,
-                &candidate.before,
-                &copy.definition.zone_replacements,
-            );
             let subject = EntryCopySubject::Card(object);
-            let mut specs = devour::multipliers(&copy.definition);
-            if let Some(obj) = self.evaluated.get(object) {
-                for kw in &obj.keywords {
-                    if let crate::characteristics::KeywordAbility::Devour(n) = kw
-                        && *n > 0
-                    {
-                        specs.push(devour::DevourSpec {
-                            filter: None,
-                            multiplier: Some(*n),
-                        });
+            if copied_loses_all {
+                self.controller_domains.remove(&object);
+                Self::set_entrant_replacements(&mut self.sources, &candidate.before, &[]);
+                self.devour.rules.remove(&subject);
+                self.devour.amplify_rules.remove(&subject);
+            } else {
+                if let Some(rule) = &copy.definition.entry_copy
+                    && self
+                        .used_intrinsic_copies
+                        .get(&object)
+                        .is_none_or(|used| !used.contains(rule))
+                {
+                    self.copy_rules.insert(object, rule.clone());
+                }
+                if copy.definition.permanent().is_some_and(|card| {
+                    card.entry_tap == Some(crate::land::EntryTap::ChosenOpponentControls)
+                }) && self.entry_controller(object).is_none()
+                    && let Some(opponents) = self.entry_opponents.get(&controller)
+                    && !opponents.is_empty()
+                {
+                    self.controller_domains
+                        .insert(object, (controller, opponents.clone()));
+                }
+                Self::set_entrant_replacements(
+                    &mut self.sources,
+                    &candidate.before,
+                    &copy.definition.zone_replacements,
+                );
+                let mut specs = devour::multipliers(&copy.definition);
+                if let Some(obj) = self.evaluated.get(object) {
+                    for kw in &obj.keywords {
+                        if let crate::characteristics::KeywordAbility::Devour(n) = kw
+                            && *n > 0
+                        {
+                            specs.push(devour::DevourSpec {
+                                filter: None,
+                                multiplier: Some(*n),
+                            });
+                        }
                     }
                 }
-            }
-            if !specs.is_empty() {
-                self.devour.rules.insert(subject, (controller, specs));
-            } else {
-                self.devour.rules.remove(&subject);
-            }
-            let amplify_specs = devour::amplify_specs(&copy.definition, None);
-            if !amplify_specs.is_empty() {
-                self.devour
-                    .amplify_rules
-                    .insert(subject, (controller, amplify_specs));
-            } else {
-                self.devour.amplify_rules.remove(&subject);
+                if !specs.is_empty() {
+                    self.devour.rules.insert(subject, (controller, specs));
+                } else {
+                    self.devour.rules.remove(&subject);
+                }
+                let amplify_specs = devour::amplify_specs(&copy.definition, None);
+                if !amplify_specs.is_empty() {
+                    self.devour
+                        .amplify_rules
+                        .insert(subject, (controller, amplify_specs));
+                } else {
+                    self.devour.amplify_rules.remove(&subject);
+                }
             }
             self.copies.insert(object, copy);
         }
@@ -2071,7 +2083,7 @@ impl EffectWindow {
                     .and_then(|id| self.window.cards().get(id).cloned())
                     .unwrap_or_else(|| GameObject::synthetic_emblem(active.controller));
                 let instance = ZoneEffectInstance {
-                    source: before.id(),
+                    source: active.source_object.unwrap_or_else(|| before.id()),
                     ability: ability.id,
                     unearth: false,
                     madness: false,
@@ -2213,6 +2225,22 @@ impl EffectWindow {
                     .cards()
                     .get(intent.before)
                     .ok_or(ZoneReplacementError::InconsistentBatch)?;
+                let mut entering_ctrl = entering_controllers
+                    .and_then(|map| map.get(&intent.before).copied())
+                    .or_else(|| before.controller())
+                    .unwrap_or_else(|| before.owner());
+                if let Some(override_ctrl) =
+                    self.entry_controller_override_for(&evaluated, intent.before, entering_ctrl)?
+                {
+                    entering_ctrl = override_ctrl;
+                }
+                if self.prospective_entry_loses_all_abilities(
+                    &evaluated,
+                    intent.before,
+                    entering_ctrl,
+                ) {
+                    continue;
+                }
                 let face = self
                     .prospective_entry_face(intent.before)
                     .ok_or(ZoneReplacementError::InconsistentBatch)?;
@@ -2374,6 +2402,8 @@ impl EffectWindow {
                             | ZoneActionKind::DiscardCost
                             | ZoneActionKind::CleanupDiscard,
                         ZoneReason::Discard { .. }
+                            | ZoneReason::CycleDiscard { .. }
+                            | ZoneReason::TransmuteDiscard { .. }
                     ) | (ZoneActionKind::EffectExile, ZoneReason::ExiledByEffect)
                         | (ZoneActionKind::EffectDestroy, ZoneReason::Destroyed)
                         | (
@@ -2627,6 +2657,11 @@ impl EffectWindow {
             if let Some(controller) = candidate.entering_controller
                 && candidate.current == PublicZoneDestination::Battlefield
                 && self.face_down_entry_for(candidate.before.id()).is_none()
+                && !self.prospective_entry_loses_all_abilities(
+                    &evaluated,
+                    candidate.before.id(),
+                    controller,
+                )
                 && self
                     .prospective_entry_face(candidate.before.id())
                     .and_then(Program::permanent)
@@ -2645,7 +2680,13 @@ impl EffectWindow {
             .filter(|candidate| {
                 candidate.current == PublicZoneDestination::Battlefield
                     && self.face_down_entry_for(candidate.before.id()).is_none()
-                    && candidate.entering_controller.is_some()
+                    && candidate.entering_controller.is_some_and(|ctrl| {
+                        !self.prospective_entry_loses_all_abilities(
+                            &evaluated,
+                            candidate.before.id(),
+                            ctrl,
+                        )
+                    })
             })
             .filter_map(|candidate| {
                 Some((
@@ -2686,7 +2727,10 @@ impl EffectWindow {
         let devour_rules = candidates
             .values()
             .filter(|c| {
-                c.entering_controller.is_some() && self.face_down_entry_for(c.before.id()).is_none()
+                self.face_down_entry_for(c.before.id()).is_none()
+                    && c.entering_controller.is_some_and(|ctrl| {
+                        !self.prospective_entry_loses_all_abilities(&evaluated, c.before.id(), ctrl)
+                    })
             })
             .filter_map(|c| {
                 let mut specs = devour::multipliers(self.prospective_entry_face(c.before.id())?);
@@ -2714,7 +2758,10 @@ impl EffectWindow {
         let amplify_rules = candidates
             .values()
             .filter(|c| {
-                c.entering_controller.is_some() && self.face_down_entry_for(c.before.id()).is_none()
+                self.face_down_entry_for(c.before.id()).is_none()
+                    && c.entering_controller.is_some_and(|ctrl| {
+                        !self.prospective_entry_loses_all_abilities(&evaluated, c.before.id(), ctrl)
+                    })
             })
             .filter_map(|c| {
                 let face = self.prospective_entry_face(c.before.id())?;

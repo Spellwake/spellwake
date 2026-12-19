@@ -1,0 +1,960 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/corpus-commander-monarch-and-apnap-multiplayer-wave3",
+  "title": "Wave 3 External Corpus (Multiplayer & Formats): Commander Tax, 4-Player FFA & Monarch",
+  "category": "multiplayer-and-formats",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "903.8",
+        "summary": "A player may cast a commander they own from the command zone. A commander cast from the command zone costs an additional {2} for each previous time the..."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "If a commander is in a graveyard or in exile and that object was put into that zone since the last time state-based actions were checked, its owner may..."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays the total cost. First, they pay all costs that don’t involve random elements or moving objects from the library to a public zone, in..."
+      },
+      {
+        "rule": "800.1",
+        "summary": "A multiplayer game is a game that begins with more than two players. This section contains additional optional rules that can be used for multiplayer play."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "500.1",
+        "summary": "A turn consists of five phases, in this order: beginning, precombat main, combat, postcombat main, and ending. Each of these phases takes place every..."
+      },
+      {
+        "rule": "725.1",
+        "summary": "The monarch is a designation a player can have. There is no monarch in a game until an effect instructs a player to become the monarch."
+      },
+      {
+        "rule": "725.2",
+        "summary": "There are two inherent triggered abilities associated with being the monarch. These triggered abilities have no source and are controlled by the player..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room multiplayer pack (XMage CastCommanderTest, MonarchTest, CommanderReplaceEffectTest)",
+    "scope_notes": "Tests CR 903.8, 903.9a, 800.1, 500.1, and 725.2 with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "wave3.multiplayer-and-formats-commander-and-monarch"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "court_ire": {
+      "name": "Court of Ire",
+      "oracle_id": "13f58292-9b78-4cd1-a16e-b1779a170d33",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, you become the monarch.\nAt the beginning of your upkeep, this enchantment deals 2 damage to any target. If you're the monarch, it deals 7 damage instead."
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-mp-commander-tax-increments-after-death-and-return",
+      "name": "Wave 3 CR 903.8/903.9a: Commander Isamaru dies, returns to Command Zone, and costs {2}{W} on 2nd cast",
+      "summary": "First cast from Command Zone costs {W}; after Murder and return to Command Zone, 2nd cast costs {2}{W}.",
+      "rules": [
+        "903.8",
+        "903.9a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "isa",
+            "from_zone": "COMMAND",
+            "description": "A casts commander Isamaru for {W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru enters battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "isa",
+            "description": "B casts Murder on Isamaru."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "command",
+            "description": "Isamaru returns to Command Zone via CR 903.9a."
+          },
+          "checkpoint": {
+            "id": "commander-returned",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "isa",
+            "from_zone": "COMMAND",
+            "description": "A recasts Isamaru from Command Zone paying {2}{W} tax."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru returns to battlefield; A's pool spent {2}{W}."
+          },
+          "checkpoint": {
+            "id": "commander-recast-taxed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {}
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-mp-commander-tax-increments-after-death-and-return-inv",
+          "description": "Commander tax adds {2} per prior cast from Command Zone.",
+          "rules": [
+            "903.8",
+            "903.9a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-mp-commander-tax-unfunded-recast-rejected",
+      "name": "Wave 3 CR 903.8 negative control: Recasting Commander Isamaru with only {W} (missing {2} tax) is rejected",
+      "summary": "After 1st cast and death back to Command Zone, only {W} cannot pay {2}{W}.",
+      "rules": [
+        "903.8",
+        "601.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "isa",
+            "from_zone": "COMMAND",
+            "description": "A casts commander Isamaru for {W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru enters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "isa",
+            "description": "B casts Murder on Isamaru."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "command",
+            "description": "Isamaru returns to Command Zone."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "isa",
+            "from_zone": "COMMAND",
+            "description": "A illegally tries to recast Isamaru with only {W}."
+          },
+          "checkpoint": {
+            "id": "commander-tax-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-mp-commander-tax-unfunded-recast-rejected-inv",
+          "description": "Unfunded commander tax recast is rejected.",
+          "rules": [
+            "903.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-mp-four-player-ffa-targeted-damage-isolation",
+      "name": "Wave 3 CR 800.1: 4-player multiplayer FFA Bolt to player C reduces only C (40 -> 37)",
+      "summary": "In a 4-player game (A, B, C, D), A's Lightning Bolt targeting C leaves A, B, D at 40.",
+      "rules": [
+        "800.1",
+        "120.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          },
+          {
+            "id": "D",
+            "life": 40
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "C",
+            "description": "A casts Lightning Bolt targeting C."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Only C drops to 37."
+          },
+          "checkpoint": {
+            "id": "ffa-c-37",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 40
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 40
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 37
+              },
+              {
+                "kind": "player-life",
+                "player": "D",
+                "life": 40
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-mp-four-player-ffa-targeted-damage-isolation-inv",
+          "description": "4-player FFA damage affects only the targeted player.",
+          "rules": [
+            "800.1",
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-mp-four-player-turn-order-rotation",
+      "name": "Wave 3 CR 500.1/800.1: 4-player turn order rotates A -> B -> C -> D cleanly",
+      "summary": "Advancing three turns in a 4-player game visits A, B, C, D in exact seat order.",
+      "rules": [
+        "500.1",
+        "800.1"
+      ],
+      "initial_state": {
+        "turn_number": 1,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          },
+          {
+            "id": "D",
+            "life": 40
+          }
+        ],
+        "objects": [
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_1",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_2",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_c_3",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_1",
+            "card": "plains",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_2",
+            "card": "plains",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_d_3",
+            "card": "plains",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to C's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to D's turn."
+          },
+          "checkpoint": {
+            "id": "four-player-rotation",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-mp-four-player-turn-order-rotation-inv",
+          "description": "4-player turn order follows A -> B -> C -> D.",
+          "rules": [
+            "500.1",
+            "800.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-mp-monarch-combat-damage-steals-crown",
+      "name": "Wave 3 CR 725.2: Court of Ire makes A the Monarch, then B dealing combat damage steals the Monarch",
+      "summary": "A enters Court of Ire becoming Monarch; on B's turn, B's Bears deals combat damage stealing Monarch.",
+      "rules": [
+        "725.1",
+        "725.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ci",
+            "card": "court_ire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ci",
+            "description": "A casts Court of Ire."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A becomes the Monarch."
+          },
+          "checkpoint": {
+            "id": "a-became-monarch",
+            "assertions": [
+              {
+                "kind": "player-monarch",
+                "player": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to B's Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "A"
+              }
+            ],
+            "description": "B attacks A with Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "A",
+            "blockers": [],
+            "description": "No blockers."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "B deals 2 combat damage to A and steals the Monarch."
+          },
+          "checkpoint": {
+            "id": "b-stole-monarch",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-monarch",
+                "player": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-mp-monarch-combat-damage-steals-crown-inv",
+          "description": "Combat damage to the Monarch steals the Monarch (CR 725.2).",
+          "rules": [
+            "725.1",
+            "725.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

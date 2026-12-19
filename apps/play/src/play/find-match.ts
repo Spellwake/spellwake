@@ -138,8 +138,17 @@ export function queueEntries(items: readonly unknown[]): QueueEntry[] {
 export function activeEntry(
   entries: readonly QueueEntry[],
   intentId: string | null,
+  ignoredClaimedRooms?: ReadonlySet<string>,
 ): QueueEntry | null {
-  const live = entries.filter((entry) => entry.state !== "canceled");
+  const live = entries.filter(
+    (entry) =>
+      entry.state !== "canceled" &&
+      !(
+        entry.state === "claimed" &&
+        entry.claimedRoomId &&
+        ignoredClaimedRooms?.has(entry.claimedRoomId)
+      ),
+  );
   return (
     (intentId
       ? live.find((entry) => entry.intentId === intentId)

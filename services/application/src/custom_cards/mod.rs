@@ -407,6 +407,8 @@ pub struct CreateCustomCardRequest {
     pub art: Vec<CustomCardFaceArtInput>,
     #[serde(default)]
     pub set_plugin: Option<SetRulesPlugin>,
+    #[serde(default)]
+    pub confirm_remove_from_decks: bool,
 }
 
 /// Request body for `POST /v1/custom-cards/{id}/revisions`.
@@ -432,6 +434,8 @@ pub struct SaveCustomCardRevisionRequest {
     pub art: Vec<CustomCardFaceArtInput>,
     #[serde(default)]
     pub set_plugin: Option<SetRulesPlugin>,
+    #[serde(default)]
+    pub confirm_remove_from_decks: bool,
 }
 
 /// Request body for `PATCH /v1/custom-cards/{id}`.
@@ -647,6 +651,17 @@ pub fn validate_and_decode_baked_face_bytes(
     })
 }
 
+/// One Open Play deck referencing a custom card (returned on deck usage check or removal).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCardDeckUsageItem {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub deck_id: Uuid,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_name: Option<String>,
+}
+
 /// Response payload returned after creating or saving a custom card revision.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -655,6 +670,8 @@ pub struct SavedCustomCardResponse {
     pub revision_id: Uuid,
     pub revision_number: String,
     pub compile: CustomCardCompileReport,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_from_decks: Vec<CustomCardDeckUsageItem>,
 }
 
 #[cfg(test)]

@@ -361,12 +361,14 @@ export function readDeckIntake(text: string) {
     }
 
     // Match "(SET) 123" (Moxfield/Archidekt/Arena, including promo/slash collector numbers)
-    // OR "(SET)" without collector number.
+    // OR "(SET)" without collector number (real Scryfall set codes are 2–6 alphanumeric chars,
+    // avoiding false matches on parenthetical card names like "Stay with Me (Rhystic Study)"
+    // or "Some Reskin (Counterspell)").
     const hintWithNumber =
       /^(.*\S)\s+\(([A-Za-z0-9]{1,16})\)\s+(\S{1,128})$/u.exec(suppliedName);
     const hintSetOnly =
       !hintWithNumber
-        ? /^(.*\S)\s+\(([A-Za-z0-9]{1,16})\)$/u.exec(suppliedName)
+        ? /^(.*\S)\s+\(([A-Za-z0-9]{2,6})\)$/u.exec(suppliedName)
         : null;
     const rawCardName =
       hintWithNumber?.[1] ?? hintSetOnly?.[1] ?? suppliedName;

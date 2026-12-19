@@ -8,7 +8,6 @@ use crate::{
     economy_commands::EconomyCommand,
     predictions::PredictionCommand,
     profile_art::ChangeProfileArt,
-    rooms::RoomCommand,
 };
 
 pub(super) async fn prediction_execute(State(state): State<ApiState>, input: Request) -> Response {
@@ -42,24 +41,11 @@ pub(super) async fn mark_read(State(state): State<ApiState>, input: Request) -> 
 pub(super) async fn read_disposition(State(state): State<ApiState>, input: Request) -> Response {
     command(state, input, true, WriteKind::Read).await
 }
-pub(super) async fn room_execute(State(state): State<ApiState>, input: Request) -> Response {
-    command(state, input, false, WriteKind::Room).await
-}
-pub(super) async fn room_disposition(State(state): State<ApiState>, input: Request) -> Response {
-    command(state, input, true, WriteKind::Room).await
-}
 pub(super) async fn profile_art_execute(State(state): State<ApiState>, input: Request) -> Response {
     command(state, input, false, WriteKind::ProfileArt).await
 }
-pub(super) async fn profile_art_disposition(
-    State(state): State<ApiState>,
-    input: Request,
-) -> Response {
-    command(state, input, true, WriteKind::ProfileArt).await
-}
 enum WriteKind {
     ProfileArt,
-    Room,
     Prediction,
     Social,
     Read,
@@ -70,7 +56,6 @@ async fn command(state: ApiState, input: Request, lookup: bool, kind: WriteKind)
 }
 enum WriteCommand {
     ProfileArt(ChangeProfileArt),
-    Room(RoomCommand),
     Prediction(PredictionCommand),
     Social(SocialCommand),
     Read(MarkDirectRead),
@@ -80,7 +65,6 @@ impl WriteCommand {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
             Self::ProfileArt(command) => command.validate(),
-            Self::Room(command) => command.validate(),
             Self::Prediction(command) => command.validate(),
             Self::Social(command) => command.validate(),
             Self::Read(command) => command.validate(),
@@ -90,7 +74,6 @@ impl WriteCommand {
     fn failure(&self, errors: &BTreeMap<String, String>) -> bool {
         match self {
             Self::ProfileArt(command) => command.failure(errors),
-            Self::Room(command) => command.failure(errors),
             Self::Prediction(command) => command.failure(errors),
             Self::Social(_) => social_failure(errors),
             Self::Economy(command) => command.failure(errors),
@@ -103,14 +86,9 @@ impl WriteCommand {
     fn rpc(&self, subject: Uuid, session: Uuid, lookup: bool) -> (&'static str, Value) {
         match self {
             Self::ProfileArt(command) => (
-                if lookup {
-                    "read_profile_art_command"
-                } else {
-                    "change_profile_art_command"
-                },
+                "change_profile_art_command",
                 json!({"p_subject":subject,"p_session":session,"p_request":command.request_id,"p_expected":command.expected,"p_art":command.card_art_profile}),
             ),
-            Self::Room(command) => command.rpc(subject, session, lookup),
             Self::Prediction(command) => (
                 if lookup {
                     "read_prediction_command"
@@ -149,9 +127,6 @@ impl WriteCommand {
 
 async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: WriteKind) -> Response {
     let read = matches!(kind, WriteKind::Read);
-    let room = matches!(kind, WriteKind::Room);
-    let outdated =
-        room && !lookup && client_version::outdated(state.config.min_play_version, input.headers());
     let economy = matches!(kind, WriteKind::Economy);
     let prediction = matches!(kind, WriteKind::Prediction);
     if input.uri().query().is_some() {
@@ -183,8 +158,6 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
     };
     let command = if matches!(kind, WriteKind::ProfileArt) {
         parse_object::<ChangeProfileArt>(&bytes).map(WriteCommand::ProfileArt)
-    } else if room {
-        parse_object::<RoomCommand>(&bytes).map(WriteCommand::Room)
     } else if prediction {
         parse_object::<PredictionCommand>(&bytes).map(WriteCommand::Prediction)
     } else if economy {
@@ -200,9 +173,6 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
     };
     if command.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
-    }
-    if outdated && matches!(command, WriteCommand::Room(RoomCommand::Create(_))) {
-        return client_version::reject();
     }
     state
         .blocking(move |config| {
@@ -271,7 +241,6 @@ fn valid_ack(command: &WriteCommand, ack: &CommandAck, owner: Option<Uuid>) -> b
                 ack.resource_id == command.other_account_id
             }
             WriteCommand::Read(command) => ack.resource_id == command.conversation_id,
-            WriteCommand::Room(command) => command.valid_ack(ack),
             WriteCommand::Prediction(command) => command.valid_ack(ack),
             WriteCommand::Economy(command) => command.valid_ack(ack),
             _ => true,

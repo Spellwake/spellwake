@@ -49,7 +49,15 @@ export function InstallSteps({ platform, onApp }: { platform: "iphone" | "androi
       ) : (
         <>
           <li>
-            Open <strong>app.spellwake.com</strong> in {browser}.
+            Open{" "}
+            <a
+              href={`https://app.spellwake.com/install/?device=${platform}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              app.spellwake.com
+            </a>{" "}
+            in {browser}.
           </li>
           <li>
             Tap {menu}, then {action}.
