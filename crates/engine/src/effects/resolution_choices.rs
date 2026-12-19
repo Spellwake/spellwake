@@ -2825,7 +2825,7 @@ impl EffectWindow {
     fn is_strict_cost_instruction(op: &Instruction) -> bool {
         matches!(
             op,
-            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some()
+            Instruction::PromptChoice(spec) if spec.as_mana_payment_with_selector().is_some()
         ) || matches!(
             op,
             Instruction::AdjustLife(spec) if matches!(spec.op, crate::toolbox::LifeOp::Pay(_))
@@ -4104,7 +4104,7 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         let allowed_sequence_head = matches!(
             instruction,
-            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some()
+            Instruction::PromptChoice(spec) if spec.as_mana_payment_with_selector().is_some()
         ) || (is_sequence
             && matches!(
                 instruction,
@@ -4385,7 +4385,8 @@ impl EffectWindow {
                         let checkable = op.is_optional_primitive()
                             || matches!(
                                 op,
-                                Instruction::PromptChoice(inner) if inner.as_mana_payment().is_some()
+                                Instruction::PromptChoice(inner)
+                                    if inner.as_mana_payment_with_selector().is_some()
                             )
                             || (branch_is_seq
                                 && matches!(
@@ -5246,9 +5247,14 @@ impl EffectWindow {
                     })));
                 self.skip_unpayable_optional_after_departure()?;
             }
-            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some() => {
-                let Some((payer, fixed, extra_generic, paid_destination, declined_destination)) =
-                    spec.as_mana_payment()
+            Instruction::PromptChoice(spec) if spec.as_mana_payment_with_selector().is_some() => {
+                let Some((
+                    payer_selector,
+                    fixed,
+                    extra_generic,
+                    paid_destination,
+                    declined_destination,
+                )) = spec.as_mana_payment_with_selector()
                 else {
                     unreachable!();
                 };
@@ -5290,7 +5296,32 @@ impl EffectWindow {
                 } else {
                     RulesInteger::from(0)
                 };
-                let payer = self.resolving_player_identity_at(payer, Some(&cursor))?;
+                let payer = match payer_selector {
+                    crate::toolbox::PlayerSelector::Resolving(rp) => {
+                        self.resolving_player_identity_at(*rp, Some(&cursor))?
+                    }
+                    sel => {
+                        match self
+                            .eval_player_selector_at(
+                                controller,
+                                Some(resolving),
+                                sel,
+                                Some(&cursor),
+                            )?
+                            .into_iter()
+                            .next()
+                        {
+                            Some(seat) => seat,
+                            None => {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_action_succeeded = false;
+                                }
+                                self.set_instruction(declined_destination)?;
+                                return Ok(true);
+                            }
+                        }
+                    }
+                };
                 let restricted_colors = self
                     .payloads
                     .get(&cursor.entry)

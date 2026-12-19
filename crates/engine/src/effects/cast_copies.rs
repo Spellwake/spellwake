@@ -347,7 +347,10 @@ impl EffectWindow {
                 ability_copy: Some(Box::new(cap)),
             });
         }
-        let body = self.stack_body(original).cloned();
+        let body = match self.payloads.get(&original) {
+            Some(StackPayload::Instructions(payload)) => Some(payload.copiable_body().clone()),
+            _ => self.stack_body(original).cloned(),
+        };
         let mut permanent_split_half = None;
         let mut permanent_prototype = false;
         let mut permanent_bestowed = false;
