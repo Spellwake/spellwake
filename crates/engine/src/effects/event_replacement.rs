@@ -5563,7 +5563,7 @@ impl EffectWindow {
                 let mut out = Vec::new();
                 if let Some(src) = rep.source {
                     match group {
-                        None => {
+                        None | Some(crate::program::LinkedExileGroup::Primary) => {
                             if let Some(list) = self.characteristics.linked_exiles.get(&src) {
                                 out.extend(list.iter().copied().filter(|id| {
                                     self.window

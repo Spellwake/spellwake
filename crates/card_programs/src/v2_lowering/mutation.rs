@@ -7021,6 +7021,10 @@ pub(crate) fn lower_grant_play_permission(
             ObjectQuery::Union(parts) if parts.len() >= 2 && !copy_card => parts,
             other => vec![other],
         };
+        let any_or_up_to = matches!(
+            subject,
+            v2::SubjectRef::Counted { count, .. } if count.any_number || count.up_to
+        );
         let allow_multiple = matches!(
             subject,
             v2::SubjectRef::Counted { count, .. } if count.any_number
@@ -7041,7 +7045,7 @@ pub(crate) fn lower_grant_play_permission(
                 ImmediateCastSpec {
                     query: q,
                     caster: ps.clone(),
-                    optional: false,
+                    optional: any_or_up_to,
                     without_paying_mana_cost: free,
                     allow_lands: !cast_only,
                     extra_mana_cost: None,
