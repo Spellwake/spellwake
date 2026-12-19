@@ -306,7 +306,10 @@ export class ApplicationApi {
         return { status: "fail", data: { update: "required" } };
       }
     }
-    const finishWrite = method === "GET" ? null : trackWrite();
+    // Best-effort presence heartbeats run on a background timer and must never
+    // block desktop auto-update idle checks as pending user mutations.
+    const finishWrite =
+      method === "GET" || path === "/v1/social/presence" ? null : trackWrite();
     try {
       const response = await this.transport(this.origin + path, {
         method,
