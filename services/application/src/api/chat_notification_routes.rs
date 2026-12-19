@@ -48,13 +48,24 @@ pub(super) async fn chat(
         .before_at
         .zip(query.before_id)
         .map(|(sent_at, id)| MessageCursor { sent_at, id });
+    let presence = state.match_presence.clone();
     state
         .blocking(move |c| {
-            economy_routes::projection(
-                c.actor()
-                    .and_then(|a| a.game_chat(&token, match_id, before.as_ref(), limit)),
-                Some("conversation"),
-            )
+            let result = c
+                .actor()
+                .and_then(|a| a.game_chat(&token, match_id, before.as_ref(), limit))
+                .map(|resp| match resp {
+                    ApiResponse::Success { data: mut page } if before.is_none() => {
+                        page.status_events = presence
+                            .events_for_match(match_id)
+                            .into_iter()
+                            .filter(|evt| page.participants.iter().any(|p| p.id == evt.account_id))
+                            .collect();
+                        ApiResponse::Success { data: page }
+                    }
+                    other => other,
+                });
+            economy_routes::projection(result, Some("conversation"))
         })
         .await
 }

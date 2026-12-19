@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { parseAiChatAuthor, resolveTableChatSender } from "./table-panels";
+import {
+  buildTableChatTimeline,
+  formatGameResultStatus,
+  parseAiChatAuthor,
+  resolveTableChatSender,
+} from "./table-panels";
 
 describe("parseAiChatAuthor", () => {
   it("recognizes normal and advanced native AI table-chat authors", () => {
@@ -50,5 +55,99 @@ describe("resolveTableChatSender", () => {
       tooltipLabel: "AaronDemo",
       aiTier: null,
     });
+  });
+});
+
+describe("buildTableChatTimeline", () => {
+  it("merges human messages, AI messages, and status dividers in chronological order", () => {
+    const seatNames = new Map([
+      ["seat-2", "Weathered Chalice"],
+      ["acct-3", "Mira"],
+    ]);
+    const timeline = buildTableChatTimeline(
+      [
+        {
+          id: "m1",
+          senderId: "acct-1",
+          senderName: "Aaron",
+          body: "Good luck everyone!",
+          sentAt: "2026-12-19T16:00:01.000Z",
+          isMine: true,
+        },
+        {
+          id: "m2",
+          senderId: "seat-2",
+          senderName: "AI_Advanced_2",
+          body: "Good luck! Ready for a fun game.",
+          sentAt: "2026-12-19T16:00:05.000Z",
+          isMine: false,
+        },
+      ],
+      [
+        {
+          id: "s1",
+          body: "Mira disconnected",
+          occurredAt: "2026-12-19T16:00:03.000Z",
+        },
+        {
+          id: "s2",
+          body: "Mira reconnected",
+          occurredAt: "2026-12-19T16:00:08.000Z",
+        },
+      ],
+      seatNames,
+    );
+
+    expect(timeline.map((e) => [e.id, e.kind, e.senderName ?? null, e.body])).toEqual([
+      ["m1", "message", "Aaron", "Good luck everyone!"],
+      ["s1", "system", null, "Mira disconnected"],
+      ["m2", "message", "Weathered Chalice", "Good luck! Ready for a fun game."],
+      ["s2", "system", null, "Mira reconnected"],
+    ]);
+  });
+});
+
+describe("formatGameResultStatus", () => {
+  const seats = new Map([
+    ["seat-1", "Aaron"],
+    ["seat-2", "Weathered Chalice"],
+  ]);
+
+  it("formats opponent concession, self concession, victory, defeat, and draw", () => {
+    expect(
+      formatGameResultStatus(
+        { outcome: "won", reason: "Your opponent conceded.", winnerSeatIds: ["seat-1"] },
+        "seat-1",
+        seats,
+      ),
+    ).toBe("Weathered Chalice conceded");
+    expect(
+      formatGameResultStatus(
+        { outcome: "lost", reason: "You conceded.", winnerSeatIds: ["seat-2"] },
+        "seat-1",
+        seats,
+      ),
+    ).toBe("You conceded");
+    expect(
+      formatGameResultStatus(
+        { outcome: "won", reason: null, winnerSeatIds: ["seat-1"] },
+        "seat-1",
+        seats,
+      ),
+    ).toBe("You won the game");
+    expect(
+      formatGameResultStatus(
+        { outcome: "lost", reason: null, winnerSeatIds: ["seat-2"] },
+        "seat-1",
+        seats,
+      ),
+    ).toBe("Weathered Chalice won the game");
+    expect(
+      formatGameResultStatus(
+        { outcome: "draw", reason: null, winnerSeatIds: [] },
+        "seat-1",
+        seats,
+      ),
+    ).toBe("Game ended in a draw");
   });
 });

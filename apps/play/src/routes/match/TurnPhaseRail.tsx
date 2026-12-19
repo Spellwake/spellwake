@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { Tooltip } from "@spellwake/ui";
 import {
   Burst,
   CardsBlankOne,
@@ -74,6 +75,8 @@ export interface TurnPhaseRailProps {
   primary?: RailAction | null | undefined;
   /** Live server-confirmed wait in the same space as Pass. */
   waitingLabel?: string | null;
+  /** Optional hover detail naming who currently holds priority (e.g. "Weathered Chalice is thinking…"). */
+  waitingTooltip?: string | null;
   /** An explicit step action takes precedence over turn-wide auto-pass. */
   skip?: RailAction | null | undefined;
   secondary?: RailAction | null | undefined;
@@ -109,6 +112,7 @@ export function TurnPhaseRail({
   onToggleStop,
   primary,
   waitingLabel,
+  waitingTooltip,
   secondary,
   skip,
   status,
@@ -208,9 +212,21 @@ export function TurnPhaseRail({
               {cancelOnly && undo ? "Undo" : action.label}
             </button>
           ) : message ? (
-            <span className={s.waitActionLabel} role="status">
-              {message}
-            </span>
+            waitingTooltip ? (
+              <Tooltip
+                text={waitingTooltip}
+                placement="top"
+                className={s.waitActionLabel}
+                role="status"
+                aria-label={waitingTooltip}
+              >
+                {message}
+              </Tooltip>
+            ) : (
+              <span className={s.waitActionLabel} role="status">
+                {message}
+              </span>
+            )
           ) : null}
 
           {!watching && side ? (

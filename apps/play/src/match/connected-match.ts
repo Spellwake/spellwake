@@ -56,10 +56,15 @@ import {
   seriesStanding,
   type SeriesStanding,
 } from "./match-series";
-import { matchPreferences, readPreferences } from "./table-panels";
+import {
+  formatGameResultStatus,
+  matchPreferences,
+  readPreferences,
+} from "./table-panels";
 import type {
   MatchActionCommand,
   MatchChatEntry,
+  MatchChatStatusEvent,
   MatchConnectionState,
   MatchSeries,
   MatchSource,
@@ -1038,25 +1043,42 @@ export function useConnectedMatch(
     }
   }, [owner, services, target, customRevisionIds]);
 
-  // Match chat polling when matchId is available.
+  // Match chat polling when matchId is available (includes peer disconnect/reconnect presence events).
   const chatQuery = useQuery({
     queryKey: ["match-chat", owner?.accountId, target?.matchId],
     enabled: !!owner && !!services && !!target?.matchId,
     // A last word after the game still arrives.
     refetchInterval: connectionState === "live" || finished ? 3000 : false,
-    queryFn: async ({ signal }): Promise<MatchChatEntry[]> => {
-      if (!owner || !services || !target?.matchId) return [];
+    queryFn: async ({
+      signal,
+    }): Promise<{
+      messages: MatchChatEntry[];
+      serverStatusEvents: MatchChatStatusEvent[];
+    }> => {
+      if (!owner || !services || !target?.matchId) {
+        return { messages: [], serverStatusEvents: [] };
+      }
       const res = await services.api.matchChat(
         await ownerBearer(services, owner),
         target.matchId,
         null,
         signal,
       );
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        return { messages: [], serverStatusEvents: [] };
+      }
+      const participantNames = new Map<string, string>();
+      if (Array.isArray(res.data["participants"])) {
+        for (const p of res.data["participants"] as Array<Record<string, unknown>>) {
+          if (typeof p["id"] === "string" && typeof p["username"] === "string") {
+            participantNames.set(p["id"], p["username"]);
+          }
+        }
+      }
       const rawItems = Array.isArray(res.data["items"])
         ? (res.data["items"] as Array<Record<string, unknown>>)
         : [];
-      return rawItems
+      const messages = rawItems
         .filter(
           (item) =>
             typeof item["id"] === "string" && typeof item["body"] === "string",
@@ -1082,8 +1104,137 @@ export function useConnectedMatch(
           };
         })
         .sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+
+      const rawStatus = Array.isArray(res.data["statusEvents"])
+        ? (res.data["statusEvents"] as Array<Record<string, unknown>>)
+        : [];
+      const serverStatusEvents: MatchChatStatusEvent[] = [];
+      for (const evt of rawStatus) {
+        const id = typeof evt["id"] === "string" ? evt["id"] : "";
+        const kind = typeof evt["kind"] === "string" ? evt["kind"] : "";
+        const accountId =
+          typeof evt["accountId"] === "string" ? evt["accountId"] : "";
+        const seatId = typeof evt["seatId"] === "string" ? evt["seatId"] : "";
+        const occurredAt =
+          typeof evt["occurredAt"] === "string" ? evt["occurredAt"] : "";
+        if (!id || !occurredAt || accountId === owner.accountId) continue;
+        const name =
+          (seatId ? seatNames.get(seatId)?.trim() : undefined) ||
+          participantNames.get(accountId) ||
+          "Player";
+        if (kind === "disconnected") {
+          serverStatusEvents.push({
+            id: `presence:${id}`,
+            body: `${name} disconnected`,
+            occurredAt,
+          });
+        } else if (kind === "reconnected") {
+          serverStatusEvents.push({
+            id: `presence:${id}`,
+            body: `${name} reconnected`,
+            occurredAt,
+          });
+        }
+      }
+      return { messages, serverStatusEvents };
     },
   });
+
+  // Client-observed in-match lifecycle dividers (connection loss/recovery, seat eliminations, game end).
+  const [localStatusEvents, setLocalStatusEvents] = useState<MatchChatStatusEvent[]>([]);
+  const prevConnRef = useRef<MatchConnectionState | null>(null);
+  const knownEliminatedRef = useRef<Set<string> | null>(null);
+  const announcedResultKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setLocalStatusEvents([]);
+    prevConnRef.current = null;
+    knownEliminatedRef.current = null;
+    announcedResultKeyRef.current = null;
+  }, [target?.matchId, target?.gameId]);
+
+  useEffect(() => {
+    const prev = prevConnRef.current;
+    prevConnRef.current = connectionState;
+    if (!target?.gameId || prev === null || prev === connectionState) return;
+    if (prev === "live" && connectionState === "reconnecting") {
+      const occurredAt = new Date().toISOString();
+      setLocalStatusEvents((curr) => [
+        ...curr,
+        {
+          id: `conn:lost:${occurredAt}`,
+          body: "Connection lost, reconnecting…",
+          occurredAt,
+        },
+      ]);
+    } else if (prev === "reconnecting" && connectionState === "live") {
+      const occurredAt = new Date().toISOString();
+      setLocalStatusEvents((curr) => [
+        ...curr,
+        {
+          id: `conn:back:${occurredAt}`,
+          body: "Reconnected to table",
+          occurredAt,
+        },
+      ]);
+    }
+  }, [connectionState, target?.gameId]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    if (knownEliminatedRef.current === null) {
+      knownEliminatedRef.current = new Set(
+        snapshot.players.filter((p) => p.eliminated).map((p) => p.seatId),
+      );
+      return;
+    }
+    const newlyEliminated: MatchChatStatusEvent[] = [];
+    const occurredAt = new Date().toISOString();
+    for (const player of snapshot.players) {
+      if (player.eliminated && !knownEliminatedRef.current.has(player.seatId)) {
+        knownEliminatedRef.current.add(player.seatId);
+        const label =
+          player.seatId === snapshot.viewerSeatId
+            ? "You were eliminated"
+            : `${seatNames.get(player.seatId)?.trim() || "Player"} was eliminated`;
+        newlyEliminated.push({
+          id: `elim:${target?.gameId ?? "g"}:${player.seatId}`,
+          body: label,
+          occurredAt,
+        });
+      }
+    }
+    if (newlyEliminated.length > 0) {
+      setLocalStatusEvents((curr) => [...curr, ...newlyEliminated]);
+    }
+  }, [snapshot, seatNames, target?.gameId]);
+
+  const effectiveResult = target?.matchId && !standingQuery.data ? null : result;
+  useEffect(() => {
+    if (!effectiveResult || !snapshot || !target?.gameId) return;
+    const key = `${target.gameId}:${effectiveResult.outcome}:${effectiveResult.reason ?? ""}`;
+    if (announcedResultKeyRef.current === key) return;
+    announcedResultKeyRef.current = key;
+    const body = formatGameResultStatus(
+      effectiveResult,
+      snapshot.viewerSeatId,
+      seatNames,
+    );
+    if (!body) return;
+    const occurredAt = new Date().toISOString();
+    setLocalStatusEvents((curr) => [
+      ...curr,
+      { id: `result:${key}`, body, occurredAt },
+    ]);
+  }, [effectiveResult, snapshot, seatNames, target?.gameId]);
+
+  const combinedStatusEvents = useMemo(
+    () => [
+      ...(chatQuery.data?.serverStatusEvents ?? []),
+      ...localStatusEvents,
+    ],
+    [chatQuery.data?.serverStatusEvents, localStatusEvents],
+  );
 
   const sendChat = useCallback(
     async (body: string): Promise<boolean> => {
@@ -1570,7 +1721,8 @@ export function useConnectedMatch(
     // A live snapshot with no turn represents pre-turn decisions (e.g. mulligan).
     chooseOpening: null,
     chat: {
-      messages: chatQuery.data ?? [],
+      messages: chatQuery.data?.messages ?? [],
+      statusEvents: combinedStatusEvents,
       send: target.matchId ? sendChat : null,
     },
     onLeave,

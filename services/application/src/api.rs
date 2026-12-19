@@ -48,6 +48,7 @@ mod feature_routes;
 mod history_routes;
 mod import_routes;
 mod kofi_routes;
+mod match_presence;
 mod matchmaking_routes;
 mod moderation_routes;
 mod native_ai_probe_routes;
@@ -743,6 +744,7 @@ struct ApiState {
     stream_permits: Arc<Semaphore>,
     account_streams: AccountStreamTracker,
     chat_limiter: TableChatLimiter,
+    match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
 }
 impl ApiState {
@@ -762,6 +764,7 @@ impl ApiState {
                 DEFAULT_MAX_STREAMS_PER_ACCOUNT,
             )),
             chat_limiter: TableChatLimiter::new(),
+            match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
         }
     }

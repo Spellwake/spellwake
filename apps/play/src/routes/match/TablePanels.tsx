@@ -52,8 +52,13 @@ import {
 } from "../messages/MessageThread";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import type { MatchChatEntry, ReadyMatch } from "../../match/match-sources";
+import type {
+  MatchChatEntry,
+  MatchChatStatusEvent,
+  ReadyMatch,
+} from "../../match/match-sources";
 import {
+  buildTableChatTimeline,
   CHAT_LIMIT,
   devSceneOptionsAtom,
   isDeveloperToolsEnabled,
@@ -86,6 +91,7 @@ export function TableChat({
   humanOpponents = [],
   seatNames,
   messages,
+  statusEvents = [],
   send,
   watching,
   draft,
@@ -99,6 +105,7 @@ export function TableChat({
   humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   seatNames?: ReadonlyMap<string, string> | undefined;
   messages: readonly MatchChatEntry[];
+  statusEvents?: readonly MatchChatStatusEvent[] | undefined;
   /** Null where this table cannot send. */
   send: ((body: string) => Promise<boolean>) | null;
   /** A player who conceded reads the chat and cannot write. */
@@ -249,21 +256,19 @@ export function TableChat({
                 node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
               if (atEnd.current && newest) onSeen(newest.id);
             }}
-            messages={messages.map((message): ConversationMessage => {
-              const resolved = resolveTableChatSender(
-                message.senderId,
-                message.senderName,
-                seatNames,
-              );
-              return {
-                id: message.id,
-                body: message.body,
-                createdAt: message.sentAt,
-                senderKey: message.senderId,
-                senderName: resolved.displayName,
-                isMine: message.isMine,
-              };
-            })}
+            messages={buildTableChatTimeline(
+              messages,
+              statusEvents,
+              seatNames,
+            ).map((entry): ConversationMessage => ({
+              id: entry.id,
+              kind: entry.kind,
+              body: entry.body,
+              createdAt: entry.createdAt,
+              senderKey: entry.senderKey,
+              ...(entry.senderName ? { senderName: entry.senderName } : {}),
+              isMine: entry.isMine,
+            }))}
             empty={
               <div className={inbox.empty}>
                 <EmptyState
@@ -285,7 +290,7 @@ export function TableChat({
               return (
                 <Tooltip
                   text={label}
-                  placement="top"
+                  placement="bottom-start"
                   className={inbox.avatarTrigger}
                   aria-label={label}
                 >

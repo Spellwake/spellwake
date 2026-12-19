@@ -305,6 +305,12 @@ impl NativeHumanAccess {
         self.record.source.game_state == GamePhase::Active
             && self.record.source.match_state == MatchPhase::Active
     }
+    pub(crate) fn match_id(&self) -> Uuid {
+        self.record.source.match_id
+    }
+    pub(crate) fn seat_id(&self) -> Uuid {
+        self.record.actor.seat_id
+    }
 
     #[cfg(test)]
     pub(super) fn fixture_for_outcome_test(revision: u64) -> Self {
