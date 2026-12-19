@@ -83,6 +83,9 @@ fn player_scope_matches(
                         .is_some_and(|card| card.owner() == player)
                 })
             }),
+        TriggerPlayerScope::OpponentsTeam => {
+            player_matches(PlayerRelation::Opponent, controller, player, after)
+        }
     }
 }
 
@@ -8990,9 +8993,9 @@ fn match_single_trigger_event(
                     // "each opponent's" step triggers once per appropriate active teammate only if
                     // its intervening "if" clause or effect refers to "that player" / "that
                     // opponent"; otherwise it triggers only once for the active team.
-                    let per_player = intervening_if
-                        .is_some_and(condition_expr_refers_to_step_player)
-                        || step_trigger_body_refers_to_step_player(&ability.body);
+                    let per_player = !matches!(*player, TriggerPlayerScope::OpponentsTeam)
+                        && (intervening_if.is_some_and(condition_expr_refers_to_step_player)
+                            || step_trigger_body_refers_to_step_player(&ability.body));
                     let emit_seats = if per_player {
                         matching_seats.as_slice()
                     } else {

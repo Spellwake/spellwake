@@ -468,11 +468,72 @@ const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
   .replace(/@asset\(([^)]+)\)/g, (_, name) => asset(name))
   .replace("@brandModule", () => brandUrl)
   .replace("/* ENGINE */", () => js);
+const appRedirects = {
+  crucible: {
+    title: "Crucible – Where worlds collide",
+    description: "Spellwake’s rotating Constructed format.",
+    target: "/crucible",
+  },
+  agreement: {
+    title: "Community Agreement – Spellwake",
+    description: "Spellwake Community Agreement.",
+    target: "/agreement",
+  },
+  privacy: {
+    title: "Privacy Notice – Spellwake",
+    description: "Spellwake Privacy Notice.",
+    target: "/privacy",
+  },
+  terms: {
+    title: "Terms of Use – Spellwake",
+    description: "Spellwake Terms of Use.",
+    target: "/terms",
+  },
+  policy: {
+    title: "Community Agreement – Spellwake",
+    description: "Spellwake Community Agreement.",
+    target: "/agreement",
+  },
+  install: {
+    title: "Install Spellwake",
+    description: "Install Spellwake on desktop or mobile.",
+    target: "/install",
+  },
+};
+const redirectHtml = ({ title, description, destination }) => `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${title}</title>
+    <meta name="description" content="${description}" />
+    <meta name="robots" content="noindex, follow" />
+    <link rel="canonical" href="${destination}" />
+    <meta http-equiv="refresh" content="0; url=${destination}" />
+    <script>location.replace(${JSON.stringify(destination)} + location.search + location.hash);</script>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0e0f12; color: #f1ede4; font: 16px/1.5 system-ui, sans-serif; }
+      a { color: #d8c08e; }
+    </style>
+  </head>
+  <body>
+    <p>Redirecting to <a href="${destination}">${destination}</a>…</p>
+  </body>
+</html>
+`;
 const target = join(dist, inline ? "Spellwake.html" : "index.html");
 const crawl = crawlFiles(WEBSITE);
 if (!inline) {
   writeFileSync(join(dist, "og-image.png"), readFileSync(runtimePath("og-image.png")));
   for (const [name, content] of Object.entries(crawl)) writeFileSync(join(dist, name), content);
+  for (const [slug, page] of Object.entries(appRedirects)) {
+    const dir = join(dist, slug);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "index.html"),
+      redirectHtml({ ...page, destination: `${policyOrigin}${page.target}` }),
+    );
+  }
 }
 // Retire generated artwork from previous builds that share the output directory.
 if (!inline) {
@@ -491,13 +552,25 @@ if (!inline) {
 writeFileSync(target, html);
 console.log("Built", target, assetMap.size, "assets");
 if (process.argv.includes("--serve")) {
-  const allowed = new Set(["index.html", "og-image.png", ...Object.keys(crawl), ...assetMap.values()]);
+  const redirectFiles = Object.keys(appRedirects).map((slug) => `${slug}/index.html`);
+  const allowed = new Set([
+    "index.html",
+    "og-image.png",
+    ...Object.keys(crawl),
+    ...redirectFiles,
+    ...assetMap.values(),
+  ]);
   const playPort = !release && Number(process.env.SITE_PREVIEW_PLAY_PORT);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(process.env.PORT || 6236),
     async fetch(request) {
-      const name = new URL(request.url).pathname.slice(1) || "index.html";
+      const rawName = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
+      const name = !rawName
+        ? "index.html"
+        : Object.hasOwn(appRedirects, rawName)
+          ? `${rawName}/index.html`
+          : rawName;
       if (!allowed.has(name)) return new Response("Not found", { status: 404 });
       const file = Bun.file(join(dist, name));
       const headers = { "cache-control": "no-cache" };

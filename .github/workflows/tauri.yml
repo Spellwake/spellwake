@@ -122,6 +122,16 @@ jobs:
       - run: bun run play:check
       - run: bun run play:test
       - run: bun run web:build
+      - name: Typecheck and build the spellwake.com landing site
+        env:
+          SPELLWAKE_ASSETS_TOKEN: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+          RELEASE_ASSETS_APPROVED: "true"
+        run: |
+          bun run tsc --noEmit -p apps/site
+          bun run site:release:media
+          bun run site:build
+          test -s apps/site/dist/index.html
+          test -s apps/site/dist/crucible/index.html
       - name: Set up Node.js for browser qualification
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

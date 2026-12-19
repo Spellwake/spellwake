@@ -78,6 +78,7 @@ WEB_VALIDATE_EXACT = {
     "bun.lock",
     "eslint.config.mjs",
     "render-play.yaml",
+    "render-site.yaml",
     "render.yaml",
     "scripts/ci_scope.py",
     ".github/workflows/tauri.yml",

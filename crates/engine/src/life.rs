@@ -83,6 +83,10 @@ impl LifeState {
         Self::new_with_shared_teams(players, supplied, None)
     }
 
+    pub(crate) fn has_shared_team_life(&self) -> bool {
+        self.shared_teams.is_some()
+    }
+
     // Multiple players may name the same shared total in one set-life event.
     // Keep a single assignment before converting the set to a gain or loss.
     pub(crate) fn coalesce_shared_sets(&self, changes: &mut BTreeMap<SeatId, LifeAdjustment>) {

@@ -32639,6 +32639,7 @@ fn lower_delayed_step_owner(
         }
         v2::StepOwner::EachPlayer
         | v2::StepOwner::EachOpponent
+        | v2::StepOwner::YourOpponents
         | v2::StepOwner::EachOtherPlayer
         | v2::StepOwner::FirstOfTheGame
         | v2::StepOwner::ExiledCardOwner => {

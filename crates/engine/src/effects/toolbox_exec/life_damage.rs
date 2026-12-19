@@ -553,7 +553,7 @@ impl EffectWindow {
                 // life total of each player on a team to a number, that team chooses one of its
                 // members; only that player is affected.
                 let mut effective_seats = seats;
-                if self.table_variant().uses_shared_team_turns() && !self.seat_teams().is_empty() {
+                if self.life.has_shared_team_life() && !self.seat_teams().is_empty() {
                     if let Some(reply) = self
                         .resolution_cursor_mut()
                         .and_then(|c| c.pending_prompt_reply.take())

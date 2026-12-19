@@ -123,6 +123,9 @@ pub enum TriggerPlayerScope {
     Specific(Option<crate::priority::SeatId>),
     /// Owner of a card exiled by this permanent (`linked_exiles`, e.g. GO TO JAIL).
     ExiledCardOwner,
+    /// Plural opponents' team step (`At the beginning of your opponents' end step`),
+    /// which matches opponents' shared turns once for the team rather than once per opponent.
+    OpponentsTeam,
 }
 
 /// Attack-declaration matching mode.

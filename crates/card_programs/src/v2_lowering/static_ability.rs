@@ -5092,7 +5092,9 @@ pub(crate) fn lower_static_into_program(
         }
         v2::StaticAbility::DrawDuringStep {
             player: v2::PlayerRef::You,
-            step_owner: v2::StepOwner::EachOpponent | v2::StepOwner::EachOtherPlayer,
+            step_owner: v2::StepOwner::EachOpponent
+                | v2::StepOwner::YourOpponents
+                | v2::StepOwner::EachOtherPlayer,
         } => push_static_ability(
             program,
             StaticContinuousAbility::DrawRule {
