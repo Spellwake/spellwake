@@ -168,7 +168,7 @@ export function UnifiedEventLobbyRoute({
   const [submittingHost, setSubmittingHost] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
-  const [issue, setIssue] = useState<{ event: string; revision: string | null | undefined; text: string } | null>(null);
+  const [issue, setIssue] = useState<{ event: string; revision: string | null | undefined; text: string; kind?: "ready" } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
   const launchRef = useRef<AbortController | null>(null);
@@ -1086,9 +1086,10 @@ export function UnifiedEventLobbyRoute({
         ? "/open-play/tables"
         : "/collection/tables";
 
-    const revision = participants.find((p) => p.accountId === owner?.accountId)?.deckRevisionId;
-    function showIssue(message: string) {
-      setIssue({ event: parsedTable!.id, revision, text: message });
+    const selfParticipant = participants.find((p) => p.accountId === owner?.accountId);
+    const revision = selfParticipant?.deckRevisionId;
+    function showIssue(message: string, kind?: "ready") {
+      setIssue({ event: parsedTable!.id, revision, text: message, ...(kind ? { kind } : {}) });
     }
     // Ready, Unready and Stop all write only this seat. Serialize rapid
     // reversals so a late Ready response can never overwrite a later Stop.
@@ -1097,6 +1098,7 @@ export function UnifiedEventLobbyRoute({
       if (readiness.current) {
         readiness.current.next = next;
         setReadyIntent(next);
+        setIssue(null);
         return;
       }
       if (blocksReadiness(busyAction)) return;
@@ -1112,9 +1114,10 @@ export function UnifiedEventLobbyRoute({
           const res = await services.api.setEventReady(token, parsedTable.id, requested, signal);
           if (signal.aborted) return;
           if (res.status !== "success") {
-            showIssue(extractFailMessage(res, "Could not update ready state."));
+            showIssue(extractFailMessage(res, "Could not update ready state."), "ready");
             return;
           }
+          setIssue(null);
           // Discard any poll that began before the server acknowledged the
           // change. Don't block the next click on a full roster/chat fetch.
           await queryClient.cancelQueries({ queryKey: detailKey });
@@ -1135,7 +1138,7 @@ export function UnifiedEventLobbyRoute({
           if (change.next === requested) return;
         }
       } catch {
-        if (!signal.aborted) showIssue("Could not update ready state.");
+        if (!signal.aborted) showIssue("Could not update ready state.", "ready");
       } finally {
         if (readiness.current === change) {
           readiness.current = null;
@@ -1207,7 +1210,13 @@ export function UnifiedEventLobbyRoute({
           launchFailed={failedLaunch === eventId && !sessionMatchId && !polledActiveMatchId}
           preferredDeckId={parsedTable.isHost ? location.state?.hostDeckId : null}
           findingDeck={deckLibraryQuery.isPending || (hasNextPage && !isFetchNextPageError)}
-          lobbyIssue={issue?.event === parsedTable.id && issue.revision === revision ? issue.text : null}
+          lobbyIssue={
+            issue?.event === parsedTable.id &&
+            issue.revision === revision &&
+            !(issue.kind === "ready" && selfParticipant?.isReady)
+              ? issue.text
+              : null
+          }
           sendingMessage={sendingMessage}
           quota={quota ?? null}
           checkingQuota={(quotaQuery.isPending || quotaQuery.isFetching) && !quota}

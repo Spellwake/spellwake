@@ -487,6 +487,8 @@ export function useConnectedMessaging(
   // draft if the other player sends the first message while the user is typing.
   const draftChangeRef = useRef(draft.change);
   draftChangeRef.current = draft.change;
+  const draftClearSentRef = useRef(draft.clearSent);
+  draftClearSentRef.current = draft.clearSent;
   const draftTextRef = useRef(draft.text);
   draftTextRef.current = draft.text;
   useEffect(() => {
@@ -542,9 +544,8 @@ export function useConnectedMessaging(
           });
           return;
         }
-        // Carry the local draft into the new conversation before refetching so
-        // an unconfirmed or rejected send never wipes what the user typed.
-        draft.change(body);
+        // Refresh conversation list so the effect above carries the local draft
+        // into the newly opened conversation if the send is rejected or unconfirmed.
         await status.refetch();
       }
       const sendIntent: SocialIntent = {
@@ -570,7 +571,9 @@ export function useConnectedMessaging(
       }
       if (result?.state === "accepted") {
         // Only the exact text that was sent is cleared; a newer edit stays.
-        draft.clearSent(rawDraft);
+        // Use the live ref and resolved conversation id so a fresh open_dm
+        // transition or conversation switch never invokes a stale null-cell closure.
+        void draftClearSentRef.current(rawDraft, target);
         setLocalDrafts((current) =>
           current[sendingFor] === rawDraft
             ? { ...current, [sendingFor]: "" }

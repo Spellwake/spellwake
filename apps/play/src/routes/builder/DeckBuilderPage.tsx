@@ -1597,7 +1597,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                     ) : undefined
                   }
                   placement="bottom"
-                  aria-label={`Bracket ${level}: ${badgeMeta.name}. ${breakdownItems.join(". ")}`}
+                  aria-label={`Bracket ${level}: ${badgeMeta.name}. ${breakdownItems.map((item) => item.replace(/\.+$/, "")).join(". ")}`}
                   className={s.pointsPill}
                   data-over="false"
                 >

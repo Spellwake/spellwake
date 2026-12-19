@@ -658,6 +658,7 @@ export function useConnectedMatch(
     queryKey: ["match-meta", owner?.accountId, sessionMatch],
     enabled: !!owner && !!services && !!sessionMatch,
     staleTime: Infinity,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !sessionMatch) return null;
       const res = await services.api.matchDetail(
@@ -665,7 +666,9 @@ export function useConnectedMatch(
         sessionMatch,
         signal,
       );
-      if (res.status !== "success") return null;
+      if (res.status !== "success") {
+        throw new Error("Could not load match metadata.");
+      }
       const parsed = matchDetailSchema.safeParse(res.data);
       return parsed.success ? parsed.data.match : null;
     },
@@ -676,6 +679,7 @@ export function useConnectedMatch(
     queryKey: ["match-seats", owner?.accountId, sessionMatch],
     enabled: !!owner && !!services && !!sessionMatch,
     staleTime: 60_000,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !sessionMatch) return [];
       const res = await services.api.matchSeats(
@@ -685,7 +689,9 @@ export function useConnectedMatch(
         12,
         signal,
       );
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        throw new Error("Could not load match seats.");
+      }
       return Array.isArray(res.data["items"])
         ? (res.data["items"] as Array<Record<string, unknown>>)
         : [];
