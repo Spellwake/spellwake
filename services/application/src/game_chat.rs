@@ -69,3 +69,63 @@ impl GameChatPage {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn game_chat_page_accepts_native_ai_seat_participants_and_replies() {
+        let human_id = Uuid::from_u128(1);
+        let basic_ai_id = Uuid::from_u128(2);
+        let advanced_ai_id = Uuid::from_u128(3);
+        let match_id = Uuid::from_u128(10);
+        let conversation_id = Uuid::from_u128(20);
+        let t1 = Utc.with_ymd_and_hms(2026, 12, 19, 12, 0, 1).unwrap();
+        let t2 = Utc.with_ymd_and_hms(2026, 12, 19, 12, 0, 2).unwrap();
+
+        let page = GameChatPage {
+            account_id: human_id,
+            match_id,
+            conversation_id,
+            participants: vec![
+                PublicAccountIdentity {
+                    id: human_id,
+                    username: "HumanPlayer".to_owned(),
+                    is_deleted: false,
+                },
+                PublicAccountIdentity {
+                    id: basic_ai_id,
+                    username: "AI_Bot_2".to_owned(),
+                    is_deleted: false,
+                },
+                PublicAccountIdentity {
+                    id: advanced_ai_id,
+                    username: "AI_Advanced_3".to_owned(),
+                    is_deleted: false,
+                },
+            ],
+            can_send: true,
+            items: vec![
+                DirectMessage {
+                    id: Uuid::from_u128(102),
+                    sender_id: advanced_ai_id,
+                    author: "AI_Advanced_3".to_owned(),
+                    body: "Deal—let's handle that dragon first.".to_owned(),
+                    sent_at: t2,
+                },
+                DirectMessage {
+                    id: Uuid::from_u128(101),
+                    sender_id: human_id,
+                    author: "HumanPlayer".to_owned(),
+                    body: "Truce for a turn?".to_owned(),
+                    sent_at: t1,
+                },
+            ],
+            next_cursor: None,
+        };
+
+        assert_eq!(page.validate(human_id, match_id, None, 16), Ok(()));
+    }
+}

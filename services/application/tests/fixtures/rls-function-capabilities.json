@@ -3421,6 +3421,13 @@
     ]
   },
   {
+    "name": "send_native_ai_game_message",
+    "arguments": "p_match uuid, p_seat uuid, p_request uuid, p_body text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "set_ai_slot_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_slot uuid, p_expected numeric, p_revision uuid",
     "roles": [

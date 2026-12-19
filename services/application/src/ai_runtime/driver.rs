@@ -1502,6 +1502,24 @@ impl AiRuntimeService {
                                 reply.to_owned(),
                             );
                         }
+                        if let Some(backend) = self.lifecycle_backend.clone() {
+                            let seat_id = seat.seat_id;
+                            let body = reply.to_owned();
+                            let runner_label = self.config.runner_label.clone();
+                            std::thread::spawn(move || {
+                                let client = AiLifecycleClient::new(backend, runner_label);
+                                if let Err(err) =
+                                    client.send_ai_game_message(match_id, seat_id, &body)
+                                {
+                                    tracing::debug!(
+                                        match_id = %match_id,
+                                        seat = %seat_id,
+                                        error = ?err,
+                                        "Failed to persist AI game chat reply"
+                                    );
+                                }
+                            });
+                        }
                     }
                     let has_follow_up = !expanded.follow_up.is_empty();
                     let need_post_snap =
