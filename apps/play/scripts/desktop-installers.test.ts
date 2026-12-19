@@ -265,3 +265,14 @@ test("website links require a published release and matching anonymous downloads
     "Unexpected URL",
   );
 });
+
+test("macOS DMG signing script strips base64 whitespace and passes explicit security import format", async () => {
+  const scriptPath = join(import.meta.dir, "macos", "sign-dmg.sh");
+  const script = await Bun.file(scriptPath).text();
+  expect(script).not.toContain("\r");
+  expect(script).toContain('security import "$cert" -f "$cert_format" -t agg');
+  expect(script).toContain('security set-keychain-settings -t 3600 -u "$keychain"');
+  expect(script).toContain("base64.b64decode");
+  expect(script).toContain('"pemseq"');
+  expect(script).toContain('"pkcs12"');
+});
