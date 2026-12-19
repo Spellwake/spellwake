@@ -483,8 +483,29 @@ export function useConnectedMessaging(
     }
   }, [sendDm.journal]);
 
+  // Carry an unsent pre-conversation local draft into the durable conversation
+  // draft if the other player sends the first message while the user is typing.
+  const draftChangeRef = useRef(draft.change);
+  draftChangeRef.current = draft.change;
+  const draftTextRef = useRef(draft.text);
+  draftTextRef.current = draft.text;
+  useEffect(() => {
+    if (!personId || !conversationId) return;
+    const pendingLocal = localDrafts[personId];
+    if (!pendingLocal) return;
+    if (!draftTextRef.current) {
+      draftChangeRef.current(pendingLocal);
+    }
+    setLocalDrafts((current) => {
+      if (!current[personId]) return current;
+      const next = { ...current };
+      delete next[personId];
+      return next;
+    });
+  }, [personId, conversationId, localDrafts]);
+
   const text = conversationId
-    ? draft.text
+    ? draft.text || (localDrafts[personId ?? ""] ?? "")
     : (localDrafts[personId ?? ""] ?? "");
   const send = () => {
     if (!person || !personId || !canSend(text) || !person.canContact) return;
@@ -605,6 +626,26 @@ export function useConnectedMessaging(
     );
   };
 
+  const activeLatestMessageBody = useMemo(() => {
+    if (!conversationId) return null;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (ev && ev.kind === "message") return ev.body;
+    }
+    return null;
+  }, [conversationId, events]);
+
+  const syncedPeople = useMemo(
+    () =>
+      conversationId && activeLatestMessageBody !== null
+        ? people.map((p) =>
+            p.id === personId && p.relationship === "friend"
+              ? { ...p, preview: activeLatestMessageBody }
+              : p,
+          )
+        : people,
+    [people, conversationId, activeLatestMessageBody, personId],
+  );
   if (!owner) {
     if (state.status === "signed_out") return { status: "signed-out" };
     if (state.status === "ready" && state.session.state === "needs_registration")
@@ -614,11 +655,11 @@ export function useConnectedMessaging(
     return { status: "loading" };
   }
   if (threads.isPending) return { status: "loading" };
-  if (threads.isError && people.length === 0) return { status: "unavailable" };
-  const friends = people.filter(
+  if (threads.isError && syncedPeople.length === 0) return { status: "unavailable" };
+  const friends = syncedPeople.filter(
     (p) => p.relationship === "friend" && !p.isBlocked,
   );
-  const requests = people.filter(
+  const requests = syncedPeople.filter(
     (p) =>
       p.isBlocked ||
       (p.relationship !== "friend" &&

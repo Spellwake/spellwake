@@ -8,16 +8,25 @@ import {
   type EconomyReadScope,
 } from "../data/economy-queries";
 
-function loadWithRetry<T>(loader: () => Promise<T>): () => Promise<T> {
-  return () =>
-    loader().catch(
-      () =>
-        new Promise<T>((resolve, reject) => {
-          setTimeout(() => {
-            loader().then(resolve, reject);
-          }, 250);
-        }),
-    );
+const CHUNK_RETRY_DELAYS_MS = [300, 800, 1600] as const;
+
+export function loadWithRetry<T>(loader: () => Promise<T>): () => Promise<T> {
+  return async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= CHUNK_RETRY_DELAYS_MS.length; attempt++) {
+      try {
+        return await loader();
+      } catch (error) {
+        lastError = error;
+        const delayMs = CHUNK_RETRY_DELAYS_MS[attempt];
+        if (delayMs === undefined) break;
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, delayMs);
+        });
+      }
+    }
+    throw lastError;
+  };
 }
 
 /**

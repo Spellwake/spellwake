@@ -1493,7 +1493,15 @@ export function useConnectedDeckBuilder(
     };
   }
   if (!isValidId) return { status: "missing" };
-  if (owned.isError || (labels.isError && !labels.data)) return { status: "unavailable" };
+  if (owned.isError || (labels.isError && !labels.data)) {
+    return {
+      status: "unavailable",
+      retry: () => {
+        void owned.refetch();
+        void labels.refetch();
+      },
+    };
+  }
 
   if (!opened || !basis || !lines || !labels.data) return { status: "loading" };
   if (formatGap) return { status: formatGap };

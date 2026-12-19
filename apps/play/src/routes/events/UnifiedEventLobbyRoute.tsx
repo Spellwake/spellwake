@@ -25,7 +25,7 @@ import type {
   TableProfileOption,
 } from "./HostTableDialog";
 import type { JoinTableConfirmPayload } from "./JoinTableDialog";
-import { preloadRouteChunk, routeLoaders } from "../route-preload";
+import { loadWithRetry, preloadRouteChunk, routeLoaders } from "../route-preload";
 import { matchPath } from "./event-paths";
 import { blocksReadiness, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
 import { followLaunch, launchRead } from "./lobby-launch";
@@ -38,14 +38,20 @@ const EMPTY_PACKS: LimitedPackOption[] = [];
 const EMPTY_HOST_PRIZE_ASSETS: HostPrizeAssetOption[] = [];
 const EMPTY_CUBES: LimitedCubeOption[] = [];
 
-const LazyHostTableDialog = lazy(() =>
-  import("./HostTableDialog").then((m) => ({ default: m.HostTableDialog })),
+const LazyHostTableDialog = lazy(
+  loadWithRetry(() =>
+    import("./HostTableDialog").then((m) => ({ default: m.HostTableDialog })),
+  ),
 );
-const LazyJoinTableDialog = lazy(() =>
-  import("./JoinTableDialog").then((m) => ({ default: m.JoinTableDialog })),
+const LazyJoinTableDialog = lazy(
+  loadWithRetry(() =>
+    import("./JoinTableDialog").then((m) => ({ default: m.JoinTableDialog })),
+  ),
 );
-const LazyTableLobbyView = lazy(() =>
-  import("./TableLobbyView").then((m) => ({ default: m.TableLobbyView })),
+const LazyTableLobbyView = lazy(
+  loadWithRetry(() =>
+    import("./TableLobbyView").then((m) => ({ default: m.TableLobbyView })),
+  ),
 );
 import {
   gameModeErrorMessage,
@@ -733,21 +739,32 @@ export function UnifiedEventLobbyRoute({
     Boolean(
       owner?.accountId && polledEventRaw?.host_account_id === owner.accountId,
     );
+  const polledViewerIsSeated = Boolean(
+    owner?.accountId &&
+      eventDetailQuery.data?.participants.some(
+        (p) =>
+          p.dropped !== true &&
+          (("is_self" in p && p.is_self === true) ||
+            ("account_id" in p ? p.account_id : p.accountId) === owner.accountId),
+      ),
+  );
+  const polledViewerIsSpectator =
+    polledHostIsSpectator ||
+    (Boolean(owner?.accountId) &&
+      Boolean(eventDetailQuery.data) &&
+      !polledViewerIsSeated);
   const seatCount = eventDetailQuery.data?.participants.length ?? 0;
   // A public scheduled event stays readable after its unready entrants are removed.
   const removedAtDeadline = polledEventRaw?.origin === "system_scheduled" &&
-    Boolean(owner?.accountId) && !eventDetailQuery.data?.participants.some(
-      (p) => p.dropped !== true && (("is_self" in p && p.is_self === true) ||
-        ("account_id" in p ? p.account_id : p.accountId) === owner?.accountId),
-    );
+    Boolean(owner?.accountId) && !polledViewerIsSeated;
   const warming = polledStructure === "single_match" && polledCardSource === "constructed" &&
     (polledEventState === "lobby" || polledEventState === "running") && Boolean(polledEventRaw?.countdown_ends_at);
   useEffect(() => {
     if (!warming) return;
-    preloadRouteChunk(polledHostIsSpectator ? "/spectate" : "/match");
+    preloadRouteChunk(polledViewerIsSpectator ? "/spectate" : "/match");
     void import("../../match/warm-table").then(({ warmTable }) =>
       warmTable(queryClient, seatCount)).catch(() => {});
-  }, [warming, polledHostIsSpectator, queryClient, seatCount]);
+  }, [warming, polledViewerIsSpectator, queryClient, seatCount]);
 
   function enterTable(
     id: string,
@@ -759,7 +776,7 @@ export function UnifiedEventLobbyRoute({
     enteringMatch.current = id;
     void import("../../match/warm-table").then(({ warmTable }) =>
       warmTable(queryClient, seatCount, id)).catch(() => {});
-    if (!polledHostIsSpectator && owner && eventDetailQuery.data) {
+    if (!polledViewerIsSpectator && owner && eventDetailQuery.data) {
       const players = eventDetailQuery.data.participants.map(parseParticipant);
       const self = players.find((p) => p.accountId === owner.accountId);
       if (self) {
@@ -783,7 +800,7 @@ export function UnifiedEventLobbyRoute({
     return navigate(
       matchPath(
         id,
-        polledHostIsSpectator,
+        polledViewerIsSpectator,
         gameId,
         contextId,
         polledStructure === "single_match" ? null : (eventId ?? null),
@@ -804,7 +821,7 @@ export function UnifiedEventLobbyRoute({
       return;
     }
     if (polledEventState === "running" && polledStructure === "single_match") {
-      const activeId = polledActiveMatchId ?? sessionMatchId ?? (polledHostIsSpectator ? null : choosingMatchId);
+      const activeId = polledActiveMatchId ?? sessionMatchId ?? (polledViewerIsSpectator ? null : choosingMatchId);
       if (activeId) {
         void enterTable(activeId);
       }

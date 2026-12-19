@@ -1197,7 +1197,14 @@ export function TableLobbyView({
         locked={locked}
         selectingDeck={selectingDeck}
         allowLoanRetry={table.state === "running" && launching && !busyAction}
-        canAdd={showBots && (!blind || table.allReady !== undefined)}
+        canAdd={
+          showBots &&
+          (!table.hostIsSpectator ||
+            formatName === "Crucible" ||
+            openSeats > 1 ||
+            participants.some((seat) => seat.controllerKind !== "ai")) &&
+          (!blind || table.allReady !== undefined)
+        }
         advanced={advanced}
         basicAvailable={basicAvailable}
         checking={checkingQuota}
@@ -1710,16 +1717,36 @@ export function TableLobbyView({
                     onOpenProfile={openPlayerProfile}
                   />
                 )}
-                composer={{
-                  label: "Message " + roomLabel.toLowerCase(),
-                  placeholder: "Message " + roomLabel.toLowerCase() + "…",
-                  value: chatDraft,
-                  maxLength: 500,
-                  canSubmit: chatDraft.trim().length > 0,
-                  isSending: sendingMessage,
-                  onChange: setChatDraft,
-                  onSend: handleSendChat,
-                }}
+                composer={
+                  isSpectatorViewer
+                    ? null
+                    : {
+                        label: "Message " + roomLabel.toLowerCase(),
+                        placeholder: "Message " + roomLabel.toLowerCase() + "…",
+                        value: chatDraft,
+                        maxLength: 500,
+                        canSubmit: chatDraft.trim().length > 0,
+                        isSending: sendingMessage,
+                        onChange: setChatDraft,
+                        onSend: handleSendChat,
+                      }
+                }
+                footer={
+                  isSpectatorViewer ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        padding: "10px 14px",
+                        fontSize: "12.5px",
+                        color: "rgba(232, 224, 210, 0.56)",
+                        textAlign: "center",
+                        borderTop: "1px solid rgba(255, 255, 255, 0.07)",
+                      }}
+                    >
+                      Only seated players can post in table chat.
+                    </p>
+                  ) : undefined
+                }
               />
             </div>
           ) : simpleDraft && singlePack ? (

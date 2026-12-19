@@ -188,7 +188,16 @@ export function DeckBuilderPage({
           title="Decks"
         />
         <div className={s.quiet}>
-          <EmptyState {...GAP_COPY[source.status]} />
+          <EmptyState
+            {...GAP_COPY[source.status]}
+            action={
+              source.status === "unavailable" && source.retry ? (
+                <ActionButton treatment="compact-form" onClick={source.retry}>
+                  Try again
+                </ActionButton>
+              ) : undefined
+            }
+          />
         </div>
       </section>
     );

@@ -1,6 +1,6 @@
 import type { PlayerObject } from "@spellwake/application-contracts";
 import { useQueries } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import { matchPrint, type MatchPrints } from "./match-prints";
@@ -10,14 +10,45 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
+  const sessionKey = `${owner?.accountId ?? ""}:${owner?.sessionId ?? ""}`;
+  // Preserve discovered printing order and resolved printing metadata across
+  // snapshots so drawing or casting a new card never invalidates prior 50-card
+  // query keys or flashes existing battlefield/hand art blank while fetching.
+  const stableRef = useRef<{
+    sessionKey: string;
+    order: string[];
+    printingToDef: Map<string, string | null>;
+    resolved: Map<string, ReturnType<typeof matchPrint>>;
+  }>({
+    sessionKey: "",
+    order: [],
+    printingToDef: new Map(),
+    resolved: new Map(),
+  });
+  if (stableRef.current.sessionKey !== sessionKey) {
+    stableRef.current = {
+      sessionKey,
+      order: [],
+      printingToDef: new Map(),
+      resolved: new Map(),
+    };
+  }
   const chunks = useMemo(() => {
-    const printingToDef = new Map<string, string | null>();
+    const store = stableRef.current;
     const defOnly = new Set<string>();
     for (const object of objects ?? []) {
       const { identity } = object;
       if (identity.kind !== "known") continue;
       if (identity.printingId) {
-        printingToDef.set(identity.printingId, identity.definitionId ?? null);
+        if (!store.printingToDef.has(identity.printingId)) {
+          store.order.push(identity.printingId);
+          store.printingToDef.set(identity.printingId, identity.definitionId ?? null);
+        } else if (
+          identity.definitionId &&
+          !store.printingToDef.get(identity.printingId)
+        ) {
+          store.printingToDef.set(identity.printingId, identity.definitionId);
+        }
       } else if (
         !identity.customCardRevisionId &&
         identity.definitionId &&
@@ -28,18 +59,17 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
         defOnly.add(identity.definitionId);
       }
     }
-    for (const did of printingToDef.values()) {
+    for (const did of store.printingToDef.values()) {
       if (did) defOnly.delete(did);
     }
-    const sorted = [...printingToDef.keys()].sort();
     const printingChunks = Array.from(
-      { length: Math.ceil(sorted.length / 50) },
+      { length: Math.ceil(store.order.length / 50) },
       (_, page) => {
-        const printingIds = sorted.slice(page * 50, page * 50 + 50);
+        const printingIds = store.order.slice(page * 50, page * 50 + 50);
         const definitionIds = [
           ...new Set(
             printingIds
-              .map((pid) => printingToDef.get(pid))
+              .map((pid) => store.printingToDef.get(pid))
               .filter((did): did is string => Boolean(did)),
           ),
         ].sort();
@@ -48,7 +78,7 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
     );
     const defOnlyIds = [...defOnly].sort();
     return { printingChunks, defOnlyIds };
-  }, [objects]);
+  }, [objects, sessionKey]);
   const entries = useQueries({
     queries: [
       ...chunks.printingChunks.map(({ printingIds, definitionIds }) => ({
@@ -133,5 +163,11 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
     ],
     combine: (results) => results.flatMap((r) => r.data ?? []),
   });
-  return useMemo(() => new Map(entries), [entries]);
+  return useMemo(() => {
+    const resolved = stableRef.current.resolved;
+    for (const [key, value] of entries) {
+      resolved.set(key, value);
+    }
+    return new Map(resolved);
+  }, [entries, sessionKey]);
 }

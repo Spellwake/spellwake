@@ -319,7 +319,9 @@ export function MessagesPanel({
           className={s.sideFootBtn}
           aria-label={
             ready?.attention
-              ? `Requests, ${ready.attention} need attention`
+              ? ready.attention === 1
+                ? "Requests, 1 needs attention"
+                : `Requests, ${ready.attention} need attention`
               : "Requests"
           }
           aria-current={view.kind === "requests" ? "true" : undefined}
