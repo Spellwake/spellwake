@@ -542,7 +542,7 @@ export function UnifiedEventLobbyRoute({
         runningRes.status === "success"
           ? runningRes.data.events
               .map(parseTableSummary)
-              .filter((t) => Boolean(t.activeMatchId))
+              .filter((t) => t.state === "running")
           : [];
       const seen = new Set(lobbyTables.map((t) => t.id));
       return [

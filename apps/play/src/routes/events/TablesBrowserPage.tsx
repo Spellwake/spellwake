@@ -493,13 +493,17 @@ function TableInspectorContent({
           </>
         ) : (
           <>
-            {table.activeMatchId && (
+            {(table.activeMatchId || table.state === "running") && (
               <ActionButton
                 emphasis="neutral"
                 treatment="form"
                 className={s.fullWidthAction}
                 onClick={() =>
-                  void navigate(`/spectate/${encodeURIComponent(table.activeMatchId!)}`)
+                  void navigate(
+                    table.activeMatchId
+                      ? `/spectate/${encodeURIComponent(table.activeMatchId)}`
+                      : `/events/${encodeURIComponent(table.id)}`,
+                  )
                 }
               >
                 Spectate match
