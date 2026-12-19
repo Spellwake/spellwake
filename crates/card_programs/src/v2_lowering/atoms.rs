@@ -2607,6 +2607,7 @@ pub(crate) fn lower_resolving_player(
                     BodyTarget::Object {
                         zone:
                             TargetZone::OwnGraveyard
+                            | TargetZone::OwnGraveyardOrExile { .. }
                             | TargetZone::AnyGraveyard { .. }
                             | TargetZone::Exile { .. }
                             | TargetZone::Ante,
@@ -2639,6 +2640,7 @@ pub(crate) fn lower_resolving_player(
                             spellwake_engine::program::SingleTargetKind::Object {
                                 zone:
                                     TargetZone::OwnGraveyard
+                                    | TargetZone::OwnGraveyardOrExile { .. }
                                     | TargetZone::AnyGraveyard { .. }
                                     | TargetZone::Exile { .. }
                                     | TargetZone::Ante,
@@ -2709,6 +2711,7 @@ pub(crate) fn lower_resolving_player(
                     BodyTarget::Object {
                         zone:
                             TargetZone::OwnGraveyard
+                            | TargetZone::OwnGraveyardOrExile { .. }
                             | TargetZone::AnyGraveyard { .. }
                             | TargetZone::Exile { .. }
                             | TargetZone::Ante,
@@ -2749,6 +2752,7 @@ pub(crate) fn lower_resolving_player(
                     BodyTarget::Object {
                         zone:
                             TargetZone::OwnGraveyard
+                            | TargetZone::OwnGraveyardOrExile { .. }
                             | TargetZone::AnyGraveyard { .. }
                             | TargetZone::Exile { .. }
                             | TargetZone::Ante,
@@ -5757,6 +5761,66 @@ fn lower_target_object_filter(
         return Err(LoweringError::Unsupported("v2:target:zoneless-card"));
     }
 
+    // Disjunctive target spanning your graveyard and your exiled cards with flashback
+    // (e.g. `target instant or sorcery card from your graveyard or exiled card with flashback you own`,
+    // Sorceress's Schemes).
+    if filter.zones.is_empty()
+        && let Some(branches) = filter.predicates.iter().find_map(|p| match p {
+            v2::FilterPredicate::AnyOf(b) | v2::FilterPredicate::AnyOfFilters(b)
+                if b.len() == 2 =>
+            {
+                Some(b.as_slice())
+            }
+            _ => None,
+        })
+    {
+        let is_own_gy = |b: &v2::ObjectFilter| {
+            b.zones.len() == 1
+                && b.zones[0].zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    b.zones[0].owner,
+                    v2::ZoneOwner::You | v2::ZoneOwner::Default
+                )
+        };
+        let is_owned_exile_flashback = |b: &v2::ObjectFilter| {
+            let in_exile = (b.zones.len() == 1 && b.zones[0].zone == v2::ZoneKind::Exile)
+                || (b.zones.is_empty()
+                    && b.predicates.iter().any(|p| {
+                        matches!(
+                            p,
+                            v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ExiledThisWay
+                            )
+                        )
+                    }));
+            let owned_by_you = matches!(
+                b.owner,
+                Some(ast::ControllerRelation::You | ast::ControllerRelation::OwnerYou)
+            ) || (b.zones.len() == 1
+                && matches!(b.zones[0].owner, v2::ZoneOwner::You));
+            let has_flashback = b.required_keywords.contains(&v2::KeywordKind::Flashback);
+            in_exile && owned_by_you && has_flashback
+        };
+        let pair = if is_own_gy(&branches[0]) && is_owned_exile_flashback(&branches[1]) {
+            Some(&branches[0])
+        } else if is_own_gy(&branches[1]) && is_owned_exile_flashback(&branches[0]) {
+            Some(&branches[1])
+        } else {
+            None
+        };
+        if let Some(gy_branch) = pair {
+            let mut gy_only = gy_branch.clone();
+            gy_only.zones.clear();
+            let gy_filter = lower_object_filter(&gy_only, ctx)?;
+            return Ok(BodyTarget::Object {
+                zone: TargetZone::OwnGraveyardOrExile {
+                    owned_flashback_only: true,
+                },
+                filter: gy_filter,
+            });
+        }
+    }
+
     let obj = lower_object_filter(filter, ctx)?;
     Ok(BodyTarget::filtered_permanent(obj))
 }
@@ -6008,6 +6072,65 @@ pub(crate) fn lower_compound_target(
             let coalesced = coalesce_disjunctive_clauses(clauses);
             if let Some(filter) = EngineObjectFilter::any_of(&coalesced) {
                 return Ok((BodyTarget::Object { zone, filter }, tc));
+            }
+        }
+        // Compound target spanning your graveyard + owned exiled card with flashback
+        // (e.g. `target instant or sorcery card from your graveyard or exiled card with flashback you own`).
+        if parts.len() == 2
+            && let (
+                Ok((
+                    BodyTarget::Object {
+                        zone: z0,
+                        filter: f0,
+                    },
+                    tc0,
+                )),
+                Ok((
+                    BodyTarget::Object {
+                        zone: z1,
+                        filter: f1,
+                    },
+                    tc1,
+                )),
+            ) = (
+                lower_subject_to_target(&parts[0], ctx),
+                lower_subject_to_target(&parts[1], ctx),
+            )
+            && tc0 == tc1
+        {
+            let is_exiled_flashback = |z: TargetZone, f: EngineObjectFilter| {
+                matches!(
+                    z,
+                    TargetZone::Exile {
+                        owned_flashback_only: true
+                    }
+                ) || (matches!(z, TargetZone::Exile { .. })
+                    && f.iter_clauses().all(|c| {
+                        c.flags
+                            .contains(spellwake_engine::program::ObjectFilterFlags::HAS_FLASHBACK)
+                    }))
+            };
+            if z0 == TargetZone::OwnGraveyard && is_exiled_flashback(z1, f1) {
+                return Ok((
+                    BodyTarget::Object {
+                        zone: TargetZone::OwnGraveyardOrExile {
+                            owned_flashback_only: true,
+                        },
+                        filter: f0,
+                    },
+                    tc0,
+                ));
+            }
+            if z1 == TargetZone::OwnGraveyard && is_exiled_flashback(z0, f0) {
+                return Ok((
+                    BodyTarget::Object {
+                        zone: TargetZone::OwnGraveyardOrExile {
+                            owned_flashback_only: true,
+                        },
+                        filter: f1,
+                    },
+                    tc0,
+                ));
             }
         }
     }

@@ -20662,7 +20662,9 @@ impl EffectWindow {
                 })
                 .collect();
             let (minimum, maximum) = clause
-                .permanent_target_bounds()
+                .unpaid_target_bounds
+                .map(|(_, min, max)| (usize::from(min), usize::from(max)))
+                .or_else(|| clause.permanent_target_bounds())
                 .or_else(|| clause.graveyard_target_bounds())
                 .unwrap_or((1, 1));
             if targets.len() < minimum {
@@ -27937,6 +27939,55 @@ impl EffectWindow {
                     self.matches_object_filter_with_source(
                         filter, p, controller, source, &excluded, evaluated,
                     )
+                }
+                TargetZone::OwnGraveyardOrExile {
+                    owned_flashback_only,
+                } => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    let Some(card) = self.window.cards().get(id) else {
+                        return false;
+                    };
+                    if card.card_id().is_none() {
+                        return false;
+                    }
+                    match card.zone() {
+                        ObjectZone::Graveyard(owner) if owner == controller => {
+                            if filter == crate::program::ObjectFilter::any() {
+                                return true;
+                            }
+                            let Some(p) = evaluated.get(id) else {
+                                return false;
+                            };
+                            let excluded = BTreeSet::new();
+                            self.matches_object_filter_with_source(
+                                filter, p, controller, source, &excluded, evaluated,
+                            )
+                        }
+                        ObjectZone::Exile => {
+                            if card.owner() != controller {
+                                return false;
+                            }
+                            if owned_flashback_only {
+                                return self.face_down_exile_viewer(id).is_none()
+                                    && self
+                                        .copiable_program(id)
+                                        .is_some_and(|program| program.flashback.is_some());
+                            }
+                            if filter == crate::program::ObjectFilter::any() {
+                                return true;
+                            }
+                            let Some(p) = evaluated.get(id) else {
+                                return false;
+                            };
+                            let excluded = BTreeSet::new();
+                            self.matches_object_filter_with_source(
+                                filter, p, controller, source, &excluded, evaluated,
+                            )
+                        }
+                        _ => false,
+                    }
                 }
                 TargetZone::RecentlyDiscardedOrFromLibrary => {
                     let TargetRef::Object(id) = target else {
