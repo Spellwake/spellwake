@@ -20,10 +20,10 @@ CREATE INDEX ai_game_message_conversation_page
   ON app.ai_game_message(conversation_id, sent_at DESC, id DESC);
 
 ALTER TABLE app.ai_game_message ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.ai_game_message FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE app.ai_game_message
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
-GRANT SELECT, INSERT ON TABLE app.ai_game_message TO service_role;
 
 -- Service-role RPC allowing native AI seats to post in-game table chat replies
 -- directly into the match's game conversation.

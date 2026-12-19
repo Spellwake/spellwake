@@ -136,6 +136,16 @@
     }
   },
   {
+    "relation": "account_presence",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "account_qualifying_count",
     "kind": "view",
     "reads": {
@@ -204,6 +214,16 @@
         "revision",
         "initialized"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "ai_game_message",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },
