@@ -2920,6 +2920,62 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
     strict_obj(top_fields)
 }
 
+/// Sanitize an AI `chat_reply`: strip control characters, replace em/en/double
+/// dashes with plain comma punctuation, collapse repeated whitespace, and bound length.
+#[must_use]
+pub fn sanitize_chat_reply(raw: &str) -> Option<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch.is_control() {
+            continue;
+        }
+        if matches!(ch, '\u{2014}' | '\u{2013}' | '\u{2015}') {
+            while out.ends_with(' ') {
+                out.pop();
+            }
+            if !out.is_empty() && !out.ends_with([',', '.', '!', '?', ';', ':']) {
+                out.push(',');
+            }
+            out.push(' ');
+            while chars.peek().is_some_and(|c| *c == ' ') {
+                chars.next();
+            }
+            continue;
+        }
+        if ch == '-' && chars.peek() == Some(&'-') {
+            while chars.peek() == Some(&'-') {
+                chars.next();
+            }
+            while out.ends_with(' ') {
+                out.pop();
+            }
+            if !out.is_empty() && !out.ends_with([',', '.', '!', '?', ';', ':']) {
+                out.push(',');
+            }
+            out.push(' ');
+            while chars.peek().is_some_and(|c| *c == ' ') {
+                chars.next();
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    let normalized: String = out
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(180)
+        .collect();
+    let trimmed = normalized.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4066,61 +4122,5 @@ mod tests {
             Some("Truce for 1, 2 turns?")
         );
         assert_eq!(sanitize_chat_reply("   \n\t  "), None);
-    }
-}
-
-/// Sanitize an AI `chat_reply`: strip control characters, replace em/en/double
-/// dashes with plain comma punctuation, collapse repeated whitespace, and bound length.
-#[must_use]
-pub fn sanitize_chat_reply(raw: &str) -> Option<String> {
-    let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch.is_control() {
-            continue;
-        }
-        if matches!(ch, '\u{2014}' | '\u{2013}' | '\u{2015}') {
-            while out.ends_with(' ') {
-                out.pop();
-            }
-            if !out.is_empty() && !out.ends_with([',', '.', '!', '?', ';', ':']) {
-                out.push(',');
-            }
-            out.push(' ');
-            while chars.peek().is_some_and(|c| *c == ' ') {
-                chars.next();
-            }
-            continue;
-        }
-        if ch == '-' && chars.peek() == Some(&'-') {
-            while chars.peek() == Some(&'-') {
-                chars.next();
-            }
-            while out.ends_with(' ') {
-                out.pop();
-            }
-            if !out.is_empty() && !out.ends_with([',', '.', '!', '?', ';', ':']) {
-                out.push(',');
-            }
-            out.push(' ');
-            while chars.peek().is_some_and(|c| *c == ' ') {
-                chars.next();
-            }
-            continue;
-        }
-        out.push(ch);
-    }
-    let normalized: String = out
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(180)
-        .collect();
-    let trimmed = normalized.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_owned())
     }
 }
