@@ -774,6 +774,18 @@ impl ActorClient {
             |status: &crate::social::SocialStatus| status.validate(person),
         )
     }
+    pub(crate) fn report_presence(
+        &self,
+        bearer: &str,
+        status: crate::social::PresenceStatus,
+    ) -> Result<ApiResponse<crate::social::PresenceAck>, ActorError> {
+        self.owner_projection(
+            bearer,
+            "report_my_presence",
+            &json!({"p_status": status.as_str()}),
+            |ack: &crate::social::PresenceAck| ack.validate(status),
+        )
+    }
     pub(crate) fn social_people(
         &self,
         bearer: &str,

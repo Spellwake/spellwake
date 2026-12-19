@@ -48,6 +48,10 @@ const personFrom = (
   canContact: person.canContact,
   isDeleted: person.isDeleted,
   unread: Number(person.unreadMessages),
+  presence:
+    person.relationship === "friend" && !person.isBlocked && !person.isDeleted
+      ? (person.presence ?? null)
+      : null,
   preview:
     person.relationship === "incoming_request"
       ? "Friend request"

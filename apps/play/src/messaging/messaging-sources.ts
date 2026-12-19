@@ -1,3 +1,4 @@
+import type { PresenceStatus } from "@spellwake/application-contracts";
 import type { Portrait } from "../account/account-sources";
 import type { Outcome } from "../decks/deck-sources";
 
@@ -17,6 +18,8 @@ export type MessagingPerson = {
   canContact: boolean;
   isDeleted: boolean;
   unread: number;
+  /** Live presence for unblocked mutual friends only; null/omitted for everyone else. */
+  presence?: PresenceStatus | null;
   /** The latest line, for the Requests list, or null. */
   preview: string | null;
 };

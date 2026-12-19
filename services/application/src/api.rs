@@ -956,6 +956,7 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/social/people", get(social_routes::people))
         .route("/v1/social/status", get(social_routes::status))
         .route("/v1/social/threads", get(social_routes::threads))
+        .route("/v1/social/presence", post(social_routes::presence))
         .route(
             "/v1/social/conversations/{conversation}/messages",
             get(social_routes::messages),

@@ -3160,6 +3160,13 @@
     ]
   },
   {
+    "name": "report_my_presence",
+    "arguments": "p_status text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "request_account_deletion_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_status_key_hash text",
     "roles": [

@@ -475,6 +475,71 @@ export const portraitPlaceholder = style({
   background: "rgba(255, 255, 255, 0.05)",
 });
 
+export const portraitSlot = style({
+  position: "relative",
+  display: "inline-flex",
+  flexShrink: 0,
+});
+
+/** Bottom-right (4:30) friend presence dot: emerald online, amber away, hollow slate-gray offline. */
+export const presenceDot = style({
+  position: "absolute",
+  right: "0px",
+  bottom: "0px",
+  zIndex: 3,
+  width: "9px",
+  height: "9px",
+  borderRadius: "50%",
+  boxSizing: "content-box",
+  border:
+    "2px solid #0e121a" /* token-allow: opaque obsidian cutout matching MessagesPanel base */,
+  pointerEvents: "none",
+  selectors: {
+    '&[data-presence="online"]': {
+      background:
+        "radial-gradient(circle at 35% 32%, #86efac 0%, #4ade80 48%, #22c55e 100%)" /* token-allow: online presence dot emerald highlight */,
+      boxShadow:
+        "0 0 6px rgba(74, 222, 128, 0.42)" /* token-allow: subtle online presence glow */,
+    },
+    '&[data-presence="away"]': {
+      background:
+        "radial-gradient(circle at 35% 32%, #fde68a 0%, #f5b942 52%, #d98a16 100%)" /* token-allow: away presence dot warm amber */,
+      boxShadow:
+        "0 0 5px rgba(245, 185, 66, 0.34)" /* token-allow: subtle away presence glow */,
+    },
+    '&[data-presence="offline"]': {
+      background:
+        "#141923" /* token-allow: hollow offline presence dot interior */,
+      boxShadow:
+        "inset 0 0 0 2px #727a88" /* token-allow: hollow offline presence ring */,
+    },
+  },
+  "@media": {
+    "(forced-colors: active)": {
+      borderColor: "Canvas",
+    },
+  },
+});
+
+globalStyle(`${sideItem}[aria-current="true"] ${presenceDot}`, {
+  borderColor:
+    "#1c2028" /* token-allow: selected friend row cutout match */,
+});
+
+export const presenceText = style({
+  selectors: {
+    '&[data-presence="online"]': {
+      color: t.status.liveInk,
+    },
+    '&[data-presence="away"]': {
+      color: t.status.warningInk,
+    },
+    '&[data-presence="offline"]': {
+      color: mutedInk,
+    },
+  },
+});
+
 export const bubble = style({
   justifySelf: "start",
   maxWidth: "82%",

@@ -102,8 +102,11 @@ import {
   socialCommandDispositionSchema,
   type SocialCommand,
   socialPeoplePageSchema,
+  socialPresenceAckSchema,
+  socialPresenceRequestSchema,
   socialStatusSchema,
   socialDirectoryQuerySchema,
+  type PresenceStatus,
   directMessagePageSchema,
   messageCursorSchema,
   messagePositionBefore,
@@ -1602,6 +1605,33 @@ export class ApplicationApi {
           status.personId === personId,
       ),
       undefined,
+      signal,
+    );
+  }
+  reportPresence(
+    bearer: string,
+    expectedAccountId: string,
+    status: PresenceStatus,
+    signal?: AbortSignal,
+  ) {
+    const parsed = socialPresenceRequestSchema.safeParse({ status });
+    if (
+      !identifierSchema.safeParse(expectedAccountId).success ||
+      !parsed.success
+    )
+      return Promise.resolve({
+        status: "fail",
+        data: { presence: "invalid" },
+      } satisfies ApiResponse<never>);
+    return this.request(
+      "/v1/social/presence",
+      bearer,
+      socialPresenceAckSchema.refine(
+        (ack) =>
+          ack.accountId === expectedAccountId &&
+          ack.status === parsed.data.status,
+      ),
+      parsed.data,
       signal,
     );
   }
