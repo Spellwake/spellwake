@@ -1594,10 +1594,7 @@ impl Projection<'_, '_> {
                     && (self.metadata.disclosure == NativeDisclosure::CompletedParticipant
                         || source.conclusion().is_some()
                         || (face_down.is_some()
-                            && (current.controller == Some(self.scope.binding.actor)
-                                || source
-                                    .execution()
-                                    .player_may_look_at_face_down(self.scope.binding.actor)))
+                            && current.controller == Some(self.scope.binding.actor))
                         || (foretold.is_some() && physical.owner() == self.scope.binding.actor)
                         || exiled_face_down_viewer == Some(self.scope.binding.actor));
         let face_down_order =
