@@ -430,8 +430,8 @@ pub fn build_jev_systemone_request(
                 "type": "choice",
                 "instructions": "Decide whether the main Magic: The Gathering strategy AI should wake up to consider acting right now, or whether passing priority immediately has zero tactical downside.",
                 "criteria": {
-                    "wake": "Wake the main AI whenever there is ANY plausible tactical reason to act: a spell or ability on the stack to counter or respond to, combat priority where a trick/removal/flash creature could matter, opponent's end step with instant burn/draw/mana sinks, low life or lethal math, or any chance an opponent could sneak a play past you.",
-                    "pass": "Passing priority right now has clearly zero tactical downside (for example: holding a reactive combat trick, counterspell, or burn spell on an empty stack during an upkeep, draw step, or quiet main phase before anything relevant happens)."
+                    "wake": "Wake the main AI whenever there is ANY plausible tactical reason to act right now: a spell or ability on the stack to counter or respond to, combat priority where a trick/removal/flash creature could matter, opponent's end step with instant burn/draw/mana sinks, low life or lethal math, or any chance an opponent could sneak a play past you.",
+                    "pass": "Passing priority right now has clearly zero tactical downside: empty stack outside combat (such as upkeep, draw step, or a quiet main phase before anything is cast or declared) when your only castable instants are purely reactive (counterspells, temporary +X/+X combat pump tricks with no combat happening) or burn/draw best saved for later in the turn."
                 }
             },
             "complexity": {
@@ -627,15 +627,15 @@ impl JevTriageGate {
                     .unwrap_or(fallback_complexity);
 
                 // Strictly fail-open: only pass if Jev explicitly picks "pass" AND its
-                // calibrated confidence + pass probability clear `min_pass_confidence`.
-                let decision = if wake_ans.choice == "pass"
-                    && wake_ans.confidence >= config.min_pass_confidence
-                    && pass_prob >= config.min_pass_confidence
-                {
-                    TriageDecision::Pass
-                } else {
-                    TriageDecision::Wake(complexity)
-                };
+                // calibrated `probabilities["pass"]` clears `min_pass_confidence`.
+                // Note: TypeSafe System One's top-level `confidence` is the margin
+                // `P(top1) - P(top2)`, not `P(choice)`, so threshold directly on `pass_prob`.
+                let decision =
+                    if wake_ans.choice == "pass" && pass_prob >= config.min_pass_confidence {
+                        TriageDecision::Pass
+                    } else {
+                        TriageDecision::Wake(complexity)
+                    };
                 JevEvalOutcome {
                     decision,
                     model: parsed.model,
@@ -769,7 +769,7 @@ fn build_triage_summary(snapshot: &PlayerSnapshot, affordances: &PriorityAfforda
         })
         .collect();
 
-    let obj_name = |handle: &crate::player_wire::PlayerHandle| -> String {
+    let obj_summary = |handle: &crate::player_wire::PlayerHandle| -> String {
         snapshot
             .visible_objects
             .iter()
@@ -777,7 +777,27 @@ fn build_triage_summary(snapshot: &PlayerSnapshot, affordances: &PriorityAfforda
             .and_then(|o| match &o.identity {
                 PlayerObjectIdentity::Known {
                     characteristics, ..
-                } => Some(characteristics.name.clone()),
+                } => {
+                    let cost = characteristics.mana_cost.as_deref().unwrap_or("");
+                    let rules = characteristics.rules_text.trim();
+                    let short_rules: String = rules.chars().take(140).collect();
+                    if short_rules.is_empty() {
+                        Some(format!(
+                            "{} ({})",
+                            characteristics.name, characteristics.type_line
+                        ))
+                    } else if cost.is_empty() {
+                        Some(format!(
+                            "{} ({}): {}",
+                            characteristics.name, characteristics.type_line, short_rules
+                        ))
+                    } else {
+                        Some(format!(
+                            "{} ({}, {}): {}",
+                            characteristics.name, cost, characteristics.type_line, short_rules
+                        ))
+                    }
+                }
                 PlayerObjectIdentity::Concealed {} => None,
             })
             .unwrap_or_else(|| "Unknown".to_owned())
@@ -787,15 +807,15 @@ fn build_triage_summary(snapshot: &PlayerSnapshot, affordances: &PriorityAfforda
         affordances
             .castable_spells
             .iter()
-            .map(|sp| obj_name(&sp.source))
+            .map(|sp| obj_summary(&sp.source))
             .collect()
     } else {
-        affordances.castable_hand.iter().map(obj_name).collect()
+        affordances.castable_hand.iter().map(obj_summary).collect()
     };
     let activatable: Vec<String> = affordances
         .activatable_abilities
         .iter()
-        .map(|(src, _)| obj_name(src))
+        .map(|(src, _)| obj_summary(src))
         .collect();
 
     let zone_kinds: BTreeMap<&str, PlayerZoneKind> = snapshot

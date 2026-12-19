@@ -4,8 +4,10 @@ use super::quota::AiTier;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     error::Error,
     fmt, fs,
+    io::Write as _,
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
@@ -719,32 +721,40 @@ impl AiDecisionProvider for StaticScriptedProvider {
     }
 }
 
+/// Rotate an Antigravity CLI conversation after this many turns so context stays bounded
+/// while preserving high prompt-cache locality across a match.
+const MAX_AGY_TURNS_PER_CONVERSATION: u32 = 16;
+
+#[derive(Debug, Clone)]
+struct AgyConversationState {
+    id: String,
+    turns: u32,
+    cumulative_usage: AiUsage,
+}
+
 /// Antigravity CLI (`agy`) session provider for zero-API-credit Gemini/Claude models
-/// (e.g. `gemini-4-neon`, `gemini-4-carbon`, `claude-sonnet-5-5`) using the logged-in
-/// Antigravity CLI session with strict `--json-schema` structured output.
+/// (e.g. `gemini-4-neon`, `gemini-4-hydrogen`, `claude-sonnet-5-5`) using the logged-in
+/// Antigravity CLI session with stdin prompt delivery and per-cache-key conversation reuse.
 pub struct AntigravityCliProvider {
     cli_path: PathBuf,
     fixed_cwd: PathBuf,
-    scratch_root: PathBuf,
     catalog: AiTierCatalog,
+    conversations: Mutex<HashMap<String, AgyConversationState>>,
 }
 
 impl AntigravityCliProvider {
     /// Construct an Antigravity CLI session provider.
     /// # Errors
-    /// Fails if the `agy` executable cannot be prepared or scratch directories fail.
+    /// Fails if the working directory cannot be prepared.
     pub fn new(cli_path: PathBuf, catalog: AiTierCatalog) -> Result<Self, AiProviderError> {
         let fixed_cwd = std::env::temp_dir().join("spellwake-agy-empty-cwd");
         fs::create_dir_all(&fixed_cwd)
             .map_err(|_| AiProviderError::Configuration("failed to create fixed agy cwd"))?;
-        let scratch_root = std::env::temp_dir().join("spellwake-ai-agy-calls");
-        fs::create_dir_all(&scratch_root)
-            .map_err(|_| AiProviderError::Configuration("failed to create agy scratch dir"))?;
         Ok(Self {
             cli_path,
             fixed_cwd,
-            scratch_root,
             catalog,
+            conversations: Mutex::new(HashMap::new()),
         })
     }
 }
@@ -759,56 +769,125 @@ fn agy_effort_str(effort: ReasoningEffort) -> &'static str {
     }
 }
 
-fn extract_agy_json_reply(stdout: &[u8]) -> Option<(String, AiUsage)> {
+fn strip_markdown_json_fence(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest.split_once('\n').map_or(rest, |(_, body)| body);
+        let body = after_lang
+            .trim()
+            .strip_suffix("```")
+            .unwrap_or(after_lang)
+            .trim();
+        return body.to_owned();
+    }
+    trimmed.to_owned()
+}
+
+fn extract_agy_json_reply(stdout: &[u8]) -> Option<(String, AiUsage, Option<String>)> {
     let text = String::from_utf8_lossy(stdout).trim().to_owned();
     if text.is_empty() {
         return None;
     }
     let val: Value = serde_json::from_str(&text).ok()?;
+    let conv_id = val
+        .get("conversation_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(ToOwned::to_owned);
     let usage = val
         .get("usage")
         .and_then(Value::as_object)
         .map(|u| AiUsage {
             input_tokens: u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0),
             cached_input_tokens: u
-                .get("cached_input_tokens")
+                .get("cache_read_tokens")
+                .or_else(|| u.get("cached_input_tokens"))
                 .or_else(|| u.get("cache_read_input_tokens"))
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
             output_tokens: u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0),
             reasoning_tokens: u
-                .get("reasoning_tokens")
+                .get("thinking_tokens")
+                .or_else(|| u.get("reasoning_tokens"))
                 .or_else(|| u.get("thoughts_tokens"))
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
         })
         .unwrap_or_default();
 
-    // Handle either direct structured JSON output or envelope `{ result | response | text }`.
+    // Handle direct structured JSON or envelope `{ structured_output | response | result | text }`.
     if val.get("action").is_some() || val.get("wake").is_some() {
-        return Some((text, usage));
+        return Some((text, usage, conv_id));
     }
     for key in [
-        "result",
+        "structured_output",
         "response",
+        "result",
         "text",
         "output_text",
-        "structured_output",
     ] {
         if let Some(inner) = val.get(key) {
-            if let Some(s) = inner.as_str()
-                && !s.trim().is_empty()
-            {
-                return Some((s.trim().to_owned(), usage));
-            }
             if inner.is_object()
                 && let Ok(serialized) = serde_json::to_string(inner)
             {
-                return Some((serialized, usage));
+                return Some((serialized, usage, conv_id));
+            }
+            if let Some(s) = inner.as_str()
+                && !s.trim().is_empty()
+            {
+                let cleaned = strip_markdown_json_fence(s);
+                if serde_json::from_str::<Value>(&cleaned).is_ok() {
+                    return Some((cleaned, usage, conv_id));
+                }
+                // Fallback: extract the final balanced JSON object if prose preceded it.
+                if let (Some(start), Some(end)) = (cleaned.find('{'), cleaned.rfind('}'))
+                    && start < end
+                {
+                    let slice = &cleaned[start..=end];
+                    if serde_json::from_str::<Value>(slice).is_ok() {
+                        return Some((slice.to_owned(), usage, conv_id));
+                    }
+                }
+                return Some((cleaned, usage, conv_id));
             }
         }
     }
-    Some((text, usage))
+    Some((text, usage, conv_id))
+}
+
+fn strip_agy_static_guide(prompt: &str) -> &str {
+    prompt
+        .strip_prefix(super::compact::COMPACT_ACTION_GUIDE)
+        .map(str::trim_start)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(prompt)
+}
+
+/// Convert `agy --output-format json` cumulative conversation usage into a per-turn
+/// `AiUsage` delta where `input_tokens = uncached_delta + cached_delta`.
+fn compute_agy_turn_usage_delta(cumulative: &AiUsage, prev: Option<&AiUsage>) -> AiUsage {
+    let delta_uncached = prev.map_or(cumulative.input_tokens, |p| {
+        cumulative.input_tokens.saturating_sub(p.input_tokens)
+    });
+    let delta_cached = prev.map_or(cumulative.cached_input_tokens, |p| {
+        cumulative
+            .cached_input_tokens
+            .saturating_sub(p.cached_input_tokens)
+    });
+    let delta_output = prev.map_or(cumulative.output_tokens, |p| {
+        cumulative.output_tokens.saturating_sub(p.output_tokens)
+    });
+    let delta_reasoning = prev.map_or(cumulative.reasoning_tokens, |p| {
+        cumulative
+            .reasoning_tokens
+            .saturating_sub(p.reasoning_tokens)
+    });
+    AiUsage {
+        input_tokens: delta_uncached.saturating_add(delta_cached),
+        cached_input_tokens: delta_cached,
+        output_tokens: delta_output,
+        reasoning_tokens: delta_reasoning,
+    }
 }
 
 impl AiDecisionProvider for AntigravityCliProvider {
@@ -822,36 +901,79 @@ impl AiDecisionProvider for AntigravityCliProvider {
         let effort = request.effort_override.unwrap_or(tier_cfg.effort);
         let started = Instant::now();
 
-        let call_dir = self.scratch_root.join(Uuid::new_v4().to_string());
-        fs::create_dir_all(&call_dir)
-            .map_err(|_| AiProviderError::Transport("failed to create agy call dir".to_owned()))?;
-        let schema_path = call_dir.join("schema.json");
-        let cleanup = TempDirGuard(&call_dir);
+        let conv_key = format!("{}:{}:{}", request.cache_key, model, effort.as_str());
+        let existing_conv = self.conversations.lock().ok().and_then(|map| {
+            map.get(&conv_key)
+                .filter(|state| state.turns < MAX_AGY_TURNS_PER_CONVERSATION)
+                .cloned()
+        });
 
-        let schema_bytes = serde_json::to_vec(&request.schema)
-            .map_err(|_| AiProviderError::MalformedResponse("failed to encode agy schema"))?;
-        fs::write(&schema_path, schema_bytes)
-            .map_err(|_| AiProviderError::Transport("failed to write agy schema".to_owned()))?;
-
-        let output = Command::new(&self.cli_path)
-            .current_dir(&self.fixed_cwd)
+        let timeout_secs = tier_cfg.timeout.as_secs().clamp(15, 90);
+        let mut cmd = Command::new(&self.cli_path);
+        cmd.current_dir(&self.fixed_cwd)
             .arg("--disable-slash-commands")
             .arg("--model")
             .arg(model)
             .arg("--effort")
             .arg(agy_effort_str(effort))
+            .arg("--print-timeout")
+            .arg(format!("{timeout_secs}s"))
             .arg("--output-format")
-            .arg("json")
-            .arg("--json-schema")
-            .arg(&schema_path)
-            .arg(format!("-p={}", request.prompt))
-            .stdin(std::process::Stdio::null())
+            .arg("json");
+        if let Some(conv) = &existing_conv {
+            cmd.arg("--conversation").arg(&conv.id);
+        }
+
+        // Scrub inherited IDE/agent-host and synthetic SSH env vars so `agy` reads the
+        // user's native keyring/session cleanly unless explicitly opted out.
+        let preserve_env = matches!(
+            std::env::var("SPELLWAKE_AI_AGY_PRESERVE_ENV")
+                .ok()
+                .map(|v| v.trim().to_ascii_lowercase())
+                .as_deref(),
+            Some("1" | "true" | "yes" | "on")
+        );
+        if !preserve_env {
+            for (k, _) in std::env::vars() {
+                if k.starts_with("ANTIGRAVITY_")
+                    || k.starts_with("AGY_")
+                    || k == "GEMINI_HOME"
+                    || k.starts_with("SSH_")
+                {
+                    cmd.env_remove(&k);
+                }
+            }
+        }
+
+        let mut child = cmd
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
-            .output()
+            .spawn()
             .map_err(|e| AiProviderError::Transport(format!("agy spawn failed: {e}")))?;
 
+        // Turn 1 sends the full guide + state; subsequent turns on the same conversation
+        // strip the static guide so context and latency stay tightly bounded.
+        let prompt_body = if existing_conv.is_some() {
+            strip_agy_static_guide(&request.prompt)
+        } else {
+            request.prompt.as_str()
+        };
+        let prompt_payload = format!(
+            "{prompt_body}\n\nIMPORTANT: Do NOT use any tools or read any files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
+        );
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(prompt_payload.as_bytes());
+        }
+
+        let output = child
+            .wait_with_output()
+            .map_err(|e| AiProviderError::Transport(format!("agy wait failed: {e}")))?;
+
         if !output.status.success() {
+            if let Ok(mut map) = self.conversations.lock() {
+                map.remove(&conv_key);
+            }
             let stderr_tail = String::from_utf8_lossy(&output.stderr);
             let snippet: String = stderr_tail
                 .chars()
@@ -861,6 +983,13 @@ impl AiDecisionProvider for AntigravityCliProvider {
                 .chars()
                 .rev()
                 .collect();
+            let lower = snippet.to_ascii_lowercase();
+            if lower.contains("timeout")
+                || lower.contains("timed out")
+                || lower.contains("deadline")
+            {
+                return Err(AiProviderError::Timeout);
+            }
             return Err(AiProviderError::Transport(format!(
                 "agy exited with status {:?}: {}",
                 output.status.code(),
@@ -868,11 +997,39 @@ impl AiDecisionProvider for AntigravityCliProvider {
             )));
         }
 
-        let (raw_json, usage) = extract_agy_json_reply(&output.stdout).ok_or(
+        let (raw_json, cumulative_usage, conv_id) = extract_agy_json_reply(&output.stdout).ok_or(
             AiProviderError::MalformedResponse("agy returned empty or non-JSON output"),
         )?;
+        let same_conv = existing_conv
+            .as_ref()
+            .is_some_and(|prev| conv_id.as_deref() == Some(prev.id.as_str()));
+        let usage = compute_agy_turn_usage_delta(
+            &cumulative_usage,
+            same_conv
+                .then(|| existing_conv.as_ref().map(|p| &p.cumulative_usage))
+                .flatten(),
+        );
+        if let Some(id) = conv_id
+            && let Ok(mut map) = self.conversations.lock()
+        {
+            let turns = if same_conv {
+                existing_conv.as_ref().map_or(1, |p| p.turns + 1)
+            } else {
+                1
+            };
+            if map.len() >= 128 && !map.contains_key(&conv_key) {
+                map.clear();
+            }
+            map.insert(
+                conv_key,
+                AgyConversationState {
+                    id,
+                    turns,
+                    cumulative_usage,
+                },
+            );
+        }
         let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        drop(cleanup);
 
         Ok(AiModelResponse {
             raw_json,
@@ -967,7 +1124,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
         None => AiProviderKind::ChatGpt,
     };
     // When routing to Gemini or Antigravity without explicit model overrides, default to
-    // the latest Gemini 4 lineup (`gemini-4-neon` high for Advanced, `gemini-4-carbon` medium for Normal).
+    // the verified Gemini 4 lineup (`gemini-4-neon` for Advanced, `gemini-4-hydrogen` for Normal).
     if matches!(kind, AiProviderKind::Gemini | AiProviderKind::Antigravity) {
         if std::env::var("SPELLWAKE_AI_ADVANCED_MODEL")
             .ok()
@@ -979,7 +1136,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
             .ok()
             .is_none_or(|v| v.trim().is_empty())
         {
-            catalog.normal.model = "gemini-4-carbon".to_owned();
+            catalog.normal.model = "gemini-4-hydrogen".to_owned();
         }
     }
     match kind {
@@ -1126,5 +1283,39 @@ mod tests {
             "cloudflare-worker"
         );
         assert!(AiProviderKind::parse("unknown").is_none());
+    }
+
+    #[test]
+    fn strips_static_guide_and_computes_agy_turn_usage_deltas() {
+        let full = format!(
+            "{}\n\nSTATE:\n{{\"boundary\":\"priority\"}}",
+            super::super::compact::COMPACT_ACTION_GUIDE
+        );
+        assert_eq!(
+            strip_agy_static_guide(&full),
+            "STATE:\n{\"boundary\":\"priority\"}"
+        );
+
+        let turn1_raw = AiUsage {
+            input_tokens: 15_000,
+            cached_input_tokens: 0,
+            output_tokens: 120,
+            reasoning_tokens: 80,
+        };
+        let turn1 = compute_agy_turn_usage_delta(&turn1_raw, None);
+        assert_eq!(turn1.input_tokens, 15_000);
+        assert_eq!(turn1.cached_input_tokens, 0);
+
+        let turn2_raw = AiUsage {
+            input_tokens: 18_500,
+            cached_input_tokens: 15_000,
+            output_tokens: 210,
+            reasoning_tokens: 140,
+        };
+        let turn2 = compute_agy_turn_usage_delta(&turn2_raw, Some(&turn1_raw));
+        assert_eq!(turn2.input_tokens, 18_500);
+        assert_eq!(turn2.cached_input_tokens, 15_000);
+        assert_eq!(turn2.output_tokens, 90);
+        assert_eq!(turn2.reasoning_tokens, 60);
     }
 }
