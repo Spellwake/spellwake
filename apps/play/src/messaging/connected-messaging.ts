@@ -132,6 +132,7 @@ export function useConnectedMessaging(
       queryKey: ["dm-preview", owner?.accountId, convId],
       enabled: !!owner?.accountId && !!services,
       staleTime: 60_000,
+      retry: 2,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         if (!owner?.accountId || !services) return [convId, null] as const;
         const bearer = await ownerBearer(services, owner);
@@ -142,7 +143,10 @@ export function useConnectedMessaging(
           null,
           signal,
         );
-        if (result.status !== "success" || result.data.items.length === 0) {
+        if (result.status !== "success") {
+          throw new Error("Could not load preview.");
+        }
+        if (result.data.items.length === 0) {
           return [convId, null] as const;
         }
         const latest = [...result.data.items].sort(
@@ -449,17 +453,35 @@ export function useConnectedMessaging(
             },
           },
         };
+    const settleAccept = async (outcome: Outcome): Promise<Outcome> => {
+      if (action !== "accept" || outcome.status === "success") return outcome;
+      // Reconcile stale 409 "no incoming request to accept" if already accepted or withdrawn.
+      const [refreshedThreads, refreshedStatus] = await Promise.all([
+        threads.refetch(),
+        id === personId ? status.refetch() : Promise.resolve(null),
+      ]);
+      const freshPerson =
+        refreshedStatus?.data?.person?.id === id
+          ? refreshedStatus.data.person
+          : (refreshedThreads.data?.pages ?? [])
+              .flatMap((page) => page.items)
+              .find((item) => item.id === id);
+      if (freshPerson?.relationship === "friend") {
+        return succeeded(undefined);
+      }
+      return outcome;
+    };
     if (id === personId) {
-      return run(isBlock ? block : friendship, intent);
+      return settleAccept(await run(isBlock ? block : friendship, intent));
     }
     const result = await runSlot(
       { kind: isBlock ? "block" : "friendship", targetId: id },
       intent,
     );
     if (!result || result.state === "unresolved") return failed(UNCONFIRMED);
-    return result.state === "accepted"
-      ? succeeded(undefined)
-      : failed(COULDNT);
+    return settleAccept(
+      result.state === "accepted" ? succeeded(undefined) : failed(COULDNT),
+    );
   };
 
   const activePersonIdRef = useRef(personId);
@@ -475,13 +497,33 @@ export function useConnectedMessaging(
       sendDm.journal.status === "saved" &&
       sendDm.journal.value.state === "unresolved"
     ) {
+      const sent = sendDm.journal.value.command.intent;
+      if (sent.kind === "social" && sent.input.kind === "send_dm") {
+        const pendingBody = sent.input.command.body;
+        const alreadyDelivered = events
+          .slice(-10)
+          .some((ev) => ev.kind === "message" && ev.isMine && ev.body === pendingBody);
+        if (alreadyDelivered) {
+          sendDm.clearStale();
+          void draftClearSentRef.current(pendingBody, sent.input.command.conversationId);
+          if (personId) {
+            setLocalDrafts((current) =>
+              current[personId]?.trim() === pendingBody
+                ? { ...current, [personId]: "" }
+                : current,
+            );
+          }
+          setDelivery({ state: "idle" });
+          return;
+        }
+      }
       setDelivery((current) =>
         current.state === "idle"
           ? { state: "unconfirmed", isChecking: false }
           : current,
       );
     }
-  }, [sendDm.journal]);
+  }, [sendDm, events, personId]);
 
   // Carry an unsent pre-conversation local draft into the durable conversation
   // draft if the other player sends the first message while the user is typing.
@@ -600,33 +642,65 @@ export function useConnectedMessaging(
     if (!checkingFor || !prior || prior.state !== "unresolved")
       return setDelivery({ state: "idle" });
     setDelivery({ state: "unconfirmed", isChecking: true });
-    void settleWith(sendDm, { type: "recover", expected: prior }).then(
-      (result) => {
-        if (result?.state === "accepted") {
-          const sent = prior.command.intent;
-          if (sent.kind === "social" && sent.input.kind === "send_dm") {
-            const sentBody = sent.input.command.body;
-            draft.clearSent(sentBody);
-            setLocalDrafts((current) =>
-              current[checkingFor]?.trim() === sentBody
-                ? { ...current, [checkingFor]: "" }
-                : current,
-            );
-          }
-          setDeliveryIfActive(checkingFor, { state: "idle" });
-        } else if (result?.state === "rejected") {
-          setDeliveryIfActive(checkingFor, {
-            state: "rejected",
-            message: SEND_REFUSED,
-          });
-        } else {
-          setDeliveryIfActive(checkingFor, {
-            state: "unconfirmed",
-            isChecking: false,
-          });
+    void (async () => {
+      const sent = prior.command.intent;
+      const sentBody =
+        sent.kind === "social" && sent.input.kind === "send_dm"
+          ? sent.input.command.body
+          : null;
+      const sentConv =
+        sent.kind === "social" && sent.input.kind === "send_dm"
+          ? sent.input.command.conversationId
+          : null;
+      // First check whether the message is already present in the live thread
+      // so we unlock immediately without risking duplicate delivery.
+      const freshMessages = await messages.refetch().catch(() => null);
+      const alreadyInThread =
+        sentBody !== null &&
+        (freshMessages?.data?.pages ?? [])
+          .flatMap((page) => page.items)
+          .slice(-10)
+          .some((msg) => msg.senderId === owner?.accountId && msg.body === sentBody);
+      if (alreadyInThread) {
+        sendDm.clearStale();
+        void draftClearSentRef.current(sentBody, sentConv ?? undefined);
+        setLocalDrafts((current) =>
+          current[checkingFor]?.trim() === sentBody
+            ? { ...current, [checkingFor]: "" }
+            : current,
+        );
+        setDeliveryIfActive(checkingFor, { state: "idle" });
+        return;
+      }
+      const result = await settleWith(sendDm, {
+        type: "recover",
+        expected: prior,
+      });
+      if (result?.state === "accepted") {
+        if (sentBody !== null) {
+          void draftClearSentRef.current(sentBody, sentConv ?? undefined);
+          setLocalDrafts((current) =>
+            current[checkingFor]?.trim() === sentBody
+              ? { ...current, [checkingFor]: "" }
+              : current,
+          );
         }
-      },
-    );
+        setDeliveryIfActive(checkingFor, { state: "idle" });
+      } else if (result?.state === "rejected") {
+        setDeliveryIfActive(checkingFor, {
+          state: "rejected",
+          message: SEND_REFUSED,
+        });
+      } else {
+        // Recovery confirmed no server receipt and the message is not in the thread:
+        // clear the stuck journal entry so the thread is never permanently locked.
+        sendDm.clearStale();
+        setDeliveryIfActive(checkingFor, {
+          state: "rejected",
+          message: "Message wasn’t confirmed — you can try sending again.",
+        });
+      }
+    })();
   };
 
   const activeLatestMessageBody = useMemo(() => {
@@ -711,6 +785,9 @@ export function useConnectedMessaging(
         trimmed.length < 3
           ? []
           : rawDirectorySummaries.map((summary) => personFrom(summary)),
+      retry: () => {
+        void directory.refetch();
+      },
     },
     draft: text,
     setDraft: (next) => {

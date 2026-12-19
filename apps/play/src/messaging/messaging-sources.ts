@@ -94,6 +94,7 @@ export type MessagingSource =
         setQuery: (query: string) => void;
         state: "idle" | "searching" | "ready" | "failed";
         results: readonly MessagingPerson[];
+        retry?: () => void;
       };
       /** The open person's draft, kept per person. */
       draft: string;

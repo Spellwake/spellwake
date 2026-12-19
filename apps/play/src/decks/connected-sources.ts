@@ -231,11 +231,12 @@ function useFormats(): {
   );
   return {
     formats,
-    gap: query.isError
-      ? "unavailable"
-      : query.isPending || hasNextPage
-        ? "loading"
-        : null,
+    gap:
+      query.isError && formats.length === 0
+        ? "unavailable"
+        : query.isPending || hasNextPage
+          ? "loading"
+          : null,
     refetch: () => {
       void query.refetch();
     },
@@ -299,7 +300,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     void library.refetch();
     refetchFormats();
   };
-  if (library.isError) return { status: "unavailable", retry: retryShelf };
+  if (library.isError && !library.data) return { status: "unavailable", retry: retryShelf };
   if (library.isPending || hasNextPage) {
     return { status: "loading" };
   }
@@ -1137,7 +1138,7 @@ export function useConnectedDeckBuilder(
     }
 
     const customMatches =
-      isOpenPlayDeck && hasCustomCardsAccess && q.length > 0
+      isOpenPlayDeck && q.length > 0
         ? (customVault.data ?? [])
             .filter((card) => {
               if (!card.currentRevision.stage2Playable) return false;
@@ -1493,7 +1494,7 @@ export function useConnectedDeckBuilder(
     };
   }
   if (!isValidId) return { status: "missing" };
-  if (owned.isError || (labels.isError && !labels.data)) {
+  if ((owned.isError && !opened) || (labels.isError && !labels.data)) {
     return {
       status: "unavailable",
       retry: () => {

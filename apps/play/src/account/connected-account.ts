@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseAsString, useQueryStates } from "nuqs";
 import {
   cardArtProfileSchema,
@@ -417,6 +417,8 @@ export function useConnectedPublicProfile(
   const summary = useQuery({
     queryKey: ["player-public-summary", owner.accountId, playerId],
     enabled: isValidId,
+    placeholderData: keepPreviousData,
+    retry: 2,
     queryFn: async ({ signal }) => {
       const res = await services.api.playerPublicSummary(
         await ownerBearer(services, owner),

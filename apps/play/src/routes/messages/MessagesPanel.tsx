@@ -780,7 +780,14 @@ function FindPeople({
           <span className={s.spinner} aria-hidden="true" />
         </p>
       ) : search.state === "failed" ? (
-        <p className={s.empty}>Players couldn’t be loaded.</p>
+        <div className={s.empty}>
+          <p>Players couldn’t be loaded.</p>
+          {search.retry && (
+            <ActionButton treatment="compact-form" onClick={search.retry}>
+              Try again
+            </ActionButton>
+          )}
+        </div>
       ) : search.state === "idle" ? (
         <div className={s.empty}>
           <span className={s.imprintIcon} aria-hidden="true">

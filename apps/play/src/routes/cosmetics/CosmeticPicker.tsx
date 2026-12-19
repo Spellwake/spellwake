@@ -90,6 +90,42 @@ const WEAR_TILE_CACHE = new Map<string, string>();
 const CHARCOAL_SLEEVE_COLOR_HEX = 0x16181e;
 
 /**
+ * Track whether a live WebGL tile (<Model3D>) is currently near the viewport
+ * so scrolling through 40+ cosmetics unmounts off-screen WebGL contexts instead
+ * of exhausting Chrome's per-origin WebGL context limit.
+ */
+function useTileInViewport(
+  ref: RefObject<HTMLElement | null>,
+  disabled: boolean,
+): boolean {
+  const [visible, setVisible] = useState(
+    () => disabled || typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    if (disabled) {
+      setVisible(true);
+      return;
+    }
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisible(entries.some((entry) => entry.isIntersecting));
+      },
+      { rootMargin: "220px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, disabled]);
+
+  return disabled || visible;
+}
+
+/**
  * Latch true once a tile canvas approaches the viewport (140px margin) so
  * off-screen cosmetic tiles do not queue GPU 3D renders on dialog open.
  */
@@ -246,16 +282,25 @@ function WearLookCanvas({
             ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
           } as const);
 
-    void renderCosmeticEffectTile3D(
-      tileSpec,
-      width,
-      height,
-      controller.signal,
-    ).then((rendered) => {
-      if (cancelled || !rendered) return;
-      WEAR_TILE_CACHE.set(cacheKey, rendered);
-      paintDataUrl(rendered);
-    });
+    const renderWithRetry = async (attempt: number): Promise<void> => {
+      const rendered = await renderCosmeticEffectTile3D(
+        tileSpec,
+        width,
+        height,
+        controller.signal,
+      );
+      if (cancelled) return;
+      if (rendered) {
+        WEAR_TILE_CACHE.set(cacheKey, rendered);
+        paintDataUrl(rendered);
+        return;
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 600 : 1500));
+        if (!cancelled) void renderWithRetry(attempt + 1);
+      }
+    };
+    void renderWithRetry(0);
 
     return () => {
       cancelled = true;
@@ -397,10 +442,15 @@ function PlaymatLookCanvas({
 
     const controller = new AbortController();
     const { signal } = controller;
-    const paint = async () => {
+    const paint = async (attempt: number): Promise<void> => {
       const rendered = cached ?? await renderCosmeticPlaymatTile3D(spec, width, height, signal);
       if (signal.aborted) return;
       if (!rendered) {
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 600 : 1500));
+          if (!signal.aborted) void paint(attempt + 1);
+          return;
+        }
         console.error("Unable to render playmat", spec.playmatId);
         return;
       }
@@ -411,7 +461,7 @@ function PlaymatLookCanvas({
       };
       img.src = rendered;
     };
-    void paint();
+    void paint(0);
 
     return () => controller.abort();
   }, [spec, size, nearViewport, cacheKey]);
@@ -503,22 +553,29 @@ function Sleeve3DLookCanvas({
     if (!nearViewport) return;
 
     const controller = new AbortController();
-    void renderCosmeticSleeveTile3D(spec, {
-      cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
-      magicBackUrl: MAGIC_CARD_BACK_URL,
-      cardBackStyle,
-      width,
-      height,
-      signal: controller.signal,
-    }).then((rendered) => {
+    const renderWithRetry = async (attempt: number): Promise<void> => {
+      const rendered = await renderCosmeticSleeveTile3D(spec, {
+        cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+        magicBackUrl: MAGIC_CARD_BACK_URL,
+        cardBackStyle,
+        width,
+        height,
+        signal: controller.signal,
+      });
       if (cancelled) return;
       if (rendered) {
         SLEEVE_TILE_CACHE.set(cacheKey, rendered);
         paintDataUrl(rendered);
         return;
       }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 600 : 1500));
+        if (!cancelled) void renderWithRetry(attempt + 1);
+        return;
+      }
       console.error("Unable to render cosmetic", spec.id);
-    });
+    };
+    void renderWithRetry(0);
 
     return () => {
       cancelled = true;
@@ -543,6 +600,8 @@ function Dice3DLookCanvas({
 }: {
   diceId: string;
 }): ReactElement {
+  const frameRef = useRef<HTMLSpanElement>(null);
+  const inViewport = useTileInViewport(frameRef, false);
   const spec = resolveDice3DSpec(diceId);
 
   const createSubject = useMemo(
@@ -555,30 +614,34 @@ function Dice3DLookCanvas({
   }
 
   return (
-    <span className={s.diceTileFrame} aria-hidden="true">
-      <Model3D
-        createSubject={createSubject}
-        subjectKey={`dice-tile:${diceId}`}
-        lighting="dice"
-        exposure={1.15}
-        stillWidth={180}
-        stillHeight={180}
-        maxTiltY={0.28}
-        maxTiltX={0.18}
-        className={s.sleeveTileCanvas}
-      />
+    <span ref={frameRef} className={s.diceTileFrame} aria-hidden="true">
+      {inViewport && (
+        <Model3D
+          createSubject={createSubject}
+          subjectKey={`dice-tile:${diceId}`}
+          lighting="dice"
+          exposure={1.15}
+          stillWidth={180}
+          stillHeight={180}
+          maxTiltY={0.28}
+          maxTiltX={0.18}
+          className={s.sleeveTileCanvas}
+        />
+      )}
     </span>
   );
 }
 
 function PetLook({ pet, preview }: { pet: PetSpec; preview: boolean }): ReactElement {
+  const frameRef = useRef<HTMLSpanElement>(null);
+  const inViewport = useTileInViewport(frameRef, preview);
   const flare = useRef(0);
   const press = useRef<[number, number] | null>(null);
   const factory = useMemo(
     () => () => pet.subject(import.meta.env.BASE_URL, flare, preview),
     [pet, preview],
   );
-  const model = (
+  const model = inViewport ? (
     <Model3D
       style={{ position: "absolute", inset: 0 }}
       createSubject={factory}
@@ -589,10 +652,11 @@ function PetLook({ pet, preview }: { pet: PetSpec; preview: boolean }): ReactEle
       stillHeight={220}
       className={s.sleeveTileCanvas}
     />
-  );
+  ) : null;
   if (!preview)
     return (
       <span
+        ref={frameRef}
         aria-hidden="true"
         className={s.diceTileFrame}
         style={{ position: "relative" }}
