@@ -933,8 +933,10 @@ mod tests {
 
     #[test]
     fn triage_gate_skips_own_main_and_fails_open_on_bad_json() {
-        let mut aff = PriorityAffordances::default();
-        aff.has_any_legal_non_pass = true;
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
         aff.basic_actions.push(PlayerAction::PlayLand {
             source: PlayerHandle::try_from(format!("n1.{}", Uuid::from_u128(9))).unwrap(),
         });
@@ -1069,8 +1071,10 @@ mod tests {
         })
         .expect("build typesafe gate");
 
-        let mut aff = PriorityAffordances::default();
-        aff.has_any_legal_non_pass = true;
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
         aff.basic_actions.push(PlayerAction::PlayLand {
             source: PlayerHandle::try_from(format!("n1.{}", Uuid::from_u128(9))).unwrap(),
         });
